@@ -7,7 +7,7 @@ import pytest
 from sunflow.config.models import Vehicle
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
-from sunflow.devices.vehicle_values import bind_vehicle, is_plugged, matching_profiles, vehicle_values
+from sunflow.devices.vehicle_values import available_commands, bind_vehicle, is_plugged, matching_profiles, vehicle_values
 
 VIN = "5yj3e7eb0kf000001"
 
@@ -33,7 +33,7 @@ def _problems(profile: dict[str, Any]) -> list[str]:
 def test_vehicles_follow_the_standard(library: ProfileLibrary) -> None:
     """Values and commands the planning relies on are there in every vehicle profile."""
     assert {p: problems for p, profile in library.vehicles.items() if (problems := _problems(profile))} == {}
-    assert len(library.vehicles) >= 19
+    assert len(library.vehicles) >= 20
 
 
 def _snapshot(entities: list[tuple[str, str, str, dict[str, Any]]], domain: str = "myskoda") -> Snapshot:
@@ -121,3 +121,23 @@ def test_matching_profiles_offers_cars_of_known_integrations(library: ProfileLib
     assert matching_profiles(library.vehicles, SKODA) == [
         {"ha_device_id": "car", "name": "Enyaq", "profile": "myskoda/vehicle", "profile_name": "Škoda (MySkoda)"}
     ]
+
+
+FIAT_UCONNECT = Snapshot(
+    entries=[{"entry_id": "e1", "domain": "stellantis_vehicles"}],
+    devices=[{"id": "car", "name": "500e", "config_entries": ["e1"]}],
+    entities=[
+        {"entity_id": e, "unique_id": f"{VIN}_{k}", "device_id": "car"}
+        for e, k in [("sensor.fiat_battery", "battery"), ("binary_sensor.fiat_plugged", "battery_plugged"),
+                     ("button.fiat_wakeup", "wakeup"), ("button.fiat_charge_start", "charge_start")]
+    ],
+    states={},
+    energy_prefs=None,
+)
+
+
+def test_only_commands_the_car_has(library: ProfileLibrary) -> None:
+    """A Fiat in stellantis_vehicles (Uconnect cloud) has no charge limit or stop: those are neither offered nor sent."""
+    fiat = Vehicle(id="f", name="500e", capacity_wh=37300, ha_device_id="car", profile="stellantis_vehicles/vehicle")
+
+    assert available_commands(fiat, library.vehicles, FIAT_UCONNECT) == ["start_charging", "wake"]

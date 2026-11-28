@@ -12,7 +12,8 @@ from typing import Any
 from sunflow.config.models import Vehicle
 
 from .discovery import Snapshot, entity_has_key
-from .resolver import preview
+from .executor import ExecutorError, plan_steps
+from .resolver import device_entities, preview
 
 # Standard names of a car's values (vehicle.schema.json)
 VALUE_NAMES = (
@@ -94,6 +95,22 @@ def bind_vehicle(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], snapshot
             ),
         }
     )
+
+
+def available_commands(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], snapshot: Snapshot) -> list[str]:
+    """Commands of the car's profile whose entities the car has (e.g. no charge limit for a Fiat via Uconnect)."""
+    profile = profiles.get(vehicle.profile or "")
+    if profile is None or not vehicle.ha_device_id:
+        return []
+    entities = device_entities(snapshot, vehicle.ha_device_id)
+    result = []
+    for name, steps in profile.get("control", {}).items():
+        try:
+            plan_steps(steps, {"limit_pct": 0, "current_a": 0}, entities, "ram")
+        except ExecutorError:
+            continue
+        result.append(name)
+    return result
 
 
 def means_plugged(state: str, on_states: list[str] | None = None, off_states: list[str] | None = None) -> bool:

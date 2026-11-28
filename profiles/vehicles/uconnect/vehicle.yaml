@@ -1,0 +1,30 @@
+# Fiat, Abarth, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge and Ram via the custom integration
+# uconnect (HACS, hass-uconnect; Uconnect cloud). Unique ids look like "uconnect_<vin>_<key>".
+# Keys read from its sources; not verified on a car. battery_voltage is the 12 V battery in V.
+# It can start a charge and refresh the car, but neither stop charging nor set a charge limit.
+# Commands need the vehicle PIN in the integration.
+profile: uconnect/vehicle
+name: "Fiat / Jeep / Alfa Romeo (Uconnect)"
+match:
+  integration: uconnect
+  requires: [state_of_charge]
+
+values:
+  soc: {key: state_of_charge, domain: sensor, unit: "%"}
+  range: {key: distance_to_empty, domain: sensor}
+  plugged: {key: plugged_in, domain: binary_sensor}
+  # switch_charging ends with the same key: the binary sensor is the state
+  charging: {key: charging, domain: binary_sensor}
+  odometer: {key: odometer, domain: sensor}
+  aux_voltage: {key: battery_voltage, domain: sensor, unit: V}
+
+control:
+  start_charging:
+    - press: {key: button_charge}
+  wake:
+    - press: {key: button_deep_refresh}
+
+# A deep refresh is allowed 6 times in 20 min and drains the 12 V battery
+limits:
+  command_interval_min: 10
+  commands_wake: true

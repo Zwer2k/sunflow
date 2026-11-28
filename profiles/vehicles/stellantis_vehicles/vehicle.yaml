@@ -1,8 +1,10 @@
-# Peugeot, Opel, Citroën and DS via the custom integration stellantis_vehicles (HACS,
-# andreadegiovine; cloud). Unique ids look like "<vin>_<key>". Keys read from its sources;
-# not verified on a car. Remote commands need the integration's one-time-password set up.
+# Peugeot, Opel, Citroën, DS and Vauxhall (PSA cloud), and Fiat, Jeep, Alfa Romeo, Maserati …
+# (Uconnect cloud, beta) via the custom integration stellantis_vehicles (HACS, andreadegiovine).
+# Unique ids look like "<vin>_<key>" for both clouds. Keys read from its sources; not verified on
+# a car. Remote commands need the one-time password (PSA) or the vehicle PIN (Uconnect). A car on
+# Uconnect has no charge limit and no charge stop: only the commands its entities exist for are used.
 profile: stellantis_vehicles/vehicle
-name: "Peugeot / Opel / Citroën / DS (Stellantis)"
+name: "Stellantis (Peugeot, Opel, Citroën, DS, Fiat, Jeep, Alfa Romeo …)"
 match:
   integration: stellantis_vehicles
   requires: [battery_plugged]

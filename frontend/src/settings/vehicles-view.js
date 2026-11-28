@@ -273,7 +273,8 @@ class SunflowVehicles extends LitElement {
   /** Minimum SoC, the car's charger, and what Sunflow may tell the car. */
   _renderCharging(form) {
     const set = (field, value) => (this._form = { ...this._form, [field]: value });
-    const commands = this._data?.profiles?.[form.profile]?.control ?? [];
+    // What this car has entities for (a Fiat via Uconnect has no charge limit), else what its profile knows
+    const commands = this._data?.live?.[this._editId]?.commands ?? this._data?.profiles?.[form.profile]?.control ?? [];
     const number = (field, label, unit, placeholder) => html`<label class="field">
       <span class="field-label">${label}</span>
       <span class="input-unit"><input inputmode="decimal" placeholder=${placeholder} .value=${form[field]}

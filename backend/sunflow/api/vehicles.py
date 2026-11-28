@@ -9,7 +9,13 @@ from sunflow.config.models import ChargingProfile, Vehicle, VehicleDetection
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
 from sunflow.devices.site import device_kind
-from sunflow.devices.vehicle_values import bind_vehicle, is_plugged, matching_profiles, vehicle_values
+from sunflow.devices.vehicle_values import (
+    available_commands,
+    bind_vehicle,
+    is_plugged,
+    matching_profiles,
+    vehicle_values,
+)
 from sunflow.i18n import t
 from sunflow.planning.vehicle_soc import estimator, reading as _reported
 
@@ -45,7 +51,11 @@ async def get_vehicles(request: Request) -> dict[str, Any]:
         "vehicles": [v.model_dump() for v in config.vehicles],
         "wallboxes": wallboxes,
         "charging": [c.model_dump() for c in config.charging],
-        "live": {v.id: vehicle_live(v, snapshot.states) | {"values": _values(v, library.vehicles, snapshot)} for v in config.vehicles},
+        "live": {
+            v.id: vehicle_live(v, snapshot.states)
+            | {"values": _values(v, library.vehicles, snapshot), "commands": available_commands(v, library.vehicles, snapshot)}
+            for v in config.vehicles
+        },
         # Cars of integrations Sunflow has a vehicle profile for, to take over
         "devices": matching_profiles(library.vehicles, snapshot),
         "profiles": {p: {"name": spec["name"], "values": sorted(spec["values"]), "control": sorted(spec.get("control", {}))}

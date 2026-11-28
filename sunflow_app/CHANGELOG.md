@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.42
+
+Vehicles: Fiat, Jeep, Alfa Romeo and the other Uconnect brands, through the hass-uconnect integration (new profile, with the 12 V battery voltage) and through stellantis_vehicles. Only the commands a car has entities for are offered and sent (a Fiat via Uconnect has no charge limit or stop).
+
 ## 0.80.41
 
 Vehicle charging: the car's own charge limit caps the plan's target; a minimum SoC charges at once (an unknown SoC counts as empty); phases and smallest current of the car combine with the wallbox; a car that does not start charging is woken (wallbox wake action or the car's wake and start commands, up to six times, then a warning). Commands to the car must be allowed per car and are paced by the vehicle profile; optionally the target is written into the car as its charge limit (off by default).

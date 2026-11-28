@@ -1309,7 +1309,7 @@ class PlanController:
             return
         power = roles["charge_power"].value if "charge_power" in roles else None
         limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
-        car_can = commander is not None and (commander.can(vehicle, "wake") or commander.can(vehicle, "start_charging"))
+        car_can = commander is not None and (commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot))
         state = self._wake.setdefault(device.id, WakeState())
         step = wake_step(
             state, action == "charge", isinstance(power, int | float) and power >= CHARGING_W,

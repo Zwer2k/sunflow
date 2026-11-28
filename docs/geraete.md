@@ -205,7 +205,8 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 | Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |
 | Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
 | Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | Ladestand, Reichweite, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
-| Peugeot / Opel / Citroën / DS (Stellantis) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
+| Stellantis: Peugeot, Opel, Citroën, DS, Vauxhall; Fiat, Abarth, Jeep, Alfa Romeo, Maserati (Uconnect, beta) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, km-Stand | Ladegrenze, Start, Stopp, Wecken; über Uconnect nur Start, Wecken | – |
+| Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect) | uconnect (HACS) | `uconnect/vehicle` | Ladestand, Reichweite, angesteckt, lädt, km-Stand, 12 V | Start, Wecken | – |
 | Polestar | polestar_api (HACS) | `polestar_api/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
 | smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand, 12 V | Ladegrenze, Start, Stopp | – |
 | Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |

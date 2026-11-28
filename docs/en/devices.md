@@ -201,7 +201,8 @@ Per car you can also set (Settings → Vehicles → Charging):
 | Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | SoC, range, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |
 | Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, wake | – |
 | Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | SoC, range, charging, charge limit, charge power, odometer | read only | – |
-| Peugeot / Opel / Citroën / DS (Stellantis) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | SoC, range, plugged in, charging, charge limit, odometer | charge limit, start, stop, wake | – |
+| Stellantis: Peugeot, Opel, Citroën, DS, Vauxhall; Fiat, Abarth, Jeep, Alfa Romeo, Maserati (Uconnect, beta) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | SoC, range, plugged in, charging, charge limit, odometer | charge limit, start, stop, wake; via Uconnect only start, wake | – |
+| Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect) | uconnect (HACS) | `uconnect/vehicle` | SoC, range, plugged in, charging, odometer, 12 V | start, wake | – |
 | Polestar | polestar_api (HACS) | `polestar_api/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | read only | – |
 | smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | SoC, range, charge limit, charge power, odometer, 12 V | charge limit, start, stop | – |
 | Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |

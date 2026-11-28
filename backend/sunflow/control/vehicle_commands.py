@@ -18,6 +18,7 @@ from sunflow.config.models import Vehicle
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard, ExecutorError, execute, plan_steps
 from sunflow.devices.resolver import device_entities
+from sunflow.devices.vehicle_values import available_commands
 from sunflow.ha.client import HAClient, HAError
 from sunflow.log_state import Conditions, load_json
 
@@ -55,10 +56,9 @@ class VehicleCommander:
         """The vehicle profile of a car from an integration."""
         return self._profiles().get(vehicle.profile or "")
 
-    def can(self, vehicle: Vehicle, command: str) -> bool:
-        """The owner allowed commands and the car's profile has this one."""
-        profile = self.profile(vehicle)
-        return vehicle.commands and vehicle.ha_device_id is not None and profile is not None and command in profile.get("control", {})
+    def can(self, vehicle: Vehicle, command: str, snapshot: Snapshot) -> bool:
+        """The owner allowed commands, the car's profile has this one and the car its entities."""
+        return vehicle.commands and command in available_commands(vehicle, self._profiles(), snapshot)
 
     def limits(self, vehicle: Vehicle) -> dict[str, Any]:
         """Pacing and charge limit range of the car's profile."""
@@ -74,7 +74,7 @@ class VehicleCommander:
         self, vehicle: Vehicle, command: str, snapshot: Snapshot, now: datetime, variables: dict[str, Any] | None = None
     ) -> bool:
         """Send a command if allowed and due; True when it went out."""
-        if not self.can(vehicle, command) or not self.due(vehicle, command, now):
+        if not self.can(vehicle, command, snapshot) or not self.due(vehicle, command, now):
             return False
         profile = self.profile(vehicle) or {}
         key = f"{vehicle.id}:{command}"
