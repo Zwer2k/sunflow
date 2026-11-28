@@ -1,0 +1,17 @@
+# Polestar via the custom integration polestar_api (HACS, pypolestar; cloud). Unique ids look
+# like "polestar_<vin>_<key>". Keys and states read from its sources; not verified on a car.
+# Read only: the API has no charge commands.
+profile: polestar_api/vehicle
+name: "Polestar"
+match:
+  integration: polestar_api
+  requires: [battery_charge_level]
+
+values:
+  soc: {key: battery_charge_level, domain: sensor, unit: "%"}
+  range: {key: estimated_range, domain: sensor}
+  plugged: {key: charger_connection_status, domain: sensor, on_states: [Connected]}
+  charging: {key: charging_status, domain: sensor, on_states: [Charging]}
+  charge_limit: {key: charging_target_level, domain: sensor, unit: "%"}
+  charge_power: {key: charging_power, domain: sensor}
+  odometer: {key: current_odometer, domain: sensor}

@@ -11,9 +11,8 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from statistics import median
 from typing import Any
 
+from sunflow.devices.vehicle_values import means_plugged
 from sunflow.ha import HAClient
-
-from .vehicles import PLUGGED
 
 MIN_SESSIONS = 3
 # An expected arrival plans charging for a car that is not there yet: more evidence
@@ -33,8 +32,10 @@ class Departure:
     # Typical plug-in time of a stay (local); None without enough of them
     arrival_workday: time | None = None
     arrival_weekend: time | None = None
-    # The sensor it was learned from
+    # The sensor it was learned from, and its states meaning plugged in / at home (None: the usual ones)
     entity_id: str | None = None
+    on_states: list[str] | None = None
+    off_states: list[str] | None = None
 
     def next_arrival(self, moment: datetime, tz: tzinfo) -> datetime | None:
         """The next typical arrival after moment."""
@@ -58,7 +59,9 @@ def _next_typical(moment: datetime, tz: tzinfo, workday: time | None, weekend: t
     return None
 
 
-def departures_from(states: list[dict[str, Any]], tz: tzinfo) -> Departure:
+def departures_from(
+    states: list[dict[str, Any]], tz: tzinfo, on_states: list[str] | None = None, off_states: list[str] | None = None
+) -> Departure:
     """Learn from minimal history states ({"s": "on"/"home"/..., "lu": timestamp})."""
     unplug: dict[str, list[int]] = {"workday": [], "weekend": []}
     plug_in: dict[str, list[int]] = {"workday": [], "weekend": []}
@@ -66,7 +69,7 @@ def departures_from(states: list[dict[str, Any]], tz: tzinfo) -> Departure:
     for row in states:
         moment = datetime.fromtimestamp(row.get("lu") or row.get("lc") or 0, UTC).astimezone(tz)
         state = str(row.get("s", "")).lower()
-        if state in PLUGGED:
+        if state not in ("unknown", "unavailable", "") and means_plugged(state, on_states, off_states):
             plugged_at = plugged_at or moment
         elif state not in ("unknown", "unavailable", "") and plugged_at is not None:
             if moment - plugged_at >= MIN_STAY:
@@ -91,7 +94,9 @@ def departures_from(states: list[dict[str, Any]], tz: tzinfo) -> Departure:
     )
 
 
-async def learn_departure(client: HAClient, entity_id: str, tz: tzinfo) -> Departure:
+async def learn_departure(
+    client: HAClient, entity_id: str, tz: tzinfo, on_states: list[str] | None = None, off_states: list[str] | None = None
+) -> Departure:
     """Typical departure from the recorder history of the connected sensor."""
     end = datetime.now(UTC)
     result = await client.command(
@@ -102,7 +107,8 @@ async def learn_departure(client: HAClient, entity_id: str, tz: tzinfo) -> Depar
         minimal_response=True,
         no_attributes=True,
     )
-    return replace(departures_from(result.get(entity_id, []), tz), entity_id=entity_id)
+    departure = departures_from(result.get(entity_id, []), tz, on_states, off_states)
+    return replace(departure, entity_id=entity_id, on_states=on_states, off_states=off_states)
 
 
 # A consumer counts as running above this power (standby of smart plugs stays below)

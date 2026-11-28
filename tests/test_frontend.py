@@ -577,7 +577,7 @@ def test_vehicles_cards_and_manual_choice(tmp_path: Path) -> None:
     app.state.runner = type("Runner", (), {"request_replan": lambda self: None})()
 
     async def snapshot(fresh: bool = False) -> SimpleNamespace:
-        return SimpleNamespace(states={}, entities=[], devices=[])
+        return SimpleNamespace(states={}, entities=[], devices=[], entries=[])
 
     app.state.snapshots = SimpleNamespace(get=snapshot)
     client = TestClient(app)

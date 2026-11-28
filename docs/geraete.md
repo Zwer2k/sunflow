@@ -171,6 +171,36 @@ in das mDNS nicht reicht, unter „Wallbox in einem anderen Netzsegment“ ihre 
 |---|---|---|---|---|---|---|
 | EEBUS-Wallbox | `eebus/wallbox` | Ladestrom je Phase minütlich (OPEV), 0 A pausiert; Ladestand des Autos, wenn es ihn meldet | – | App „Sunflow EEBUS“ | – | – |
 
+## Fahrzeuge
+
+Ein Auto lässt sich von Hand anlegen (Ladestand-, Angesteckt- und 12-V-Sensor wählen) oder aus
+einer Integration übernehmen (Einstellungen → Fahrzeuge → Quelle). Dann findet ein Fahrzeugprofil
+seine Werte selbst; jede Entität lässt sich durch eine eigene ersetzen, z. B. einen OBD-Dongle.
+Der Standard steht in `design/vehicle.md`. Die Befehle sind beschrieben, Sunflow nutzt sie aber
+noch nicht.
+
+| Auto | Integration | Profil | Werte | Befehle | geprüft |
+|---|---|---|---|---|---|
+| Renault / Dacia | renault | `renault/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| Tesla (Fleet API) | tesla_fleet | `tesla_fleet/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Tesla (Tessie) | tessie | `tessie/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Volvo | volvo | `volvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Kapazität, Höchststrom | nur lesen | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Wecken | – |
+| BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladeleistung, km-Stand | Start | – |
+| Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
+| Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | Ladestand, Reichweite, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
+| Peugeot / Opel / Citroën / DS (Stellantis) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
+| Polestar | polestar_api (HACS) | `polestar_api/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
+| smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand, 12 V | Ladegrenze, Start, Stopp | – |
+| Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Volkswagen (We Connect) | volkswagencarnet (HACS) | `volkswagencarnet/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| VW-Konzern (VAG Connect) | vag_connect (HACS) | `vag_connect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, 12 V, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Zeekr | zeekr_ev (HACS) | `zeekr_ev/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladeleistung, km-Stand, 12 V | Ladegrenze, Start, Stopp, Wecken | – |
+| Škoda (MySkoda) | myskoda (HACS) | `myskoda/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
+
 ## Wärmepumpe
 
 Wärmepumpen haben unter Einstellungen einen eigenen Bereich **Wärmepumpe** (Profil

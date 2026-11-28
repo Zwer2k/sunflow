@@ -15,6 +15,7 @@ _LOGGER = logging.getLogger(__name__)
 # Folders below the profiles folder that hold no device profiles, with their schema files
 OPTIMIZERS_DIR = "optimizers"
 BATTERY_MODULES_DIR = "battery_modules"
+VEHICLES_DIR = "vehicles"
 
 
 BATTERY_ACTIONS = ("auto", "hold", "force_charge", "force_discharge", "limit_charge", "limit_discharge")
@@ -84,6 +85,8 @@ class ProfileLibrary:
     optimizers: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Battery modules by profile id (profiles/battery_modules/)
     battery_modules: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Electric cars by profile id (profiles/vehicles/)
+    vehicles: dict[str, dict[str, Any]] = field(default_factory=dict)
     errors: list[ProfileError] = field(default_factory=list)
 
     @property
@@ -136,7 +139,7 @@ def _load_sub_device_profiles(
             if pattern.groups != 2:
                 errors.append(ProfileError(path=path, message="label_position needs two groups (string, module)"))
                 continue
-        if missing := sorted(set(data["required"]) - set(data["values"])):
+        if missing := sorted(set(data.get("required", [])) - set(data["values"])):
             errors.append(ProfileError(path=path, message=f"required names no value: {', '.join(missing)}"))
             continue
         if data["profile"] in target:
@@ -149,7 +152,7 @@ def load_profiles(profiles_dir: Path, schema: dict[str, Any], schema_dir: Path |
     """Load and validate all device profiles below profiles_dir; with schema_dir also optimizers and battery modules."""
     library = ProfileLibrary()
     validator = jsonschema.Draft202012Validator(schema)
-    other = (profiles_dir / OPTIMIZERS_DIR, profiles_dir / BATTERY_MODULES_DIR)
+    other = (profiles_dir / OPTIMIZERS_DIR, profiles_dir / BATTERY_MODULES_DIR, profiles_dir / VEHICLES_DIR)
     for path in sorted(profiles_dir.rglob("*.yaml")):
         if any(path.is_relative_to(folder) for folder in other):
             continue
@@ -178,6 +181,7 @@ def load_profiles(profiles_dir: Path, schema: dict[str, Any], schema_dir: Path |
         for folder, schema_file, target in (
             (OPTIMIZERS_DIR, "optimizer.schema.json", library.optimizers),
             (BATTERY_MODULES_DIR, "battery_module.schema.json", library.battery_modules),
+            (VEHICLES_DIR, "vehicle.schema.json", library.vehicles),
         ):
             sub_schema = json.loads((schema_dir / schema_file).read_text())
             _load_sub_device_profiles(profiles_dir / folder, sub_schema, target, library.errors)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.40
+
+Vehicle standard: cars from integrations with a vehicle profile (Tesla Fleet, Teslemetry, Tessie, Renault, Volvo and 14 HACS integrations) bring SoC, plugged in, range, charge limit, charge power and more by themselves; any entity can be replaced by hand. Commands are described in the profiles but not used yet. Text states of on/off values are matched case-insensitively.
+
 ## 0.80.39
 
 - A recognized car without a SoC sensor of its own takes the state of charge its wallbox reports (EEBUS, OCPP with ISO 15118, evcc); before the plan knew none then. The OCPP profile reads the SoC measurand.

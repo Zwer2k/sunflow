@@ -7,8 +7,11 @@ from .discovery import Snapshot, entity_has_key
 
 UNAVAILABLE_STATES = {"unavailable", "unknown", ""}
 
-# Factor to the canonical unit (W, Wh, %)
+# Factor to the canonical unit (W, Wh, %, km)
 UNIT_FACTORS: dict[str, tuple[str, float]] = {
+    # Car integrations report range and odometer in miles in some regions
+    "km": ("km", 1),
+    "mi": ("km", 1.609344),
     "W": ("W", 1),
     "kW": ("W", 1_000),
     "MW": ("W", 1_000_000),
@@ -203,9 +206,12 @@ def preview(
         sign = override.get("sign", spec.get("sign"))
         state = snapshot.states.get(entity_id) if entity_id else None
         raw_state = state["state"] if state else None
-        if spec.get("on_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
+        if spec.get("off_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
+            # Known by its one "off" state (e.g. a car's charging state "connect_cable": not plugged in)
+            raw_state = "off" if raw_state.lower() in {s.lower() for s in spec["off_states"]} else "on"
+        elif spec.get("on_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
             # A text status read as on/off (e.g. the car status of an older wallbox)
-            raw_state = "on" if raw_state in spec["on_states"] else "off"
+            raw_state = "on" if raw_state.lower() in {s.lower() for s in spec["on_states"]} else "off"
         raw_unit = override.get("unit") or (
             state["attributes"].get("unit_of_measurement") if state else None
         ) or spec.get("unit")

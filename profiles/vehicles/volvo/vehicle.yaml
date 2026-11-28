@@ -1,0 +1,19 @@
+# Volvo via the core integration volvo (Connected Vehicle API). Unique ids look like
+# "<vin>_<key>" in lower case. Keys from homeassistant/components/volvo. Read only: the
+# integration has no charge commands.
+profile: volvo/vehicle
+name: "Volvo"
+match:
+  integration: volvo
+  requires: [battery_charge_level]
+
+values:
+  soc: {key: battery_charge_level, domain: sensor, unit: "%"}
+  range: {key: distance_to_empty_battery, domain: sensor}
+  plugged: {key: charger_connection_status, domain: sensor, on_states: [connected]}
+  charging: {key: charging_status, domain: sensor, on_states: [charging]}
+  charge_limit: {key: target_battery_charge_level, domain: sensor, unit: "%"}
+  charge_power: {key: charging_power, domain: sensor}
+  odometer: {key: odometer, domain: sensor}
+  capacity: {key: battery_capacity, domain: sensor, unit: kWh}
+  max_current: {key: charging_current_limit, domain: sensor, unit: A}

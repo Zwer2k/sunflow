@@ -1,0 +1,36 @@
+# Tesla via the custom integration tesla_custom (HACS, alandtse; cloud). Unique ids look like
+# "<vin>_<type>". Keys read from its sources; not verified on a car. "charger" is a binary
+# sensor (cable in) and a switch (charging): the value names its domain.
+profile: tesla_custom/vehicle
+name: "Tesla (Tesla Custom)"
+match:
+  integration: tesla_custom
+  requires: [charging_amps]
+
+values:
+  soc: {key: battery, domain: sensor, unit: "%"}
+  range: {key: range, domain: sensor}
+  plugged: {key: charger, domain: binary_sensor}
+  charging: {key: charging, domain: binary_sensor}
+  charge_limit: {key: charge_limit, domain: number, unit: "%"}
+  charge_power: {key: charger_power, domain: sensor, unit: kW}
+  odometer: {key: odometer, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: charge_limit, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: charger, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: charger, state: "off", write: if_differs}
+  set_charge_current:
+    - number: {key: charging_amps, value: "{{ current_a }}", write: if_differs}
+  wake:
+    - press: {key: wake_up}
+
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 1

@@ -12,11 +12,12 @@ import re
 from typing import Any
 
 from sunflow.config.models import ChargingCard, DeviceConfig, SunflowConfig, Vehicle
+from sunflow.devices.vehicle_values import PRESENT_STATES, is_plugged
 from sunflow.i18n import N_, t
 from sunflow.planning.vehicle_soc import estimator
 
 # States of a car's sensor that mean it is plugged in or at home
-PLUGGED = {"on", "true", "home", "connected", "plugged", "plugged_in", "charging"}
+PLUGGED = set(PRESENT_STATES)
 # go-e transaction options: "card_0" is card 1
 CARD_OPTION = re.compile(r"^card_(\d+)$")
 
@@ -64,11 +65,7 @@ def recognize(
         if (vehicle := next((v for v in assigned if v.id == chosen), None)) is not None:
             return Recognized(vehicle=vehicle, method="manual")
     if detection.sensor:
-        plugged = [
-            v
-            for v in assigned
-            if v.plugged_entity and str(states.get(v.plugged_entity, {}).get("state", "")).lower() in PLUGGED
-        ]
+        plugged = [v for v in assigned if is_plugged(v, states)]
         if len(plugged) == 1:
             return Recognized(vehicle=plugged[0], method="sensor")
     if detection.single and len(assigned) == 1:

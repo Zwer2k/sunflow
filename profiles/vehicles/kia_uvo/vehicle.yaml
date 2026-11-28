@@ -1,0 +1,35 @@
+# Kia and Hyundai via the custom integration kia_uvo (HACS, Hyundai-Kia-Connect; cloud).
+# Unique ids look like "kia_uvo_<vehicle id>_<key>", some keys with a leading "_". Keys read
+# from its sources; not verified on a car. The EU cloud allows only a few hundred requests a
+# day and a refresh wakes the car: commands sparingly.
+profile: kia_uvo/vehicle
+name: "Kia / Hyundai (Kia Uvo)"
+match:
+  integration: kia_uvo
+  requires: [ev_battery_percentage]
+
+values:
+  soc: {key: ev_battery_percentage, domain: sensor, unit: "%"}
+  range: {key: ev_driving_range, domain: sensor}
+  plugged: {key: ev_battery_is_plugged_in, domain: binary_sensor}
+  charging: {key: ev_battery_is_charging, domain: binary_sensor}
+  charge_limit: {key: ev_charge_limits_ac, domain: number, unit: "%"}
+  charge_power: {key: ev_charging_power, domain: sensor, unit: kW}
+  odometer: {key: odometer, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: ev_charge_limits_ac, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: ev_battery_is_charging, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: ev_battery_is_charging, state: "off", write: if_differs}
+  wake:
+    - press: {key: force_refresh}
+
+limits:
+  command_interval_min: 30
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 10

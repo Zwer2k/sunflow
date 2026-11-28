@@ -29,6 +29,7 @@ from sunflow.devices.profiles import (
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
 from sunflow.devices.site_values import site_values
+from sunflow.devices.vehicle_values import means_plugged
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
@@ -80,7 +81,7 @@ from .sources import (
     with_surcharges,
 )
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
-from .vehicles import PLUGGED, Recognized, recognize, soc_of, vehicle_max_power
+from .vehicles import Recognized, recognize, soc_of, vehicle_max_power
 
 _LOGGER = logging.getLogger(__name__)
 # Sources the plan makes do without: logged when they fail and when they work again
@@ -218,8 +219,9 @@ def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> lis
 
 def is_home(vehicle_id: str, presences: dict[str, Departure] | None, states: dict[str, dict[str, Any]] | None) -> bool:
     """Whether the car's presence sensor says it is at home now."""
-    entity = (presences or {})[vehicle_id].entity_id if vehicle_id in (presences or {}) else None
-    return str((states or {}).get(entity or "", {}).get("state", "")).lower() in PLUGGED
+    presence = (presences or {}).get(vehicle_id)
+    state = str((states or {}).get(presence.entity_id or "", {}).get("state", "")) if presence else ""
+    return bool(state) and state.lower() not in ("unknown", "unavailable") and means_plugged(state, presence.on_states, presence.off_states)
 
 
 def coming_back(recognized: Recognized, assigned: list[Vehicle], connected: bool) -> tuple[Vehicle | None, str | None]:
@@ -786,7 +788,9 @@ async def vehicle_presences(client: HAClient, config: SunflowConfig, tz: tzinfo)
             continue
         try:
             result[vehicle.id] = await cached(
-                ("presence", vehicle.plugged_entity), HABITS_TTL, lambda e=vehicle.plugged_entity: learn_departure(client, e, tz)
+                ("presence", vehicle.plugged_entity),
+                HABITS_TTL,
+                lambda v=vehicle: learn_departure(client, v.plugged_entity or "", tz, v.plugged_on_states, v.plugged_off_states),
             )
             CONDITIONS.ok(f"presence:{vehicle.id}")
         except HAError as err:

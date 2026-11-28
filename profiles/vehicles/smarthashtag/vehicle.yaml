@@ -1,0 +1,32 @@
+# smart #1, #3 and #5 via the custom integration smarthashtag (HACS, DasBasti; cloud). Unique
+# ids look like "<entry>_<vin>_<key>"; its charge number and switch lack the VIN. Keys read
+# from its sources; not verified on a car.
+profile: smarthashtag/vehicle
+name: "smart #1/#3/#5"
+match:
+  integration: smarthashtag
+  requires: [remaining_battery_percent]
+
+values:
+  soc: {key: remaining_battery_percent, domain: sensor, unit: "%"}
+  range: {key: remaining_range, domain: sensor}
+  charge_limit: {key: charging_target_soc, domain: sensor, unit: "%"}
+  charge_power: {key: charging_power, domain: sensor}
+  odometer: {key: odometer, domain: sensor}
+  aux_voltage: {key: main_battery_voltage, domain: sensor, unit: V}
+
+control:
+  set_charge_limit:
+    - number: {key: charging_limit, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: charging_switch, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: charging_switch, state: "off", write: if_differs}
+
+# The integration takes its limit range from the car; 50..100 % in 10s is safe for all
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 10

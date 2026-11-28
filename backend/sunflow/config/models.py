@@ -133,6 +133,15 @@ class Vehicle(BaseModel):
     max_power_1p_w: float | None = Field(default=None, gt=0, le=50000)
     max_power_3p_w: float | None = Field(default=None, gt=0, le=50000)
     aux_battery: AuxBatteryGuard = Field(default_factory=AuxBatteryGuard)
+    # From a car integration: its Home Assistant device and vehicle profile (profiles/vehicles/).
+    # The profile finds the entities of the car's values; one chosen in entities wins. The fields
+    # above (soc_entity, plugged_entity, aux_battery.voltage_entity) then follow from it.
+    ha_device_id: str | None = None
+    profile: str | None = None
+    entities: dict[str, str] = Field(default_factory=dict)
+    # States of the plugged entity meaning plugged in / not (from the profile); None: on, home, …
+    plugged_on_states: list[str] | None = None
+    plugged_off_states: list[str] | None = None
 
 
 class ChargingCard(BaseModel):

@@ -1,0 +1,33 @@
+# Peugeot, Opel, Citroën and DS via the custom integration stellantis_vehicles (HACS,
+# andreadegiovine; cloud). Unique ids look like "<vin>_<key>". Keys read from its sources;
+# not verified on a car. Remote commands need the integration's one-time-password set up.
+profile: stellantis_vehicles/vehicle
+name: "Peugeot / Opel / Citroën / DS (Stellantis)"
+match:
+  integration: stellantis_vehicles
+  requires: [battery_plugged]
+
+values:
+  soc: {key: battery, domain: sensor, unit: "%"}
+  range: {key: autonomy, domain: sensor}
+  plugged: {key: battery_plugged, domain: binary_sensor}
+  charging: {key: battery_charging, domain: binary_sensor}
+  charge_limit: {key: battery_charging_limit, domain: number, unit: "%"}
+  odometer: {key: mileage, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: battery_charging_limit, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - press: {key: charge_start}
+  stop_charging:
+    - press: {key: charge_stop}
+  wake:
+    - press: {key: wakeup}
+
+limits:
+  command_interval_min: 10
+  commands_wake: true
+  charge_limit_min: 15
+  charge_limit_max: 100
+  charge_limit_step: 5

@@ -169,6 +169,35 @@ IP under "Wallbox in another network segment".
 |---|---|---|---|---|---|---|
 | EEBUS wallbox | `eebus/wallbox` | Current per phase every minute (OPEV), 0 A pauses; the car's state of charge when it reports it | – | App "Sunflow EEBUS" | – | – |
 
+## Vehicles
+
+A car can be set up by hand (choose its SoC, plugged-in and 12 V sensors) or taken over from an
+integration (Settings → Vehicles → Source). A vehicle profile then finds its values itself; any
+entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/vehicle.md`. The
+commands are described, but Sunflow does not use them yet.
+
+| Car | Integration | Profile | Values | Commands | Verified |
+|---|---|---|---|---|---|
+| Renault / Dacia | renault | `renault/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop | – |
+| Tesla (Fleet API) | tesla_fleet | `tesla_fleet/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Tesla (Tessie) | tessie | `tessie/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Volvo | volvo | `volvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, capacity, max. current | read only | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, max. current | charge limit, wake | – |
+| BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | SoC, range, plugged in, charging, charge power, odometer | start | – |
+| Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer | charge limit, start, stop | – |
+| Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | SoC, range, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |
+| Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, wake | – |
+| Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | SoC, range, charging, charge limit, charge power, odometer | read only | – |
+| Peugeot / Opel / Citroën / DS (Stellantis) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | SoC, range, plugged in, charging, charge limit, odometer | charge limit, start, stop, wake | – |
+| Polestar | polestar_api (HACS) | `polestar_api/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | read only | – |
+| smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | SoC, range, charge limit, charge power, odometer, 12 V | charge limit, start, stop | – |
+| Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |
+| Volkswagen (We Connect) | volkswagencarnet (HACS) | `volkswagencarnet/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer | charge limit, start, stop | – |
+| VW-Konzern (VAG Connect) | vag_connect (HACS) | `vag_connect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, 12 V, max. current | charge limit, start, stop, current, wake | – |
+| Zeekr | zeekr_ev (HACS) | `zeekr_ev/vehicle` | SoC, range, plugged in, charging, charge power, odometer, 12 V | charge limit, start, stop, wake | – |
+| Škoda (MySkoda) | myskoda (HACS) | `myskoda/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, wake | – |
+
 ## Heat pump
 
 Heat pumps have their own area **Heat pump** in the settings (profile `generic/heat_pump`): measuring,
