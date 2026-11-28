@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.46
+
+The stable App's image includes the licence files again (the release build stopped at them); the image is built on every check of main.
+
 ## 0.80.45
 
 Statistics: the chart shows energy, solar share and price per day for up to 100 days; the period of 30 days opens per day.

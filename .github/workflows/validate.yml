@@ -1,4 +1,5 @@
 # Checks HACS and Home Assistant run on the integration; both have to pass for the HACS default list.
+# The stable App's image is built too (not pushed), so a tag does not fail at the image.
 name: Validate
 
 on:
@@ -25,3 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: sunflow_app/Dockerfile
+          push: false
+          build-args: |
+            BUILD_VERSION=validate
+            BUILD_ARCH=amd64
