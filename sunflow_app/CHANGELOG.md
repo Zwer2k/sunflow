@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.44
+
+Vehicles: commands get the car's device as device_id, so profiles can use the actions of car integrations. Fiat and the other Uconnect brands (hass-uconnect) start charging and are woken through its actions, which also work without its command entities; Audi connect starts and stops charging.
+
 ## 0.80.43
 
 Supported devices: every profile names its device, its source (core or HACS integration with repository, direct, by hand) and how far it is tested. A searchable list in the settings shows all supported devices by class with whether the integration is installed and the profile in use, linked from the integrations, devices and vehicles pages. Devices of supported integrations that no profile fits are shown as not recognized, with the reason and a link to a prefilled GitHub form.

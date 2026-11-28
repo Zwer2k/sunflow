@@ -106,7 +106,7 @@ def available_commands(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], sn
     result = []
     for name, steps in profile.get("control", {}).items():
         try:
-            plan_steps(steps, {"limit_pct": 0, "current_a": 0}, entities, "ram")
+            plan_steps(steps, {"limit_pct": 0, "current_a": 0, "device_id": vehicle.ha_device_id}, entities, "ram")
         except ExecutorError:
             continue
         result.append(name)

@@ -205,7 +205,7 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 | Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
 | Tesla (Tessie) | tessie | `tessie/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
 | Volvo | volvo | `volvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Kapazität, Höchststrom | nur lesen | – |
-| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Wecken | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Wecken | – |
 | BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladeleistung, km-Stand | Start | – |
 | Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
 | Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |

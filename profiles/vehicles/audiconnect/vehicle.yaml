@@ -1,6 +1,6 @@
 # Audi via the custom integration audiconnect (HACS; cloud). Unique ids look like
 # "<vin>_<platform>_<key>" in lower case. Keys read from its sources; not verified on a car.
-# Start and stop are only an action with the car's device, which a profile cannot name yet.
+# Start, stop and refresh are actions with the car's device.
 profile: audiconnect/vehicle
 name: "Audi (Audi connect)"
 source: {kind: hacs, repo: audiconnect/audi_connect_ha}
@@ -21,8 +21,12 @@ values:
 control:
   set_charge_limit:
     - number: {key: target_state_of_charge, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - service: {action: audiconnect.execute_vehicle_action, data: {device_id: "{{ device_id }}", action: start_charger}}
+  stop_charging:
+    - service: {action: audiconnect.execute_vehicle_action, data: {device_id: "{{ device_id }}", action: stop_charger}}
   wake:
-    - press: {key: refresh_vehicle_data}
+    - service: {action: audiconnect.refresh_vehicle_data, data: {device_id: "{{ device_id }}"}}
 
 limits:
   command_interval_min: 15

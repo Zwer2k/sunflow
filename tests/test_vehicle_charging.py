@@ -189,3 +189,14 @@ async def test_commands_are_paced(library: ProfileLibrary, tmp_path: Path, comma
 
     assert sent == sends
     assert client.calls == [("number", "set_value", {"value": 80}, {"entity_id": "number.m3_limit"})] * sends.count(True)
+
+
+async def test_uconnect_commands_are_actions_with_the_car(library: ProfileLibrary, tmp_path: Path) -> None:
+    """hass-uconnect has its command buttons only on request; its actions with the car's device always work."""
+    client = FakeClient()
+    fiat = Vehicle(id="f", name="500e", capacity_wh=37300, ha_device_id="dev500e", profile="uconnect/vehicle", commands=True)
+    snapshot = Snapshot(entries=[], devices=[{"id": "dev500e"}], entities=[], states={}, energy_prefs=None)
+    commander = VehicleCommander(client, lambda: library.vehicles, tmp_path, EepromGuard(tmp_path, 10))
+
+    assert await commander.send(fiat, "start_charging", snapshot, START)
+    assert client.calls == [("uconnect", "charge_now", {"device_id": "dev500e"}, None)]

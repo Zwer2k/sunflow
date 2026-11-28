@@ -46,7 +46,7 @@
       "additionalProperties": {"$ref": "#/$defs/value"}
     },
     "control": {
-      "description": "Commands to the car. limit_pct (set_charge_limit) and current_a (set_charge_current) are given at runtime.",
+      "description": "Commands to the car. limit_pct (set_charge_limit) and current_a (set_charge_current) are given at runtime, device_id (the car's Home Assistant device, for actions) always.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

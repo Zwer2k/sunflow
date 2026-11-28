@@ -200,7 +200,7 @@ Per car you can also set (Settings → Vehicles → Charging):
 | Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
 | Tesla (Tessie) | tessie | `tessie/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
 | Volvo | volvo | `volvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, capacity, max. current | read only | – |
-| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, max. current | charge limit, wake | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, max. current | charge limit, start, stop, wake | – |
 | BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | SoC, range, plugged in, charging, charge power, odometer | start | – |
 | Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer | charge limit, start, stop | – |
 | Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | SoC, range, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |

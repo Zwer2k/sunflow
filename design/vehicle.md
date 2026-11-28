@@ -60,6 +60,10 @@ Schlüssel: Viele Integrationen haben kurze Schlüssel, die auch das Ende länge
 | `set_charge_current` | `{{ current_a }}` | Ladestrom im Auto begrenzen |
 | `wake` | | Auto wecken oder Daten anfordern |
 
+Jeder Befehl bekommt außerdem `{{ device_id }}`, das Home-Assistant-Gerät des Autos: Viele
+Integrationen steuern über Aktionen, die das Auto so benennen (`uconnect.charge_now`,
+`audiconnect.execute_vehicle_action`).
+
 `limits` sagt, wie vorsichtig Sunflow fragt: `command_interval_min` (kürzester Abstand zweier
 Befehle derselben Art), `commands_wake` (jeder Befehl weckt das Auto und kostet ggf.
 API-Kontingent) und `charge_limit_min`, `charge_limit_max` und `charge_limit_step` für die

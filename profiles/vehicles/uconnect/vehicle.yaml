@@ -2,7 +2,8 @@
 # uconnect (HACS, hass-uconnect; Uconnect cloud). Unique ids look like "uconnect_<vin>_<key>".
 # Keys read from its sources; not verified on a car. battery_voltage is the 12 V battery in V.
 # It can start a charge and refresh the car, but neither stop charging nor set a charge limit.
-# Commands need the vehicle PIN in the integration.
+# Commands need the vehicle PIN (remote commands set up in the integration's options). They go
+# through its actions, which exist without the option "Add command entities" as well.
 profile: uconnect/vehicle
 name: "Fiat / Jeep / Alfa Romeo (Uconnect)"
 name_en: "Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect)"
@@ -23,9 +24,9 @@ values:
 
 control:
   start_charging:
-    - press: {key: button_charge}
+    - service: {action: uconnect.charge_now, data: {device_id: "{{ device_id }}"}}
   wake:
-    - press: {key: button_deep_refresh}
+    - service: {action: uconnect.deep_refresh, data: {device_id: "{{ device_id }}"}}
 
 # A deep refresh is allowed 6 times in 20 min and drains the 12 V battery
 limits:

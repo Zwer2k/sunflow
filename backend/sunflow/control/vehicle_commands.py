@@ -79,7 +79,9 @@ class VehicleCommander:
         profile = self.profile(vehicle) or {}
         key = f"{vehicle.id}:{command}"
         try:
-            calls = plan_steps(profile["control"][command], variables or {}, device_entities(snapshot, vehicle.ha_device_id or ""), "ram")
+            # Actions of car integrations name the car by its device (uconnect.charge_now, audiconnect.execute_vehicle_action)
+            values = {"device_id": vehicle.ha_device_id} | (variables or {})
+            calls = plan_steps(profile["control"][command], values, device_entities(snapshot, vehicle.ha_device_id or ""), "ram")
         except ExecutorError as err:
             CONDITIONS.failed(key, "%s: command %s not possible: %s", vehicle.name, command, err)
             return False
