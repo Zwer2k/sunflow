@@ -434,6 +434,7 @@ export default {
   "Netzbezug, nur Sunflows eigene Aufzeichnung": "grid import, only Sunflow's own recording",
   "Daten aus evcc übernehmen …": "Take over data from evcc …",
   "Je Jahr": "Per year",
+  "Je Tag": "Per day",
   "Energie": "Energy",
   "Preis": "Price",
   "Herkunft": "Origin",

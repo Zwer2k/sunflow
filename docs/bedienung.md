@@ -308,7 +308,7 @@ nach einer Stunde ohne Leistung.
   Speicher bringt also keine Sonne ins Auto. **Bezahlt** ist der Netzbezug samt Netzanteil des
   Speichers, **Gespart** der Unterschied zu allem aus dem Netz; beides nur aus Sunflows eigener Aufzeichnung.
   **Ø Leistung** zählt nur die Zeit, in der Leistung floss, nicht das Angesteckt-Warten.
-- **Diagramm wie bei evcc**: Energie, Sonnenanteil oder Preis je Monat oder Jahr; die Energie
+- **Diagramm wie bei evcc**: Energie, Sonnenanteil oder Preis je Tag (bis 100 Tage, bei „30 Tage“ von selbst), Monat oder Jahr; die Energie
   gestapelt nach Herkunft (Sonne, Hausspeicher aus Sonne, Hausspeicher aus Netz, Netz), nach Verbraucher oder nach Fahrzeug (die
   fünf größten, der Rest als „Andere“).
 - **Aufteilung der Energie** als Ringe je Verbraucher und je Fahrzeug, dazu Tabellen je

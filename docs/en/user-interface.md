@@ -295,7 +295,7 @@ plugging in to unplugging, pauses included; the recognized vehicle and card are 
   is the grid import plus the battery's grid part, **saved** the difference to all
   from the grid; both only from Sunflow's own recording. **Ø power** counts only the time power
   flowed, not waiting while plugged in.
-- **Chart as in evcc**: energy, solar share or price per month or year; the energy stacked by
+- **Chart as in evcc**: energy, solar share or price per day (up to 100 days, by itself for "30 days"), month or year; the energy stacked by
   origin (sun, home battery from sun, home battery from grid, grid), by load or by vehicle (the five largest, the rest as "Other").
 - **Share of the energy** as rings per load and per vehicle, tables per load and per vehicle, and
   the list of sessions with vehicle, card and state of charge before/after.

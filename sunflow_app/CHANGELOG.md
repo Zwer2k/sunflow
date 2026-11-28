@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.45
+
+Statistics: the chart shows energy, solar share and price per day for up to 100 days; the period of 30 days opens per day.
+
 ## 0.80.44
 
 Vehicles: commands get the car's device as device_id, so profiles can use the actions of car integrations. Fiat and the other Uconnect brands (hass-uconnect) start charging and are woken through its actions, which also work without its command entities; Audi connect starts and stops charging.
