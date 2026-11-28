@@ -3,6 +3,8 @@
 # unique id wins, so battery_percentage is not target_battery_percentage.
 profile: myskoda/vehicle
 name: "Škoda (MySkoda)"
+source: {kind: hacs, repo: skodaconnect/homeassistant-myskoda}
+verified: {measure: none, control: none}
 match:
   integration: myskoda
   requires: [battery_percentage]

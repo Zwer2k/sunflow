@@ -2,6 +2,8 @@
 # Their label set in that integration places them: "A1" is string A, module 1.
 profile: tigo_rs485/optimizer
 name: Tigo
+source: {kind: hacs, repo: Zwer2k/ha-tigo-rs485}
+verified: {measure: simulated}
 url: https://github.com/Zwer2k/ha-tigo-rs485
 match:
   integration: tigo_rs485

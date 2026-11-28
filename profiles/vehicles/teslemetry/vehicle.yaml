@@ -3,6 +3,8 @@
 # Some keys exist as sensor and number or switch: the value names its domain.
 profile: teslemetry/vehicle
 name: "Tesla (Teslemetry)"
+source: {kind: core}
+verified: {measure: none, control: none}
 match:
   integration: teslemetry
   requires: [charge_state_battery_level]

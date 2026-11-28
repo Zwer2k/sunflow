@@ -2,6 +2,10 @@
 # Limiting the output (derating, kept in flash) needs the installer login in the
 # integration ("elevated permissions"); without it the plant is only measured.
 profile: huawei_solar/pv_only
+name: "Huawei SUN2000 ohne Speicher"
+name_en: "Huawei SUN2000 without battery"
+source: {kind: hacs, repo: wlcrs/huawei_solar}
+verified: {measure: hardware, control: simulated}
 version: 2
 match:
   integration: huawei_solar

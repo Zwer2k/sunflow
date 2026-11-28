@@ -2,6 +2,8 @@
 # "<vin>_<key>". Keys read from its sources; not verified on a car.
 profile: zeekr_ev/vehicle
 name: "Zeekr"
+source: {kind: hacs, repo: Fryyyyy/zeekr_homeassistant}
+verified: {measure: none, control: none}
 match:
   integration: zeekr_ev
   requires: [battery_level]

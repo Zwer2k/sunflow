@@ -5,6 +5,10 @@
 # replaced; 0 A pauses without ending the transaction. Phase switching is not offered.
 # Not verified on hardware yet.
 profile: ocpp/chargepoint
+name: "Jede OCPP-1.6-Wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …)"
+name_en: "Any OCPP 1.6 wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …)"
+source: {kind: hacs, repo: lbbrhzn/ocpp}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: ocpp

@@ -13,6 +13,9 @@
 # Charging from the grid needs the AC charge policy not to be "Disabled" (set by the installer).
 # Not verified on hardware yet.
 profile: solaredge_modbus_multi/storedge
+name: "SolarEdge StorEdge / Home Hub"
+source: {kind: hacs, repo: WillCodeForCats/solaredge-modbus-multi}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: solaredge_modbus_multi

@@ -6,6 +6,9 @@
 # Battery power sign: assumed + = discharge. Not verified on hardware yet; tested against
 # tools/sim/homevolt.py.
 profile: homevolt/homevolt
+name: "Homevolt"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: homevolt

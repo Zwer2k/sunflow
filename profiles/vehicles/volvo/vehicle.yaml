@@ -3,6 +3,8 @@
 # integration has no charge commands.
 profile: volvo/vehicle
 name: "Volvo"
+source: {kind: core}
+verified: {measure: none}
 match:
   integration: volvo
   requires: [battery_charge_level]

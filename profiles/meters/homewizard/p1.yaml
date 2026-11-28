@@ -1,6 +1,9 @@
 # HomeWizard P1 meter (core homewizard integration) on the smart meter's P1 port.
 # The utility meter is the reference for grid import and export.
 profile: homewizard/p1
+name: "HomeWizard P1 Meter"
+source: {kind: core}
+verified: {measure: simulated}
 version: 1
 match:
   integration: homewizard

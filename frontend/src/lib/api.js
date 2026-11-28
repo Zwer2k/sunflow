@@ -72,6 +72,7 @@ async function request(method, path, body) {
 export const api = {
   health: () => request("GET", "/health"),
   discovery: () => request("GET", "/discovery"),
+  catalog: () => request("GET", "/catalog"),
   preview: (haDeviceId, profile, overrides) =>
     overrides
       ? request("POST", `/devices/${encodeURIComponent(haDeviceId)}/preview`, { profile, role_overrides: overrides })

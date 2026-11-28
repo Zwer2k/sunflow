@@ -6,6 +6,9 @@
 # Signs (Plenticore): battery P + = discharge, Grid_P + = import.
 # Not verified on hardware yet.
 profile: kostal_plenticore/plenticore
+name: "Kostal Plenticore plus / G3"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: kostal_plenticore

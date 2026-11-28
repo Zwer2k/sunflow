@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.43
+
+Supported devices: every profile names its device, its source (core or HACS integration with repository, direct, by hand) and how far it is tested. A searchable list in the settings shows all supported devices by class with whether the integration is installed and the profile in use, linked from the integrations, devices and vehicles pages. Devices of supported integrations that no profile fits are shown as not recognized, with the reason and a link to a prefilled GitHub form.
+
 ## 0.80.42
 
 Vehicles: Fiat, Jeep, Alfa Romeo and the other Uconnect brands, through the hass-uconnect integration (new profile, with the 12 V battery voltage) and through stellantis_vehicles. Only the commands a car has entities for are offered and sent (a Fiat via Uconnect has no charge limit or stop).

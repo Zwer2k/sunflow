@@ -2,6 +2,10 @@
 # added by hand. Roles are bound to entities the user chose; power and energy
 # measurement are optional. As "heat" (heating rod) it also needs a temperature.
 profile: generic/switch
+name: "Ein/Aus (Shelly, Steckdose, E-Bike-Lader)"
+name_en: "On/off (Shelly, smart plug, e-bike charger)"
+source: {kind: manual}
+verified: {control: simulated}
 version: 2
 match:
   integration: manual

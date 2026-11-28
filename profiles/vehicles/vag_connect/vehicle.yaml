@@ -3,6 +3,8 @@
 # sources (no code taken over); not verified on a car. target_soc is a sensor and a number.
 profile: vag_connect/vehicle
 name: "VW-Konzern (VAG Connect)"
+source: {kind: hacs, repo: its-me-prash/vwgroup-connect-ha}
+verified: {measure: none, control: none}
 match:
   integration: vag_connect
   requires: [battery_soc]

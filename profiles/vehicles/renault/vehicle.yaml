@@ -3,6 +3,8 @@
 # a command may take minutes to reach the car.
 profile: renault/vehicle
 name: "Renault / Dacia"
+source: {kind: core}
+verified: {measure: none, control: none}
 match:
   integration: renault
   requires: [battery_level]

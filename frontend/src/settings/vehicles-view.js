@@ -5,6 +5,7 @@ import { confirmDialog } from "../components/dialog.js";
 import { formatValue, fromDisplay, toDisplay } from "../lib/format.js";
 import { poll } from "../lib/poll.js";
 import "../components/picker.js";
+import { openCatalog } from "../components/catalog.js";
 import { decimal, t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 
@@ -342,7 +343,8 @@ class SunflowVehicles extends LitElement {
         ? t("Werte kommen aus der Integration ({name}); jede Entität lässt sich unten durch eine eigene ersetzen.", { name: profile.name })
         : devices.length
           ? t("Autos aus Integrationen, für die Sunflow ein Fahrzeugprofil hat, übernehmen ihre Werte selbst.")
-          : t("Kein Auto einer unterstützten Integration gefunden; Sensoren einzeln wählen.")}</span>
+          : t("Kein Auto einer unterstützten Integration gefunden; Sensoren einzeln wählen.")}
+        <button class="link" @click=${() => openCatalog("vehicles")}>${t("Welche Autos werden unterstützt?")}</button></span>
       ${profile?.control?.length
         ? html`<span class="small muted">${t("Befehle der Integration: {commands}", { commands: profile.control.map((c) => t(COMMANDS[c] ?? c)).join(", ") })}</span>`
         : nothing}

@@ -6,6 +6,9 @@
 # Modbus client: not together with evcc.
 # Not verified on hardware yet.
 profile: mennekes_amtron/charger
+name: "Mennekes AMTRON 4You / 4Business"
+source: {kind: hacs, repo: nobelp/mennekes-amtron-ha}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: mennekes_amtron

@@ -2,6 +2,8 @@
 # cloud). Unique ids look like "<vin>-<key>". Keys read from its sources; not verified on a car.
 profile: cupra_we_connect/vehicle
 name: "Cupra / SEAT (We Connect)"
+source: {kind: hacs, repo: daernsinstantfortress/cupra_we_connect}
+verified: {measure: none, control: none}
 match:
   integration: cupra_we_connect
   requires: [currentSOC_pct]

@@ -5,6 +5,9 @@
 # Uconnect has no charge limit and no charge stop: only the commands its entities exist for are used.
 profile: stellantis_vehicles/vehicle
 name: "Stellantis (Peugeot, Opel, Citroën, DS, Fiat, Jeep, Alfa Romeo …)"
+name_en: "Stellantis: Peugeot, Opel, Citroën, DS, Vauxhall; Fiat, Abarth, Jeep, Alfa Romeo, Maserati (Uconnect, beta)"
+source: {kind: hacs, repo: andreadegiovine/homeassistant-stellantis-vehicles}
+verified: {measure: none, control: none}
 match:
   integration: stellantis_vehicles
   requires: [battery_plugged]

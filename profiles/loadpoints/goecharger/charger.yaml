@@ -6,6 +6,10 @@
 # API v1), so it may follow the PV surplus every minute. Charging is allowed and
 # stopped with the allow_charging switch.
 profile: goecharger/charger
+name: "go-e Charger mit API v1 (HOME, ältere Firmware)"
+name_en: "go-e Charger with API v1 (HOME, older firmware)"
+source: {kind: hacs, repo: cathiele/homeassistant-goecharger}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: goecharger

@@ -6,6 +6,9 @@
 # current; the integration's poll keeps it alive.
 # Not verified on hardware yet.
 profile: heidelberg_energy_control/charger
+name: "Heidelberg Energy Control, Amperfied connect"
+source: {kind: hacs, repo: Schrolli91/heidelberg_energy_control}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: heidelberg_energy_control

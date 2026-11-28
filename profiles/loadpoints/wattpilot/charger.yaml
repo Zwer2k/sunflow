@@ -6,6 +6,9 @@
 # integration: Sunflow reads the state back.
 # Not verified on hardware yet.
 profile: wattpilot/charger
+name: "Fronius Wattpilot"
+source: {kind: hacs, repo: mk-maddin/wattpilot-HA}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: wattpilot

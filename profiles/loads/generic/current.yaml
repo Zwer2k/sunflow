@@ -1,6 +1,10 @@
 # A consumer that takes a target current like a wallbox (e.g. ESPHome with a number
 # entity in A), optionally with a switch, added by hand.
 profile: generic/current
+name: "Ziel-Stromstärke (Wallbox oder Heizstab mit einstellbarem Strom)"
+name_en: "Target current (wallbox or heating rod with adjustable current)"
+source: {kind: manual}
+verified: {control: simulated}
 version: 1
 match:
   integration: manual

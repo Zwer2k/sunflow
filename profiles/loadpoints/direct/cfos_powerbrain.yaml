@@ -3,6 +3,10 @@
 # phase relays are kept in RAM.
 # Not verified on hardware yet.
 profile: modbus/cfos_powerbrain
+name: "cFos Power Brain Wallbox (direkt)"
+name_en: "cFos Power Brain Wallbox (direct)"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

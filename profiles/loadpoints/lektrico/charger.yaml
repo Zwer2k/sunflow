@@ -4,6 +4,9 @@
 # a switch.
 # Not verified on hardware yet.
 profile: lektrico/charger
+name: "Lektrico"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: lektrico

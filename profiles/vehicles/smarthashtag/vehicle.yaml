@@ -3,6 +3,8 @@
 # from its sources; not verified on a car.
 profile: smarthashtag/vehicle
 name: "smart #1/#3/#5"
+source: {kind: hacs, repo: DasBasti/SmartHashtag}
+verified: {measure: none, control: none}
 match:
   integration: smarthashtag
   requires: [remaining_battery_percent]

@@ -28,6 +28,8 @@ class DiscoveredDevice:
     components: list[DiscoveredDevice] = field(default_factory=list)
     # Entities the profile needs that are disabled in Home Assistant (enabled when taken over)
     disabled_entities: list[str] = field(default_factory=list)
+    # A device of a supported integration no profile fits: the closest profile and what it lacks
+    mismatch: dict[str, Any] | None = None
 
 
 @dataclass(kw_only=True)
@@ -276,6 +278,34 @@ def match_profile(
     return None
 
 
+def match_problems(
+    library: ProfileLibrary,
+    domain: str,
+    device: dict[str, Any],
+    device_entities: list[dict[str, Any]],
+    entry_has_battery: bool,
+) -> dict[str, Any] | None:
+    """Why no profile of the integration fits the device: the closest one, its unmet conditions and missing keys."""
+    best: tuple[int, dict[str, Any]] | None = None
+    for profile in library.for_integration(domain):
+        match = profile["match"]
+        conditions = []
+        if "has_battery" in match and match["has_battery"] != entry_has_battery:
+            conditions.append("battery" if match["has_battery"] else "no_battery")
+        if "manufacturer" in match and match["manufacturer"] != device.get("manufacturer"):
+            conditions.append("manufacturer")
+        if "model" in match:
+            patterns = match["model"] if isinstance(match["model"], list) else [match["model"]]
+            if not any(fnmatch(device.get("model") or "", pattern) for pattern in patterns):
+                conditions.append("model")
+        missing = [k for k in match.get("requires", []) if not any(entity_has_key(e, k) for e in device_entities)]
+        # A wrong model or battery weighs more than a missing entity, which may only be disabled
+        score = 10 * len(conditions) + len(missing)
+        if best is None or score < best[0]:
+            best = (score, {"profile": profile["profile"], "name": profile.get("name"), "conditions": conditions, "missing_keys": missing})
+    return best[1] if best else None
+
+
 # Profile sections whose steps write entities
 WRITING_SECTIONS = ("primitive", "battery_control", "pv_limit", "charge_control", "phase_switch", "control_mode")
 
@@ -369,6 +399,11 @@ def discover(
                     )
                 )
             needed = needed_keys(library.profiles[profile_id]) if profile_id else set()
+            mismatch = (
+                match_problems(library, domain, device, device_entities, entry_has_battery)
+                if profile_id is None and not is_component and domain in supported_domains
+                else None
+            )
             by_id[device["id"]] = DiscoveredDevice(
                 device_id=device["id"],
                 name=device.get("name_by_user") or device.get("name") or device["id"],
@@ -384,6 +419,7 @@ def discover(
                 capabilities=library.profiles[profile_id]["capabilities"]
                 if profile_id
                 else [],
+                mismatch=mismatch,
             )
         for device in entry_devices:
             discovered = by_id[device["id"]]

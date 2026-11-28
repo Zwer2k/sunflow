@@ -3,6 +3,8 @@
 # charge, but neither stop it nor set a target.
 profile: byd_vehicle/vehicle
 name: "BYD"
+source: {kind: hacs, repo: jkaberg/hass-byd-vehicle}
+verified: {measure: none, control: none}
 match:
   integration: byd_vehicle
   requires: [realtime_elec_percent]

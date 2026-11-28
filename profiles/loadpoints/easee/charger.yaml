@@ -5,6 +5,9 @@
 # is a setting in the cloud, written only on change.
 # Not verified on hardware yet.
 profile: easee/charger
+name: "Easee Home / Charge"
+source: {kind: hacs, repo: nordicopen/easee_hass}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: easee

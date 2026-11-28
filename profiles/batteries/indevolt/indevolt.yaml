@@ -6,6 +6,10 @@
 # Battery power sign: assumed + = discharge, like the AC output. Not verified on hardware yet;
 # tested against tools/sim/indevolt.py.
 profile: indevolt/indevolt
+name: "Indevolt SolidFlex / PowerFlex (Steckerspeicher mit PV-Eingängen)"
+name_en: "Indevolt SolidFlex / PowerFlex (plug-in storage with PV inputs)"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: indevolt

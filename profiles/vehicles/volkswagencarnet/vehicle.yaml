@@ -3,6 +3,8 @@
 # taken over); not verified on a car.
 profile: volkswagencarnet/vehicle
 name: "Volkswagen (We Connect)"
+source: {kind: hacs, repo: robinostlund/homeassistant-volkswagencarnet}
+verified: {measure: none, control: none}
 match:
   integration: volkswagencarnet
   requires: [sensor-battery_level]

@@ -5,6 +5,9 @@
 # while a car is connected.
 # Not verified on hardware yet.
 profile: wallbox/charger
+name: "Wallbox Pulsar, Commander, Copper"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: wallbox

@@ -7,6 +7,9 @@
 # PV = inverter DC power + battery charge power (the inverter's DC side feeds both).
 # Not verified on hardware yet.
 profile: solaredge_modbus/storedge
+name: "SolarEdge StorEdge / Home Hub"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: solaredge_modbus

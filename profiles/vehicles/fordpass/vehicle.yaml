@@ -3,6 +3,8 @@
 # The target is a select of 50, 60, 70, 80, 85, 90, 95 and 100 %.
 profile: fordpass/vehicle
 name: "Ford (FordPass)"
+source: {kind: hacs, repo: marq24/ha-fordpass}
+verified: {measure: none, control: none}
 match:
   integration: fordpass
   requires: [elveh]

@@ -7,6 +7,9 @@
 # remote control active power + = charge.
 # Not verified on hardware yet.
 profile: solax_modbus/solax_gen4_5
+name: "SolaX X1/X3 Hybrid Gen4/Gen5"
+source: {kind: hacs, repo: wills106/homeassistant-solax-modbus}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: solax_modbus

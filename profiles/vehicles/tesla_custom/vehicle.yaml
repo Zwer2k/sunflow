@@ -3,6 +3,8 @@
 # sensor (cable in) and a switch (charging): the value names its domain.
 profile: tesla_custom/vehicle
 name: "Tesla (Tesla Custom)"
+source: {kind: hacs, repo: alandtse/tesla}
+verified: {measure: none, control: none}
 match:
   integration: tesla_custom
   requires: [charging_amps]

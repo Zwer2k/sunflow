@@ -4,6 +4,9 @@
 # override state; "auto" hands it back to the charger's own logic.
 # Not verified on hardware yet.
 profile: openevse/charger
+name: "OpenEVSE"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: openevse

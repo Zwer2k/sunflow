@@ -7,6 +7,9 @@
 # firmware closes the Modbus connection when it is read.
 # Not verified on hardware yet.
 profile: modbus/bender_cc613
+name: "Bender CC612/CC613 (Mennekes AMTRON Professional, Webasto Live, Garo, Ensto …)"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

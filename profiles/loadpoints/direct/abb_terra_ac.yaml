@@ -5,6 +5,9 @@
 # up, the poll does that. No phase switching.
 # Not verified on hardware yet.
 profile: modbus/abb_terra_ac
+name: "ABB Terra AC"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

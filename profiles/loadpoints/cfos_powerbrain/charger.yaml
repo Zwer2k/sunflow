@@ -4,6 +4,9 @@
 # never written). Without Modbus for 300 s the box falls back to its failsafe current.
 # Not verified on hardware yet.
 profile: cfos_powerbrain/charger
+name: "cFos Power Brain Wallbox"
+source: {kind: hacs, repo: TimoFriedri/ha-cfos-powerbrain-modbus}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: cfos_powerbrain

@@ -3,6 +3,8 @@
 # Some keys exist as sensor and number or switch: the value names its domain.
 profile: tessie/vehicle
 name: "Tesla (Tessie)"
+source: {kind: core}
+verified: {measure: none, control: none}
 match:
   integration: tessie
   requires: [charge_state_usable_battery_level]

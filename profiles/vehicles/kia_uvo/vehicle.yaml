@@ -4,6 +4,8 @@
 # day and a refresh wakes the car: commands sparingly.
 profile: kia_uvo/vehicle
 name: "Kia / Hyundai (Kia Uvo)"
+source: {kind: hacs, repo: Hyundai-Kia-Connect/kia_uvo}
+verified: {measure: none, control: none}
 match:
   integration: kia_uvo
   requires: [ev_battery_percentage]

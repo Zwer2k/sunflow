@@ -9,6 +9,26 @@
   "properties": {
     "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
     "name": {"type": "string", "minLength": 1, "description": "Name in the UI, e.g. \"Tesla (Fleet API)\"."},
+    "name_en": {"type": "string", "minLength": 1, "description": "English name in the UI when it differs from name."},
+    "source": {
+      "description": "Where the device's connection comes from, for the list of supported devices: a core or HACS integration (with its GitHub repository), Sunflow itself (modbus, http, eebus) or entities chosen by hand.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["core", "hacs", "modbus", "http", "eebus", "manual"]},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repository of a HACS integration (owner/name)."}
+      }
+    },
+    "verified": {
+      "description": "How far measuring and control are tested: on real hardware, against a simulated device with the integration's entity keys, or not yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "measure": {"enum": ["hardware", "simulated", "none"]},
+        "control": {"enum": ["hardware", "simulated", "none"]}
+      }
+    },
     "match": {
       "type": "object",
       "required": ["integration"],

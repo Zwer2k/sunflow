@@ -61,6 +61,10 @@ Sunflow is Apache-2.0. Taking over the work of others must not break its licence
   filterable `sf-picker`; short fixed enums may stay a plain `<select>`.
 - Documentation is kept in German (`docs/`) and English (`docs/en/`); update both.
   New profiles are listed in `docs/geraete.md` and `docs/en/devices.md`.
+- Every profile names itself for the list of supported devices: `name` (German), `name_en` when it
+  differs, `source` (core, hacs with `repo`, modbus, http, eebus, manual) and `verified` (measure,
+  control: hardware, simulated, none). The marks in the docs tables must match `verified`
+  (`tests/test_catalog.py`).
 
 ## Tests
 

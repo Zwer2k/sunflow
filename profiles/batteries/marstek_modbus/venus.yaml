@@ -6,6 +6,10 @@
 # Signs assumed: battery power + = charging. Not verified on hardware yet; tested against
 # tools/sim/marstek.py (Venus E v1/v2 registers).
 profile: marstek_modbus/venus
+name: "Marstek Venus E / D / A (Steckerspeicher)"
+name_en: "Marstek Venus E / D / A (plug-in storage)"
+source: {kind: hacs, repo: ViperRNMC/marstek_venus_modbus}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: marstek_modbus

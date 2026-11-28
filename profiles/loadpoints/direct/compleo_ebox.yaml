@@ -4,6 +4,9 @@
 # the communication within the wallbox's fallback timeout.
 # Not verified on hardware yet.
 profile: modbus/compleo_ebox
+name: "Compleo eBox Solo / Duo, SENEC.Wallbox, Neoom"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

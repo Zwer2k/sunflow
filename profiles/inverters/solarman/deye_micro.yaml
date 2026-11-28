@@ -3,6 +3,10 @@
 # The inverters switch off at night, their entities are unavailable until sunrise.
 # Contributed by odin8822 (issue #2); checked in shadow mode, not by us on hardware.
 profile: solarman/deye_micro
+name: "Deye-Mikrowechselrichter (z. B. SUN-M80G3)"
+name_en: "Deye micro inverters (e.g. SUN-M80G3)"
+source: {kind: hacs, repo: davidrapan/ha-solarman}
+verified: {measure: hardware, control: none}
 version: 1
 match:
   integration: solarman

@@ -6,6 +6,9 @@
 # box takes no writes for 15–20 s; some cars refuse 1 → 3 while charging.
 # Not verified on hardware yet.
 profile: unite_ev_charger/charger
+name: "Webasto / Ampure Unite, Vestel EVC04"
+source: {kind: hacs, repo: Dextro86/unite_ev_charger}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: unite_ev_charger

@@ -3,6 +3,9 @@
 # plugged, 5/6 charging. The current in A (0 stops). No phase switching.
 # Not verified on hardware yet.
 profile: modbus/mennekes_hcc3
+name: "Mennekes AMTRON Xtra / Premium (HCC3)"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

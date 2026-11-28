@@ -14,6 +14,10 @@
 # reaches the commanded power within seconds, auto returns to Load First at once, the sign fits.
 # Open: return after VPP Time without refresh, writes per day in regular operation.
 profile: solax_modbus/growatt_hybrid
+name: "Growatt SPH mit Akku (z. B. SPH 4000–10000TL3 BH-UP)"
+name_en: "Growatt SPH with battery (e.g. SPH 4000–10000TL3 BH-UP)"
+source: {kind: hacs, repo: wills106/homeassistant-solax-modbus}
+verified: {measure: hardware, control: hardware}
 version: 1
 match:
   integration: solax_modbus

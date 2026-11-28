@@ -3,6 +3,8 @@
 # Some keys exist as sensor and number or switch: the value names its domain.
 profile: tesla_fleet/vehicle
 name: "Tesla (Fleet API)"
+source: {kind: core}
+verified: {measure: none, control: none}
 match:
   integration: tesla_fleet
   requires: [charge_state_battery_level]

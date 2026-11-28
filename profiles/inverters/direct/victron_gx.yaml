@@ -6,6 +6,10 @@
 # a GX setting kept over restarts, so it is only written when it changes.
 # Registers as in evcc's victron-energy template; not verified on hardware by Sunflow.
 profile: modbus/victron_gx
+name: "Victron ESS (GX mit Multi/Quattro)"
+name_en: "Victron ESS (GX with Multi/Quattro)"
+source: {kind: modbus}
+verified: {measure: simulated, control: simulated}
 version: 1
 
 connection:

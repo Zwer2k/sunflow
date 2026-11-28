@@ -6,6 +6,11 @@ Sunflow works with profiles (`profiles/`): a profile says which entities of a Ho
 integration provide which values and how a device is controlled. Devices without an integration
 are connected directly via Modbus TCP.
 
+In Sunflow itself, **Settings → Integrations → “Which devices does Sunflow support?”** shows this list
+with search and filters, and whether the integration is installed in your Home Assistant and the
+profile in use. Devices Sunflow finds but cannot match to a profile are listed under **“Not
+recognized”** with the reason and a **“Report device”** link that opens a prefilled form on GitHub.
+
 ## Legend
 
 **Test status**

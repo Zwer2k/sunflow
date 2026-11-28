@@ -6,6 +6,9 @@
 # Signs (goodwe library): pbattery1 + = discharge, active_power + = export.
 # Not verified on hardware yet.
 profile: goodwe/hybrid
+name: "GoodWe ET/EH/BT"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: goodwe

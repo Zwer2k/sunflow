@@ -2,6 +2,10 @@
 # The utility meter is the reference for grid import and export, preferred over the inverter's
 # own grid measurement. Many meters send the power only after the PIN from the grid operator.
 profile: edl21/meter
+name: "Stromzähler mit IR-Lesekopf (EDL21/SML)"
+name_en: "Electricity meter with IR reading head (EDL21/SML)"
+source: {kind: core}
+verified: {measure: simulated}
 version: 1
 match:
   integration: edl21

@@ -2,6 +2,10 @@
 # Reads the utility meter's optical interface: the reference for grid import and
 # export, preferred over the inverter's own grid measurement.
 profile: tibber_local/pulse
+name: "Tibber Pulse (lokal)"
+name_en: "Tibber Pulse (local)"
+source: {kind: hacs, repo: marq24/ha-tibber-pulse-local}
+verified: {measure: hardware}
 version: 1
 match:
   integration: tibber_local

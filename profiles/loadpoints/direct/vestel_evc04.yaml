@@ -5,6 +5,9 @@
 # switching (register 405) needs firmware 3.187 or newer; the wallbox resets it on unplugging.
 # Not verified on hardware yet.
 profile: modbus/vestel_evc04
+name: "Vestel EVC04, Webasto/Ampure Unite, E.ON vBox"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

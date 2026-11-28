@@ -5,6 +5,9 @@
 # 400, the current in whole A (extended Wallbe firmware uses 0.1 A and is not covered).
 # Not verified on hardware yet.
 profile: modbus/phoenix_ev_eth
+name: "Phoenix Contact EV-ETH (Wallbe, ESL Walli, E3/DC Easy Connect, Compleo Pro)"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

@@ -5,6 +5,9 @@
 # only offers when the installation allows it.
 # Not verified on hardware yet.
 profile: peblar/charger
+name: "Peblar Home / Business"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: peblar

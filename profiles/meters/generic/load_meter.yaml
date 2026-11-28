@@ -1,6 +1,10 @@
 # A house load meter added by hand from any sensors (an extra meter, a template …). It measures
 # the house consumption ahead of the inverter's own value or the balance.
 profile: generic/load_meter
+name: "Verbrauchszähler von Hand"
+name_en: "Load meter by hand"
+source: {kind: manual}
+verified: {measure: simulated}
 version: 1
 match:
   integration: manual

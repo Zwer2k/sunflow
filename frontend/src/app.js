@@ -4,6 +4,8 @@ import { confirmDialog } from "./components/dialog.js";
 import { poll } from "./lib/poll.js";
 import "./components/picker.js";
 import { withSuggestedName } from "./lib/names.js";
+import { openCatalog } from "./components/catalog.js";
+import { mismatchText, reportUrl } from "./lib/report.js";
 import { findLabel, searchSettings } from "./lib/settings-search.js";
 import "./views/live-view.js";
 import "./views/plan-view.js";
@@ -1394,11 +1396,13 @@ class SunflowApp extends LitElement {
     return html`
       <div class="heading">
         <h1>${t("Gefundene Integrationen")}</h1>
-        <p class="muted help">${t("In deinem Home Assistant laufen diese Integrationen. Wähle aus, was Sunflow nutzen soll.")}</p>
+        <p class="muted help">${t("In deinem Home Assistant laufen diese Integrationen. Wähle aus, was Sunflow nutzen soll.")}
+          <button class="link" @click=${() => openCatalog()}>${t("Welche Geräte unterstützt Sunflow?")}</button></p>
       </div>
       ${this._integrations.length === 0
         ? html`<p class="muted">${t("Keine unterstützte Integration gefunden.")}</p>`
         : this._renderIntegrationCards()}
+      ${this._renderUnrecognized()}
       ${this._renderDirectForm()}
       ${this._renderIntegrationLink()}
       ${this._renderMcp()}
@@ -1420,6 +1424,37 @@ class SunflowApp extends LitElement {
           </button></div>`
         : nothing}
     `;
+  }
+
+  /** Devices of supported integrations no profile fits, and unsupported integrations in the energy dashboard: why, and a report link. */
+  _renderUnrecognized() {
+    const integrations = this._integrations ?? [];
+    const devices = integrations.filter((i) => i.supported).flatMap((i) => i.devices.filter((d) => d.mismatch).map((d) => ({ integration: i, device: d })));
+    const unsupported = integrations.filter((i) => !i.supported);
+    if (!devices.length && !unsupported.length) return nothing;
+    return html`<details class="device compact unrecognized">
+      <summary class="device-title">${t("Nicht erkannt ({count})", { count: devices.length + unsupported.length })}</summary>
+      <p class="small muted help">${t("Diese Geräte und Integrationen kann Sunflow noch nicht einbinden. Mit „Gerät melden“ öffnet sich auf GitHub ein vorausgefülltes Formular – prüfe es vor dem Absenden.")}</p>
+      <ul class="summary-list">
+        ${devices.map(({ integration, device }) => html`<li>
+          <div><strong>${[device.manufacturer, device.model].filter(Boolean).join(" ") || device.name}</strong>
+            <span class="small muted">· ${integration.name ?? integration.domain}</span></div>
+          <div class="small">${mismatchText(device)}</div>
+          <a class="small" target="_blank" rel="noopener" href=${reportUrl({
+            integration: integration.domain, manufacturer: device.manufacturer ?? "", model: device.model ?? "",
+            details: `${t("Nächstes Profil")}: ${device.mismatch.profile}\n${mismatchText(device)}`,
+          })}>${t("Gerät melden")}</a>
+        </li>`)}
+        ${unsupported.map((i) => html`<li>
+          <div><strong>${i.name ?? i.domain}</strong> <span class="small muted">· ${t("im Energie-Dashboard, ohne Profil")}</span></div>
+          <a class="small" target="_blank" rel="noopener" href=${reportUrl({
+            integration: i.domain,
+            manufacturer: i.devices[0]?.manufacturer ?? "", model: i.devices[0]?.model ?? "",
+            details: t("Integration ohne Profil in Sunflow"),
+          })}>${t("Gerät melden")}</a>
+        </li>`)}
+      </ul>
+    </details>`;
   }
 
   /** How the Sunflow integration in Home Assistant connects to the App. */
@@ -1609,7 +1644,8 @@ class SunflowApp extends LitElement {
       return html`<section class="device compact">
         <div class="device-title">${t("Ohne Home-Assistant-Integration")}</div>
         <p class="small muted help">${t("Geräte ohne passende Integration liest und steuert Sunflow selbst über das Netzwerk: Wechselrichter wie Victron (GX) und viele Wallboxen über Modbus TCP, EEBUS-Wallboxen über die App „Sunflow EEBUS“.")}</p>
-        <div><button class="secondary" @click=${() => this._openDirect()}>${t("Gerät direkt anbinden …")}</button></div>
+        <div class="actions-row"><button class="secondary" @click=${() => this._openDirect()}>${t("Gerät direkt anbinden …")}</button>
+          <button class="link" @click=${() => openCatalog()}>${t("Welche Geräte gehen direkt?")}</button></div>
       </section>`;
     }
     const set = (field, value) => (this._direct = { ...this._direct, [field]: value });
@@ -1804,7 +1840,8 @@ class SunflowApp extends LitElement {
     return html`
       <div class="heading">
         <h1>${t("Geräte")}</h1>
-        <p class="muted help">${t("Profile wurden automatisch erkannt. Prüfe die Live-Werte – passen sie zu dem, was deine Anlage gerade tut?")}</p>
+        <p class="muted help">${t("Profile wurden automatisch erkannt. Prüfe die Live-Werte – passen sie zu dem, was deine Anlage gerade tut?")}
+          <button class="link" @click=${() => openCatalog()}>${t("Unterstützte Geräte")}</button></p>
       </div>
       ${devices.length === 0 ? html`<p class="muted">${t("Keine Geräte mit passendem Profil ausgewählt.")}</p>` : nothing}
       ${CATEGORIES.map(([key, title]) => {
@@ -3635,6 +3672,9 @@ class SunflowApp extends LitElement {
     .swatch { width: 12px; height: 12px; border-radius: 3px; }
 
     .issues, .summary-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .unrecognized summary { cursor: pointer; }
+    .unrecognized .summary-list li { display: flex; flex-direction: column; gap: 2px; }
     .issues li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
     .issues .link { color: inherit; }
     .summary-list li { padding: 12px 14px; border: 1px solid var(--sf-border); border-radius: 8px; }

@@ -6,6 +6,9 @@
 # falls back to its safe current. Phase switching may not always take, as evcc notes.
 # Not verified on hardware yet.
 profile: modbus/alfen_eve
+name: "Alfen Eve Single / Double"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

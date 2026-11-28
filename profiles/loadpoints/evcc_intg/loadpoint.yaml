@@ -3,6 +3,10 @@
 # Its consumption is part of the household load measured by the inverter; Sunflow
 # subtracts it to forecast the base load separately.
 profile: evcc_intg/loadpoint
+name: "evcc-Ladepunkt (Wallbox oder Heizstab)"
+name_en: "evcc loadpoint (wallbox or heating rod)"
+source: {kind: hacs, repo: marq24/ha-evcc}
+verified: {measure: hardware, control: none}
 version: 1
 match:
   integration: evcc_intg

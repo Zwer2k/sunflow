@@ -4,6 +4,10 @@
 # its built-in heating rod blocked, left free or released through the heat pump's integration.
 # Only the roles of the chosen method are bound; the others are left out of the steps.
 profile: generic/heat_pump
+name: "Wärmepumpe von Hand"
+name_en: "Heat pump by hand"
+source: {kind: manual}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: manual

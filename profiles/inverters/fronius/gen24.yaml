@@ -7,6 +7,9 @@
 # Signs (Solar API power flow): power_battery + = discharge, power_grid + = import.
 # Not verified on hardware yet.
 profile: fronius/gen24
+name: "Fronius Symo/Primo GEN24 Plus"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: fronius

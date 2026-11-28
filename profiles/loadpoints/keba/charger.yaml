@@ -6,6 +6,9 @@
 # (X2 models) is left out: the library ignores switches within 5 minutes.
 # Not verified on hardware yet.
 profile: keba/charger
+name: "KEBA KeContact P30 / P40"
+source: {kind: hacs, repo: dannerph/homeassistant-keba}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: keba

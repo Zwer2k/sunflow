@@ -7,6 +7,10 @@
 # Signs (integration): storage_charge_discharge_power + = charge, power_meter_active_power + = export.
 # Not verified on hardware yet.
 profile: huawei_solar/sun2000_luna2000
+name: "Huawei SUN2000 mit LUNA2000"
+name_en: "Huawei SUN2000 with LUNA2000"
+source: {kind: hacs, repo: wlcrs/huawei_solar}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: huawei_solar

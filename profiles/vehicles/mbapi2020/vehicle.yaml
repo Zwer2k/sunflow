@@ -3,6 +3,8 @@
 # on a car. Read only here: its charge actions take the VIN, which a profile cannot name yet.
 profile: mbapi2020/vehicle
 name: "Mercedes-Benz (mbapi2020)"
+source: {kind: hacs, repo: ReneNulschDE/mbapi2020}
+verified: {measure: none}
 match:
   integration: mbapi2020
   requires: [soc]

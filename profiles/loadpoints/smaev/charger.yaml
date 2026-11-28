@@ -4,6 +4,9 @@
 # The charge session mode starts and stops; "optimized_charging" is the charger's own logic.
 # Not verified on hardware yet.
 profile: smaev/charger
+name: "SMA EV Charger"
+source: {kind: hacs, repo: alengwenus/ha-sma-ev-charger}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: smaev

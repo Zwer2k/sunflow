@@ -87,6 +87,8 @@ class ProfileLibrary:
     battery_modules: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Electric cars by profile id (profiles/vehicles/)
     vehicles: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Device class of every device profile: the folder below profiles/ (inverters, loadpoints …)
+    classes: dict[str, str] = field(default_factory=dict)
     errors: list[ProfileError] = field(default_factory=list)
 
     @property
@@ -177,6 +179,7 @@ def load_profiles(profiles_dir: Path, schema: dict[str, Any], schema_dir: Path |
             )
             continue
         library.profiles[data["profile"]] = data
+        library.classes[data["profile"]] = path.relative_to(profiles_dir).parts[0]
     if schema_dir is not None:
         for folder, schema_file, target in (
             (OPTIMIZERS_DIR, "optimizer.schema.json", library.optimizers),

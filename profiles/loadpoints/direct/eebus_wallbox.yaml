@@ -6,6 +6,10 @@
 # Without a connection to the App the wallbox falls back to its own logic.
 # Not verified on hardware yet.
 profile: eebus/wallbox
+name: "EEBUS-Wallbox"
+name_en: "EEBUS wallbox"
+source: {kind: eebus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

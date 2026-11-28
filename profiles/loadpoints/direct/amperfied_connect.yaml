@@ -6,6 +6,9 @@
 # Phase switching (register 501) is left out.
 # Not verified on hardware yet.
 profile: modbus/amperfied_connect
+name: "Amperfied connect.home / connect.solar"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

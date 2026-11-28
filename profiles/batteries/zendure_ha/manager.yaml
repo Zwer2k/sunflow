@@ -6,6 +6,9 @@
 # only charges from the surplus; smart follows the house meter configured in the integration.
 # Power sign: + = into the house. Not verified on hardware yet; tested against dummy entities.
 profile: zendure_ha/manager
+name: "Zendure SolarFlow / Hyper / AIO"
+source: {kind: hacs, repo: Zendure/Zendure-HA}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: zendure_ha

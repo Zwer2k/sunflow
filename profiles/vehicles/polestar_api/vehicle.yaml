@@ -3,6 +3,8 @@
 # Read only: the API has no charge commands.
 profile: polestar_api/vehicle
 name: "Polestar"
+source: {kind: hacs, repo: pypolestar/polestar_api}
+verified: {measure: none}
 match:
   integration: polestar_api
   requires: [battery_charge_level]

@@ -6,6 +6,12 @@ Sunflow arbeitet mit Profilen (`profiles/`): Ein Profil sagt, welche Entitäten 
 Home-Assistant-Integration welche Werte liefern und wie ein Gerät gesteuert wird. Geräte
 ohne Integration bindet Sunflow direkt per Modbus TCP an.
 
+In Sunflow selbst zeigt **Einstellungen → Integrationen → „Welche Geräte unterstützt Sunflow?“**
+diese Liste mit Suche und Filter, dazu, ob die Integration in deinem Home Assistant installiert ist
+und das Profil genutzt wird. Geräte, die Sunflow findet, aber keinem Profil zuordnen kann, stehen
+dort unter **„Nicht erkannt“** mit dem Grund und einem Link **„Gerät melden“**, der auf GitHub ein
+vorausgefülltes Formular öffnet.
+
 ## Legende
 
 **Prüfstand**

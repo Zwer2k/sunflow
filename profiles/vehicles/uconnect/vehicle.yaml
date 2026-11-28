@@ -5,6 +5,9 @@
 # Commands need the vehicle PIN in the integration.
 profile: uconnect/vehicle
 name: "Fiat / Jeep / Alfa Romeo (Uconnect)"
+name_en: "Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect)"
+source: {kind: hacs, repo: hass-uconnect/hass-uconnect}
+verified: {measure: none, control: none}
 match:
   integration: uconnect
   requires: [state_of_charge]

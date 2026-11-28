@@ -19,6 +19,7 @@ from sunflow import API_VERSION, __version__
 from sunflow.config.models import McpSettings
 from sunflow.config.store import ConfigStore
 from sunflow.control.journal import JOURNAL_FILE
+from sunflow.devices.catalog import catalog
 from sunflow.devices.discovery import discover
 from sunflow.devices.optimizers import discover as discover_optimizers, used_entries
 from sunflow.ha import HAClient, HAError
@@ -119,6 +120,15 @@ async def profiles(request: Request) -> dict[str, Any]:
         "profiles": sorted(library.profiles),
         "errors": [{"path": str(e.path), "message": e.message} for e in library.errors],
     }
+
+
+@router.get("/catalog")
+async def supported_devices(request: Request) -> list[dict[str, Any]]:
+    """Every device Sunflow supports, with whether its integration runs here and the profile is in use."""
+    snapshot = await _snapshot(request)
+    config = request.app.state.store.load()
+    used = {d.profile for d in [*config.devices, *config.disabled_devices]} | {v.profile for v in config.vehicles if v.profile}
+    return catalog(_library(request), snapshot, used)
 
 
 @router.get("/discovery")

@@ -3,6 +3,9 @@
 # charging is paused with the switch charging_enabled, the phases with the number phase_count.
 # Not verified on hardware yet.
 profile: nrgkick/charger
+name: "NRGkick Gen2"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: nrgkick

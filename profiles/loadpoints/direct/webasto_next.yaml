@@ -5,6 +5,10 @@
 # afterwards the wallbox falls back to its failsafe current. No phase switching.
 # Not verified on hardware yet.
 profile: modbus/webasto_next
+name: "Webasto Next / Ampure Unite (neu)"
+name_en: "Webasto Next / Ampure Unite (new)"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

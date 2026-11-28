@@ -2,6 +2,10 @@
 # three phases on. Sunflow picks the number of relays for the planned power and rotates
 # which ones, so they wear evenly.
 profile: generic/relays
+name: "Relais je Phase (Heizstab mit 1–3 Heizelementen)"
+name_en: "Relay per phase (heating rod with 1–3 elements)"
+source: {kind: manual}
+verified: {control: simulated}
 version: 1
 match:
   integration: manual

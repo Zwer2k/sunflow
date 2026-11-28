@@ -3,6 +3,8 @@
 # Start and stop are only an action with the car's device, which a profile cannot name yet.
 profile: audiconnect/vehicle
 name: "Audi (Audi connect)"
+source: {kind: hacs, repo: audiconnect/audi_connect_ha}
+verified: {measure: none, control: none}
 match:
   integration: audiconnect
   requires: [sensor_state_of_charge]

@@ -6,6 +6,9 @@
 # no enable register and is not covered by this profile.
 # Not verified on hardware yet.
 profile: modbus/keba_p30
+name: "KEBA KeContact P30 c/x"
+source: {kind: modbus}
+verified: {measure: none, control: none}
 version: 1
 
 connection:

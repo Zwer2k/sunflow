@@ -4,6 +4,9 @@
 # only regulation: switch off the charger's dynamic (PV) mode.
 # Not verified on hardware yet.
 profile: v2c/charger
+name: "V2C Trydan"
+source: {kind: core}
+verified: {measure: none, control: none}
 version: 1
 match:
   integration: v2c
