@@ -640,6 +640,14 @@ class SunflowPlan extends LitElement {
                     : nothing}
                   ${f.daily_wh > 0 ? html` · ${t("danach täglich {energy}", { energy: formatValue(f.daily_wh, "Wh") })}` : nothing}
                 </div>
+                ${f.min_soc_charge
+                  ? html`<div class="small">${f.soc_assumed
+                      ? t("Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand")
+                      : t("Unter dem Mindestladestand: lädt sofort bis dahin, danach nach Strategie")}</div>`
+                  : nothing}
+                ${f.car_limit != null
+                  ? html`<div class="small muted">${t("Ladegrenze im Auto {limit} – mehr nimmt das Auto nicht", { limit: fmt(f.car_limit, "%") })}</div>`
+                  : nothing}
                 ${f.reason
                   ? html`<div class="small muted">${t("Nicht eingeplant: {reason}", { reason: f.reason })}</div>`
                   : html`

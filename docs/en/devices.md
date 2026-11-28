@@ -173,8 +173,20 @@ IP under "Wallbox in another network segment".
 
 A car can be set up by hand (choose its SoC, plugged-in and 12 V sensors) or taken over from an
 integration (Settings → Vehicles → Source). A vehicle profile then finds its values itself; any
-entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/vehicle.md`. The
-commands are described, but Sunflow does not use them yet.
+entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/vehicle.md`.
+
+Per car you can also set (Settings → Vehicles → Charging):
+
+- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be; an unknown
+  SoC then counts as empty.
+- **Phases of the on-board charger and smallest charge current:** together with the wallbox the
+  larger minimum, the smaller maximum and the fewer phases apply.
+- **Charge limit in the car:** caps the target in the plan, as the car stops there itself.
+- **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
+  allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to
+  the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
+- **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
+  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
 
 | Car | Integration | Profile | Values | Commands | Verified |
 |---|---|---|---|---|---|

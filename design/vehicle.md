@@ -34,7 +34,7 @@ Alle Werte sind optional; die Oberfläche zeigt nur, was da ist.
 | `plugged` | ja/nein | Ladekabel steckt. Getrennt von `charging`: ein volles Auto steckt weiter |
 | `charging` | ja/nein | lädt gerade |
 | `at_home` | ja/nein | zu Hause, ersatzweise für die Erkennung, wenn `plugged` fehlt |
-| `charge_limit` | % | Ladegrenze im Auto. Das Auto hört dort auf, egal was Sunflow will |
+| `charge_limit` | % | Ladegrenze im Auto. Das Auto hört dort auf, egal was Sunflow will; begrenzt das Ziel im Plan |
 | `charge_power` | W | Ladeleistung, die das Auto meldet |
 | `aux_voltage` | V | Spannung der 12-V-Batterie |
 | `odometer` | km | Kilometerstand |
@@ -66,6 +66,36 @@ API-Kontingent) und `charge_limit_min`, `charge_limit_max` und `charge_limit_ste
 Ladegrenze. Ein Profil mit Befehlen muss das Tempo angeben; eines mit `set_charge_limit` den
 Bereich.
 
+Sunflow schickt Befehle nur, wenn der Besitzer sie für das Auto erlaubt hat (`commands`, aus als
+Vorgabe), und dieselbe Art höchstens alle `command_interval_min` Minuten, auch über einen Neustart
+hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
+
+| Befehl | Wann |
+|---|---|
+| `set_charge_limit` | nur mit `sync_charge_limit`: das Ziel (auf Schritt und Bereich des Autos gerundet) als Grenze ins Auto, solange es angesteckt ist; nicht für den Mindestladestand |
+| `wake`, `start_charging` | beim Wecken (siehe unten) |
+| `stop_charging`, `set_charge_current` | noch nicht: erst wenn das Auto selbst der Lader ist (Notladekabel) |
+
+## Je Auto
+
+| Einstellung | Wirkung |
+|---|---|
+| `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie. Unbekannter Ladestand gilt dann als leer |
+| `phases` | Phasen des Bordladers; begrenzt Leistung im Plan und den Strom an der Wallbox |
+| `min_current_a` | kleinster Strom des Autos; zusammen mit der Wallbox gilt das größere Minimum und das kleinere Maximum |
+| `commands` | Befehle an das Auto erlauben |
+| `sync_charge_limit` | Ziel als Ladegrenze ins Auto schreiben. Ohne (empfohlen) bleibt die Grenze im Auto, wie sie ist, und begrenzt das Ziel |
+| `wake` | Wecken, wenn das Auto trotz Freigabe nicht lädt |
+
+## Wecken
+
+Gibt die Wallbox frei, lädt das Auto nach 30 s aber nicht (unter 200 W) und liegt es unter
+min(Ziel, Grenze im Auto), versucht Sunflow es bis zu sechsmal im Abstand von 2 min, abwechselnd
+über die Wallbox (Aktion `wake` im Wallbox-Profil, z. B. eine CP-Unterbrechung) und mit `wake`
+und `start_charging` an das Auto. Danach steht eine Warnung im Log und in der Steuerung, bis das
+Auto lädt, abgesteckt wird oder die Wallbox nicht mehr freigibt. Nach einer Phasenumschaltung
+bekommt das Auto seine 30 s wieder (`control/wake.py`).
+
 ## Was andere Projekte zeigen
 
 Gesichtet wurden evcc (MIT), openWB (GPL, nur Fakten), OpenEMS, EV Smart Charging, Predbat und
@@ -76,14 +106,14 @@ EMHASS. Daraus folgt für Sunflow:
 | Ladestand zwischen den Meldungen aus der geladenen Energie schätzen, beim Anstecken neu | Clouds melden während des Ladens nur alle 10–30 min | vorhanden |
 | „schläft“ oder „nicht erreichbar“ ist kein Fehler | Autos schlafen meistens | vorhanden |
 | Angesteckt und lädt getrennt halten | ein volles Auto steckt weiter | vorhanden |
-| Ladegrenze im Auto begrenzt den Plan: Ziel = min(Ziel in Sunflow, Grenze im Auto) | sonst plant Sunflow Energie, die das Auto nicht nimmt, und weckt es umsonst | folgt |
+| Ladegrenze im Auto begrenzt den Plan: Ziel = min(Ziel in Sunflow, Grenze im Auto) | sonst plant Sunflow Energie, die das Auto nicht nimmt, und weckt es umsonst | vorhanden |
 | Fahrzeug erkennen: Karte/ID, dann Zustand (genau ein angestecktes Auto passt), dann Standard, dann Wahl von Hand | mehrere Autos an einer Wallbox | vorhanden |
-| Mindestladestand sofort laden, bei unbekanntem Stand als leer annehmen | Sicherheit vor Kosten | folgt |
+| Mindestladestand sofort laden, bei unbekanntem Stand als leer annehmen | Sicherheit vor Kosten | vorhanden |
 | Ziel und Abfahrt je Auto und Wallbox | | vorhanden (täglich), Abfahrt zusätzlich gelernt (hat sonst keiner) |
-| Wecken: angesteckt, Wallbox gibt frei, nach 30 s keine Ladung und unter der Grenze, dann wenige Versuche abwechselnd Wallbox (CP-Unterbrechung) und Auto, danach Meldung | manche Autos schlafen ein oder hängen nach einer Phasenumschaltung | folgt |
-| Befehle sparsam: Abstand, nur wenn nötig (`write: if_differs`) | Kontingente (Kia/Hyundai etwa 200 Anfragen am Tag), Tesla berechnet Befehle | im Profil, Ausführung folgt |
-| Ladegrenze nicht selbst im Auto verstellen, außer der Nutzer will es | evcc tut es bewusst nicht; Auto auf 100 % lassen und in Sunflow begrenzen ist robuster | als Wahl je Auto geplant |
-| Strom und Phasen: Grenzen aus Auto und Wallbox zusammen (größtes Minimum, kleinstes Maximum), Phasen des Bordladers | Plug-in-Hybride laden oft nur ein- oder zweiphasig | Phasen und Grenzen je Auto folgen |
+| Wecken: angesteckt, Wallbox gibt frei, nach 30 s keine Ladung und unter der Grenze, dann wenige Versuche abwechselnd Wallbox (CP-Unterbrechung) und Auto, danach Meldung | manche Autos schlafen ein oder hängen nach einer Phasenumschaltung | vorhanden; noch kein Wallbox-Profil mit `wake` |
+| Befehle sparsam: Abstand, nur wenn nötig (`write: if_differs`) | Kontingente (Kia/Hyundai etwa 200 Anfragen am Tag), Tesla berechnet Befehle | vorhanden |
+| Ladegrenze nicht selbst im Auto verstellen, außer der Nutzer will es | evcc tut es bewusst nicht; Auto auf 100 % lassen und in Sunflow begrenzen ist robuster | vorhanden als Wahl je Auto, aus als Vorgabe |
+| Strom und Phasen: Grenzen aus Auto und Wallbox zusammen (größtes Minimum, kleinstes Maximum), Phasen des Bordladers | Plug-in-Hybride laden oft nur ein- oder zweiphasig | vorhanden |
 | Nicht unterbrechen dürfen, Phasenwechsel während einer Ladung sperren | ältere Autos nehmen eine Pause übel | folgt |
 | 12-V-Schutz | hat sonst keiner | vorhanden |
 

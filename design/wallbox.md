@@ -61,6 +61,7 @@ treffen (`charge_current_limit`, nicht `current`).
 | `authorize` | nein | Ladevorgang für die Karte `{{ transaction }}` freigeben |
 | `follow` | nein | die Wallbox folgt dem PV-Überschuss selbst (z. B. evcc „PV“) |
 | `minimum` | nein | kleinste Leistung (12-V-Batterie des Autos) |
+| `wake` | nein | ein schlafendes Auto wecken, z. B. durch kurzes Unterbrechen des CP-Signals (siehe `design/vehicle.md`) |
 
 ² Oder `remember`: ein Wert, den Sunflow beim Übernehmen merkt und beim Zurückgeben wiederherstellt.
 

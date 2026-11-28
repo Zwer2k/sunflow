@@ -88,6 +88,7 @@ def bind_vehicle(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], snapshot
             "plugged_entity": values[presence].entity_id if presence else None,
             "plugged_on_states": spec.get("on_states"),
             "plugged_off_states": spec.get("off_states"),
+            "charge_limit_entity": values["charge_limit"].entity_id if "charge_limit" in values else None,
             "aux_battery": vehicle.aux_battery.model_copy(
                 update={"voltage_entity": values["aux_voltage"].entity_id if "aux_voltage" in values else None}
             ),

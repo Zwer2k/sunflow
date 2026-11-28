@@ -81,7 +81,7 @@ from .sources import (
     with_surcharges,
 )
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
-from .vehicles import Recognized, recognize, soc_of, vehicle_max_power
+from .vehicles import PHASE_VOLTS, Recognized, car_limit, recognize, soc_of, syncs_limit, vehicle_max_power
 
 _LOGGER = logging.getLogger(__name__)
 # Sources the plan makes do without: logged when they fail and when they work again
@@ -194,6 +194,11 @@ class FlexInfo:
     arrival_soc: float | None = None
     # At home (its presence sensor) but not plugged in: worth plugging in when energy is planned
     at_home: bool = False
+    # Vehicles: the charge limit set in the car, when it lowers the target
+    car_limit: float | None = None
+    # Below its minimum SoC: charged at once up to it; its SoC unknown and counted as empty
+    min_soc_charge: bool = False
+    soc_assumed: bool = False
 
 
 def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> list[dict[str, Any]]:
@@ -429,6 +434,7 @@ def flex_loads(
             info.daily_wh = daily
         else:
             connected = roles.get("connected") is not None and roles["connected"].raw_state == "on"
+            vehicle = None
             if assigned := config.vehicles_at(device.id):
                 recognized = recognize(config, device, roles, snapshot.states)
                 vehicle, method = coming_back(recognized, assigned, connected)
@@ -447,6 +453,9 @@ def flex_loads(
                 if (limit := vehicle_max_power(vehicle)) is not None and max_power:
                     # The car's own charger may take less than the wallbox gives
                     max_power = info.max_power_w = min(max_power, limit)
+                if vehicle.phases and max_power:
+                    # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
+                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
                 params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": vehicle.charge_efficiency_pct}
                 # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
                 own = soc_of(vehicle, snapshot.states)
@@ -460,6 +469,9 @@ def flex_loads(
                 settings, paused = config.effective_flex(device, slot_starts[0], base)
                 ready_by = next_time(settings.ready_by, slot_starts[0], tz) if settings.ready_by else None
                 target = info.target = settings.target if settings.target is not None else target
+                if (limit := car_limit(vehicle, snapshot.states)) is not None and limit < (target or 100) and not syncs_limit(vehicle):
+                    # The car stops at its own limit: more is neither planned nor waited for
+                    target = info.target = info.car_limit = limit
             # On the way: planned from its usual arrival with the SoC it usually comes back with
             used = on_the_way(info, connected, vehicle_usages, departures, slot_starts, tz, presences, snapshot.states)
             if used is None:
@@ -474,11 +486,20 @@ def flex_loads(
                 info.reason = t("Akkukapazität fehlt in den Kenndaten")
                 warnings.append(t("{name}: Akkukapazität des Fahrzeugs fehlt – Laden wird nicht eingeplant.", name=device.name))
                 continue
+            if current is None and connected and vehicle is not None and vehicle.min_soc_pct:
+                # Safety first (as evcc): an unknown SoC counts as empty until the car reports
+                current = info.current = 0.0
+                info.soc_assumed = True
             if current is None:
                 info.reason = t("Ladestand des Fahrzeugs unbekannt")
                 if connected:
                     unknown.add(device.id)
                 continue
+            if connected and vehicle is not None and vehicle.min_soc_pct and current < vehicle.min_soc_pct:
+                # Up to the minimum at once, from the grid or the battery as well; then the strategy again
+                target = info.target = min(target or 100, vehicle.min_soc_pct)
+                settings = settings.model_copy(update={"strategy": "fast", "uses_battery": True})
+                info.min_soc_charge = True
             learned = (departures or {}).get(device.id)
             if ready_by:
                 info.deadline = min(ready_by, horizon_end)

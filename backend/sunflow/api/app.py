@@ -25,6 +25,7 @@ from sunflow.control.controller import (
 )
 from sunflow.control.journal import ControlJournal
 from sunflow.control.reload import ReloadWatchdog
+from sunflow.control.vehicle_commands import VehicleCommander
 from sunflow.devices.device_test import RestoreMarker
 from sunflow.devices.discovery import SnapshotCache
 from sunflow.devices.executor import EepromGuard
@@ -59,7 +60,10 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
         access = device_access(app.state.ha, profile, device, EepromGuard(settings.data_dir, limit), app.state.direct)
         return replace(access, journal=journal)
 
-    return PlanController(TakeoverMarker(settings.data_dir), access_for, lambda: app.state.profiles.profiles, journal)
+    vehicles = VehicleCommander(
+        app.state.ha, lambda: app.state.profiles.vehicles, settings.data_dir, EepromGuard(settings.data_dir, DEFAULT_MAX_EEPROM_WRITES)
+    )
+    return PlanController(TakeoverMarker(settings.data_dir), access_for, lambda: app.state.profiles.profiles, journal, vehicles)
 
 
 async def _keep_connected(client: HAClient) -> None:

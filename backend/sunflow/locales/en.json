@@ -1,4 +1,6 @@
 {
+  "{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg": "{vehicle} does not charge although the wallbox allows it – waking failed",
+  "Auto wecken": "Wake the car",
   "Der Eigenverbrauch der Batterie (etwa {watts} W) ist darin nicht enthalten – er hängt nicht vom Laden ab.": "The battery's own consumption (about {watts} W) is not included – it does not depend on charging.",
   "Plan ist {amount} € teurer als reiner Eigenverbrauch": "Plan costs {amount} € more than plain self-consumption",
   "Das liegt meist an Vorgaben: Grenzen in der Priorität, „Nur PV“ ohne Speicher, Ladegrenze oder Vollladung. Sunflow hält sich daran, auch wenn es Geld kostet. Prüfe die Grenzen unter Steuerung.": "This is usually due to settings: limits in the priority, \"PV only\" without battery, charge limit or full charge. Sunflow follows them even when it costs money. Check the limits under Control.",

@@ -176,8 +176,21 @@ in das mDNS nicht reicht, unter „Wallbox in einem anderen Netzsegment“ ihre 
 Ein Auto lässt sich von Hand anlegen (Ladestand-, Angesteckt- und 12-V-Sensor wählen) oder aus
 einer Integration übernehmen (Einstellungen → Fahrzeuge → Quelle). Dann findet ein Fahrzeugprofil
 seine Werte selbst; jede Entität lässt sich durch eine eigene ersetzen, z. B. einen OBD-Dongle.
-Der Standard steht in `design/vehicle.md`. Die Befehle sind beschrieben, Sunflow nutzt sie aber
-noch nicht.
+Der Standard steht in `design/vehicle.md`.
+
+Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden):
+
+- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz; ein
+  unbekannter Ladestand gilt dann als leer.
+- **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
+  Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+- **Ladegrenze im Auto:** begrenzt das Ziel im Plan, denn das Auto hört dort selbst auf.
+- **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
+  Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf
+  das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
+- **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
+  (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
+  Warnung.
 
 | Auto | Integration | Profil | Werte | Befehle | geprüft |
 |---|---|---|---|---|---|

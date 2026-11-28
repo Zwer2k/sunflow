@@ -16,6 +16,7 @@ const AUX_DEFAULTS = { min_voltage_v: 12.2, charge_min: 5, pause_min: 60 };
 const EMPTY = {
   name: "", capacity_kwh: "", efficiency: "", max_1p_kw: "", max_3p_kw: "", soc_entity: "", estimate_soc: true, plugged_entity: "",
   ha_device_id: "", profile: "", entities: {}, aux: auxForm({}),
+  min_soc: "", phases: "", min_current: "", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true,
 };
 // Further values of a car from an integration, shown as tiles (soc, plugged and 12 V have their own)
 const EXTRA_VALUES = [
@@ -248,7 +249,17 @@ class SunflowVehicles extends LitElement {
               @change=${(e) => (this._form = withSuggestedName({ ...this._form, plugged_entity: e.detail.value }, (this._candidates?.presence ?? []).find((c) => c.entity_id === e.detail.value)))}></sf-picker>`}
             <span class="small muted help">${t("Am besten die Anwesenheit (z. B. ein device_tracker des Autos): Sunflow lernt daraus, wann es nach Hause kommt, und meldet, wenn sich das Einstecken lohnt.")}</span>
           </div>
+          <div class="field">
+            <span class="field-label">${t("Ladegrenze im Auto (optional)")}</span>
+            ${form.profile
+              ? this._overridePicker("charge_limit", t("Ladegrenze im Auto"), options(this._candidates?.percent, (c) => `${c.state ?? "–"} %`))
+              : html`<sf-picker label=${t("Ladegrenze im Auto")} empty-label=${t("keine")} placeholder=${t("Sensor des Autos …")} .value=${form.charge_limit_entity}
+                .options=${options(this._candidates?.percent, (c) => `${c.state ?? "–"} %`)}
+                @change=${(e) => set("charge_limit_entity", e.detail.value)}></sf-picker>`}
+            <span class="small muted help">${t("Das Auto hört dort selbst auf: Sunflow plant nicht mehr ein und weckt es dafür nicht.")}</span>
+          </div>
         </div>
+        ${this._renderCharging(form)}
         ${this._renderAux(form, options)}
         <div class="actions">
           <button class="primary" ?disabled=${this._busy} @click=${() => this._save()}>${t("Speichern")}</button>
@@ -257,6 +268,52 @@ class SunflowVehicles extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /** Minimum SoC, the car's charger, and what Sunflow may tell the car. */
+  _renderCharging(form) {
+    const set = (field, value) => (this._form = { ...this._form, [field]: value });
+    const commands = this._data?.profiles?.[form.profile]?.control ?? [];
+    const number = (field, label, unit, placeholder) => html`<label class="field">
+      <span class="field-label">${label}</span>
+      <span class="input-unit"><input inputmode="decimal" placeholder=${placeholder} .value=${form[field]}
+        @input=${(e) => set(field, e.target.value)}><span class="muted">${unit}</span></span>
+    </label>`;
+    return html`<fieldset class="group">
+      <legend>${t("Laden")}</legend>
+      <div class="fields">
+        ${number("min_soc", t("Mindestladestand (optional)"), "%", "20")}
+        <label class="field">
+          <span class="field-label">${t("Phasen des Bordladers")}</span>
+          <select .value=${form.phases} @change=${(e) => set("phases", e.target.value)}>
+            <option value="" ?selected=${form.phases === ""}>${t("wie die Wallbox")}</option>
+            ${["1", "2", "3"].map((p) => html`<option value=${p} ?selected=${form.phases === p}>${p}</option>`)}
+          </select>
+        </label>
+        ${number("min_current", t("Kleinster Ladestrom (optional)"), "A", "6")}
+      </div>
+      <p class="small muted help">${t("Unter dem Mindestladestand lädt das Auto sofort, notfalls aus dem Netz; ist der Ladestand unbekannt, gilt es als leer. Plug-in-Hybride laden oft nur auf einer oder zwei Phasen.")}</p>
+      <label class="check">
+        <input type="checkbox" .checked=${form.wake} @change=${(e) => set("wake", e.target.checked)}>
+        <span>${t("Wecken, wenn das Auto trotz Freigabe nicht lädt")}</span>
+      </label>
+      <p class="small muted help">${t("Nach 30 Sekunden ohne Ladung bis zu sechs Versuche: über die Wallbox, wenn ihr Profil das kann, und mit den Befehlen „Wecken“ und „Laden starten“, wenn sie erlaubt sind. Danach eine Warnung.")}</p>
+      ${form.profile && commands.length
+        ? html`
+            <label class="check">
+              <input type="checkbox" .checked=${form.commands} @change=${(e) => set("commands", e.target.checked)}>
+              <span>${t("Befehle an das Auto erlauben")}</span>
+            </label>
+            <p class="small muted help">${t("Über die Integration des Autos ({commands}). Jeder Befehl kann das Auto wecken und Kontingent der Hersteller-Cloud kosten; Sunflow sendet ihn höchstens so oft, wie das Profil erlaubt.", { commands: commands.map((c) => t(COMMANDS[c] ?? c)).join(", ") })}</p>
+            ${commands.includes("set_charge_limit")
+              ? html`<label class="check">
+                  <input type="checkbox" .checked=${form.sync_charge_limit} ?disabled=${!form.commands} @change=${(e) => set("sync_charge_limit", e.target.checked)}>
+                  <span>${t("Ziel als Ladegrenze ins Auto schreiben")}</span>
+                </label>
+                <p class="small muted help">${t("Empfohlen ist, die Grenze im Auto auf 100 % zu lassen: Sunflow beendet das Laden am Ziel über die Wallbox. Nur wenn das Auto selbst aufhören soll, schreibt Sunflow das Ziel als Grenze ins Auto.")}</p>`
+              : nothing}`
+        : nothing}
+    </fieldset>`;
   }
 
   /** Where the car's values come from: chosen by hand, or a car of an integration with a vehicle profile. */
@@ -286,7 +343,7 @@ class SunflowVehicles extends LitElement {
           ? t("Autos aus Integrationen, für die Sunflow ein Fahrzeugprofil hat, übernehmen ihre Werte selbst.")
           : t("Kein Auto einer unterstützten Integration gefunden; Sensoren einzeln wählen.")}</span>
       ${profile?.control?.length
-        ? html`<span class="small muted">${t("Befehle der Integration: {commands} (Nutzung folgt)", { commands: profile.control.map((c) => t(COMMANDS[c] ?? c)).join(", ") })}</span>`
+        ? html`<span class="small muted">${t("Befehle der Integration: {commands}", { commands: profile.control.map((c) => t(COMMANDS[c] ?? c)).join(", ") })}</span>`
         : nothing}
     </div>`;
   }
@@ -375,6 +432,13 @@ class SunflowVehicles extends LitElement {
           profile: vehicle.profile ?? "",
           entities: { ...(vehicle.entities ?? {}) },
           aux: auxForm(vehicle.aux_battery ?? {}),
+          min_soc: vehicle.min_soc_pct == null ? "" : toDisplay(vehicle.min_soc_pct, "%"),
+          phases: vehicle.phases ? String(vehicle.phases) : "",
+          min_current: vehicle.min_current_a == null ? "" : toDisplay(vehicle.min_current_a, "A"),
+          charge_limit_entity: vehicle.profile ? "" : vehicle.charge_limit_entity ?? "",
+          commands: vehicle.commands ?? false,
+          sync_charge_limit: vehicle.sync_charge_limit ?? false,
+          wake: vehicle.wake ?? true,
         }
       : { ...EMPTY };
   }
@@ -398,6 +462,12 @@ class SunflowVehicles extends LitElement {
       this._error = t("Höchste Ladeleistung: leer lassen oder eine Leistung bis 50 kW angeben.");
       return;
     }
+    const minSoc = form.min_soc === "" ? null : fromDisplay(form.min_soc, "%");
+    const minCurrent = form.min_current === "" ? null : fromDisplay(form.min_current, "A");
+    if ((minSoc !== null && !(minSoc >= 0 && minSoc <= 100)) || (minCurrent !== null && !(minCurrent >= 6 && minCurrent <= 32))) {
+      this._error = t("Mindestladestand 0–100 %, kleinster Ladestrom 6–32 A.");
+      return;
+    }
     const aux = this._auxFromForm(form.aux);
     if (aux === null) {
       this._error = t("12-V-Batterie: Grenze 10–14 V, Ladezeit 1–120 min, Pause 5–1440 min, Strom 6–32 A.");
@@ -419,6 +489,14 @@ class SunflowVehicles extends LitElement {
       // Only entities chosen by hand; the backend binds the profile's
       entities: form.profile ? Object.fromEntries(Object.entries(form.entities).filter(([, e]) => e)) : {},
       aux_battery: aux,
+      min_soc_pct: minSoc,
+      phases: form.phases ? Number(form.phases) : null,
+      min_current_a: minCurrent,
+      // From the profile the backend binds it; set by hand only for a car without one
+      charge_limit_entity: form.profile ? (previous?.charge_limit_entity ?? null) : form.charge_limit_entity || null,
+      commands: Boolean(form.profile) && form.commands,
+      sync_charge_limit: Boolean(form.profile) && form.commands && form.sync_charge_limit,
+      wake: form.wake,
     };
     const vehicles = previous
       ? this._data.vehicles.map((v) => (v.id === previous.id ? vehicle : v))
@@ -477,6 +555,10 @@ class SunflowVehicles extends LitElement {
     .group legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
     .group p { margin: 0; }
     .check { display: flex; gap: 8px; align-items: center; font-size: 14px; min-height: 44px; }
+    .field select {
+      min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px;
+      border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .spacer { flex: 1; }
     .primary, .secondary { min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600; }

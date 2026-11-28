@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.41
+
+Vehicle charging: the car's own charge limit caps the plan's target; a minimum SoC charges at once (an unknown SoC counts as empty); phases and smallest current of the car combine with the wallbox; a car that does not start charging is woken (wallbox wake action or the car's wake and start commands, up to six times, then a warning). Commands to the car must be allowed per car and are paced by the vehicle profile; optionally the target is written into the car as its charge limit (off by default).
+
 ## 0.80.40
 
 Vehicle standard: cars from integrations with a vehicle profile (Tesla Fleet, Teslemetry, Tessie, Renault, Volvo and 14 HACS integrations) bring SoC, plugged in, range, charge limit, charge power and more by themselves; any entity can be replaced by hand. Commands are described in the profiles but not used yet. Text states of on/off values are matched case-insensitively.

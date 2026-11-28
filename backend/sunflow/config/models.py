@@ -142,6 +142,20 @@ class Vehicle(BaseModel):
     # States of the plugged entity meaning plugged in / not (from the profile); None: on, home, …
     plugged_on_states: list[str] | None = None
     plugged_off_states: list[str] | None = None
+    # The car's own charge limit (from the profile): caps the plan, set by Sunflow only with sync_charge_limit
+    charge_limit_entity: str | None = None
+    # Below this the car charges at once, from the grid if need be; unknown SoC counts as empty
+    min_soc_pct: float | None = Field(default=None, ge=0, le=100)
+    # Phases of the car's on-board charger (plug-in hybrids often 1 or 2); None: those of the wallbox
+    phases: int | None = Field(default=None, ge=1, le=3)
+    # Smallest current the car charges with (some need more than the 6 A of the standard)
+    min_current_a: float | None = Field(default=None, ge=6, le=32)
+    # Commands to the car through its integration (cloud quota, wakes the car): off unless the owner allows them
+    commands: bool = False
+    # Write the planned target as the car's charge limit; else the car stays at its limit and Sunflow stops at the target
+    sync_charge_limit: bool = False
+    # Wake the car when it does not start charging although the wallbox gives power
+    wake: bool = True
 
 
 class ChargingCard(BaseModel):

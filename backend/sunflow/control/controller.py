@@ -49,6 +49,16 @@ from sunflow.control.heat_pump import (
     state_label as heat_pump_state_label,
 )
 from sunflow.control.journal import ControlJournal
+from sunflow.control.vehicle_commands import VehicleCommander, limit_value
+from sunflow.control.wake import (
+    CAR,
+    CHARGING_W,
+    GIVE_UP,
+    WAKE_ATTEMPTS,
+    WALLBOX,
+    WakeState,
+    wake_step,
+)
 from sunflow.devices.discovery import Snapshot, fetch_snapshot
 from sunflow.devices.executor import (
     RELEASE_RUNTIME,
@@ -72,7 +82,12 @@ from sunflow.i18n import N_, number, t
 from sunflow.log_state import load_json
 from sunflow.planning.house_model import HouseModel, lower_bound, room_now
 from sunflow.planning.optimizer import ON_OFF_MIN_SHARE
-from sunflow.planning.vehicles import vehicle_at, vehicle_max_current
+from sunflow.planning.vehicles import (
+    car_limit,
+    syncs_limit,
+    vehicle_at,
+    vehicle_current_limits,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -881,9 +896,13 @@ class PlanController:
         access_for: Callable[[DeviceConfig], DeviceAccess],
         profiles: Callable[[], dict[str, dict[str, Any]]],
         journal: ControlJournal | None = None,
+        vehicles: VehicleCommander | None = None,
     ) -> None:
-        """Initialize; access_for builds the Home Assistant calls of a device."""
+        """Initialize; access_for builds the Home Assistant calls of a device, vehicles sends commands to cars."""
         self._marker = marker
+        self.vehicles = vehicles
+        # Waking the car per wallbox
+        self._wake: dict[str, WakeState] = {}
         self.journal = journal
         # Phase switch mode of chargers before Sunflow switched them, restored on hand back
         self._phase_marker = TakeoverMarker(marker.data_dir, "phase_modes.json")
@@ -1184,6 +1203,9 @@ class PlanController:
             profile = self._profiles()[device.profile]
             defaults = {n: spec["default"] for n, spec in profile.get("parameters", {}).items() if "default" in spec}
             params = defaults | device.parameters
+            vehicle = next((v for v in self._config.vehicles if info is not None and v.id == info.vehicle_id), None)
+            if vehicle is not None:
+                params = vehicle_current_limits(params, vehicle)
             steps = device.power_steps or {}
             # A switch without power steps or a current setpoint: the consumer is either on or off
             roles = profile.get("roles", {})
@@ -1213,9 +1235,9 @@ class PlanController:
             elif "phase_switch" in profile and action == "charge":
                 phases = await self._switch_phases(device, status, profile, params, power, True, plan, now, snapshot)
                 params = params | {"phases": phases}
-            vehicle = next((v for v in self._config.vehicles if info is not None and v.id == info.vehicle_id), None)
-            if (car_max := vehicle_max_current(vehicle, int(params.get("phases") or 3))) is not None:
-                params = params | {"max_current_a": min(params.get("max_current_a") or 16, max(car_max, params.get("min_current_a") or 6))}
+            if vehicle is not None:
+                # Again after a phase switch: the car's phases and limits apply to the new ones too
+                params = vehicle_current_limits(params, vehicle)
             runtime: dict[str, Any] = {"current_a": charge_current(power, params)} if action == "charge" else {}
             if (
                 action == "charge"
@@ -1261,7 +1283,51 @@ class PlanController:
                     await access.set_mode(previous)
                 status.current_a = None
             self._check_current(device, status, profile, action, now, snapshot)
+            await self._vehicle_steps(device, status, profile, access, action, info, vehicle, now, snapshot)
         status.active, status.action, status.power_w, status.reason = True, action, power, reason
+
+    async def _vehicle_steps(
+        self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], access: DeviceAccess, action: str,
+        info: Any, vehicle: Vehicle | None, now: datetime, snapshot: Snapshot | None,
+    ) -> None:
+        """For the recognized car plugged in here: its charge limit (if Sunflow sets it) and waking it."""
+        if vehicle is None or snapshot is None or info is None:
+            self._wake.pop(device.id, None)
+            return
+        overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
+        roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
+        if "connected" not in roles or roles["connected"].raw_state != "on":
+            self._wake.pop(device.id, None)
+            return
+        commander = self.vehicles
+        if commander is not None and syncs_limit(vehicle) and info.target is not None and not info.min_soc_charge:
+            # Not the minimum SoC: that is reached soon and would cost a second command back
+            wanted = limit_value(info.target, commander.limits(vehicle))
+            if car_limit(vehicle, snapshot.states) != wanted:
+                await commander.send(vehicle, "set_charge_limit", snapshot, now, {"limit_pct": wanted})
+        if not vehicle.wake:
+            return
+        power = roles["charge_power"].value if "charge_power" in roles else None
+        limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
+        car_can = commander is not None and (commander.can(vehicle, "wake") or commander.can(vehicle, "start_charging"))
+        state = self._wake.setdefault(device.id, WakeState())
+        step = wake_step(
+            state, action == "charge", isinstance(power, int | float) and power >= CHARGING_W,
+            info.current is None or info.current < limit - 1, "wake" in profile["charge_control"], car_can, now,
+        )
+        if step == WALLBOX:
+            _LOGGER.info("%s: %s does not start charging, waking it through the wallbox (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
+            await apply(access, DeviceControl(device_id=device.id, name=device.name), "wake", None, now, {}, reason=t("Auto wecken"))
+        elif step == CAR and commander is not None:
+            _LOGGER.info("%s: %s does not start charging, waking the car (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
+            await commander.send(vehicle, "wake", snapshot, now)
+            await commander.send(vehicle, "start_charging", snapshot, now)
+        elif step == GIVE_UP:
+            _LOGGER.warning("%s: %s does not start charging although woken %d times", device.name, vehicle.name, WAKE_ATTEMPTS)
+        if state.given_up and status.warning is None:
+            status.warning = t("{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg", vehicle=vehicle.name)
+            if self.journal is not None:
+                self.journal.note(device.id, device.name, "warning", status.warning, now)
 
     def _unplanned_start(
         self, action: str, power: float | None, reason: str, device: DeviceConfig, info: Any, plan: Any, live: Any,
@@ -1403,6 +1469,9 @@ class PlanController:
             self._access_for(device), bookkeeping, PHASES_ONE if target == 1 else PHASES_THREE, None, now, reason=reason
         )
         self._phases.setdefault(device.id, PhaseState()).switched(now)
+        # Some cars hang after a phase switch: they get their time again before being woken
+        if (wake := self._wake.get(device.id)) is not None:
+            wake.restart(now)
         _LOGGER.info("%s: %d -> %d phases", device.name, current, target)
 
     def aux_charging_until(self, device_id: str, now: datetime) -> datetime | None:
