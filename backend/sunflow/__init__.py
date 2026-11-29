@@ -1,4 +1,4 @@
 """Sunflow backend."""
 
-__version__ = "0.80.49"
+__version__ = "0.80.50"
 API_VERSION = "v1"

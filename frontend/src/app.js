@@ -2929,32 +2929,35 @@ class SunflowApp extends LitElement {
     // depend on how much is cycled and is left out when the history allows the split
     const split = estimate.conversion_round_trip !== null && estimate.conversion_round_trip !== undefined;
     const value = Math.round((split ? estimate.conversion_round_trip : estimate.round_trip) * 1000) / 10;
+    const from = estimate.source === "counters" ? t("aus Energiezählern") : t("aus Historie");
+    const cycles = { cycles: decimal(estimate.cycles.toFixed(1)), hours: Math.round(estimate.hours) };
+    const offer = estimate.plausible
+      ? html` · <button class="link" @click=${() => this._editParam(device.id, param.name, decimal(value))}>
+          ${estimate.reliable ? t("übernehmen") : t("vorläufig übernehmen")}</button>`
+      : nothing;
     return html`
       ${split
         ? html`<span class="small">
-            ${t("Aufgeteilt: Umwandlung {conversion} Zyklus und Eigenverbrauch der Batterie etwa {standby} (unabhängig vom Laden) – für die Planung zählt die Umwandlung. Die Wandlung im Wechselrichter ist ein eigener Wert.", {
-              conversion: pct(estimate.conversion_round_trip),
-              standby: formatValue(estimate.standby_w, "W"),
-            })}
-          </span>`
-        : nothing}
-      <span class="small">
-        ${estimate.source === "counters" ? t("aus Energiezählern") : t("aus Historie")}: <strong>${pct(estimate.round_trip)}</strong>
-        ${t("Zyklus (je Richtung {efficiency}), {cycles} Zyklen in {hours} h", {
-          efficiency: pct(estimate.efficiency),
-          cycles: decimal(estimate.cycles.toFixed(1)),
-          hours: Math.round(estimate.hours),
-        })}
-        ${estimate.plausible
-          ? html` · <button class="link" @click=${() => this._editParam(device.id, param.name, decimal(value))}>
-              ${estimate.reliable ? t("übernehmen") : t("vorläufig übernehmen")}</button>`
-          : nothing}
-      </span>
+            ${from}: <strong>${pct(estimate.conversion_round_trip)}</strong>
+            ${t("Umwandlung im Zyklus, {cycles} Zyklen in {hours} h", cycles)}${offer}
+          </span>
+          <span class="small muted">${t("Zusammen mit dem Eigenverbrauch der Batterie (etwa {standby}, unabhängig vom Laden) wären es {total} – den Eigenverbrauch rechnet die Planung getrennt. Die Wandlung im Wechselrichter ist ein eigener Wert.", {
+            standby: formatValue(estimate.standby_w, "W"),
+            total: pct(estimate.round_trip),
+          })}</span>`
+        : html`<span class="small">
+            ${from}: <strong>${pct(estimate.round_trip)}</strong>
+            ${t("Zyklus (je Richtung {efficiency}), {cycles} Zyklen in {hours} h", { efficiency: pct(estimate.efficiency), ...cycles })}${offer}
+          </span>`}
       ${!estimate.plausible
         ? html`<span class="small warn-text">${t("Unplausibel – vermutlich Messfehler der Batterieleistung oder falsche Kapazität. Wird nicht angeboten.")}</span>`
         : !estimate.reliable
-          ? html`<span class="small muted">${t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen. Enthält auch den Eigenverbrauch des Speichers.", { cycles: estimate.min_cycles })}</span>`
-          : html`<span class="small muted">${t("Enthält auch den Eigenverbrauch des Speichers (z. B. DC/DC-Wandler der Module).")}</span>`}
+          ? html`<span class="small muted">${split
+              ? t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen.", { cycles: estimate.min_cycles })
+              : t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen. Enthält auch den Eigenverbrauch des Speichers.", { cycles: estimate.min_cycles })}</span>`
+          : split
+            ? nothing
+            : html`<span class="small muted">${t("Enthält auch den Eigenverbrauch des Speichers (z. B. DC/DC-Wandler der Module).")}</span>`}
     `;
   }
 

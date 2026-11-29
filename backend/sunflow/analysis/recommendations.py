@@ -64,8 +64,8 @@ def battery_efficiency(
         # would alternate with it by several points whenever the split is not possible
         if estimate is None or current is None or not estimate.plausible or estimate.conversion_round_trip is None:
             continue
-        # Half points: the estimate moves a little with every day of data
-        suggested = round(estimate.conversion_round_trip * 200) / 2
+        # As the settings show and offer it; the fingerprint below keeps whole points
+        suggested = round(estimate.conversion_round_trip * 1000) / 10
         if abs(suggested - current) < EFFICIENCY_GAP:
             continue
         standby = (
@@ -87,7 +87,7 @@ def battery_efficiency(
                 ),
                 text=t(
                     "Die Energiezähler zeigen für den Speicher {efficiency} im Zyklus ({cycles} Zyklen ausgewertet).{standby} Ein zu niedriger Wert lässt den Speicher schlechter aussehen, als er ist.",
-                    efficiency=_pct(suggested), cycles=f"{estimate.cycles:.0f}", standby=standby,
+                    efficiency=_pct(suggested), cycles=number(round(estimate.cycles, 1)), standby=standby,
                 ),
                 action={"type": "set_parameter", "device_id": device.id, "name": "efficiency_pct", "value": round(suggested, 1)},
                 fingerprint=_fingerprint(round(suggested), round(current)),

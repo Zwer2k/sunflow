@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.50
+
+Battery efficiency in the settings: the conversion value that "take over" sets is shown next to the button; the round trip with the standby draw follows as explanation. The recommendation names the same value and cycles as the settings (one decimal).
+
 ## 0.80.49
 
 SolarEdge StorEdge (solaredge_modbus_multi): measuring is verified on hardware (#4).

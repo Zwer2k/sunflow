@@ -30,7 +30,7 @@ def test_efficiency_suggests_conversion_value() -> None:
 
     rec = next(r for r in found if r["id"] == "battery_efficiency:bat")
     assert rec["severity"] == "warn"
-    assert rec["action"] == {"type": "set_parameter", "device_id": "bat", "name": "efficiency_pct", "value": 93.5}
+    assert rec["action"] == {"type": "set_parameter", "device_id": "bat", "name": "efficiency_pct", "value": 93.7}
     assert "89 W" in rec["text"]
 
 
