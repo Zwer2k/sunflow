@@ -68,6 +68,10 @@ Hinweise:
   nächste Neuplanung auf.
 - **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Steuerung“ freigegeben sind, und
   nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
+- **Untergeräte:** Was eine Integration als Teil eines Geräts anlegt (Speicher, Zähler, Batteriemodule,
+  bei Huawei „Batteries“ und „Power meter“), zählt für das Gerät darüber. Mehrere Huawei-Wechselrichter
+  an einem Dongle (Kaskade) hängen in Home Assistant untereinander; Sunflow zeigt jeden als eigenes Gerät,
+  mit Speicher nur den, an dem er hängt.
 
 ## Zähler
 

@@ -6,7 +6,7 @@ from typing import Any
 from sunflow.config.models import DeviceConfig, MeasuredBy, SunflowConfig
 from sunflow.i18n import t
 
-from .discovery import Snapshot, entity_has_key
+from .discovery import Snapshot, entity_has_key, part_ids
 from .resolver import (
     UNIT_FACTORS,
     Balance,
@@ -24,7 +24,8 @@ def battery_module_ids(snapshot: Snapshot, device: DeviceConfig, chosen: list[st
     """HA devices of the battery modules: chosen in the setup, else the inverter's sub-devices."""
     if chosen is not None:
         return list(chosen)
-    return [d["id"] for d in snapshot.devices if d.get("via_device_id") == device.ha_device_id]
+    # Not a second inverter below it (cascade): its P_max would count for this one
+    return part_ids(snapshot, device.ha_device_id)
 
 
 def _battery_entities(snapshot: Snapshot, device: DeviceConfig, modules: list[str] | None) -> list[dict[str, Any]]:

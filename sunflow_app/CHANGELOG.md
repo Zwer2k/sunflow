@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.47
+
+Device recognition counts the parts an integration creates below a device: Huawei SUN2000 with LUNA2000 is recognized (its battery values are on the sub-device "Batteries"), and OCPP chargers with several connectors. A second Huawei inverter of a cascade is a device of its own and its values no longer fill roles of the first. Child devices of Home Assistant 2026.11 (ChildDeviceInfo) count for their parent.
+
 ## 0.80.46
 
 The stable App's image includes the licence files again (the release build stopped at them); the image is built on every check of main.

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .discovery import Snapshot, entity_has_key
+from .discovery import Snapshot, entity_has_key, part_ids
 
 UNAVAILABLE_STATES = {"unavailable", "unknown", ""}
 
@@ -57,15 +57,16 @@ class RoleValue:
 
 
 def device_entities(snapshot: Snapshot, device_id: str) -> list[dict[str, Any]]:
-    """Return enabled entities of a device and of its sub-devices."""
-    device_ids = {device_id} | {
-        d["id"] for d in snapshot.devices if d.get("via_device_id") == device_id
-    }
-    return [
-        e
-        for e in snapshot.entities
-        if e.get("device_id") in device_ids and not e.get("disabled_by")
-    ]
+    """Return enabled entities of a device and of its parts, the device's own first.
+
+    A peer below it (second inverter of a cascade) is a device of its own: its entities
+    must not fill roles or receive writes of this one.
+    """
+    parts = part_ids(snapshot, device_id)
+    order = {device_id: 0} | dict.fromkeys(parts, 1)
+    found = [e for e in snapshot.entities if e.get("device_id") in order and not e.get("disabled_by")]
+    # Stable: equal unique_id lengths (the same key on parent and part) resolve to the parent
+    return sorted(found, key=lambda e: order[e["device_id"]])
 
 
 def bind_roles(

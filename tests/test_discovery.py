@@ -1,9 +1,10 @@
 """Tests for integration and device discovery."""
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
-from sunflow.devices.discovery import Snapshot, discover, energy_entity_ids
+from sunflow.devices.discovery import Snapshot, as_sub_device, discover, energy_entity_ids
 from sunflow.devices.profiles import ProfileLibrary
 
 SOFAR_KEYS = ["charger_use_mode", "passive_mode_battery_charge_discharge", "battery_capacity_total"]
@@ -373,3 +374,122 @@ def test_solaredge_multi_is_offered(library: ProfileLibrary, control: list[str],
     assert integration.supported
     assert [(d.name, d.profile) for d in integration.devices] == [("SolarEdge I1", profile)]
     assert sorted(c.name for c in integration.devices[0].components) == ["SolarEdge I1 B1", "SolarEdge I1 M1"]
+
+
+HUAWEI_INVERTER = ["input_power", "active_power", "device_status", "daily_yield_energy", "pv_01_voltage", "pv_01_current"]
+HUAWEI_BATTERY = ["storage_state_of_capacity", "storage_maximum_discharging_power", "storage_charge_discharge_power"]
+
+
+def _huawei(devices: dict[str, tuple[str | None, str, list[str]]]) -> Snapshot:
+    """huawei_solar's layout: unique_id is the inverter's serial and the key, also on its sub-devices."""
+    return Snapshot(
+        entries=[{"entry_id": "hw", "domain": "huawei_solar", "title": "Huawei", "state": "loaded"}],
+        devices=[
+            {"id": d, "name": d, "manufacturer": "Huawei", "model": d, "config_entries": ["hw"], "via_device_id": parent}
+            for d, (parent, _, _) in devices.items()
+        ],
+        entities=[_entity(f"sensor.{d}_{k}", f"{serial}_{k}", d, "hw") for d, (_, serial, keys) in devices.items() for k in keys],
+        states={"sensor.Batteries_storage_state_of_capacity": {"state": "64", "attributes": {"device_class": "battery"}}},
+        energy_prefs=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("devices", "expected"),
+    [
+        pytest.param(
+            {"Inverter": (None, "HV1", HUAWEI_INVERTER), "Batteries": ("Inverter", "HV1", HUAWEI_BATTERY),
+             "Power meter": ("Inverter", "HV1", ["power_meter_active_power", "grid_exported_energy"])},
+            [("Inverter", "huawei_solar/sun2000_luna2000", ["Batteries", "Power meter"])],
+            id="battery-on-sub-device",
+        ),
+        pytest.param(
+            {"Inverter": (None, "HV1", HUAWEI_INVERTER), "Batteries": ("Inverter", "HV1", HUAWEI_BATTERY),
+             "Inverter 2": ("Inverter", "HV2", HUAWEI_INVERTER)},
+            [("Inverter", "huawei_solar/sun2000_luna2000", ["Batteries"]), ("Inverter 2", "huawei_solar/pv_only", [])],
+            id="cascade-second-inverter-own-device-without-battery",
+        ),
+        pytest.param(
+            {"Inverter": (None, "HV1", HUAWEI_INVERTER), "Inverter 2": ("Inverter", "HV2", HUAWEI_INVERTER)},
+            [("Inverter", "huawei_solar/pv_only", []), ("Inverter 2", "huawei_solar/pv_only", [])],
+            id="cascade-without-battery",
+        ),
+    ],
+)
+def test_huawei_sub_devices(library: ProfileLibrary, devices: dict[str, tuple[str | None, str, list[str]]], expected: list[tuple[str, str, list[str]]]) -> None:
+    """Parts (battery, meter) count for their inverter; a second inverter below the first is a device of its own."""
+    [integration] = discover(_huawei(devices), library)
+
+    assert [(d.name, d.profile, sorted(c.name for c in d.components)) for d in integration.devices] == expected
+
+
+def test_fronius_inverters_stay_parts_of_solarnet(library: ProfileLibrary) -> None:
+    """Fronius: the profile is on SolarNet; inverters and storage below it are parts, not devices of their own."""
+    keys = {
+        "solarnet": (None, "123.4567", ["power_flow-power_battery", "power_flow-power_grid", "power_flow-power_photovoltaics", "power_flow-power_load"]),
+        "inverter": ("solarnet", "28136344", ["energy_total", "power_ac", "voltage_dc", "current_dc", "frequency_ac"]),
+        "storage": ("solarnet", "BYD1", ["state_of_charge", "capacity_designed", "voltage_dc", "current_dc"]),
+    }
+    snapshot = Snapshot(
+        entries=[{"entry_id": "fr", "domain": "fronius", "title": "Fronius", "state": "loaded"}],
+        devices=[{"id": d, "name": d, "config_entries": ["fr"], "via_device_id": parent} for d, (parent, _, _) in keys.items()],
+        entities=[_entity(f"sensor.{d}_{i}", f"{serial}-{k}", d, "fr") for d, (_, serial, ks) in keys.items() for i, k in enumerate(ks)],
+        states={}, energy_prefs=None,
+    )
+
+    [integration] = discover(snapshot, library)
+
+    assert [(d.name, d.profile, sorted(c.name for c in d.components)) for d in integration.devices] == [
+        ("solarnet", "fronius/gen24", ["inverter", "storage"]),
+    ]
+
+
+def test_child_device_counts_for_its_parent(library: ProfileLibrary) -> None:
+    """A child device (ChildDeviceInfo) is listed with one config entry and its parent, not via_device_id."""
+    snapshot = _huawei({"Inverter": (None, "HV1", HUAWEI_INVERTER), "Batteries": ("Inverter", "HV1", HUAWEI_BATTERY)})
+    parents = {d["id"]: d for d in snapshot.devices}
+    registry = [
+        parents["Inverter"],
+        {"id": "Batteries", "name": "Batteries", "config_entry_id": "hw", "parent_device_id": "Inverter", "identifiers": []},
+    ]
+    snapshot = replace(snapshot, devices=[as_sub_device(d, parents) for d in registry])
+
+    [integration] = discover(snapshot, library)
+
+    assert [(d.name, d.profile, [c.name for c in d.components]) for d in integration.devices] == [
+        ("Inverter", "huawei_solar/sun2000_luna2000", ["Batteries"]),
+    ]
+
+
+@pytest.mark.parametrize(
+    "connectors",
+    [
+        pytest.param({"charger": ["ocpp.charger.status_connector.sensor"]}, id="one-connector-on-the-charger"),
+        # With several connectors their values are on connector devices below the charger
+        pytest.param(
+            {"conn1": ["ocpp.charger.conn1.status_connector.sensor"], "conn2": ["ocpp.charger.conn2.status_connector.sensor"]},
+            id="connectors-as-sub-devices",
+        ),
+    ],
+)
+def test_ocpp_charger_with_its_connectors(library: ProfileLibrary, connectors: dict[str, list[str]]) -> None:
+    """OCPP: the Central System has no entities; the charger is found with values on its connectors."""
+    entities = {"charger": ["number.ocpp.charger.maximum_current", "ocpp.charger.status.sensor"]}
+    for device, ids in connectors.items():
+        entities.setdefault(device, []).extend(ids)
+    snapshot = Snapshot(
+        entries=[{"entry_id": "oc", "domain": "ocpp", "title": "OCPP", "state": "loaded"}],
+        devices=[
+            {"id": "central", "name": "central", "config_entries": ["oc"], "via_device_id": None},
+            {"id": "charger", "name": "charger", "config_entries": ["oc"], "via_device_id": "central"},
+            {"id": "conn1", "name": "conn1", "config_entries": ["oc"], "via_device_id": "charger"},
+            {"id": "conn2", "name": "conn2", "config_entries": ["oc"], "via_device_id": "charger"},
+        ],
+        entities=[_entity(f"{u.split('.')[0] if u.startswith('number') else 'sensor'}.{d}_{i}", u, d, "oc")
+                  for d, ids in entities.items() for i, u in enumerate(ids)],
+        states={}, energy_prefs=None,
+    )
+
+    [integration] = discover(snapshot, library)
+
+    assert [(d.name, d.profile) for d in integration.devices] == [("charger", "ocpp/chargepoint")]

@@ -65,6 +65,10 @@ Notes:
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Control", and only
   when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
+- **Sub-devices:** What an integration creates as part of a device (battery, meter, battery modules,
+  for Huawei "Batteries" and "Power meter") counts for the device above it. Several Huawei inverters
+  on one dongle (cascade) hang below each other in Home Assistant; Sunflow shows each as a device of
+  its own, with the battery only on the one it is attached to.
 
 ## Meters
 

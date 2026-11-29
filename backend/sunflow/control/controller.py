@@ -59,7 +59,7 @@ from sunflow.control.wake import (
     WakeState,
     wake_step,
 )
-from sunflow.devices.discovery import Snapshot, fetch_snapshot
+from sunflow.devices.discovery import Snapshot, fetch_snapshot, part_ids
 from sunflow.devices.executor import (
     RELEASE_RUNTIME,
     EepromGuard,
@@ -736,8 +736,9 @@ def device_variables(profile: dict[str, Any], device: DeviceConfig, snapshot: Sn
         values["device_serial"] = serial
     # Integrations whose actions take a (sub-)device, e.g. Huawei's battery: device_id_batteries
     values["device_id"] = device.ha_device_id
+    parts = set(part_ids(snapshot, device.ha_device_id))
     for sub in snapshot.devices:
-        if sub.get("via_device_id") == device.ha_device_id and sub.get("model"):
+        if sub["id"] in parts and sub.get("model"):
             values.setdefault(f"device_id_{re.sub(r'[^a-z0-9]+', '_', sub['model'].lower()).strip('_')}", sub["id"])
     return values
 
