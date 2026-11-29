@@ -87,6 +87,9 @@ Sunflow is Apache-2.0. Taking over the work of others must not break its licence
   `backend/sunflow/__init__.py` and `custom_components/sunflow_ems/manifest.json`, read from
   those files right before bumping, and adds a section to `sunflow_app/CHANGELOG.md` in
   English. Never edit the version in `sunflow_app/config.yaml`; tag releases only on request.
+- A release tag is annotated: first line `Sunflow X.Y.Z`, a blank line, then the highlights since
+  the last stable release in English (a short list of what users notice). The release workflow
+  puts them first under "Highlights since …" and refuses a tag without them.
 - Commit only on `main` (check `git branch --show-current` first), never on someone
   else's branch without being asked. Push with `git push origin HEAD:main`.
 - Stage changed files by explicit path. Never `git add -A`/`-u`, never `git stash`: other
