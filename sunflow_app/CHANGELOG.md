@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.49
+
+SolarEdge StorEdge (solaredge_modbus_multi): measuring is verified on hardware (#4).
+
 ## 0.80.48
 
 Costs per day and the battery simulation take the price of an hour from the tariff entity's statistics, where they are missing or end from its state history, then from Sunflow's own recording (#5). The last price is carried over gaps of up to 3 hours only; hours without a price are left out and named. Prices in ct/kWh or €/MWh are converted and an exchange price gets surcharges and VAT, as in the plan. The plan's price history continues statistics that ended from the states.
