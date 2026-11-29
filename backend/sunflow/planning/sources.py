@@ -1,5 +1,6 @@
 """Electricity price and PV forecast sources read from Home Assistant."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta, tzinfo
 import itertools
@@ -314,6 +315,17 @@ def with_surcharges(points: list[PricePoint], surcharge_ct: float | None, vat_pc
     """An exchange price as paid: (price + surcharges) x (1 + VAT)."""
     add, vat = (surcharge_ct or 0.0) / 100, 1 + (vat_pct or 0.0) / 100
     return [PricePoint(start=p.start, end=p.end, price=(p.price + add) * vat) for p in points]
+
+
+def price_converter(
+    state: dict[str, Any] | None, entry: dict[str, Any] | None, surcharge_ct: float | None, vat_pct: float | None
+) -> Callable[[float], float]:
+    """A recorded value of the price entity as paid in €/kWh: its unit, and for an exchange price surcharges and VAT."""
+    factor = price_factor(((state or {}).get("attributes") or {}).get("unit_of_measurement")) or 1.0
+    if state is None or not is_exchange(state, entry):
+        return lambda value: value * factor
+    add, vat = (surcharge_ct or 0.0) / 100, 1 + (vat_pct or 0.0) / 100
+    return lambda value: (value * factor + add) * vat
 
 
 async def _cached_prices(key: tuple[str, str], fetch: Any) -> list[PricePoint]:

@@ -394,6 +394,19 @@ class ShadowStore:
             self._db.commit()
             return len(rows)
 
+    def hourly_prices(self, since: datetime) -> dict[datetime, float]:
+        """The planned import price of the slots (€/kWh as paid), as mean per hour."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT start, planned_price FROM slots WHERE start >= ? AND planned_price IS NOT NULL",
+                (since.astimezone(UTC).isoformat(),),
+            ).fetchall()
+        sums: dict[datetime, list[float]] = {}
+        for start, price in rows:
+            hour = datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+            sums.setdefault(hour, []).append(price)
+        return {hour: sum(values) / len(values) for hour, values in sums.items()}
+
     def rows(self, since: datetime) -> list[dict[str, Any]]:
         """Return all slots starting at or after since, oldest first."""
         with self._lock:

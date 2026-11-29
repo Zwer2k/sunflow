@@ -32,6 +32,7 @@ export default {
   "Stromkosten pro Tag": "Electricity cost per day",
   "Aus Energiezählern und dem Preisverlauf der Tarif-Entität; Einspeisung zur eingestellten Vergütung.": "From energy meters and the price history of the tariff entity; export at the configured feed-in tariff.",
   "{count} Tag(e) mit Lücken in der Statistik.": "{count} day(s) with gaps in the statistics.",
+  "Für {count} Stunde(n) ist kein Preis bekannt – weder in der Statistik noch im Verlauf der Tarif-Entität noch in Sunflows Aufzeichnung; sie fehlen in den Kosten.": "For {count} hour(s) no price is known – neither in the statistics nor in the history of the tariff entity nor in Sunflow's recording; they are missing from the costs.",
   "Analyse konnte nicht geladen werden: {error}": "Could not load analysis: {error}",
   "Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?": "How well do forecasts and decisions match reality?",
   "Energiebilanz": "Energy balance",

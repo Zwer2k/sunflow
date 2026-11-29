@@ -26,7 +26,7 @@ from sunflow.planning.plan import (
     storage_buffers,
 )
 
-from .costs import hourly_changes, hourly_prices
+from .costs import PriceSource, hourly_changes, hourly_prices
 from .energy import EnergySources
 
 # The optimized run looks this far ahead and keeps the first day of each window
@@ -79,8 +79,7 @@ class Run:
 async def history_hours(
     client: HAClient,
     sources: EnergySources,
-    price_entity: str | None,
-    fixed_price: float | None,
+    prices: PriceSource,
     feed_in: float,
     days: int,
     tz: tzinfo,
@@ -90,7 +89,7 @@ async def history_hours(
     start = (end - timedelta(days=days)).replace(hour=0)
     keys = ("grid_import", "grid_export", "battery_charge", "battery_discharge")
     per_hour = await hourly_changes(client, sources, keys, start, end)
-    price_at = await hourly_prices(client, price_entity, fixed_price, start, end)
+    price_at = await hourly_prices(client, prices, start, end)
     hours = []
     for start_hour in sorted(set(per_hour["grid_import"]) & set(per_hour["grid_export"])):
         if (price := price_at(start_hour)) is None:

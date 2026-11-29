@@ -225,6 +225,7 @@ class SunflowAnalysis extends LitElement {
     ];
     const lowest = Math.min(0, ...days.map((d) => d.net_cost));
     const incomplete = days.filter((d) => !d.complete).length;
+    const unpriced = days.reduce((total, d) => total + (d.unpriced_hours ?? 0), 0);
     return html`
       <section>
         <div class="section-head">
@@ -252,7 +253,8 @@ class SunflowAnalysis extends LitElement {
         </div>
         ${lineChart(lines, { label: t("Stromkosten pro Tag"), formatY: (v) => euro.format(v), yMin: lowest })}
         <p class="small muted help">${t("Aus Energiezählern und dem Preisverlauf der Tarif-Entität; Einspeisung zur eingestellten Vergütung.")}
-          ${incomplete ? t("{count} Tag(e) mit Lücken in der Statistik.", { count: incomplete }) : ""}</p>
+          ${incomplete ? t("{count} Tag(e) mit Lücken in der Statistik.", { count: incomplete }) : ""}
+          ${unpriced ? t("Für {count} Stunde(n) ist kein Preis bekannt – weder in der Statistik noch im Verlauf der Tarif-Entität noch in Sunflows Aufzeichnung; sie fehlen in den Kosten.", { count: unpriced }) : ""}</p>
       </section>
     `;
   }

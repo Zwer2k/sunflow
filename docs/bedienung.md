@@ -202,6 +202,9 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   ist die Aufteilung belastbar, über wenige Stunden nicht.
 - **Kosten pro Tag**: Nettokosten (Bezug minus Einspeisung) gegenüber „ohne PV und Speicher“
   und die Ersparnis, über 30 oder 90 Tage.
+  Der Preis je Stunde kommt aus der Statistik der Tarif-Entität; wo sie fehlt oder endet, aus deren
+  Zustandsverlauf und danach aus Sunflows eigener Aufzeichnung. Stunden ohne Preis fehlen in den
+  Kosten und werden darunter genannt.
 - **Speicher planen**: rechnet mit deinen gemessenen Netz- und Speicherwerten und dem Preisverlauf
   der letzten 30 Tage, 90 Tage oder eines Jahres durch, was ein Speicher gespart hätte. Je Variante
   gibst du Kapazität, nutzbaren Anteil, Lade- und Entladeleistung, Wirkungsgrad von Speicher und

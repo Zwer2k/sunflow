@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.48
+
+Costs per day and the battery simulation take the price of an hour from the tariff entity's statistics, where they are missing or end from its state history, then from Sunflow's own recording (#5). The last price is carried over gaps of up to 3 hours only; hours without a price are left out and named. Prices in ct/kWh or €/MWh are converted and an exchange price gets surcharges and VAT, as in the plan. The plan's price history continues statistics that ended from the states.
+
 ## 0.80.47
 
 Device recognition counts the parts an integration creates below a device: Huawei SUN2000 with LUNA2000 is recognized (its battery values are on the sub-device "Batteries"), and OCPP chargers with several connectors. A second Huawei inverter of a cascade is a device of its own and its values no longer fill roles of the first. Child devices of Home Assistant 2026.11 (ChildDeviceInfo) count for their parent.

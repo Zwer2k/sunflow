@@ -7,14 +7,36 @@ battery saved that day.
 
 from bisect import bisect_right
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
+import logging
 from typing import Any
 
-from sunflow.ha import HAClient
+from sunflow.devices.state_history import state_means
+from sunflow.ha import HAClient, HAError
 
 from .energy import EnergySources
 
+_LOGGER = logging.getLogger(__name__)
+
 HOUR_MS = 3_600_000
+HOUR = timedelta(hours=1)
+# Hours without any price (Home Assistant down) keep the one before; a longer gap has no price
+BRIDGE = timedelta(hours=3)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PriceSource:
+    """Where the import price of past hours comes from, and how it becomes €/kWh as paid.
+
+    convert: unit factor and, for an exchange price, surcharges and VAT, as in the plan.
+    recorded: Sunflow's own prices per hour (shadow recording), for hours Home Assistant has none of.
+    """
+
+    entity_id: str | None
+    fixed: float | None
+    convert: Callable[[float], float] = lambda price: price
+    recorded: dict[datetime, float] = field(default_factory=dict)
 
 
 def _hour(row: dict[str, Any]) -> datetime:
@@ -47,42 +69,59 @@ async def hourly_changes(
     return per_hour
 
 
-async def hourly_prices(
-    client: HAClient, price_entity: str | None, fixed_price: float | None, start: datetime, end: datetime
-) -> Callable[[datetime], float | None]:
-    """The import price (€/kWh) of an hour from the price sensor's statistics, else the fixed price."""
+async def hourly_prices(client: HAClient, source: PriceSource, start: datetime, end: datetime) -> Callable[[datetime], float | None]:
+    """The import price (€/kWh) of an hour: the sensor's statistics, its state history, Sunflow's recording.
+
+    A sensor's long-term statistics can end while its states go on (e.g. attributes above 16 KB
+    leave the unit unknown to the recorder): the states and then the own recording fill in.
+    """
     prices: dict[datetime, float] = {}
-    if price_entity:
+    if source.entity_id:
         # Price sensors are "total" or "measurement"; the hourly state is the price at the end
         result = await client.command(
             "recorder/statistics_during_period",
             start_time=(start - timedelta(days=1)).isoformat(),
             end_time=end.isoformat(),
-            statistic_ids=[price_entity],
+            statistic_ids=[source.entity_id],
             period="hour",
             types=["state", "mean"],
         )
-        for row in result.get(price_entity, []):
+        for row in result.get(source.entity_id, []):
             value = row.get("mean") if row.get("mean") is not None else row.get("state")
             if value is not None:
-                prices[_hour(row)] = value
+                prices[_hour(row)] = source.convert(value)
+        hours = _hours(start.astimezone(UTC), end)
+        if missing := [h for h in hours if h not in prices]:
+            try:
+                for moment, value in await state_means(client, source.entity_id, missing[0], end, HOUR):
+                    if value is not None:
+                        prices.setdefault(moment, source.convert(value))
+            except HAError as err:
+                _LOGGER.warning("State history of the price %s unavailable, using Sunflow's recording: %s", source.entity_id, err)
+    for hour, value in source.recorded.items():
+        prices.setdefault(hour, value)
     known = sorted(prices)
 
     def price_at(hour: datetime) -> float | None:
-        if fixed_price is not None and not prices:
-            return fixed_price
-        # Hours without a statistic (Home Assistant was down) keep the last known price
+        if source.fixed is not None and not prices:
+            return source.fixed
         index = bisect_right(known, hour)
-        return prices[known[index - 1]] if index else None
+        if not index or hour - known[index - 1] > BRIDGE:
+            return None
+        return prices[known[index - 1]]
 
     return price_at
+
+
+def _hours(start: datetime, end: datetime) -> list[datetime]:
+    first = start.replace(minute=0, second=0, microsecond=0)
+    return [first + i * HOUR for i in range(int((end - first) / HOUR))]
 
 
 async def cost_history(
     client: HAClient,
     sources: EnergySources,
-    price_entity: str | None,
-    fixed_price: float | None,
+    prices: PriceSource,
     feed_in: float,
     days: int,
     tz: tzinfo,
@@ -92,18 +131,19 @@ async def cost_history(
     start = (end - timedelta(days=days)).replace(hour=0)
     keys = ("grid_import", "grid_export", "load")
     ids = [s for key in keys for s in sources.statistics.get(key, [])]
-    if not ids or (price_entity is None and fixed_price is None):
+    if not ids or (prices.entity_id is None and prices.fixed is None):
         return []
     per_hour = await hourly_changes(client, sources, keys, start, end)
-    price_at = await hourly_prices(client, price_entity, fixed_price, start, end)
+    price_at = await hourly_prices(client, prices, start, end)
 
     daily: dict[date, dict[str, float]] = {}
     for hour in sorted(set(per_hour["grid_import"]) | set(per_hour["grid_export"])):
+        day = hour.astimezone(tz).date()
+        entry = daily.setdefault(day, {"import": 0.0, "export": 0.0, "without": 0.0, "hours": 0, "unpriced": 0})
         price = price_at(hour)
         if price is None:
+            entry["unpriced"] += 1
             continue
-        day = hour.astimezone(tz).date()
-        entry = daily.setdefault(day, {"import": 0.0, "export": 0.0, "without": 0.0, "hours": 0})
         entry["import"] += per_hour["grid_import"].get(hour, 0.0) / 1000 * price
         entry["export"] += per_hour["grid_export"].get(hour, 0.0) / 1000 * feed_in
         # Without PV and battery the whole consumption would come from the grid
@@ -119,6 +159,8 @@ async def cost_history(
             "without_pv_cost": entry["without"] if has_load else None,
             "savings": entry["without"] - (entry["import"] - entry["export"]) if has_load else None,
             "complete": entry["hours"] >= 23,
+            # Hours with energy but no price anywhere: left out, not priced with an old value
+            "unpriced_hours": entry["unpriced"],
         }
         for day, entry in sorted(daily.items())
     ]
