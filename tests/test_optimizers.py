@@ -166,3 +166,37 @@ def test_only_taken_over_integrations_count(
     found, _ = module.optimizers(SunflowConfig(optimizer_settings=settings), LIBRARY, _snapshot())
 
     assert sorted(o.label for o in found) == labels
+
+
+SOLAREDGE = "se-entry"
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        pytest.param("1.2.5", ("se:2", 0, 4), id="layout-name"),
+        pytest.param("Modul 1.1.03", ("se:1", 0, 2), id="with-prefix-and-zeros"),
+        # A name the portal was given by hand: placed by order, string by choice
+        pytest.param("Garage", (None, 0, 0), id="free-name"),
+    ],
+)
+def test_solaredge_optimizers_by_layout_name(monkeypatch: pytest.MonkeyPatch, label: str, expected: tuple[str | None, int, int]) -> None:
+    """solaredgeoptimizers: one device per optimizer below its own inverter device; the layout name places it."""
+    devices = [
+        {"id": "seinv", "name": "SE10K", "identifiers": [["solaredgeoptimizers", "7E1"]], "config_entries": [SOLAREDGE]},
+        {"id": "opt", "name": label, "identifiers": [["solaredgeoptimizers", "S1"]], "via_device_id": "seinv", "config_entries": [SOLAREDGE]},
+    ]
+    keys = {"Power": "312", "Voltage": "38.1", "Current": "8.2", "Optimizer_voltage": "40.2", "Lifetime_energy": "812"}
+    snapshot = Snapshot(
+        entries=[], devices=devices,
+        entities=[{"entity_id": f"sensor.{k.lower()}_{label}", "unique_id": f"S1_{k}", "device_id": "opt"} for k in keys],
+        states={f"sensor.{k.lower()}_{label}": {"state": v, "attributes": {}} for k, v in keys.items()}, energy_prefs=None,
+    )
+    monkeypatch.setattr(module, "plant_strings", lambda *_: [{"key": f"se:{i}", "device_id": "se", "ha_device_id": "inv", "in_use": True} for i in (1, 2)])
+    config = SunflowConfig()
+    config.optimizer_settings.entries = [SOLAREDGE]
+
+    [found], _ = module.optimizers(config, LIBRARY, snapshot)
+
+    assert (found.string, found.row, found.col) == expected
+    assert (found.values["power"], found.values["voltage_in"], found.values["voltage_out"]) == (312.0, 38.1, 40.2)

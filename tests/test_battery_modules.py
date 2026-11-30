@@ -116,3 +116,70 @@ def test_module_capacity_in_kwh_counts_in_wh(library: ProfileLibrary) -> None:
     snapshot = Snapshot(entries=[], devices=[{"id": "b1"}], entities=[entity], states=states, energy_prefs=None)
 
     assert _module_capacity(spec, snapshot, "b1") == 4000
+
+
+def _huawei(packs: dict[int, str]) -> Snapshot:
+    """A SUN2000 with one LUNA2000 tower ("Battery 1"); its packs are entities of the tower."""
+    devices = [
+        {"id": "inv", "name": "Inverter", "identifiers": [["huawei_solar", "HV1"]]},
+        {"id": "common", "name": "Batteries", "identifiers": [["huawei_solar", "HV1/connected_energy_storage"]], "via_device_id": "inv"},
+        {"id": "tower", "name": "Battery 1", "model": "LUNA2000", "identifiers": [["huawei_solar", "HV1/battery_1"]], "via_device_id": "inv"},
+    ]
+    keys = {"storage_unit_1_state_of_capacity": ("tower", "64"), "storage_unit_1_charge_discharge_power": ("tower", "1200"),
+            "storage_state_of_capacity": ("common", "64")}
+    for n, soc in packs.items():
+        keys |= {f"storage_unit_1_battery_pack_{n}_state_of_capacity": ("tower", soc), f"storage_unit_1_battery_pack_{n}_voltage": ("tower", "52.1")}
+    entities = [{"entity_id": f"sensor.{device}_{key}", "unique_id": f"HV1_{key}", "device_id": device} for key, (device, _) in keys.items()]
+    states = {f"sensor.{device}_{key}": {"state": value, "attributes": {}} for key, (device, value) in keys.items()}
+    return Snapshot(entries=[], devices=devices, entities=entities, states=states, energy_prefs=None)
+
+
+@pytest.mark.parametrize(
+    ("packs", "expected"),
+    [
+        pytest.param({1: "63", 2: "65"}, [("Battery 1 · Pack 1", 63.0, 52.1), ("Battery 1 · Pack 2", 65.0, 52.1)], id="packs-enabled"),
+        # The integration creates the pack entities disabled: the tower is shown as one module
+        pytest.param({}, [("Battery 1", 64.0, None)], id="only-the-tower"),
+    ],
+)
+def test_huawei_towers_and_packs(library: ProfileLibrary, packs: dict[int, str], expected: list[tuple[str, float, float | None]]) -> None:
+    """Huawei: packs of a LUNA2000 tower as modules; the common "Batteries" device is no module."""
+    config = SunflowConfig(
+        devices=[DeviceConfig(id="bat", name="Huawei", profile="huawei_solar/sun2000_luna2000", profile_version=1, ha_device_id="inv")]
+    )
+
+    (battery,) = battery_modules(config, library, _huawei(packs))
+
+    assert [(m["name"], m["values"]["soc"], m["values"].get("voltage")) for m in battery["modules"]] == expected
+    assert {m["model"] for m in battery["modules"]} == {"LUNA2000"}
+
+
+def test_solaredge_batteries(library: ProfileLibrary) -> None:
+    """solaredge_modbus_multi: each battery is a device below its inverter; the meter is no module; fault from the status."""
+    uid = "SE10K-RWS_7E123456"
+    devices = [
+        {"id": "inv", "name": "SolarEdge I1", "identifiers": [["solaredge_modbus_multi", uid]]},
+        {"id": "b1", "name": "SolarEdge I1 B1", "model": "BYD Premium LVS 4.0", "identifiers": [["solaredge_modbus_multi", f"{uid}_B1"]], "via_device_id": "inv"},
+        {"id": "b2", "name": "SolarEdge I1 B2", "model": "BYD Premium LVS 4.0", "identifiers": [["solaredge_modbus_multi", f"{uid}_B2"]], "via_device_id": "inv"},
+        {"id": "m1", "name": "SolarEdge I1 M1", "identifiers": [["solaredge_modbus_multi", f"{uid}_M1"]], "via_device_id": "inv"},
+    ]
+    keys = {
+        "b1": {"battery_soe": "61", "dc_power": "-850", "dc_voltage": "52.3", "avg_temp": "21.5", "battery_soh": "99", "status": "B_STATUS_DISCHARGE"},
+        "b2": {"battery_soe": "59", "dc_power": "0", "dc_voltage": "51.9", "avg_temp": "22.0", "battery_soh": "97", "status": "B_STATUS_FAULT"},
+        "m1": {"ac_power": "120"},
+    }
+    entities, states = [], {}
+    for device, values in keys.items():
+        for key, value in values.items():
+            entity_id = f"sensor.{device}_{key}"
+            entities.append({"entity_id": entity_id, "unique_id": f"{uid}_{device.upper()}_{key}", "device_id": device})
+            states[entity_id] = {"state": value, "attributes": {}}
+    config = SunflowConfig(
+        devices=[DeviceConfig(id="se", name="SolarEdge", profile="solaredge_modbus_multi/storedge", profile_version=1, ha_device_id="inv")]
+    )
+
+    (battery,) = battery_modules(config, library, Snapshot(entries=[], devices=devices, entities=entities, states=states, energy_prefs=None))
+
+    assert [(m["name"], m["values"]["soc"], m["values"]["power"], m["status"]["fault"]) for m in battery["modules"]] == [
+        ("SolarEdge I1 B1", 61.0, -850.0, None), ("SolarEdge I1 B2", 59.0, 0.0, "B_STATUS_FAULT"),
+    ]

@@ -1,0 +1,23 @@
+# SolarEdge power optimizers through the solaredgeoptimizers custom integration (ProudElm), which
+# reads the SolarEdge monitoring portal with the owner's login, every 15 minutes. One device per
+# optimizer below a device per inverter; unique_id "<optimizer serial>_<value>". Facts only (the
+# repository names no licence): keys from its sensor.py and const.py.
+# Voltage is the panel's, Optimizer_voltage the optimizer's output. The portal names optimizers by
+# their place in the layout, e.g. "1.1.5": inverter 1, string 1, module 5.
+# Without fresh data the integration reports 0 W instead of unknown.
+profile: solaredgeoptimizers/optimizer
+name: SolarEdge
+source: {kind: hacs, repo: ProudElm/solaredgeoptimizers}
+verified: {measure: simulated}
+# Placed like an integration of its own (the inverter device is this integration's, not the plant):
+# on the plant chosen for it, by the layout name. That inverter device has no entities: no optimizer.
+match:
+  integration: solaredgeoptimizers
+label_position: '^(?:.*\s)?\d+\.(\d+)\.0*(\d+)$'
+required: [power]
+values:
+  power: Power
+  voltage_in: Voltage
+  current_in: Current
+  voltage_out: Optimizer_voltage
+  energy_total: Lifetime_energy

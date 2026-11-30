@@ -71,7 +71,7 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
     Zellspreizung eine schwache Zelle oder fehlendes Balancing.
 
   Welche Speicher Werte je Modul liefern, beschreiben die Modul-Profile (siehe
-  [Geräte](geraete.md#ein-gerät-fehlt-oder-ist-geprüft)); heute Sofar BTS über solax_modbus.
+  [Geräte](geraete.md#ein-gerät-fehlt-oder-ist-geprüft)); heute Sofar BTS, Huawei LUNA2000 (je Pack) und SolarEdge-Speicher.
   Werte, die eine Integration nicht hat, fehlen einfach.
 - **Wallbox** zeigt Ladeleistung und Ladestand des erkannten Autos.
 - **PV-Strings**: Die Zahl am Kreis ist die Anzahl der Optimierer. Ein Klick öffnet die

@@ -11,7 +11,7 @@ from sunflow.devices.profiles import ProfileLibrary
 
 ROOT = Path(__file__).resolve().parents[1]
 # Described in their own sections of the docs, not in a table
-IN_PROSE = {"generic/heat_pump", "huawei_solar/optimizer", "tigo_rs485/optimizer", "solax_modbus/sofar_bts"}
+IN_PROSE = {"generic/heat_pump", "huawei_solar/optimizer", "tigo_rs485/optimizer", "solaredgeoptimizers/optimizer"}
 MARKS = {"✅": "hardware", "🧪": "simulated"}
 
 

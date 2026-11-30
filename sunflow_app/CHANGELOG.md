@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.52
+
+Battery modules of Huawei LUNA2000 (each pack of a tower, or the tower) and of SolarEdge batteries (solaredge_modbus_multi) in the Live view. Battery module profiles can describe packs: numbered modules that are entities of one device. SolarEdge optimizers through the solaredgeoptimizers integration, placed by their layout name ("1.2.5": string 2, module 5).
+
 ## 0.80.51
 
 Releases start with "Highlights since" the last stable release, taken from the tag's message.

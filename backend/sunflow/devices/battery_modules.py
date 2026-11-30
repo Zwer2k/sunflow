@@ -34,9 +34,10 @@ MAX_DEPTH = 3
 IGNORED_STATES = ("unknown", "unavailable", "")
 
 
-def _below(snapshot: Snapshot, device_id: str, ancestor: str) -> bool:
+def _below(snapshot: Snapshot, module: SubDevice, ancestor: str) -> bool:
     parents = {d["id"]: d.get("via_device_id") for d in snapshot.devices}
-    current = parents.get(device_id)
+    # A pack is no HA device: it starts at the device it belongs to
+    current = module.parent
     for _ in range(MAX_DEPTH):
         if current is None:
             return False
@@ -75,7 +76,7 @@ def battery_modules(config: SunflowConfig, library: ProfileLibrary, snapshot: Sn
         chosen = config.battery_modules.get(device.id)
         mine = [
             d for d in found
-            if (d.id in chosen if chosen is not None else _below(snapshot, d.id, device.ha_device_id))
+            if (d.id in chosen if chosen is not None else _below(snapshot, d, device.ha_device_id))
         ]
         if not mine:
             continue
@@ -88,7 +89,7 @@ def battery_modules(config: SunflowConfig, library: ProfileLibrary, snapshot: Sn
                 {
                     "id": module.id,
                     "name": module.name,
-                    "model": devices.get(module.id, {}).get("model"),
+                    "model": devices.get(module.id, devices.get(module.parent or "", {})).get("model"),
                     "source": module.profile,
                     "values": current_values(SubDevice(**{**module.__dict__, "entities": measured}), profile, snapshot, VALUE_UNITS),
                     "status": status(module, profile, snapshot),

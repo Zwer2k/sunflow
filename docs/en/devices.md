@@ -360,6 +360,16 @@ needs a power measurement.
   Sunflow switches off. Only the next trigger or plugging in makes it ready again.
 - Switching only happens while Sunflow controls the load (Control → Sunflow controls).
 
+## Battery modules
+
+The Live view shows the values per module of a battery as a tower (click on the battery).
+
+| Device | Integration | Profile | Values per module | Measuring tested |
+|---|---|---|---|---|
+| Sofar BTS 5K | solax_modbus (HACS, with the extended battery data) | `solax_modbus/sofar_bts` | state of charge, voltage, current, temperature, cell voltages, SOH, cycles, capacity, alarms | ✅ |
+| Huawei LUNA2000 | huawei_solar (HACS, wlcrs) | `huawei_solar/luna2000` | per pack: state of charge, power, voltage, current, temperature; without pack values the tower as one module. The integration creates the tower and pack entities disabled: enable them in Home Assistant | 🧪 |
+| SolarEdge battery (e.g. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | per battery: state of charge, power, voltage, current, temperature, SOH, fault | 🧪 |
+
 ## A device is missing or has been tested?
 
 If you have tested a device from the table on real hardware, please report it with integration

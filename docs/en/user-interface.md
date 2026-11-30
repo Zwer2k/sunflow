@@ -69,7 +69,7 @@ as they take at most 60 % of the screen:
     cell or missing balancing.
 
   Which batteries report values per module is described by the battery module profiles (see
-  [Devices](devices.md)); today Sofar BTS via solax_modbus. Values an integration does not have
+  [Devices](devices.md)); today Sofar BTS, Huawei LUNA2000 (per pack) and SolarEdge batteries. Values an integration does not have
   are simply left out.
 - **Wallbox** shows charging power and the state of charge of the detected car.
 - **PV strings**: the number at the circle is the number of optimizers. A click opens the module

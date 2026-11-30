@@ -371,6 +371,16 @@ eines E-Bikes an einer schaltbaren Steckdose. Unter „Eigene Verbraucher“ lä
   ladebereit.
 - Geschaltet wird nur, wenn Sunflow den Verbraucher steuert (Steuerung → Sunflow steuert).
 
+## Speichermodule
+
+Werte je Modul eines Speichers zeigt die Live-Ansicht als Turm (Klick auf den Speicher).
+
+| Gerät | Integration | Profil | Werte je Modul | Messen geprüft |
+|---|---|---|---|---|
+| Sofar BTS 5K | solax_modbus (HACS, mit den erweiterten Batteriedaten) | `solax_modbus/sofar_bts` | Ladestand, Spannung, Strom, Temperatur, Zellspannungen, SOH, Zyklen, Kapazität, Alarme | ✅ |
+| Huawei LUNA2000 | huawei_solar (HACS, wlcrs) | `huawei_solar/luna2000` | je Pack: Ladestand, Leistung, Spannung, Strom, Temperatur; ohne Pack-Werte der Turm als ein Modul. Die Entitäten der Türme und Packs sind in der Integration zunächst deaktiviert: in Home Assistant aktivieren | 🧪 |
+| SolarEdge-Speicher (z. B. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | je Speicher: Ladestand, Leistung, Spannung, Strom, Temperatur, SOH, Störung | 🧪 |
+
 ## Ein Gerät fehlt oder ist geprüft?
 
 Wer ein Gerät aus der Tabelle an echter Hardware geprüft hat, meldet das bitte mit

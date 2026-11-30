@@ -40,6 +40,7 @@ hourly before that.
 | Manufacturer | Integration | Values | Assignment to the string |
 |---|---|---|---|
 | Huawei (SUN2000-…-P) | [Huawei Solar](https://github.com/wlcrs/huawei_solar) | power, input and output voltage/current, temperature, total yield | Optimizers are sub-devices of the inverter. With only one string in operation automatically; otherwise choose in the settings (the integration does not pass on the string). |
+| SolarEdge | [SolarEdge Optimizers](https://github.com/ProudElm/solaredgeoptimizers) (reads the monitoring portal with your login, every 15 min) | power, module and optimizer voltage, current, total yield | By the name in the portal layout: "1.2.5" = inverter 1, string 2, module 5. The inverter is suggested (the only one without optimizers of its own) or chosen. Without new data the integration reports 0 W. |
 | Tigo TS4 | [Tigo RS485](https://github.com/Zwer2k/ha-tigo-rs485) | power, input/output voltage, current, temperature, PWM, yield today and total (from version 1.1.0) | By the label from the Tigo integration: "A1" = string A (string 1 of the inverter), module 1. The inverter is suggested (the only one without optimizers of its own) or chosen. |
 
 ## Adding optimizers

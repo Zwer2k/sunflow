@@ -46,8 +46,47 @@ def device_name(profile: dict[str, Any], device: dict[str, Any]) -> str:
     return name.removeprefix(strip).strip() if strip else name
 
 
+def _bind(values: dict[str, Any], entities: list[dict[str, Any]], number: int | None = None) -> dict[str, list[str]]:
+    """The entities of each value; with a number its keys' "{n}" become that number (packs)."""
+    bound = {}
+    for value, spec in values.items():
+        # The first key that matches (older integration versions name it differently);
+        # the shortest first: "power" must not take "output_power" where both exist
+        matches = []
+        for key in value_keys(spec):
+            key = key.replace("{n}", str(number)) if number is not None else key
+            matches = sorted((e for e in entities if entity_has_key(e, key)), key=lambda e: len(e.get("unique_id") or ""))
+            if matches:
+                break
+        if matches:
+            bound[value] = [e["entity_id"] for e in (matches if isinstance(spec, dict) else matches[:1])]
+    return bound
+
+
+def _packs(profile: dict[str, Any], device: dict[str, Any], entities: list[dict[str, Any]]) -> list[SubDevice]:
+    """Modules that are entities of one device, numbered in their keys (Huawei: packs of a tower)."""
+    packs = profile.get("packs")
+    if not packs:
+        return []
+    found = []
+    for number in range(1, packs["count"] + 1):
+        bound = _bind(packs["values"], entities, number)
+        if all(v in bound for v in packs["required"]):
+            found.append(
+                SubDevice(
+                    id=f"{device['id']}#{number}", profile=profile["profile"],
+                    name=f"{device_name(profile, device)} · {packs['name']} {number}",
+                    parent=device["id"], entities=bound, entry_ids=list(device.get("config_entries", [])),
+                )
+            )
+    return found
+
+
 def find_sub_devices(snapshot: Snapshot, profiles: list[dict[str, Any]]) -> list[SubDevice]:
-    """All devices that match one of the profiles, with the entities of their values."""
+    """All devices that match one of the profiles, with the entities of their values.
+
+    A profile with packs gives the numbered modules of a device instead of the device, when it has any.
+    """
     by_device: dict[str, list[dict[str, Any]]] = {}
     for entity in snapshot.entities:
         if entity.get("device_id") and not entity.get("disabled_by"):
@@ -56,26 +95,17 @@ def find_sub_devices(snapshot: Snapshot, profiles: list[dict[str, Any]]) -> list
     for device in snapshot.devices:
         identifiers = device.get("identifiers", [])
         domains = {identifier[0] for identifier in identifiers}
+        own = by_device.get(device["id"], [])
         for profile in profiles:
             match = profile["match"]
             if match["integration"] not in domains or (match.get("sub_device") and not device.get("via_device_id")):
                 continue
             if (marker := match.get("exclude_identifier")) and any(marker in str(i[1]) for i in identifiers):
                 continue
-            entities = {}
-            for value, spec in profile["values"].items():
-                # The first key that matches (older integration versions name it differently);
-                # the shortest first: "power" must not take "output_power" where both exist
-                matches = []
-                for key in value_keys(spec):
-                    matches = sorted(
-                        (e for e in by_device.get(device["id"], []) if entity_has_key(e, key)),
-                        key=lambda e: len(e.get("unique_id") or ""),
-                    )
-                    if matches:
-                        break
-                if matches:
-                    entities[value] = [e["entity_id"] for e in (matches if isinstance(spec, dict) else matches[:1])]
+            if packs := _packs(profile, device, own):
+                found.extend(packs)
+                break
+            entities = _bind(profile["values"], own)
             if all(v in entities for v in profile["required"]):
                 found.append(
                     SubDevice(

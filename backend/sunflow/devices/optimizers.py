@@ -120,7 +120,9 @@ def _auto_place(
         if len(own) == 1 or len(used) == 1:
             optimizer.string = (own if len(own) == 1 else used)[0]["key"]
     elif "label_position" in profile and (match := re.match(profile["label_position"], optimizer.label)) is not None:
-        number = ord(match.group(1).upper()) - ord("A") + 1
+        # A letter (Tigo "A1") or the string's number (SolarEdge "1.1.5": inverter 1, string 1, module 5)
+        group = match.group(1)
+        number = int(group) if group.isdigit() else ord(group.upper()) - ord("A") + 1
         if plant and any(s["key"] == f"{plant}:{number}" for s in strings):
             optimizer.string = f"{plant}:{number}"
         optimizer.row, optimizer.col = 0, int(match.group(2)) - 1

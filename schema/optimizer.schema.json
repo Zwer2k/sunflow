@@ -43,7 +43,7 @@
     "name_strip": {"type": "string", "minLength": 1, "description": "Prefix removed from the device name."},
     "label_position": {
       "type": "string",
-      "description": "Regular expression on the label whose two groups give string letter and module number (\"A1\": string A, module 1)."
+      "description": "Regular expression on the label whose two groups give string (letter or number) and module number (\"A1\": string A, module 1; \"1.1.5\" with ^\\d+\\.(\\d+)\\.(\\d+)$: string 1, module 5)."
     },
     "required": {
       "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/value_name"},

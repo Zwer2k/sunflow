@@ -1,0 +1,34 @@
+# Huawei LUNA2000 towers and their packs, read by the huawei_solar custom integration (wlcrs).
+# Each tower is a device "Battery 1"/"Battery 2" below the inverter; its up to three packs
+# (5 kWh modules) are numbered entities of the tower. The integration creates these
+# entities disabled: enable them in Home Assistant for the tower and pack values.
+# Keys (register names of the huawei-solar library): storage_unit_<1|2>_… for the tower,
+# storage_unit_<1|2>_battery_pack_<n>_… for a pack. Power + = charge.
+profile: huawei_solar/luna2000
+name: Huawei LUNA2000
+source: {kind: hacs, repo: wlcrs/huawei_solar}
+verified: {measure: simulated}
+match:
+  integration: huawei_solar
+  sub_device: true
+  # The common battery device of the inverter ("Batteries") is no tower
+  exclude_identifier: connected_energy_storage
+required: [soc]
+# A tower whose pack entities are off: shown as one module
+values:
+  soc: "storage_unit_[12]_state_of_capacity"
+  power: "storage_unit_[12]_charge_discharge_power"
+  voltage: "storage_unit_[12]_bus_voltage"
+  current: "storage_unit_[12]_bus_current"
+  temperature_max: "storage_unit_[12]_battery_temperature"
+packs:
+  count: 3
+  name: Pack
+  required: [soc]
+  values:
+    soc: "storage_unit_[12]_battery_pack_{n}_state_of_capacity"
+    power: "storage_unit_[12]_battery_pack_{n}_charge_discharge_power"
+    voltage: "storage_unit_[12]_battery_pack_{n}_voltage"
+    current: "storage_unit_[12]_battery_pack_{n}_current"
+    temperature_max: "storage_unit_[12]_battery_pack_{n}_maximum_temperature"
+    temperature_min: "storage_unit_[12]_battery_pack_{n}_minimum_temperature"
