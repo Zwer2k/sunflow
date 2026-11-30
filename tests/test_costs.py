@@ -89,3 +89,26 @@ def test_recorded_price_as_paid(unit: str, platform: str, attributes: dict[str, 
     convert = price_converter(state, {"platform": platform}, 20.0, 19.0)
 
     assert convert(0.30) == pytest.approx(expected)
+
+
+async def test_without_pv_from_the_balance_without_a_load_counter() -> None:
+    """No consumption counter (e.g. SolarEdge, the profile calculates it): PV + import − export + battery out − in."""
+    sources = EnergySources(statistics={
+        "grid_import": ["sensor.import"], "grid_export": ["sensor.export"], "pv": ["sensor.pv"],
+        "battery_charge": ["sensor.charge"], "battery_discharge": ["sensor.discharge"],
+    })
+
+    class Counters(Client):
+        async def command(self, msg_type: str, **data: Any) -> dict[str, list[dict[str, Any]]]:
+            if data.get("statistic_ids") == ["sensor.price"]:
+                return await super().command(msg_type, **data)
+            return {
+                f"sensor.{key}": [{"start": h.timestamp() * 1000, "change": wh / 24} for h in HOURS]
+                for key, wh in (("import", 4000), ("export", 2000), ("pv", 9000), ("charge", 3000), ("discharge", 2000))
+            }
+
+    (day,) = await cost_history(Counters(HOURS, [], 0.30), sources, PriceSource(entity_id="sensor.price", fixed=None), 0.08, 2, BERLIN)
+
+    # 9 + 4 − 2 + 2 − 3 = 10 kWh in the house at 30 ct
+    assert day["without_pv_cost"] == pytest.approx(3.00)
+    assert day["savings"] == pytest.approx(1.96)

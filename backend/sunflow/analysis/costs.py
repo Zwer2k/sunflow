@@ -113,6 +113,29 @@ async def hourly_prices(client: HAClient, source: PriceSource, start: datetime, 
     return price_at
 
 
+# Counters the consumption is calculated from when it has none of its own
+BALANCE_KEYS = ("pv", "battery_charge", "battery_discharge")
+
+
+def balance_load(per_hour: dict[str, dict[datetime, float]]) -> dict[datetime, float]:
+    """The house per hour from PV, grid and battery counters: hours with PV and grid only.
+
+    Includes the losses of inverter and battery, like the energy balance without a load counter.
+    """
+    hours = set(per_hour.get("pv", {})) & set(per_hour["grid_import"])
+    return {
+        hour: max(
+            per_hour["pv"][hour]
+            + per_hour["grid_import"][hour]
+            - per_hour["grid_export"].get(hour, 0.0)
+            + per_hour.get("battery_discharge", {}).get(hour, 0.0)
+            - per_hour.get("battery_charge", {}).get(hour, 0.0),
+            0.0,
+        )
+        for hour in hours
+    }
+
+
 def _hours(start: datetime, end: datetime) -> list[datetime]:
     first = start.replace(minute=0, second=0, microsecond=0)
     return [first + i * HOUR for i in range(int((end - first) / HOUR))]
@@ -129,11 +152,14 @@ async def cost_history(
     """Daily import cost, export revenue, net cost and cost without PV and battery (€)."""
     end = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
     start = (end - timedelta(days=days)).replace(hour=0)
-    keys = ("grid_import", "grid_export", "load")
+    # Without a consumption counter the house takes what is left in the balance, as in the energy balance
+    keys = ("grid_import", "grid_export", "load", *(() if sources.statistics.get("load") else BALANCE_KEYS))
     ids = [s for key in keys for s in sources.statistics.get(key, [])]
     if not ids or (prices.entity_id is None and prices.fixed is None):
         return []
     per_hour = await hourly_changes(client, sources, keys, start, end)
+    if not per_hour["load"]:
+        per_hour["load"] = balance_load(per_hour)
     price_at = await hourly_prices(client, prices, start, end)
 
     daily: dict[date, dict[str, float]] = {}
