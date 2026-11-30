@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.54
+
+SolarEdge optimizers through the maintained fork AndrewTapp/solaredgeoptimizers (SolarEdge One): keys by position, with or without entity prefix and site id; site, inverter and string sums are no optimizers; temperature per optimizer. Strings in the layout name count from 0; a plant with one string takes all its optimizers. An entity gives only one value of a module or optimizer (#6).
+
 ## 0.80.53
 
 Costs per day: "without PV and battery" and the savings also without a consumption counter; the house per hour is then calculated from PV, grid and battery counters, as in the energy balance (#5).

@@ -47,19 +47,28 @@ def device_name(profile: dict[str, Any], device: dict[str, Any]) -> str:
 
 
 def _bind(values: dict[str, Any], entities: list[dict[str, Any]], number: int | None = None) -> dict[str, list[str]]:
-    """The entities of each value; with a number its keys' "{n}" become that number (packs)."""
-    bound = {}
+    """The entities of each value; with a number its keys' "{n}" become that number (packs).
+
+    An entity gives one value: one taken already is not offered to a later value (a prefix can make
+    the panel's "…_optimizer_voltage_1" look like the optimizer's voltage). Aggregates share theirs.
+    """
+    bound: dict[str, list[str]] = {}
+    taken: set[str] = set()
     for value, spec in values.items():
+        aggregate = isinstance(spec, dict) and "aggregate" in spec
+        free = entities if aggregate else [e for e in entities if e["entity_id"] not in taken]
         # The first key that matches (older integration versions name it differently);
         # the shortest first: "power" must not take "output_power" where both exist
         matches = []
         for key in value_keys(spec):
             key = key.replace("{n}", str(number)) if number is not None else key
-            matches = sorted((e for e in entities if entity_has_key(e, key)), key=lambda e: len(e.get("unique_id") or ""))
+            matches = sorted((e for e in free if entity_has_key(e, key)), key=lambda e: len(e.get("unique_id") or ""))
             if matches:
                 break
         if matches:
-            bound[value] = [e["entity_id"] for e in (matches if isinstance(spec, dict) else matches[:1])]
+            bound[value] = [e["entity_id"] for e in (matches if aggregate else matches[:1])]
+            if not aggregate:
+                taken.update(bound[value])
     return bound
 
 
@@ -100,7 +109,8 @@ def find_sub_devices(snapshot: Snapshot, profiles: list[dict[str, Any]]) -> list
             match = profile["match"]
             if match["integration"] not in domains or (match.get("sub_device") and not device.get("via_device_id")):
                 continue
-            if (marker := match.get("exclude_identifier")) and any(marker in str(i[1]) for i in identifiers):
+            markers = match.get("exclude_identifier") or []
+            if any(m in str(i[1]) for m in ([markers] if isinstance(markers, str) else markers) for i in identifiers):
                 continue
             if packs := _packs(profile, device, own):
                 found.extend(packs)

@@ -1,23 +1,32 @@
-# SolarEdge power optimizers through the solaredgeoptimizers custom integration (ProudElm), which
-# reads the SolarEdge monitoring portal with the owner's login, every 15 minutes. One device per
-# optimizer below a device per inverter; unique_id "<optimizer serial>_<value>". Facts only (the
-# repository names no licence): keys from its sensor.py and const.py.
-# Voltage is the panel's, Optimizer_voltage the optimizer's output. The portal names optimizers by
-# their place in the layout, e.g. "1.1.5": inverter 1, string 1, module 5.
-# Without fresh data the integration reports 0 W instead of unknown.
+# SolarEdge power optimizers through the solaredgeoptimizers custom integration, which reads the
+# SolarEdge monitoring portal with the owner's login, about every 15 minutes. The maintained fork
+# AndrewTapp/solaredgeoptimizers (MIT, SolarEdge One) is the source of these facts; the original
+# ProudElm/solaredgeoptimizers (same domain, cannot log in to SolarEdge One) still matches by its
+# keys "<serial>_Power" … as fallback. Facts only, keys from sensor.py and const.py.
+# Fork: devices Site → Inverter → String → "Optimizer <inv>.<string>.<module>", unique_id
+# "<entry_id>[_<prefix>]_<value>_<inv>_<string>_<module>" (with the site id option the site
+# before). Site, inverter and string devices have sums of their own (identifiers "site_…",
+# "…_inv_…", "…_str_…"): no optimizer. Strings count from 0 in the portal layout.
+# Voltage is the panel's, optimizer_voltage the optimizer's output.
+# Without fresh data (older than 1–2 h) the integration reports 0 W instead of unknown.
 profile: solaredgeoptimizers/optimizer
 name: SolarEdge
-source: {kind: hacs, repo: ProudElm/solaredgeoptimizers}
+source: {kind: hacs, repo: AndrewTapp/solaredgeoptimizers}
 verified: {measure: simulated}
-# Placed like an integration of its own (the inverter device is this integration's, not the plant):
-# on the plant chosen for it, by the layout name. That inverter device has no entities: no optimizer.
+# Placed like an integration of its own (its inverter devices are not the plant): on the plant
+# chosen for it, by the layout name.
 match:
   integration: solaredgeoptimizers
-label_position: '^(?:.*\s)?\d+\.(\d+)\.0*(\d+)$'
+  exclude_identifier: [site_, _inv_, _str_]
+name_strip: "Optimizer "
+# The last two numbers of the name: string and module ("1.0.5", "<site>.1.0.5")
+label_position: '^.*?(\d+)\.0*(\d+)$'
+label_string_base: 0
 required: [power]
 values:
-  power: Power
-  voltage_in: Voltage
-  current_in: Current
-  voltage_out: Optimizer_voltage
-  energy_total: Lifetime_energy
+  power: {key: "power_[0-9]*_[0-9]*_[0-9]*", or: [Power]}
+  voltage_in: {key: "voltage_[0-9]*_[0-9]*_[0-9]*", or: [Voltage]}
+  current_in: {key: "current_[0-9]*_[0-9]*_[0-9]*", or: [Current]}
+  voltage_out: {key: "optimizer_voltage_[0-9]*_[0-9]*_[0-9]*", or: [Optimizer_voltage]}
+  temperature: "temperature_[0-9]*_[0-9]*_[0-9]*"
+  energy_total: {key: "lifetime_energy_[0-9]*_[0-9]*_[0-9]*", or: [Lifetime_energy]}

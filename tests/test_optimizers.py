@@ -169,34 +169,55 @@ def test_only_taken_over_integrations_count(
 
 
 SOLAREDGE = "se-entry"
+SE_VALUES = {"power": "312", "voltage": "38.1", "current": "8.2", "optimizer_voltage": "40.2", "lifetime_energy": "812", "temperature": "31.5"}
+
+
+def _solaredge(names: list[str], fork: bool, site_id: bool = False, prefix: str = "optimizer_") -> Snapshot:
+    """solaredgeoptimizers: the fork (site → inverter → string → optimizer, keys by position) or the original (by serial)."""
+    devices = [
+        {"id": "site", "name": "Site 1234567", "identifiers": [["solaredgeoptimizers", "site_1234567"]], "config_entries": [SOLAREDGE]},
+        {"id": "inv", "name": "Inverter 1234567.1", "identifiers": [["solaredgeoptimizers", "E1_inv_1"]], "via_device_id": "site", "config_entries": [SOLAREDGE]},
+        {"id": "str", "name": "String 1234567.1.0", "identifiers": [["solaredgeoptimizers", "E1_str_1_0"]], "via_device_id": "inv", "config_entries": [SOLAREDGE]},
+    ]
+    entities, states = [], {}
+    # The string's sums: with the site id option they also end in three numbers
+    string_path = "1234567_1_0" if site_id else "1_0"
+    entities.append({"entity_id": "sensor.string_power", "unique_id": f"E1_{prefix}power_{string_path}", "device_id": "str"})
+    states["sensor.string_power"] = {"state": "4300", "attributes": {}}
+    for i, name in enumerate(names, start=1):
+        devices.append({"id": f"o{i}", "name": name, "identifiers": [["solaredgeoptimizers", f"E1_opt_1_0_{i}" if fork else f"S{i}"]],
+                        "via_device_id": "str" if fork else "inv", "config_entries": [SOLAREDGE]})
+        for key, value in SE_VALUES.items():
+            path = f"1234567_1_0_{i}" if site_id else f"1_0_{i}"
+            unique_id = f"E1_{prefix}{key}_{path}" if fork else f"S{i}_{key.capitalize()}"
+            entities.append({"entity_id": f"sensor.o{i}_{key}", "unique_id": unique_id, "device_id": f"o{i}"})
+            states[f"sensor.o{i}_{key}"] = {"state": value, "attributes": {}}
+    return Snapshot(entries=[], devices=devices, entities=entities, states=states, energy_prefs=None)
 
 
 @pytest.mark.parametrize(
-    ("label", "expected"),
+    ("snapshot", "strings", "expected"),
     [
-        pytest.param("1.2.5", ("se:2", 0, 4), id="layout-name"),
-        pytest.param("Modul 1.1.03", ("se:1", 0, 2), id="with-prefix-and-zeros"),
-        # A name the portal was given by hand: placed by order, string by choice
-        pytest.param("Garage", (None, 0, 0), id="free-name"),
+        # The portal counts strings from 0: "1.1.5" is the second string
+        pytest.param(_solaredge(["Optimizer 1.0.1", "Optimizer 1.1.5"], fork=True), 2,
+                     [("1.0.1", "se:1", 0), ("1.1.5", "se:2", 4)], id="fork-two-strings"),
+        pytest.param(_solaredge(["Optimizer 1234567.1.0.1", "Optimizer 1234567.1.0.2"], fork=True, site_id=True), 2,
+                     [("1234567.1.0.1", "se:1", 0), ("1234567.1.0.2", "se:1", 1)], id="fork-with-site-id"),
+        # One string on the plant: every optimizer hangs on it
+        pytest.param(_solaredge(["Optimizer 1.0.1", "Optimizer 1.0.14"], fork=True), 1,
+                     [("1.0.1", "se:1", 0), ("1.0.14", "se:1", 13)], id="fork-one-string"),
+        pytest.param(_solaredge(["Optimizer 1.0.1"], fork=True, prefix=""), 2, [("1.0.1", "se:1", 0)], id="fork-without-prefix"),
+        # A name given by hand is placed by order, its string chosen by hand
+        pytest.param(_solaredge(["1.0.1", "Garage"], fork=False), 2, [("1.0.1", "se:1", 0), ("Garage", None, 1)], id="original"),
     ],
 )
-def test_solaredge_optimizers_by_layout_name(monkeypatch: pytest.MonkeyPatch, label: str, expected: tuple[str | None, int, int]) -> None:
-    """solaredgeoptimizers: one device per optimizer below its own inverter device; the layout name places it."""
-    devices = [
-        {"id": "seinv", "name": "SE10K", "identifiers": [["solaredgeoptimizers", "7E1"]], "config_entries": [SOLAREDGE]},
-        {"id": "opt", "name": label, "identifiers": [["solaredgeoptimizers", "S1"]], "via_device_id": "seinv", "config_entries": [SOLAREDGE]},
-    ]
-    keys = {"Power": "312", "Voltage": "38.1", "Current": "8.2", "Optimizer_voltage": "40.2", "Lifetime_energy": "812"}
-    snapshot = Snapshot(
-        entries=[], devices=devices,
-        entities=[{"entity_id": f"sensor.{k.lower()}_{label}", "unique_id": f"S1_{k}", "device_id": "opt"} for k in keys],
-        states={f"sensor.{k.lower()}_{label}": {"state": v, "attributes": {}} for k, v in keys.items()}, energy_prefs=None,
-    )
-    monkeypatch.setattr(module, "plant_strings", lambda *_: [{"key": f"se:{i}", "device_id": "se", "ha_device_id": "inv", "in_use": True} for i in (1, 2)])
+def test_solaredge_optimizers(monkeypatch: pytest.MonkeyPatch, snapshot: Snapshot, strings: int, expected: list[tuple[str, str | None, int]]) -> None:
+    """Only the optimizers count, not site, inverter or string sums; their layout name places them."""
+    monkeypatch.setattr(module, "plant_strings", lambda *_: [{"key": f"se:{i}", "device_id": "se", "ha_device_id": "inv", "in_use": True} for i in range(1, strings + 1)])
     config = SunflowConfig()
     config.optimizer_settings.entries = [SOLAREDGE]
 
-    [found], _ = module.optimizers(config, LIBRARY, snapshot)
+    found, _ = module.optimizers(config, LIBRARY, snapshot)
 
-    assert (found.string, found.row, found.col) == expected
-    assert (found.values["power"], found.values["voltage_in"], found.values["voltage_out"]) == (312.0, 38.1, 40.2)
+    assert sorted((o.label, o.string, o.col) for o in found) == sorted(expected)
+    assert (found[0].values["power"], found[0].values["voltage_in"], found[0].values["voltage_out"]) == (312.0, 38.1, 40.2)

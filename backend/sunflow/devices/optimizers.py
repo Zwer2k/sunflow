@@ -120,11 +120,15 @@ def _auto_place(
         if len(own) == 1 or len(used) == 1:
             optimizer.string = (own if len(own) == 1 else used)[0]["key"]
     elif "label_position" in profile and (match := re.match(profile["label_position"], optimizer.label)) is not None:
-        # A letter (Tigo "A1") or the string's number (SolarEdge "1.1.5": inverter 1, string 1, module 5)
+        # A letter (Tigo "A1") or the string's number (SolarEdge "1.0.5": inverter 1, string 0, module 5)
         group = match.group(1)
-        number = int(group) if group.isdigit() else ord(group.upper()) - ord("A") + 1
-        if plant and any(s["key"] == f"{plant}:{number}" for s in strings):
+        number = int(group) + 1 - profile.get("label_string_base", 1) if group.isdigit() else ord(group.upper()) - ord("A") + 1
+        own = [s["key"] for s in strings if plant and s["key"].startswith(f"{plant}:")]
+        if f"{plant}:{number}" in own:
             optimizer.string = f"{plant}:{number}"
+        elif len(own) == 1:
+            # The plant has one string: every optimizer hangs on it, whatever its label counts from
+            optimizer.string = own[0]
         optimizer.row, optimizer.col = 0, int(match.group(2)) - 1
         return
     optimizer.row, optimizer.col = 0, index
