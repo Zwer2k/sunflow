@@ -65,3 +65,9 @@ Anyone who had arranged optimizers on the roof before Sunflow 0.72 keeps their i
 - **Separators:** "+ Separator" between two rows, or the narrow "+" between two places (applies to
   all rows), sets the following modules apart, e.g. another part of the roof.
 - **Assignment:** string and name per optimizer; "automatic" follows the suggestion.
+
+If the inverter reports no values per string (e.g. SolarEdge via Modbus), its whole PV input
+counts as "String 1": optimizers hang on it and a forecast plane can choose it. For "Correct by
+sun position" it is measured by its PV power or, when that is made up of several entities (e.g.
+with the battery's share), by the sum of its optimizers. The Live view shows it only when
+optimizers or a plane hang on it.

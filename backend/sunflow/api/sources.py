@@ -86,7 +86,7 @@ async def get_sources(request: Request) -> dict[str, Any]:
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
         strings += [
-            {"id": f"{device.id}:{s['index']}", "device_id": device.id, "name": s["name"]} for s in pv_strings(roles)
+            {"id": f"{device.id}:{s['index']}", "device_id": device.id, "name": s["name"]} for s in pv_strings(roles, whole=True)
         ]
     return {
         "prices": [asdict(p) for p in price_sources(states, {e["entity_id"]: e for e in snapshot.entities})],

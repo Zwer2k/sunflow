@@ -441,6 +441,11 @@ def test_pv_strings() -> None:
     ]
     # Computed from voltage x current: whole watts
     assert pv_strings(huawei) == [{"index": 1, "name": "String 1", "power_w": 1000.0, "display": {"unit": "W", "precision": 0}}]
+    # Without string values the whole PV input is one string, only when asked for
+    inverter = {"pv_power": role(2500.0)}
+    assert pv_strings(inverter) == []
+    assert pv_strings(inverter, whole=True) == [{"index": 1, "name": "String 1", "power_w": 2500.0, "display": kw, "whole": True}]
+    assert pv_strings(sofar, whole=True) == pv_strings(sofar)
 
 
 def test_display_precision_from_registry() -> None:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.55
+
+Inverters without values per string (e.g. SolarEdge via Modbus) offer their whole PV input as "String 1": optimizers hang on it automatically and can be assigned by hand, a forecast plane can choose it, and the Live view shows its roof view when optimizers hang on it. "Correct by sun position" measures such a string by its PV power, or by the sum of its optimizers when the PV power is made up of several entities (e.g. with the battery's share).
+
 ## 0.80.54
 
 SolarEdge optimizers through the maintained fork AndrewTapp/solaredgeoptimizers (SolarEdge One): keys by position, with or without entity prefix and site id; site, inverter and string sums are no optimizers; temperature per optimizer. Strings in the layout name count from 0; a plant with one string takes all its optimizers. An entity gives only one value of a module or optimizer (#6).

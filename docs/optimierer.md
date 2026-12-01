@@ -68,3 +68,9 @@ Integration als genutzt.
 - **Trenner:** „+ Trenner“ zwischen zwei Reihen bzw. das schmale „+“ zwischen zwei
   Plätzen (gilt für alle Reihen) setzt die folgenden Module ab, z. B. ein anderes Dachstück.
 - **Zuordnung:** String und Name je Optimierer; „automatisch“ folgt dem Vorschlag.
+
+Meldet der Wechselrichter keine Werte je String (z. B. SolarEdge über Modbus), gilt sein
+ganzer PV-Eingang als „String 1“: Optimierer hängen daran, und eine Prognosefläche kann ihn
+wählen. Für „Nach Sonnenstand korrigieren“ misst ihn seine PV-Leistung oder, wenn die aus
+mehreren Entitäten zusammengesetzt ist (z. B. mit dem Anteil des Speichers), die Summe seiner
+Optimierer. In der Live-Ansicht erscheint er nur, wenn Optimierer oder eine Fläche daran hängen.

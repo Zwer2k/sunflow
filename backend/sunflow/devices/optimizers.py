@@ -82,7 +82,7 @@ def plant_strings(config: SunflowConfig, profiles: dict[str, Any], snapshot: Sna
             r.role: r
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
-        for string in pv_strings(roles):
+        for string in pv_strings(roles, whole=True):
             voltage = roles.get(f"pv{string['index']}_voltage")
             result.append(
                 {
@@ -177,6 +177,15 @@ def optimizers(
             optimizer.values[key] = value
     _free_places(found, placed)
     return found, strings
+
+
+def power_by_string(config: SunflowConfig, library: ProfileLibrary, snapshot: Snapshot) -> dict[str, list[str]]:
+    """Power entities of the taken-over optimizers by string key: their sum measures the string."""
+    result: dict[str, list[str]] = {}
+    for optimizer in optimizers(config, library, snapshot)[0]:
+        if optimizer.string and "power" in optimizer.entities:
+            result.setdefault(optimizer.string, []).append(optimizer.entities["power"])
+    return result
 
 
 def _free_places(found: list[Optimizer], placed: set[str]) -> None:

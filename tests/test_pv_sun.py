@@ -252,3 +252,44 @@ def test_learned_expectation_only_for_planes_with_a_long_history() -> None:
     # At night nothing is corrected
     assert expected("roof", datetime(2026, 6, 1, 0, tzinfo=UTC), 1000.0) == 1000.0
     assert learned_expectation(planes[1:], 50.0, 8.0) is None
+
+
+PV_DEVICE = "inv"
+SE_POWER = {"se:1": ["sensor.opt_1_power", "sensor.opt_2_power"]}
+
+
+@pytest.mark.parametrize(
+    ("pv_power", "optimizer_power", "expected"),
+    [
+        pytest.param({"key": "dc_power", "unit": "W"}, SE_POWER, ["sensor.inv_dc_power"], id="pv-input-is-the-string"),
+        # The history of the first entity alone holds the battery's discharge too
+        pytest.param(
+            {"key": "dc_power", "unit": "W", "fine_keys": ["dc_power", "battery_dc_power"]}, SE_POWER,
+            ["sensor.opt_1_power", "sensor.opt_2_power"], id="composite-measured-by-optimizers",
+        ),
+        pytest.param(
+            {"key": "dc_power", "unit": "W", "fine_keys": ["dc_power", "battery_dc_power"]}, None, [], id="composite-without-optimizers",
+        ),
+    ],
+)
+def test_string_power_of_a_device_without_strings(
+    pv_power: dict[str, object], optimizer_power: dict[str, list[str]] | None, expected: list[str]
+) -> None:
+    """An inverter without string values is one string: its PV input, or the sum of its optimizers."""
+    from sunflow.config.models import DeviceConfig, ForecastPlane, SunflowConfig
+    from sunflow.devices.discovery import Snapshot
+    from sunflow.planning.pv_sun import string_power_entities
+
+    entities = [
+        {"entity_id": f"sensor.inv_{key}", "unique_id": f"SE1_{key}", "device_id": PV_DEVICE}
+        for key in ("dc_power", "battery_dc_power")
+    ]
+    states = {e["entity_id"]: {"state": "500", "attributes": {"unit_of_measurement": "W"}} for e in entities}
+    snapshot = Snapshot(
+        entries=[], devices=[{"id": PV_DEVICE, "name": "SE", "identifiers": [], "config_entries": []}],
+        entities=entities, states=states, energy_prefs=None,
+    )
+    config = SunflowConfig(devices=[DeviceConfig(id="se", ha_device_id=PV_DEVICE, profile="p", profile_version=1, name="SE")])
+    plane = ForecastPlane(source="solcast", ref="house", name="Haus", device_id="se", strings=["se:1"])
+
+    assert string_power_entities(config, {"p": {"roles": {"pv_power": pv_power}}}, snapshot, plane, optimizer_power) == expected

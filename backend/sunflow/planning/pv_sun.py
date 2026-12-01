@@ -513,28 +513,38 @@ def learned_expectation(planes: list[PlaneSun], latitude: float, longitude: floa
 
 
 def string_power_entities(
-    config: SunflowConfig, profiles: dict[str, Any], snapshot: Snapshot, plane: ForecastPlane
+    config: SunflowConfig,
+    profiles: dict[str, Any],
+    snapshot: Snapshot,
+    plane: ForecastPlane,
+    optimizer_power: dict[str, list[str]] | None = None,
 ) -> list[str]:
-    """Power entities of the plane's strings; empty when one is only voltage times current."""
+    """Power entities of the plane's strings; empty when one cannot be measured.
+
+    A string without a power entity of its own is measured by its optimizers (optimizer_power:
+    power entities by string key), else it is only voltage times current: not in the statistics.
+    """
     entities = []
     for string in plane.strings:
         device_id, _, index = string.partition(":")
         device = next((d for d in config.devices if d.id == device_id), None)
         if device is None:
             return []
-        roles = {
-            r.role: r
-            for r in preview(
-                profiles[device.profile], snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()}
-            )
-        }
+        profile = profiles[device.profile]
+        overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
+        roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
         role = roles.get(f"pv{index}_power")
-        # A device with one string: its PV input power is that string
-        if (role is None or not role.entity_id) and len(pv_strings(roles)) == 1:
+        # A device with one string: its PV input power is that string, unless it is a sum of
+        # several entities (e.g. with the battery's share): the history only has the first
+        composite = bool(profile["roles"].get("pv_power", {}).get("fine_keys")) and not overrides.get("pv_power", {}).get("entity_id")
+        if (role is None or not role.entity_id) and len(pv_strings(roles, whole=True)) == 1 and not composite:
             role = roles.get("pv_power")
-        if role is None or not role.entity_id:
+        if role is not None and role.entity_id:
+            entities.append(role.entity_id)
+        elif optimizer_power and optimizer_power.get(string):
+            entities += optimizer_power[string]
+        else:
             return []
-        entities.append(role.entity_id)
     return entities
 
 
@@ -563,11 +573,13 @@ async def learn_planes(
     snapshot: Snapshot,
     tz: tzinfo,
     states: dict[str, PlaneState] | None = None,
+    optimizer_power: dict[str, list[str]] | None = None,
 ) -> tuple[list[PlaneSun], SoilingHistory]:
     """Learn every plane in use from its history (minutes on a Raspberry Pi: run in the background).
 
     states: soiled days per plane key from the comparison with the other planes; a short history leaves them out.
-    Also returns the soiled periods found in the whole history.
+    Also returns the soiled periods found in the whole history. optimizer_power: power entities
+    of the optimizers by string key, for strings without a power entity of their own.
     """
     ha_config = await client.command("get_config")
     latitude, longitude = ha_config["latitude"], ha_config["longitude"]
@@ -580,7 +592,7 @@ async def learn_planes(
             continue
         result = PlaneSun(key=plane.key, name=plane.display_name, source=plane.source)
         planes.append(result)
-        entities = string_power_entities(config, profiles, snapshot, plane)
+        entities = string_power_entities(config, profiles, snapshot, plane, optimizer_power)
         if plane.source != "solcast":
             result.missing = "no_history"
             continue
@@ -657,7 +669,13 @@ def _soiling(samples: list[Sample], now: datetime, tz: tzinfo) -> tuple[dict[str
 
 
 async def refresh_levels(
-    client: HAClient, config: SunflowConfig, profiles: dict[str, Any], snapshot: Snapshot, planes: list[PlaneSun], tz: tzinfo
+    client: HAClient,
+    config: SunflowConfig,
+    profiles: dict[str, Any],
+    snapshot: Snapshot,
+    planes: list[PlaneSun],
+    tz: tzinfo,
+    optimizer_power: dict[str, list[str]] | None = None,
 ) -> None:
     """Update the current state of the learned planes from the last days (cheap, every few hours)."""
     ha_config = await client.command("get_config")
@@ -667,7 +685,7 @@ async def refresh_levels(
     for plane in planes:
         if plane.correction is None or (forecast_plane := by_key.get(plane.key)) is None:
             continue
-        entities = string_power_entities(config, profiles, snapshot, forecast_plane)
+        entities = string_power_entities(config, profiles, snapshot, forecast_plane, optimizer_power)
         if not entities:
             continue
         forecast, forecast10 = await solcast_hours(client, forecast_plane.ref, start, now)

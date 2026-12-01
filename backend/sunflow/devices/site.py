@@ -277,8 +277,12 @@ def site_status(
 MAX_STRINGS = 4
 
 
-def pv_strings(roles: dict[str, Any]) -> list[dict[str, Any]]:
-    """DC power per string: measured, or voltage times current; missing values count as 0 W."""
+def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any]]:
+    """DC power per string: measured, or voltage times current; missing values count as 0 W.
+
+    whole: a device without string values has its PV input as one string (marked "whole"),
+    for optimizers and forecast planes to hang on.
+    """
     strings = []
     for index in range(1, MAX_STRINGS + 1):
         # A role without entity means the device has no such string
@@ -299,5 +303,9 @@ def pv_strings(roles: dict[str, Any]) -> list[dict[str, Any]]:
                 "power_w": max(value or 0.0, 0.0),
                 "display": power.display if power is not None else {"unit": "W", "precision": 0},
             }
+        )
+    if whole and not strings and (pv := roles.get("pv_power")) is not None and pv.entity_id:
+        strings.append(
+            {"index": 1, "name": "String 1", "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True}
         )
     return strings

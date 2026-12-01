@@ -19,6 +19,7 @@ from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
 from sunflow.control.controller import PlanController
 from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
+from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
 from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
 from sunflow.devices.site import device_parameters, pv_strings, site_status
@@ -300,7 +301,7 @@ def string_powers(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any
             r.role: r
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
-        for string in pv_strings(roles):
+        for string in pv_strings(roles, whole=True):
             result[f"{device.id}:{string['index']}"] = string["power_w"]
     return result
 
@@ -751,7 +752,10 @@ class ShadowRunner:
             snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
             config = self._store.load()
             tz = await local_timezone(self._client)
-            await refresh_levels(self._client, config, self._library.profiles, snapshot, self.sun_planes, tz)
+            await refresh_levels(
+                self._client, config, self._library.profiles, snapshot, self.sun_planes, tz,
+                power_by_string(config, self._library, snapshot),
+            )
             self.snow = await snow_now(self._client, config, snapshot, self.sun_planes, tz)
             self.snow_ahead = await self._snow_ahead(config, snapshot)
         except (HAError, KeyError, TypeError, ValueError) as err:
@@ -764,7 +768,8 @@ class ShadowRunner:
             config = self._store.load()
             tz = await local_timezone(self._client)
             self.sun_planes, self.soiling = await learn_sun_planes(
-                self._client, config, self._library.profiles, snapshot, tz, self.plane_states
+                self._client, config, self._library.profiles, snapshot, tz, self.plane_states,
+                power_by_string(config, self._library, snapshot),
             )
             self.seasons = season_profile(self.soiling, datetime.now(tz).date())
             location = await self._client.command("get_config")

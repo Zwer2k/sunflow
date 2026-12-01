@@ -83,7 +83,7 @@ async def get_live(request: Request) -> dict[str, Any]:
                     "display": next((display(r) for r in pv_output_roles(capabilities) if value(r) is not None), None)
                     or next((display(r) for r in pv_output_roles(capabilities) if display(r)), None),
                     "device_id": device.id,
-                    "strings": pv_strings(roles),
+                    "strings": pv_strings(roles, whole=True),
                 }
             )
         # The node stays without readings, e.g. while the inverter restarts
@@ -167,6 +167,8 @@ async def get_live(request: Request) -> dict[str, Any]:
             key = f"{plant['device_id']}:{string['index']}"
             string["optimizers"] = assigned.get(key, 0)
             string["plane"] = planes.get(key)
+        # The whole PV input as string only where something hangs on it (else the roof key stays the plant's)
+        plant["strings"] = [s for s in plant["strings"] if not s.get("whole") or s["optimizers"] or s["plane"]]
     return {
         "time": datetime.now(UTC).isoformat(),
         "pv": pv,
