@@ -135,6 +135,7 @@ export default {
   "Kaufpreis aus dem Verschleiß des Speichers gegenüber gar keinem Speicher": "Purchase price from the battery's wear setting, against no battery at all",
   "Balken": "Bars",
   "Kacheln": "Tiles",
+  "Gelernt aus {days} Tagen: Die PV lag meist zwischen {low} und {high} der Planung vom Vorabend. Danach richten sich Puffer und Platz für mehr Sonne.": "Learned from {days} days: the PV mostly came to between {low} and {high} of the plan made the evening before. Buffer and room for more sun follow from it.",
   "Platz für mehr Sonne: Um {time} soll der Speicher höchstens {max} halten, damit {energy} mehr PV als geplant noch hineinpasst statt ins Netz zu gehen.": "Room for more sun: at {time} the battery should hold at most {max}, so {energy} more PV than planned still fits in instead of going to the grid.",
   "3D": "3D",
   "Nordseite": "North side",

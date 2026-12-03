@@ -65,6 +65,7 @@ from .optimizer import (
 )
 from .price_estimate import extend_prices, from_history
 from .pv_learning import PvCorrection, cloud_class
+from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
 from .sources import (
     NO_SCHEDULE_ADAPTERS,
@@ -81,7 +82,15 @@ from .sources import (
     with_surcharges,
 )
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
-from .vehicles import PHASE_VOLTS, Recognized, car_limit, recognize, soc_of, syncs_limit, vehicle_max_power
+from .vehicles import (
+    PHASE_VOLTS,
+    Recognized,
+    car_limit,
+    recognize,
+    soc_of,
+    syncs_limit,
+    vehicle_max_power,
+)
 
 _LOGGER = logging.getLogger(__name__)
 # Sources the plan makes do without: logged when they fail and when they work again
@@ -693,6 +702,8 @@ class PlanResult:
     # What the battery should still hold at the end of each expensive period
     buffers: list[Buffer] = field(default_factory=list)
     headrooms: list[Headroom] = field(default_factory=list)
+    # Measured / planned PV of the recent days, when enough are recorded
+    pv_spread: PvSpread | None = None
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -963,6 +974,7 @@ MIN_PRICE_SPREAD = 0.01
 MAX_BUFFER_SHARE = 0.5
 # p10 lies this many standard deviations below p50
 P10_Z = 1.2816
+P10_SHARE = 0.1
 
 
 def cheap_slots(prices: list[float]) -> list[bool]:
@@ -983,13 +995,15 @@ def storage_buffers(
     penalty_share: float,
     max_wh: float,
     premium: float = 0.0,
+    pv_low_ratio: float | None = None,
 ) -> list[Buffer]:
     """A buffer for every expensive period between two cheap ones.
 
     Consumption and PV are not certain: charging only for the expected need runs the battery
     empty on every day above it. A kWh too little costs the expensive price, a kWh too much
     only stays for the next period and saves the next cheap charge, so the battery is charged
-    for a day above the forecast (the share given by z).
+    for a day above the forecast (the share given by z). pv_low_ratio: the poor day's PV as a
+    share of the plan's, learned from the measured days; else the pessimistic forecast (p10).
     """
     n = len(inputs)
     prices = [slot.price for slot in inputs]
@@ -1014,7 +1028,10 @@ def storage_buffers(
             continue
         load = sum(slot.load_w for slot in period) * DT_H
         pv = sum(slot.pv_w for slot in period) * DT_H
-        pv_low = sum(slot.pv_low_w if slot.pv_low_w is not None else slot.pv_w for slot in period) * DT_H
+        pv_low = sum(
+            slot.pv_w * pv_low_ratio if pv_low_ratio is not None else slot.pv_low_w if slot.pv_low_w is not None else slot.pv_w
+            for slot in period
+        ) * DT_H
         # Only PV that would cover the house counts; less of a surplus is only less export
         pv_short = max(min(pv, load) - min(pv_low, load), 0.0)
         spread = math.hypot(load_spread * load, pv_short / P10_Z)
@@ -1076,12 +1093,24 @@ def headroom_share(strategy: str, risk: float) -> float:
     return max(risk, PV_ABSORPTION_HEADROOM) if strategy in ("pv_absorption", "storage") else risk
 
 
+def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float) -> float:
+    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it."""
+    prices = [slot.price for slot in inputs]
+    dear = [price for price, cheap in zip(prices, cheap_slots(prices), strict=True) if not cheap]
+    if not dear:
+        return 0.0
+    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip, 0.0)
+
+
 def pv_headrooms(
     inputs: list[SlotInput],
     band: list[tuple[float | None, float | None]],
     share: float,
     limit_wh: float,
     extra_penalty: float = 0.0,
+    spread: PvSpread | None = None,
+    hold: float = 0.0,
+    measured: list[float] | None = None,
 ) -> list[Headroom]:
     """Room to keep free before each sunny period for the PV the optimistic forecast adds.
 
@@ -1089,10 +1118,29 @@ def pv_headrooms(
     a fuller day than planned would then spill PV for the feed-in tariff and buy it back later.
     The room is the share of the extra surplus up to the optimistic forecast; a kWh above it costs
     what that PV would replace (the cheapest price after it, less the feed-in) plus extra_penalty.
+
+    With the learned spread the optimistic day is the one the costs call for: room for as sunny a
+    day as is worth it when a kWh of room left empty costs hold and a kWh of spilled PV the penalty
+    (spill / (spill + hold) of the days fit in). Slots already measured (measured: share) are known.
     """
     n = len(inputs)
-    high = [band[t][1] if t < len(band) and band[t][1] is not None else inputs[t].pv_w for t in range(n)]
+    known = measured or [0.0] * n
+
+    def upper(t: int, ratio: float) -> float:
+        return inputs[t].pv_w * (1 + (ratio - 1) * (1 - known[t]))
+
+    if spread is not None:
+        high = [upper(t, spread.quantile(1.0)) for t in range(n)]
+    else:
+        high = [band[t][1] if t < len(band) and band[t][1] is not None else inputs[t].pv_w for t in range(n)]
     sunny = [max(high[t], inputs[t].pv_w) > inputs[t].load_w for t in range(n)]
+
+    def upside(first: int, end: int, top: list[float]) -> float:
+        return sum(
+            max(max(top[t], inputs[t].pv_w) - inputs[t].load_w, 0.0) - max(inputs[t].pv_w - inputs[t].load_w, 0.0)
+            for t in range(first, end)
+        ) * DT_H
+
     result = []
     end = 0
     while end < n:
@@ -1102,16 +1150,17 @@ def pv_headrooms(
         first = end
         while end < n and sunny[end]:
             end += 1
-        upside = sum(
-            max(max(high[t], inputs[t].pv_w) - inputs[t].load_w, 0.0) - max(inputs[t].pv_w - inputs[t].load_w, 0.0)
-            for t in range(first, end)
-        ) * DT_H
-        room = share * upside
+        replaced = min(slot.price for slot in inputs[end - 1 : end + CHEAP_AROUND * 2]) - inputs[end - 1].feed_in
+        if (penalty := max(replaced, 0.0) + extra_penalty) <= 0:
+            continue
+        if spread is not None:
+            ratio = spread.quantile(penalty / (penalty + hold))
+            room = upside(first, end, [upper(t, ratio) if first <= t < end else 0.0 for t in range(n)])
+        else:
+            room = share * upside(first, end, high)
         if room < MIN_HEADROOM_WH:
             continue
-        replaced = min(slot.price for slot in inputs[end - 1 : end + CHEAP_AROUND * 2]) - inputs[end - 1].feed_in
-        if (penalty := max(replaced, 0.0) + extra_penalty) > 0:
-            result.append(Headroom(slot=end - 1, wh=room, max_wh=max(limit_wh - room, 0.0), penalty=penalty))
+        result.append(Headroom(slot=end - 1, wh=room, max_wh=max(limit_wh - room, 0.0), penalty=penalty))
     return result
 
 
@@ -1794,13 +1843,15 @@ async def compute_plan(
     sun_corrections: dict[str, SunCorrection] | None = None,
     pv_recent: tuple[float, float, float] | None = None,
     house_model: HouseModel | None = None,
+    pv_spread: PvSpread | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
     consumer_hours: hourly power of all controllable consumers from Sunflow's own samples;
     vehicle_hours: hourly SoC per car from them; sun_corrections: correction by sun position;
     pv_recent: measured, raw forecast and expected PV energy (Wh) of the last hours
-    per plane, used instead of the hourly one when switched on.
+    per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
+    PV of whole days lands from the plan's, for the buffer and the room for more sun.
     """
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
@@ -2126,6 +2177,8 @@ async def compute_plan(
     worth = median(slot.price for slot in inputs) if inputs else MUST_HAVE_COST
     loads = [replace(load, unmet_cost=worth) if load.expected else load for load in loads]
     buffers = []
+    if not config.optimizer.pv_learning:
+        pv_spread = None
     strategy = config.effective_strategy(now)
     premium = STORAGE_PREMIUM if strategy == "storage" else 0.0
     if premium:
@@ -2143,15 +2196,20 @@ async def compute_plan(
             BUFFER_PENALTY_SHARE,
             MAX_BUFFER_SHARE * sum(b.capacity_wh - max(b.min_soc_wh, settings.reserve_wh if b.reserve_wh is None else b.reserve_wh) for b in batteries),
             premium,
+            pv_spread.quantile(P10_SHARE) if pv_spread is not None else None,
         )
         settings = replace(settings, buffer=tuple((b.slot, b.wh, b.penalty) for b in buffers))
     risk = PV_RISK[config.optimizer.pv_risk]
     share = headroom_share(strategy, risk)
     limit_share = care.limit_wh / battery.capacity_wh if care.limit_wh is not None else 1.0
+    lead = batteries[0]
     headrooms = pv_headrooms(
         inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
-    ) if share > 0 else []
+        pv_spread,
+        hold_cost(inputs, (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge, premium),
+        measured,
+    ) if share > 0 or pv_spread is not None else []
     settings = replace(settings, headroom=tuple((h.slot, h.max_wh, h.penalty) for h in headrooms))
     if inputs and inputs[0].start <= (moment := datetime.now(UTC)) < inputs[0].start + SLOT:
         # Of the running slot only the rest is ahead; at least a minute so it still steers
@@ -2182,6 +2240,7 @@ async def compute_plan(
         pv_band=band,
         buffers=buffers,
         headrooms=headrooms,
+        pv_spread=pv_spread,
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}

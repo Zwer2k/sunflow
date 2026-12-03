@@ -70,6 +70,16 @@ def test_uncertain_pv_needs_more_buffer() -> None:
     assert surplus_only == pytest.approx(_buffers(_slots(pv=600, pv_low=600))[1].wh)
 
 
+def test_learned_poor_day_replaces_the_pessimistic_forecast() -> None:
+    """Solcast's p10 at nothing, but the measured days came to at least 80 % of the plan: less buffer."""
+    inputs = _slots(pv=300, pv_low=0)
+    pessimistic = _buffers(inputs)[1].wh
+    learned = storage_buffers(inputs, 0.84, 0.15, 0.9, 0.5, 9000, pv_low_ratio=0.8)[1].wh
+
+    assert learned == pytest.approx(_buffers(_slots(pv=300, pv_low=240))[1].wh)
+    assert learned < pessimistic
+
+
 def test_battery_keeps_the_buffer_for_a_day_above_the_forecast() -> None:
     """Charged at night for the expected day plus the buffer; on an expected day it is left over."""
     inputs = _slots()

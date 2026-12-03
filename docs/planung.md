@@ -92,6 +92,22 @@ PV bis zur optimistischen Prognose (p90):
 
 Im Plan steht unter „Ladestand“, wie viel der Speicher dann höchstens halten soll.
 
+### Aus den eigenen Tagen gelernt
+
+Sunflow hebt jeden Abend den Plan für den nächsten Tag auf. Mit „PV-Prognose: an die Anlage anpassen“ vergleicht
+es ihn mit der gemessenen PV ganzer Tage (die letzten 60 Tage). Ab 14 Tagen ersetzt das die
+Spanne von Solcast, die die gelernten Korrekturen nicht kennt und oft unten zu weit und oben zu
+eng ist:
+
+- **Puffer**: Statt p10 zählt der schlechte Tag aus den eigenen Tagen (der zehntschlechteste von
+  100). Lag die PV kaum je weit unter dem Plan, wird der Puffer kleiner und nachts weniger geladen.
+- **Platz für mehr Sonne**: Platz für so viel mehr PV, wie es sich lohnt. Eine kWh zu wenig Platz
+  kostet, was die eingespeiste PV ersetzen würde; eine kWh Platz, die leer bleibt, fehlt im Puffer
+  (so viel, wie der Puffer sie bewertet). Je billiger leerer Platz ist, desto sonnigere Tage passen
+  hinein. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
+
+Unter „Ladestand“ steht dann, aus wie vielen Tagen gelernt wurde und wo die PV meist lag.
+
 Die Strategie stellst du unter Einstellungen → Planung ein, vorübergehend unter Steuerung oder
 mit der Aktion `sunflow_ems.set_strategy`.
 

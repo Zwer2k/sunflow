@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.56
+
+The planner learns how far the measured PV of whole days lands from the plan made the evening before (last 60 days, from 14 days on). The buffer for a poor day uses the poor day of these days instead of Solcast's p10, and the room for more sun than planned is as large as weighing spilled PV against empty room calls for. A battery no longer fills up at night for a day much worse than the plan usually is, and the plan view says what was learned.
+
 ## 0.80.55
 
 Inverters without values per string (e.g. SolarEdge via Modbus) offer their whole PV input as "String 1": optimizers hang on it automatically and can be assigned by hand, a forecast plane can choose it, and the Live view shows its roof view when optimizers hang on it. "Correct by sun position" measures such a string by its PV power, or by the sum of its optimizers when the PV power is made up of several entities (e.g. with the battery's share).

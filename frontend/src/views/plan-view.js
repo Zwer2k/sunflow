@@ -979,6 +979,12 @@ class SunflowPlan extends LitElement {
           </div>`
         : nothing}
       ${lineChart(series, { label: t("Ladestand gemessen und erwartet"), now, range: this._range, ...options })}
+      ${plan.pv_spread
+        ? html`<p class="small muted">${t(
+            "Gelernt aus {days} Tagen: Die PV lag meist zwischen {low} und {high} der Planung vom Vorabend. Danach richten sich Puffer und Platz für mehr Sonne.",
+            { days: plan.pv_spread.days, low: formatValue(plan.pv_spread.p10 * 100, "%"), high: formatValue(plan.pv_spread.p90 * 100, "%") },
+          )}</p>`
+        : nothing}
       ${(plan.buffers ?? []).slice(0, 2).map((b) => html`<p class="small muted">${t(
         "Puffer: Um {time} sollen noch {energy} über der Entladegrenze übrig sein – für einen Tag mit mehr Verbrauch oder weniger Sonne als erwartet (Tagesverbrauch schwankt um etwa {spread}).",
         {

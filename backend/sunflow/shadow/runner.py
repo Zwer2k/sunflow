@@ -51,6 +51,7 @@ from sunflow.planning.pv_season import (
     season_profile,
     snow_ahead,
 )
+from sunflow.planning.pv_spread import PvSpread, learn_spread
 from sunflow.planning.pv_steps import Expected, PlaneState, daily_energy, plane_states
 from sunflow.planning.pv_sun import (
     PlaneSun,
@@ -178,6 +179,7 @@ async def current_plan(
     sun_corrections: dict[str, SunCorrection] | None = None,
     pv_recent: tuple[float, float, float] | None = None,
     house_model: HouseModel | None = None,
+    pv_spread: PvSpread | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -200,6 +202,7 @@ async def current_plan(
         sun_corrections,
         pv_recent,
         house_model,
+        pv_spread,
     )
 
 
@@ -393,6 +396,7 @@ class ShadowRunner:
         self._correction: PvCorrection | None = None
         self.load_model: LoadModel | None = None
         self.plane_corrections: dict[str, PvCorrection] = {}
+        self.pv_spread: PvSpread | None = None
         # Planes that changed suddenly against the others (leaves, cleaning), by key
         self.plane_states: dict[str, PlaneState] = {}
         # PV correction by sun position per plane, learned in the background
@@ -838,6 +842,7 @@ class ShadowRunner:
             rows = await asyncio.to_thread(self.shadow.rows, now - LEARNING_WINDOW)
             tz = await local_timezone(self._client)
             self._correction = learn(rows, tz)
+            self.pv_spread = learn_spread(rows, tz, now.astimezone(tz).date())
             config = self._store.load()
             strings = {plane.key: plane.strings for plane in config.forecast_planes if plane.strings}
             self.plane_states = plane_states(rows, strings, tz, self._plane_expected())
@@ -1016,6 +1021,7 @@ class ShadowRunner:
             sun_corrections=self.sun_corrections(),
             pv_recent=await asyncio.to_thread(self.pv_recent, await local_timezone(self._client)),
             house_model=self.house_model,
+            pv_spread=self.pv_spread,
         )
         self.latest = result
         self.status.last_plan = datetime.now(UTC)

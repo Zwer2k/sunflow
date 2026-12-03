@@ -88,6 +88,21 @@ optimistic forecast (p90):
   (the cheapest price after it less the feed-in tariff, with "Absorb PV" plus 5 ct). The battery
   rather covers the house at night instead of holding.
 
+### Learned from your own days
+
+Every evening Sunflow keeps the plan for the next day. With "PV forecast: adapt to the system" it compares it with
+the measured PV of whole days (the last 60 days). From 14 days on this replaces Solcast's range,
+which does not know the learned corrections and is often too wide below and too narrow above:
+
+- **Buffer**: instead of p10 the poor day of your own days counts (the tenth worst in 100). If the
+  PV seldom came far below the plan, the buffer gets smaller and less is charged at night.
+- **Room for more sun**: room for as much more PV as is worth it. A kWh of room too little costs
+  what the exported PV would replace; a kWh of room left empty is missing in the buffer (as much as
+  the buffer values it). The cheaper empty room is, the sunnier the days that fit in. If the PV was
+  mostly below the plan, little room is kept, but the buffer is small too.
+
+Under "State of charge" the plan then says from how many days it learned and where the PV mostly was.
+
 The plan says under "State of charge" how much the battery should hold at most then.
 
 The strategy is set under Settings → Planning, temporarily under Control, or with the action
