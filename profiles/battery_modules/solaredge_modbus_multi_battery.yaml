@@ -2,11 +2,12 @@
 # (WillCodeForCats): one device per battery ("<hub> I1 B1") below its inverter, unique_id
 # "<inverter model>_<serial>_B<n>_<value>". Meters (M<n>) have no state of energy: no module.
 # Signs: dc_power + = charge. max_temp is disabled by default in the integration; avg_temp instead.
+# Verified on hardware (issue #6, BYD with SolarEdge): values match the integration's sensors.
 profile: solaredge_modbus_multi/battery
 name: SolarEdge-Speicher
 name_en: SolarEdge battery
 source: {kind: hacs, repo: WillCodeForCats/solaredge-modbus-multi}
-verified: {measure: simulated}
+verified: {measure: hardware}
 match:
   integration: solaredge_modbus_multi
   sub_device: true

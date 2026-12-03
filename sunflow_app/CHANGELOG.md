@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.57
+
+SolarEdge battery modules (solaredge_modbus_multi) are verified on hardware for measuring.
+
 ## 0.80.56
 
 The planner learns how far the measured PV of whole days lands from the plan made the evening before (last 60 days, from 14 days on). The buffer for a poor day uses the poor day of these days instead of Solcast's p10, and the room for more sun than planned is as large as weighing spilled PV against empty room calls for. A battery no longer fills up at night for a day much worse than the plan usually is, and the plan view says what was learned.

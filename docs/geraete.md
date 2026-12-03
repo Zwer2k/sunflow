@@ -379,7 +379,7 @@ Werte je Modul eines Speichers zeigt die Live-Ansicht als Turm (Klick auf den Sp
 |---|---|---|---|---|
 | Sofar BTS 5K | solax_modbus (HACS, mit den erweiterten Batteriedaten) | `solax_modbus/sofar_bts` | Ladestand, Spannung, Strom, Temperatur, Zellspannungen, SOH, Zyklen, Kapazität, Alarme | ✅ |
 | Huawei LUNA2000 | huawei_solar (HACS, wlcrs) | `huawei_solar/luna2000` | je Pack: Ladestand, Leistung, Spannung, Strom, Temperatur; ohne Pack-Werte der Turm als ein Modul. Die Entitäten der Türme und Packs sind in der Integration zunächst deaktiviert: in Home Assistant aktivieren | 🧪 |
-| SolarEdge-Speicher (z. B. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | je Speicher: Ladestand, Leistung, Spannung, Strom, Temperatur, SOH, Störung | 🧪 |
+| SolarEdge-Speicher (z. B. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | je Speicher: Ladestand, Leistung, Spannung, Strom, Temperatur, SOH, Störung | ✅ |
 
 ## Ein Gerät fehlt oder ist geprüft?
 
