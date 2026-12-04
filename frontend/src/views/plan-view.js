@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
 import { lineChart, priceChart, SERIES_COLORS, UNASSIGNED_COLOR } from "../components/charts.js";
@@ -1139,7 +1140,7 @@ class SunflowPlan extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     .charge-reasons { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
     .charge-reasons h3 { margin: 0; font-size: 15px; }
     .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border, #ccc); }
@@ -1156,13 +1157,9 @@ class SunflowPlan extends LitElement {
     .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .heading > div:first-child { flex: 1 1 260px; min-width: 0; }
     .heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
     .warnings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
     .warnings li { padding-left: 22px; position: relative; }
     .warnings li::before { content: "⚠"; position: absolute; left: 0; }
-    .alert.info { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     .tile { background: var(--sf-subtle); border-radius: 8px; padding: 12px 14px; }
     .tile.now { background: var(--sf-primary-bg); }
@@ -1263,8 +1260,6 @@ class SunflowPlan extends LitElement {
       text-decoration: none; color: var(--sf-text); cursor: pointer; font-size: 14px;
     }
     .ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
     /* Fingers need about 40 px; with a mouse the compact size stays */
     @media (pointer: coarse) { .legend-button { min-height: 36px; padding: 0 10px; } }
   `];

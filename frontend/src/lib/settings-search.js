@@ -64,6 +64,7 @@ const ENTRIES = [
   ["standards", "Modultemperatur je Dachfläche", "modultemperatur pv temperatur optimierer"],
   ["display", "Wetter in der Live-Ansicht", "wetter live handy anzeige"],
   ["display", "Sprache", "sprache language deutsch englisch english"],
+  ["display", "Farbschema", "farbschema theme dunkel hell dark light nachtmodus farbe"],
   ["display", "Hausbilder in der Live-Ansicht", "haus 3d bild dach dachfläche string wechselrichter verbraucher zuordnung figur carport anbau"],
 ];
 

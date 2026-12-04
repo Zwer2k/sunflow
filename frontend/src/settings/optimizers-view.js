@@ -4,6 +4,7 @@ import { api } from "../lib/api.js";
 import "../components/roof.js";
 import { t, tn } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 /** Optimizers (settings area "Optimierer"): sources, string assignment and their places on the roof. */
 class SunflowOptimizers extends LitElement {
@@ -191,7 +192,7 @@ class SunflowOptimizers extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button, select, input { font: inherit; color: inherit; }
@@ -203,7 +204,6 @@ class SunflowOptimizers extends LitElement {
     .small { font-size: 13px; }
     .warn-text { color: var(--sf-warn-text); }
     .heading { display: flex; flex-direction: column; gap: 6px; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
     .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
     .sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

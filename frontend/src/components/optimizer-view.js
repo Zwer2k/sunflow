@@ -7,6 +7,7 @@ import "./roof.js";
 import "./optimizer-history.js";
 import { t, tn } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const REFRESH_MS = 10 * 1000;
 // Remembered per browser; storage may be unavailable (private mode, previews)
@@ -141,7 +142,7 @@ class SunflowOptimizerView extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     dialog {
       padding: 0; border: 0; border-radius: 12px; max-width: min(960px, calc(100vw - 16px)); width: max-content;
       background: var(--sf-surface); color: var(--sf-text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);

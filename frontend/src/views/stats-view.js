@@ -1,5 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { confirmDialog } from "../components/dialog.js";
 import { formatValue } from "../lib/format.js";
@@ -410,7 +411,7 @@ class SunflowStats extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -468,13 +469,8 @@ class SunflowStats extends LitElement {
     .preview { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--sf-border); border-radius: 10px; padding: 12px 14px; }
     .mapping { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 14px; }
     .primary, .secondary { min-height: 40px; padding: 0 18px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
     .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
     .link { border: 0; background: none; padding: 0; color: var(--sf-primary-text); text-decoration: underline; cursor: pointer; font-size: 13px; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
-    .alert.ok { background: var(--sf-ok-bg); color: var(--sf-ok-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
     @media (pointer: coarse) { .range button { min-height: 40px; } }
   `];
 }

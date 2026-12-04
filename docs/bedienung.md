@@ -3,8 +3,23 @@
 **Deutsch** · [English](en/user-interface.md)
 
 Oben wählst du eine der sechs Ansichten: **Live**, **Steuerung**, **Planung**, **Analyse**,
-**Statistik** und **Einstellungen**. Auf dem Handy liegen sie als Symbole am unteren Rand. Eine Zahl an „Analyse“
+**Statistik** und **Einstellungen**. Auf dem Handy liegen sie mit Symbol und Namen am unteren Rand. Eine Zahl an „Analyse“
 zeigt offene Empfehlungen.
+
+Die geöffnete Ansicht steht in der Adresse (z. B. `#/plan`, `#/setup/devices`): Neu laden bleibt auf
+der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
+Lesezeichen ablegen.
+
+Rechts in der Menüleiste (am PC):
+
+- **Was Sunflow gerade tut**: „Steuert“ (grün – Sunflow steuert Geräte), „Pausiert“ (gelb, der Grund
+  steht im Tooltip), „Vorschau“ (Sunflow steuert nichts, die Planung zeigt nur, was es tun würde)
+  oder „Offline“ (keine Verbindung zu Home Assistant). Ein Klick öffnet „Steuerung“. Auf dem Handy
+  zeigt ein farbiger Punkt am Symbol „Steuerung“ dasselbe.
+- **Suchen und springen** (Lupe, **Strg+K** bzw. **⌘K**, oder **/** außerhalb von Eingabefeldern):
+  findet Ansichten, Bereiche der Einstellungen, einzelne Einstellungen (auch mit Tippfehlern und
+  verwandten Wörtern) und Geräte und springt dorthin. Von hier lassen sich auch das Farbschema, die
+  Erklärtexte und der Expertenmodus umschalten. Pfeiltasten wählen, Enter öffnet, Esc schließt.
 
 Zwei Schalter blenden in allen Ansichten aus, was du nicht mehr brauchst; jeder Browser merkt sich
 seine Wahl, beide sind anfangs an. Sie erscheinen nur, wo es etwas auszublenden gibt (Erklärtexte

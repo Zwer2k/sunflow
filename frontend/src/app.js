@@ -6,7 +6,7 @@ import "./components/picker.js";
 import { withSuggestedName } from "./lib/names.js";
 import { openCatalog } from "./components/catalog.js";
 import { mismatchText, reportUrl } from "./lib/report.js";
-import { findLabel, searchSettings } from "./lib/settings-search.js";
+import { findLabel, normalize, searchSettings } from "./lib/settings-search.js";
 import "./views/live-view.js";
 import "./views/plan-view.js";
 import "./views/control-view.js";
@@ -40,8 +40,13 @@ import {
 } from "./lib/format.js";
 import { decimal, locale, t, tn } from "./lib/i18n.js";
 import { isOpen, setOpen } from "./lib/collapse.js";
-import { shown, toggleSheet } from "./lib/display-toggles.js";
+import { setShown, shown, toggleSheet } from "./lib/display-toggles.js";
+import { uiSheet } from "./lib/ui.js";
 import "./components/display-toggles.js";
+import "./components/command-palette.js";
+import { VIEWS } from "./components/app-header.js";
+import { currentRoute, onRoute, setRoute } from "./lib/router.js";
+import { setThemeChoice, themeChoice } from "./lib/theme.js";
 
 /** What the MCP server may read; matches the areas in the backend. */
 const MCP_AREAS = [
@@ -50,16 +55,6 @@ const MCP_AREAS = [
   ["config", t("Konfiguration und Geräte")],
   ["control", t("Steuerung und Steuerungsprotokoll")],
   ["log", t("Fehler und Warnungen der App")],
-];
-
-// Main menu: view, label, icon (24 px line icon)
-const VIEWS = [
-  ["live", t("Live"), "M3 12h4l3-8 4 16 3-8h4"],
-  ["control", t("Steuerung"), "M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6zM16 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
-  ["plan", t("Planung"), "M3 3v18h18M7 15l4-4 3 3 5-6"],
-  ["analysis", t("Analyse"), "M5 20V11M11 20V5M17 20v-7M3 20h18"],
-  ["stats", t("Statistik"), "M12 3a9 9 0 1 0 9 9h-9zM15 2.5A9 9 0 0 1 21.5 9H15z"],
-  ["setup", t("Einstellungen"), "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4"],
 ];
 
 // Inside Home Assistant (Ingress panel) HA's own toolbar already shows name and icon
@@ -156,6 +151,10 @@ const STEPS = [
 const stepIndex = (step) => (typeof step === "number" ? step : Math.max(STEPS.findIndex(([key]) => key === step), 0));
 const PREVIEW_INTERVAL_MS = 5000;
 const LOAD_RETRY_MS = 5000;
+const STATUS_INTERVAL_MS = 30 * 1000;
+// Signs in the search: a half-filled circle for the colour scheme, a switch
+const THEME_ICON = "M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18";
+const SWITCH_ICON = "M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7zM16 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z";
 // Sensors are polled at different times, so single readings can disagree.
 const BALANCE_SAMPLES = 6;
 const BALANCE_MIN_SAMPLES = 3;
@@ -301,6 +300,8 @@ class SunflowApp extends LitElement {
     _chargerEdits: { state: true },
     _error: { state: true },
     _haConnected: { state: true },
+    _takeover: { state: true },
+    _theme: { state: true },
   };
 
   constructor() {
@@ -355,6 +356,9 @@ class SunflowApp extends LitElement {
     this._busy = new Set();
     this._error = null;
     this._haConnected = null;
+    // Whether Sunflow controls devices, for the pill in the menu bar
+    this._takeover = null;
+    this._theme = themeChoice();
     this._timer = null;
     this._balanceHistory = {};
     // Areas hidden left/right of the sideways scrolling row (phones)
@@ -374,10 +378,58 @@ class SunflowApp extends LitElement {
     this._suggestions = shown("suggestions");
     this._onDisplayToggles = (e) => (this._suggestions = e.detail.suggestions);
     window.addEventListener("sf-display-toggles", this._onDisplayToggles);
-    this.addEventListener("sf-navigate", (e) => {
-      this._setView(e.detail.view);
-      if (e.detail.step !== undefined) this._goTo(e.detail.step);
-    });
+    this.addEventListener("sf-navigate", (e) => this._setView(e.detail.view, e.detail.step));
+    this.addEventListener("sf-palette", () => this._palette?.open());
+    this._loadStatus();
+    this._stopStatus = poll(() => this._loadStatus(), STATUS_INTERVAL_MS);
+    this._stopRoute = onRoute((route) => this._followRoute(route));
+    this._onKey = (e) => this._onShortcut(e);
+    window.addEventListener("keydown", this._onKey);
+    this._onTheme = (e) => (this._theme = e.detail.choice);
+    window.addEventListener("sf-theme", this._onTheme);
+  }
+
+  get _palette() {
+    return this.renderRoot?.querySelector("sf-command-palette");
+  }
+
+  /** Ctrl/⌘+K anywhere, "/" outside of input fields: search and jump. */
+  _onShortcut(e) {
+    const typing = e.composedPath().some((el) => ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
+    const combo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
+    const slash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
+    if (!combo && !slash) return;
+    e.preventDefault();
+    if (this._palette?.isOpen) this._palette.close();
+    else this._palette?.open();
+  }
+
+  /** Connection and control state for the menu bar; pages that change them are followed within the interval. */
+  async _loadStatus() {
+    try {
+      this._haConnected = (await api.health()).ha_connected;
+    } catch {
+      // The App itself is restarting: the pages say so
+      return;
+    }
+    try {
+      this._takeover = this._haConnected ? await api.takeover() : null;
+    } catch {
+      this._takeover = null;
+    }
+  }
+
+  /** The address changed (back, forward, a link): open that page, or put the address back when leaving is refused. */
+  async _followRoute({ view, step }) {
+    if (!VIEWS.some(([key]) => key === view)) return;
+    await this._setView(view, STEPS.some(([key]) => key === step) ? step : undefined);
+    await this.updateComplete;
+    this._syncRoute(true);
+  }
+
+  _syncRoute(replace = false) {
+    if (!this._view) return;
+    setRoute({ view: this._view, step: this._view === "setup" ? STEPS[this._step][0] : null }, { replace });
   }
 
   async _loadRecommendationCount() {
@@ -395,6 +447,10 @@ class SunflowApp extends LitElement {
     clearTimeout(this._loadRetry);
     this._stopPreview();
     this._stopRecommendations?.();
+    this._stopStatus?.();
+    this._stopRoute?.();
+    window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("sf-theme", this._onTheme);
   }
 
   async _load() {
@@ -407,15 +463,25 @@ class SunflowApp extends LitElement {
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
       // Completed setups open on Live, new ones in the wizard
       this._setupCompleted = config.setup_completed;
-      this._view ??= config.setup_completed ? "live" : "setup";
+      if (!this._view) {
+        // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
+        const route = currentRoute();
+        const linked = config.setup_completed && VIEWS.some(([key]) => key === route.view);
+        this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
+        if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
+      }
       this._error = null;
     } catch (err) {
-      this._view ??= "live";
+      this._view ??= VIEWS.some(([key]) => key === currentRoute().view) ? currentRoute().view : "live";
       this._error = t("Daten konnten nicht geladen werden: {error}", { error: err.message });
       // The App or Home Assistant restarting: without this the settings stay an empty first-run wizard
       clearTimeout(this._loadRetry);
       this._loadRetry = setTimeout(() => this._load(), LOAD_RETRY_MS);
       return;
+    }
+    if (this._routeStep) {
+      this._goTo(this._routeStep);
+      this._routeStep = null;
     }
     this._loadPendingRestore();
     api.latestPlan().then((plan) => (this._usages = plan.usages ?? {})).catch(() => {});
@@ -1152,45 +1218,12 @@ class SunflowApp extends LitElement {
 
   render() {
     return html`
-      <header class=${EMBEDDED ? "bare" : ""}>
-        ${EMBEDDED ? nothing : html`<div class="brand">
-          <svg width="32" height="32" viewBox="0 0 256 256" aria-hidden="true">
-            <!-- Same mark as brand/sunflow.svg: the sun with three energy flows -->
-            <g stroke="#F59E0B" stroke-width="11" stroke-linecap="round">
-              <line x1="80" y1="12" x2="80" y2="26"></line><line x1="12" y1="80" x2="26" y2="80"></line>
-              <line x1="31.9" y1="31.9" x2="41.8" y2="41.8"></line><line x1="128.1" y1="31.9" x2="118.2" y2="41.8"></line>
-              <line x1="31.9" y1="128.1" x2="41.8" y2="118.2"></line>
-            </g>
-            <g fill="none" stroke-width="15" stroke-linecap="round">
-              <path d="M80 80 C 150 80, 150 62, 212 62" stroke="#10B981"></path>
-              <path d="M80 80 C 140 100, 150 136, 212 136" stroke="#0EA5E9"></path>
-              <path d="M80 80 C 110 150, 140 210, 212 210" stroke="#8B5CF6"></path>
-            </g>
-            <circle cx="80" cy="80" r="40" fill="#F59E0B"></circle>
-            <circle cx="224" cy="62" r="18" fill="#10B981"></circle>
-            <circle cx="224" cy="136" r="18" fill="#0EA5E9"></circle>
-            <circle cx="224" cy="210" r="18" fill="#8B5CF6"></circle>
-          </svg>
-          <div>
-            <div class="title">Sunflow</div>
-            <div class="subtitle">${{ live: t("Live"), control: t("Steuerung"), plan: t("Planung"), analysis: t("Analyse"), stats: t("Statistik") }[this._view] ?? t("Einstellungen")}${this._haConnected === false ? ` · ${t("keine Verbindung zu Home Assistant")}` : ""}</div>
-          </div>
-        </div>`}
-        <nav class="tabs" aria-label=${t("Hauptmenü")}>
-          ${VIEWS.map(
-            ([view, label, icon]) => html`<button class="tab ${this._view === view ? "active" : ""}" title=${label}
-              aria-label=${label} aria-current=${this._view === view ? "page" : "false"} @click=${() => this._setView(view)}>
-              <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${icon}></path></svg>
-              <span class="tab-label">${label}</span>
-              ${view === "analysis" && this._recommendationCount && this._suggestions
-                ? html`<span class="badge" aria-label=${t("{count} Empfehlungen", { count: this._recommendationCount })}>${this._recommendationCount}</span>`
-                : nothing}
-            </button>`,
-          )}
-        </nav>
+      <sf-app-header .view=${this._view} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
+        .badge=${this._suggestions ? this._recommendationCount ?? 0 : 0}>
         ${this._displayToggles("header")}
-      </header>
-      ${EMBEDDED && this._haConnected === false
+      </sf-app-header>
+      <sf-command-palette .search=${(query) => this._paletteItems(query)}></sf-command-palette>
+      ${this._haConnected === false
         ? html`<div class="restore-banner" role="alert">${t("Keine Verbindung zu Home Assistant – Werte sind evtl. veraltet.")}</div>`
         : nothing}
       ${this._renderPendingRestore()}
@@ -1204,16 +1237,76 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  async _setView(view) {
-    // Leaving the settings keeps their unsaved edits as well
-    if (this._view === "setup" && view !== "setup" && !(await this._savePending())) return;
-    this._view = view;
-    if (view === "setup") this._goTo(this._step);
-    else this._stopPreview();
+  /** What the search offers: pages and switches at once, settings and devices for what is typed. */
+  _paletteItems(query) {
+    const go = (view, step) => () => this._setView(view, step);
+    const help = shown("help");
+    const fixed = [
+      ...VIEWS.map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
+      ...STEPS.map(([step, label]) => ({
+        label, hint: t("Einstellungen"), icon: VIEWS.at(-1)[2], group: t("Einstellungen"), keywords: `einstellungen settings ${step}`, run: go("setup", step),
+      })),
+      ...[
+        ["auto", t("Farbschema: wie Home Assistant"), "auto system"],
+        ["light", t("Farbschema: hell"), "light tag"],
+        ["dark", t("Farbschema: dunkel"), "dark nacht nachtmodus"],
+      ]
+        .filter(([choice]) => choice !== this._theme)
+        .map(([choice, label, keywords]) => ({
+          label, icon: THEME_ICON, group: t("Schalter"), keywords: `theme farbe ${keywords}`, run: () => setThemeChoice(choice),
+        })),
+      {
+        label: help ? t("Erklärtexte ausblenden") : t("Erklärtexte einblenden"),
+        icon: SWITCH_ICON, group: t("Schalter"), keywords: "hilfe help erklärung", run: () => setShown("help", !help),
+      },
+      {
+        label: this._advanced ? t("Expertenmodus ausschalten") : t("Expertenmodus einschalten"),
+        icon: SWITCH_ICON, group: t("Schalter"), keywords: "experte expert advanced erweitert", run: () => this._setAdvanced(!this._advanced),
+      },
+    ];
+    const words = normalize(query).split(" ").filter(Boolean);
+    if (!words.length) return fixed.filter((item) => item.group !== t("Einstellungen"));
+    const matches = fixed.filter((item) => {
+      const text = normalize(`${item.label} ${item.keywords}`);
+      return words.every((word) => text.includes(word));
+    });
+    const areas = new Set(STEPS.map(([, label]) => label));
+    const found = searchSettings(query, STEPS, this._deviceEntries())
+      .filter((r) => !r.area && !matches.some((m) => m.label === r.label && areas.has(r.label)))
+      .map((r) => ({
+        label: r.label,
+        hint: [STEPS.find(([key]) => key === r.step)?.[1], r.hint].filter(Boolean).join(" · "),
+        group: t("Einstellungen"),
+        run: async () => {
+          await this._setView("setup", r.step);
+          if (this._view === "setup") this._openSearchResult(r);
+        },
+      }));
+    return [...matches, ...found];
   }
 
-  updated() {
+  /** Open a page; step: the area of the settings to open with it. */
+  async _setView(view, step) {
+    if (view === this._view) {
+      if (view === "setup" && step !== undefined) await this._goTo(step);
+      return;
+    }
+    // Leaving the settings keeps their unsaved edits as well
+    if (this._view === "setup" && !(await this._savePending())) return;
+    this._view = view;
+    // Coming from another page nothing is unsaved: page and area change in one go (one entry for the back button)
+    if (view === "setup" && step !== undefined) this._step = stepIndex(step);
+    if (view === "setup") this._goTo(this._step);
+    else this._stopPreview();
+    window.scrollTo({ top: 0 });
+    // The control page may just have switched Sunflow on or off
+    this._loadStatus();
+  }
+
+  updated(changed) {
     this._updateNavMore();
+    // The first page replaces the address it was opened with; every further one can be gone back to
+    if (changed.has("_view") || changed.has("_step")) this._syncRoute(changed.has("_view") && !changed.get("_view"));
   }
 
   _updateNavMore() {
@@ -1279,10 +1372,13 @@ class SunflowApp extends LitElement {
     `;
   }
 
+  _deviceEntries() {
+    return (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
+  }
+
   /** Results for the search box: settings by name, synonym or a typo, and devices by name. */
   _searchResults() {
-    const devices = (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
-    return searchSettings(this._searchQuery, STEPS, devices);
+    return searchSettings(this._searchQuery, STEPS, this._deviceEntries());
   }
 
   _renderSearch() {
@@ -1505,6 +1601,15 @@ class SunflowApp extends LitElement {
           )}
         </select>
         <p class="small muted help">${t("Gilt für die Oberfläche und für Meldungen wie Planhinweise und Empfehlungen. Die Seite lädt danach neu.")}</p>
+      </section>
+      <section class="device compact">
+        <div class="device-title">${t("Farbschema")}</div>
+        <select aria-label=${t("Farbschema")} @change=${(e) => setThemeChoice(e.target.value)}>
+          ${[["auto", t("Wie Home Assistant")], ["light", t("Hell")], ["dark", t("Dunkel")]].map(
+            ([value, label]) => html`<option value=${value} ?selected=${this._theme === value}>${label}</option>`,
+          )}
+        </select>
+        <p class="small muted help">${t("Gilt nur für diesen Browser. „Wie Home Assistant“ folgt dem Thema von Home Assistant, ohne Home Assistant dem Gerät.")}</p>
       </section>
       <sf-scene-settings></sf-scene-settings>
     `;
@@ -3433,7 +3538,7 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     /* The room for the bottom bar on a phone lies within the screen height, not below it */
     :host { display: block; min-height: 100vh; box-sizing: border-box; }
     * { box-sizing: border-box; }
@@ -3444,37 +3549,6 @@ class SunflowApp extends LitElement {
     .small { font-size: 13px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
-    /* The main menu stays in view while scrolling */
-    header {
-      position: sticky; top: 0; z-index: 10;
-      background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
-      /* Menu centred, the brand (outside Home Assistant) on the left */
-      padding: 8px 16px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px 12px; align-items: center;
-    }
-    .brand { grid-column: 1; }
-    .tabs { grid-column: 2; }
-    sf-display-toggles[placement="header"] { grid-column: 3; justify-self: end; }
-    .brand { display: flex; align-items: center; gap: 12px; color: var(--sf-primary); }
-    .brand .title { font-weight: 700; font-size: 17px; color: var(--sf-text); }
-    .brand .subtitle { font-size: 13px; color: var(--sf-muted); }
-
-    .tabs {
-      display: flex; gap: 4px; background: var(--sf-subtle); padding: 4px; border-radius: 10px;
-      max-width: 100%; overflow-x: auto;
-    }
-    .tab {
-      flex: none; display: flex; align-items: center; gap: 6px;
-      min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
-      cursor: pointer; font-size: 14px; color: var(--sf-muted);
-    }
-    .tab { position: relative; }
-    .badge {
-      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px;
-      background: var(--sf-warn-text); color: var(--sf-surface); text-align: center;
-    }
-    .tab-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .tab:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
-    .tab.active { background: var(--sf-surface); color: var(--sf-text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
     .switch {
       display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; flex: none;
       border: 0; background: transparent; cursor: pointer; font-size: 13px; color: var(--sf-muted); white-space: nowrap;
@@ -3487,6 +3561,15 @@ class SunflowApp extends LitElement {
     .layout {
       max-width: 1240px; margin: 0 auto; padding: 16px;
       display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
+      animation: enter 0.2s ease-out;
+    }
+    /* A page opened from the menu comes in softly */
+    @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
+    @media (prefers-reduced-motion: reduce) { .layout { animation: none; } }
+    /* Next to the page (wide windows) the areas stay in view while a long page scrolls */
+    @media (min-width: 880px) {
+      .sidebar { position: sticky; top: 68px; }
+      .sidebar nav { max-height: calc(100vh - 190px); overflow-y: auto; scrollbar-width: thin; }
     }
     /* Fixed width: long step names must not squeeze the switch below */
     .sidebar { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -3509,8 +3592,9 @@ class SunflowApp extends LitElement {
     .search-area { font-size: 12px; opacity: 0.75; }
     .sidebar nav {
       background: var(--sf-surface);
-      border: 1px solid var(--sf-border); border-radius: 12px; padding: 8px;
+      border: 1px solid var(--sf-border); border-radius: var(--sf-radius); padding: 8px;
     }
+    @media (hover: hover) { .step:hover:not(.active) { background: var(--sf-subtle); } }
     .step {
       display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px;
       border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left; font-size: 14px;
@@ -3529,23 +3613,8 @@ class SunflowApp extends LitElement {
     main > sf-display-toggles[placement="title"] { align-self: flex-end; height: 40px; margin: -8px 0 -48px; position: relative; z-index: 1; }
     @media (max-width: 700px) { main > h1, main > .heading-row h1 { padding-right: 96px; } }
     @media (max-width: 700px) {
-      /* Without the own brand (inside Home Assistant) the header is only the bottom bar */
-      header { position: static; display: flex; padding: 4px 8px; border-bottom: 0; }
-      header.bare { padding: 0; }
-      .brand .subtitle { display: none; }
-      /* Phones: icon bar fixed at the bottom, within thumb reach */
-      .tabs {
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; border-radius: 0; gap: 0;
-        justify-content: space-around; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-        background: var(--sf-surface); border-top: 1px solid var(--sf-border); box-shadow: 0 -2px 8px rgb(0 0 0 / 0.08);
-      }
-      .tab { flex: 1; justify-content: center; min-height: 48px; padding: 0; }
-      .tab-icon { width: 24px; height: 24px; }
-      .tab-label { display: none; }
-      .badge { position: absolute; top: 4px; left: calc(50% + 6px); }
-      .tab.active { box-shadow: none; background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-      /* Room for the bottom bar */
-      :host { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+      /* Room for the menu bar at the bottom (sf-app-header) */
+      :host { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
       .layout { padding: 6px 8px; gap: 8px; }
       .restore-banner { margin: 8px 8px 0; }
       /* Steps as a compact row; during the first setup only the current one shows its name next
@@ -3617,11 +3686,6 @@ class SunflowApp extends LitElement {
     .tile .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .tile .value.text { font-size: 15px; padding-top: 4px; }
 
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.ok { background: var(--sf-ok-bg); color: var(--sf-ok-text); }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
-    .alert.neutral { background: var(--sf-neutral-bg); color: var(--sf-neutral-text); }
 
     .editor { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--sf-subtle); border-radius: 8px; }
     .editor-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
@@ -3716,9 +3780,6 @@ class SunflowApp extends LitElement {
     .primary, .secondary, button.ok {
       min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600;
     }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
-    button.ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    .danger { color: var(--sf-error-text); }
     .steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
     .step-power { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
     .plane-strings { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
@@ -3732,9 +3793,6 @@ class SunflowApp extends LitElement {
       background: var(--sf-warn-bg); color: var(--sf-warn-text); font-size: 14px;
     }
     .restore-banner button { min-height: 40px; padding: 0 16px; border-radius: 8px; cursor: pointer; font: inherit; }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
     /* Fingers need about 40 px; with a mouse the compact size stays */
   `];
 }

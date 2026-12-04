@@ -7,6 +7,7 @@ import { MODES, currentMode, defaultTarget, targetRange, modeChanges, deviceOver
 import { locale, t } from "../lib/i18n.js";
 import { recall, remember } from "../lib/view-cache.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const REFRESH_MS = 30 * 1000;
 const KEPT_MS = 10 * 60 * 1000;
@@ -250,7 +251,7 @@ class SunflowQuickControls extends LitElement {
       label=${t("Ziel {name}", { name: device.name })} @change=${(e) => this._setTarget(device, e.detail.value)}></sf-target-dial>`;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     section {
       display: flex; flex-direction: column; border: 1px solid var(--sf-border); border-radius: 10px;

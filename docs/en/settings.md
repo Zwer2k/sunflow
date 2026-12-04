@@ -206,6 +206,8 @@ Assistant.
 - **Language**: "Same as Home Assistant" (default: German if Home Assistant is set to German, English
   otherwise), "Deutsch" or "English". Applies to the interface and to messages such as plan notices
   and recommendations. The page reloads afterwards.
+- **Colour scheme**: "Same as Home Assistant" (default: light or dark like Home Assistant's theme,
+  without Home Assistant like the device), "Light" or "Dark". Applies to this browser only.
 - **House pictures in the live view**: where the "House" and "3D" views show strings, inverters and
   consumers. The default everywhere is "Automatic": strings go to the roof faces by the names of
   their forecast planes ("North", "Carport" …), consumers are recognized by kind and name (heat

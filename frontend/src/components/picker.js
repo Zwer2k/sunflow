@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const MAX_RESULTS = 50;
 const LIST_HEIGHT = 280;
@@ -192,7 +193,7 @@ class SunflowPicker extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; position: relative; min-width: 0; }
     .box { position: relative; }
     input {

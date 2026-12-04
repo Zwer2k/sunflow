@@ -3,8 +3,22 @@
 [Deutsch](../bedienung.md) · **English**
 
 The top bar switches between the six views: **Live**, **Control**, **Planning**, **Analysis**,
-**Statistics** and **Settings**. On phones they are icons at the bottom. A number on "Analysis" shows open
+**Statistics** and **Settings**. On phones they sit at the bottom with icon and name. A number on "Analysis" shows open
 recommendations.
+
+The open view is part of the address (e.g. `#/plan`, `#/setup/devices`): a reload stays on the page,
+the browser's back button leads to the previous view, and a page can be bookmarked.
+
+At the right of the menu bar (on a PC):
+
+- **What Sunflow is doing**: "Controlling" (green – Sunflow controls devices), "Paused" (amber, the
+  reason is in the tooltip), "Preview" (Sunflow controls nothing, the plan only shows what it would
+  do) or "Offline" (no connection to Home Assistant). A click opens "Control". On a phone a coloured
+  dot at the "Control" icon shows the same.
+- **Search and jump** (magnifier, **Ctrl+K** or **⌘K**, or **/** outside of input fields): finds
+  views, areas of the settings, single settings (also with typos and related words) and devices and
+  jumps there. The colour scheme, the explanations and the expert mode can be switched from here
+  too. Arrow keys choose, Enter opens, Esc closes.
 
 Two switches hide in every view what you no longer need; each browser remembers its choice, both
 start switched on. They only appear where there is something to hide (explanations everywhere

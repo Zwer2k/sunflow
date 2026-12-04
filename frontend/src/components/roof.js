@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { locale, t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 /** Values an optimizer can report, in display order: short label and decimals. */
 export const OPTIMIZER_VALUES = {
@@ -163,7 +164,7 @@ class SunflowRoof extends LitElement {
     this.dispatchEvent(new CustomEvent("move", { detail: { id, row, col } }));
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; overflow-x: auto; --module-width: 64px; }
     .roof { display: flex; flex-direction: column; gap: 4px; padding: 4px; width: max-content; }
     .row { display: flex; gap: 4px; align-items: center; min-height: var(--module-width); }

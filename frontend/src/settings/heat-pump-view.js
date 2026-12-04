@@ -7,6 +7,7 @@ import { poll } from "../lib/poll.js";
 import "../components/picker.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { lineChart, SERIES_COLORS } from "../components/charts.js";
 
 const PROFILE = "generic/heat_pump";
@@ -1185,7 +1186,7 @@ class SunflowHeatPump extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 12px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -1212,10 +1213,6 @@ class SunflowHeatPump extends LitElement {
     .check { display: flex; gap: 8px; align-items: center; font-size: 14px; min-height: 36px; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .spacer { flex: 1; }
-    .primary, .secondary { min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
-    .danger { color: var(--sf-error-text); }
     .warn-text { color: var(--sf-warn-text); }
     .room { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
     .room .grow { flex: 1 1 260px; }
@@ -1234,8 +1231,6 @@ class SunflowHeatPump extends LitElement {
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
     .tile { background: var(--sf-subtle); border-radius: 8px; padding: 10px 12px; }
     .tile .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
   `];
 }
 

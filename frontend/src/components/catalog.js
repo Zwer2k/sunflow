@@ -3,6 +3,7 @@ import { api } from "../lib/api.js";
 import { lang, t } from "../lib/i18n.js";
 import { reportUrl } from "../lib/report.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const CLASSES = {
   inverters: "Wechselrichter",
@@ -147,7 +148,7 @@ class SunflowCatalog extends LitElement {
     </div>`;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     dialog {
       padding: 0; border: 0; border-radius: 12px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
       background: var(--sf-surface); color: var(--sf-text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);

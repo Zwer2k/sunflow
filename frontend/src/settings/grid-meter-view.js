@@ -3,6 +3,7 @@ import "../components/picker.js";
 import { api } from "../lib/api.js";
 import { t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { confirmDialog } from "../components/dialog.js";
 
 const EMPTY = {
@@ -190,14 +191,13 @@ class SunflowGridMeters extends LitElement {
     </div>`;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     * { box-sizing: border-box; }
     button, select, input { font: inherit; color: inherit; }
     p { margin: 0; }
     .muted { color: var(--sf-muted); }
     .small { font-size: 13px; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     .device { border: 1px solid var(--sf-border); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
     .device-title { font-weight: 600; font-size: 16px; display: block; }
     .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
@@ -210,12 +210,6 @@ class SunflowGridMeters extends LitElement {
     .list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
       padding: 10px 12px; border: 1px solid var(--sf-border); border-radius: 8px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .secondary, button.ok { min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
-    button.ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    .danger { color: var(--sf-error-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
   `];
 }
 

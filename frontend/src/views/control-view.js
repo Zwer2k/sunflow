@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import "../components/picker.js";
 import { api } from "../lib/api.js";
 import { confirmDialog } from "../components/dialog.js";
@@ -667,7 +668,7 @@ class SunflowControl extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -688,7 +689,6 @@ class SunflowControl extends LitElement {
       min-height: 40px; padding: 0 10px; font: inherit; font-size: 14px; border: 1px solid var(--sf-border-strong);
       border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
     }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     section { display: flex; flex-direction: column; gap: 10px; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; }
     .card {
@@ -706,7 +706,6 @@ class SunflowControl extends LitElement {
     .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
     .switch input { width: 18px; height: 18px; margin: 0; }
     .alert.warn { padding: 10px 14px; border-radius: 8px; background: var(--sf-warn-bg); color: var(--sf-warn-text); margin-top: 8px; }
-    .alert.info { padding: 10px 14px; border-radius: 8px; background: var(--sf-primary-bg); color: var(--sf-primary-text); }
     .warn-text { color: var(--sf-warn-text); }
     .log-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .log-filters .device-filter { flex: 1 1 200px; max-width: 320px; }

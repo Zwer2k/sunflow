@@ -13,6 +13,7 @@ import { MOTION, animate } from "../lib/motion.js";
 import { decimal, locale, t, tc } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const REFRESH_MS = 5000;
 const TODAY_REFRESH_MS = 5 * 60 * 1000;
@@ -896,7 +897,7 @@ class SunflowLive extends LitElement {
     });
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     .part-shell { fill: none; stroke-width: 1.5; }
     .part-cap { fill: var(--sf-muted); }
     .part-label { font-size: 11px; font-weight: 600; fill: var(--sf-text); }
@@ -938,7 +939,6 @@ class SunflowLive extends LitElement {
     .muted { color: var(--sf-muted); }
     .warn-text { color: var(--sf-warn-text); }
     .small { font-size: 13px; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
     /* Weather on the right of the title line; on narrow screens it wraps below */
     /* Breaks only between its two parts: at most two lines next to the weather */

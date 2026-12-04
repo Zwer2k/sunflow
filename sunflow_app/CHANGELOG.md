@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.59
+
+Refreshed interface: a new menu bar (translucent while scrolling, on phones a bottom bar with icon and name) shows at a glance what Sunflow is doing: "Controlling", "Paused", "Preview" or "Offline"; a click opens Control. "Search and jump" (Ctrl+K, ⌘K or /) finds views, settings and devices and switches the colour scheme, explanations and expert mode. The open view is part of the address (`#/plan`, `#/setup/devices`): a reload stays on the page, the back button works and pages can be bookmarked. Settings → Display has a colour scheme per browser (like Home Assistant, light, dark). The areas of the settings stay in view while a long page scrolls. Buttons and alerts share one style sheet and answer to hover, press and keyboard focus the same way everywhere.
+
 ## 0.80.58
 
 Plan: "Why does Sunflow charge from the grid?" explains every planned grid charge: what a kWh charged costs with losses and wear against grid power later (with the premium of "Battery use"), what the battery covers until the next cheap period, what should be left (reserve and buffer) and what keeps the charge from being larger. The reason is kept when a charge begins. Analysis: new "Review" computes every past day again as it ran, without control and with a perfect forecast (with and without the strategy), at the recorded prices with wear; energy left at the end of a day is valued by the measured next day. It shows what Sunflow saved against a battery without control, what forecast errors cost at most and what the strategy costs on purpose; a day opens the reason of its night charge.
