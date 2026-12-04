@@ -176,6 +176,7 @@ export const api = {
   pvLearning: () => request("GET", "/pv-learning"),
   appliances: () => request("GET", "/appliances/usage"),
   pvPlanes: (days) => request("GET", `/analysis/pv-planes?days=${days}`),
+  review: (days) => request("GET", `/analysis/review?days=${days}`),
   pvSun: (refresh = false) => request("GET", `/pv-learning/sun${refresh ? "?refresh=true" : ""}`),
   dataInventory: (refresh = false, entities = []) => {
     const query = new URLSearchParams();

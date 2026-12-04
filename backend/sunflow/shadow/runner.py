@@ -14,6 +14,13 @@ from sunflow import i18n
 from sunflow.analysis.efficiency import estimate_from_counters
 from sunflow.analysis.energy import battery_counters
 from sunflow.analysis.history import level_key
+from sunflow.analysis.review import (
+    REVIEW_DAYS,
+    REVIEW_VERSION,
+    combined,
+    review_day,
+    review_settings,
+)
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
@@ -26,6 +33,7 @@ from sunflow.devices.site import device_parameters, pv_strings, site_status
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.planning import battery_standby
+from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.heating_season import (
     current_season,
     season_source,
@@ -38,8 +46,11 @@ from sunflow.planning.load_model import LoadModel, fit as fit_load_model
 from sunflow.planning.plan import (
     SLOT,
     SLOT_HOURS,
+    STORAGE_PREMIUM,
     PlanResult,
     compute_plan,
+    feed_in_price,
+    optimizer_settings,
     weather_entity,
 )
 from sunflow.planning.pv_episodes import SoilingHistory
@@ -97,6 +108,10 @@ SUN_REFRESH = timedelta(hours=24)
 SUN_RETRY = timedelta(minutes=15)
 # The state of the modules (leaves blown away by the wind) from the last days: more often
 SUN_LEVEL_REFRESH = timedelta(hours=3)
+# Past days are computed again hourly, a few per run (each one an optimization)
+REVIEW_REFRESH = timedelta(hours=1)
+REVIEWS_PER_RUN = 10
+REVIEW_GIVE_UP = timedelta(days=3)
 # The house model learns from four weeks of hourly values: a few times a day is enough
 HOUSE_REFRESH = timedelta(hours=6)
 # A failed replan runs every query again; not every minute while Home Assistant has a
@@ -419,6 +434,8 @@ class ShadowRunner:
         self._sun_level_at: datetime | None = None
         self.sun_error: str | None = None
         self._sun_task: asyncio.Task[None] | None = None
+        self._review_at: datetime | None = None
+        self._review_task: asyncio.Task[None] | None = None
         # Energy per PV string for Home Assistant (set by the app)
         self.counters: EnergyCounters | None = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
@@ -882,6 +899,56 @@ class ShadowRunner:
         if rows:
             self.shadow.store_dayahead(now, rows)
 
+    def _store_charge_reason(self, result: PlanResult) -> None:
+        """Keep why the plan charges from the grid when such a charge begins (for the review of the day)."""
+        now = datetime.now(UTC)
+        for reason in plan_charge_reasons(result, self._store.load()):
+            if reason.start <= now < reason.end:
+                self.shadow.store_charge_reason(reason.until, reason.start, reason.as_dict())
+
+    def review_days(self) -> None:
+        """Compute the past days not reviewed yet, a few at a time, in the background (hourly)."""
+        now = datetime.now(UTC)
+        running = self._review_task is not None and not self._review_task.done()
+        if running or (self._review_at is not None and now - self._review_at < REVIEW_REFRESH):
+            return
+        self._review_at = now
+        self._review_task = asyncio.create_task(self._review_days())
+
+    async def _review_days(self) -> None:
+        latest = self.latest
+        if latest is None or not latest.batteries:
+            return
+        try:
+            tz = await local_timezone(self._client)
+            config = self._store.load()
+            today = datetime.now(tz).date()
+            done = await asyncio.to_thread(self.shadow.reviewed_days, REVIEW_VERSION)
+            # A day needs its next day recorded (to value the energy left): the day before yesterday first
+            batch = [day for k in range(2, REVIEW_DAYS + 2) if (day := today - timedelta(days=k)) not in done][:REVIEWS_PER_RUN]
+            if not batch:
+                return
+            battery = combined([spec for _, _, spec in latest.batteries])
+            device = planned_battery(config.devices, self._library.profiles)
+            settings = review_settings(config, battery, device.id if device else "")
+            feed_in = feed_in_price(config, device)
+            strategy_settings = optimizer_settings(config, battery, device.id if device else "")
+            strategy = config.effective_strategy(datetime.now(UTC))
+            premium = STORAGE_PREMIUM if strategy == "storage" else 0.0
+            since = datetime.combine(min(batch) - timedelta(days=1), datetime.min.time(), tz)
+            rows = await asyncio.to_thread(self.shadow.rows, since)
+            for day in batch:
+                review = await asyncio.to_thread(
+                    review_day, rows, day, tz, battery, settings, feed_in, strategy_settings, premium
+                )
+                if review is not None:
+                    await asyncio.to_thread(self.shadow.store_review, day, REVIEW_VERSION, review.as_dict() | {"strategy": strategy})
+                elif today - day >= REVIEW_GIVE_UP:
+                    # Gaps in the record stay: not tried again (the last slots may still come in for younger days)
+                    await asyncio.to_thread(self.shadow.store_review, day, REVIEW_VERSION, None)
+        except (HAError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Reviewing past days failed: %s", err)
+
     def _store_soiling_ahead(self, tz: tzinfo) -> None:
         """Keep tomorrow's expected share per plane, by season and as now, to compare once it is measured."""
         tomorrow = datetime.now(tz).date() + timedelta(days=1)
@@ -1059,3 +1126,5 @@ class ShadowRunner:
                 ahead.load_w,
             )
         await asyncio.to_thread(self._store_dayahead, result, await local_timezone(self._client))
+        await asyncio.to_thread(self._store_charge_reason, result)
+        self.review_days()

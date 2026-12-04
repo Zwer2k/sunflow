@@ -159,6 +159,14 @@ Left of "now" are measured values, right of it forecast and plan.
   from → to.
 - **Controllable loads**: target, deadline and what is planned per load,
   or why not.
+- **Why does Sunflow charge from the grid?** Below the state of charge chart, for each planned grid
+  charge:
+  - what a kWh charged this way costs with losses and wear, and what grid power costs until the next
+    cheap period (with "Battery use" including its premium);
+  - what the battery covers in the house until then and what the sun recharges;
+  - what should be left at the end: discharge limit or backup reserve, and the buffer;
+  - what keeps the charge from being larger: charging power, a full battery, room for more sun –
+    or that charging more would cost more than it saves.
 - **History and forecast**: charts for state of charge, PV production and
   house consumption, grid import and export, cost over time and import price.
   - Period 24 h, 48 h or 7 days; page with ‹ ›, **Now** jumps back.
@@ -199,6 +207,21 @@ How well do forecasts and decisions match reality?
   The price of each hour comes from the tariff entity's statistics; where they are missing or end,
   from its state history and then from Sunflow's own recording. Hours without a price are left out
   of the costs and named below them.
+- **Review**: every past day computed again with what was measured – as it ran, **without control**
+  (the battery only follows surplus and demand, above the same backup reserve) and **with a perfect
+  forecast** (the optimizer knows the day's PV and consumption). Costs are grid import minus feed-in
+  plus the battery's wear, as the plan weighs them. What is left in the battery at the end of the day
+  counts what it saves on the measured next day; so a day is computed only once its next day is
+  recorded too (a few every hour, the last 30 days).
+  - **Without control**: what Sunflow saved or cost against a battery without control.
+  - **Forecast and deviations**: actual minus the perfect forecast with your strategy – at most this
+    much a perfect forecast would have saved.
+  - **Strategy**: the perfect forecast with your strategy minus the perfect forecast by cost alone –
+    what the strategy costs on purpose (e.g. the premium of "Battery use").
+
+  A click on a day shows the reason for its grid charge as planned when the charge began, and what
+  the perfect forecast would have charged. The losses are the configured efficiencies; if the real
+  battery loses more or less, that is part of the difference too.
 - **Plan a battery**: works out with your measured grid and battery values and the price history
   of the last 30 days, 90 days or a year what a battery would have saved. Per scenario you enter
   capacity, usable share, charge and discharge power, battery and inverter efficiency, purchase

@@ -9,6 +9,8 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import "../components/battery-planner.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { chargeReason } from "../lib/charge-reason.js";
+import { STRATEGIES } from "../lib/strategies.js";
 
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 const REFRESH_MS = 5 * 60 * 1000;
@@ -41,6 +43,9 @@ class SunflowAnalysis extends LitElement {
     _inventoryError: { state: true },
     _recommendations: { state: true },
     _costs: { state: true },
+    _review: { state: true },
+    // Day of the review whose details are open
+    _reviewOpen: { state: true },
     _costDays: { state: true },
     _applying: { state: true },
     _importing: { state: true },
@@ -196,6 +201,83 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
+  /** Past days computed again: as they ran, without control and with a perfect forecast. */
+  _renderReview() {
+    const data = this._review;
+    if (!data || (!data.days.length && !data.pending)) return nothing;
+    const euro = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" });
+    const date = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "numeric" });
+    const days = [...data.days].reverse();
+    const sum = (run) => days.reduce((total, d) => total + d[run].cost, 0);
+    const actual = sum("actual");
+    const own = sum("self_consumption");
+    const steered = sum("with_strategy");
+    const best = sum("optimal");
+    const strategy = days[0]?.strategy;
+    const kwh = (wh) => formatValue(wh, "Wh");
+    const pv = (d) => (d.pv_planned_wh === null ? kwh(d.pv_wh) : `${kwh(d.pv_planned_wh)} → ${kwh(d.pv_wh)}`);
+    return html`
+      <section>
+        <h2>${t("Rückblick")}</h2>
+        <p class="small muted help">${t("Jeder vergangene Tag noch einmal gerechnet mit dem, was gemessen wurde: wie er lief, ohne Steuerung (der Speicher folgt nur Überschuss und Bedarf) und mit perfekter Vorhersage. Kosten sind Netzbezug minus Einspeisung plus Verschleiß des Speichers; was am Tagesende im Speicher bleibt, zählt, was es am Folgetag spart.")}</p>
+        ${days.length
+          ? html`
+              <div class="tiles">
+                <div class="tile now"><div class="small muted">${t("Tatsächlich")}</div><div class="value">${euro.format(actual)}</div>
+                  <div class="small muted">${t("{count} Tage", { count: days.length })}</div></div>
+                <div class="tile"><div class="small muted">${t("Ohne Steuerung")}</div><div class="value">${euro.format(own)}</div>
+                  <div class="small muted">${own >= actual
+                    ? t("Sunflow hat {value} gespart.", { value: euro.format(own - actual) })
+                    : t("Sunflow hat {value} mehr gekostet.", { value: euro.format(actual - own) })}</div></div>
+                <div class="tile"><div class="small muted">${t("Prognose und Abweichungen")}</div><div class="value">${euro.format(actual - steered)}</div>
+                  <div class="small muted">${t("So viel hätte eine perfekte Vorhersage höchstens gespart.")}</div></div>
+                ${steered - best >= 0.01
+                  ? html`<div class="tile"><div class="small muted">${t("Strategie „{strategy}“", { strategy: STRATEGIES[strategy]?.label ?? strategy })}</div>
+                      <div class="value">${euro.format(steered - best)}</div>
+                      <div class="small muted">${t("So viel kostet die Strategie bewusst gegenüber den geringsten Kosten.")}</div></div>`
+                  : nothing}
+              </div>
+              <div class="table-wrap"><table class="review">
+                <thead><tr>
+                  <th>${t("Tag")}</th><th>${t("tatsächlich")}</th><th>${t("ohne Steuerung")}</th><th>${t("perfekte Vorhersage")}</th>
+                  <th>${t("Netzladung")}</th><th>${t("PV Plan → gemessen")}</th>
+                </tr></thead>
+                <tbody>${days.map((d) => {
+                  const open = this._reviewOpen === d.day;
+                  const toggle = () => (this._reviewOpen = open ? null : d.day);
+                  return html`<tr class="clickable" tabindex="0" aria-expanded=${open} @click=${toggle}
+                      @keydown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}>
+                      <td>${date.format(new Date(`${d.day}T12:00`))}</td>
+                      <td>${euro.format(d.actual.cost)}</td>
+                      <td>${euro.format(d.self_consumption.cost)}</td>
+                      <td>${euro.format(d.with_strategy.cost)}</td>
+                      <td>${kwh(d.actual.grid_charge_wh)} / ${kwh(d.with_strategy.grid_charge_wh)}</td>
+                      <td>${pv(d)}</td>
+                    </tr>
+                    ${open
+                      ? html`<tr><td colspan="6" class="details">
+                          ${d.charges.length
+                            ? d.charges.map((reason) => chargeReason(reason, d.strategy))
+                            : html`<p class="small muted">${t("Keine Netzladung aufgezeichnet.")}</p>`}
+                          <p class="small muted">${t("Mit perfekter Vorhersage: {grid} aus dem Netz geladen, am Ende {end} im Speicher (gemessen {actual_end}). Nur nach Kosten, ohne die Strategie: {best}.", {
+                            grid: kwh(d.with_strategy.grid_charge_wh),
+                            end: kwh(d.with_strategy.end_soc_wh),
+                            actual_end: kwh(d.actual.end_soc_wh),
+                            best: euro.format(d.optimal.cost),
+                          })}</p>
+                        </td></tr>`
+                      : nothing}`;
+                })}</tbody>
+              </table></div>
+              <p class="small muted help">${t("Netzladung: tatsächlich / mit perfekter Vorhersage. Ein Tag öffnet die Begründung der Netzladung, wie sie beim Start der Ladung geplant war.")}</p>`
+          : nothing}
+        ${data.pending
+          ? html`<p class="small muted">${t("{count} Tag(e) noch nicht gerechnet: Sunflow rechnet stündlich einige nach, einen Tag erst, wenn auch sein Folgetag aufgezeichnet ist.", { count: data.pending })}</p>`
+          : nothing}
+      </section>
+    `;
+  }
+
   async _loadCosts() {
     const days = this._costDays ?? 30;
     try {
@@ -261,6 +343,7 @@ class SunflowAnalysis extends LitElement {
 
   async _load() {
     this._loadCosts();
+    api.review(30).then((data) => (this._review = data)).catch(() => (this._review = null));
     this._loadRecommendations();
     api.pvLearning().then((data) => (this._pvLearning = data)).catch(() => (this._pvLearning = null));
     this._loadEnergy();
@@ -289,6 +372,7 @@ class SunflowAnalysis extends LitElement {
       ${this._renderRecommendations()}
       ${this._renderEnergy()}
       ${this._renderCosts()}
+      ${this._renderReview()}
       <sf-battery-planner></sf-battery-planner>
       ${this._renderEfficiency()}
       ${this._renderPvPlanes()}
@@ -1218,6 +1302,11 @@ class SunflowAnalysis extends LitElement {
     table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 13px; }
     th { text-align: left; font-weight: 600; background: var(--sf-subtle); padding: 8px 10px; }
     td { padding: 6px 10px; border-top: 1px solid var(--sf-border); }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--sf-subtle); }
+    td.details { display: table-cell; padding: 10px; }
+    td.details > * + * { margin-top: 8px; }
+    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border); }
     .settings { border-top: 1px solid var(--sf-border); padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
     .strategy { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
     .strategy legend { margin-bottom: 8px; padding: 0; }

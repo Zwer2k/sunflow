@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
 SCHEMA_STEPS: dict[int, list[str]] = {
     # Power per controllable consumer (device id -> W)
@@ -76,6 +76,12 @@ SCHEMA_STEPS: dict[int, list[str]] = {
         "CREATE TABLE plan_dayahead (start TEXT PRIMARY KEY, made TEXT, pv_w REAL, raw_pv_w REAL, load_w REAL,"
         " soc_wh REAL, planes TEXT)",
         "ALTER TABLE slots ADD COLUMN unused_plane_forecasts TEXT",
+    ],
+    # Why the plan charged from the grid (kept when the charge began, by the end of the period it was for);
+    # each past day computed again as it ran, without control and with a perfect forecast
+    10: [
+        "CREATE TABLE charge_reasons (until TEXT PRIMARY KEY, start TEXT, made TEXT, data TEXT)",
+        "CREATE TABLE day_reviews (day TEXT PRIMARY KEY, version INTEGER, made TEXT, data TEXT)",
     ],
 }
 # Stored as JSON objects (key -> W)
@@ -313,6 +319,46 @@ class ShadowStore:
         for day, plane, expected, current in rows:
             result.setdefault(plane, {})[date.fromisoformat(day)] = (expected, current)
         return result
+
+    def store_charge_reason(self, until: datetime, start: datetime, data: dict[str, Any]) -> None:
+        """Keep why the plan charges from the grid; the plan at the beginning of the charge stays."""
+        with self._lock:
+            self._db.execute(
+                "INSERT OR IGNORE INTO charge_reasons (until, start, made, data) VALUES (?, ?, ?, ?)",
+                (until.astimezone(UTC).isoformat(), start.astimezone(UTC).isoformat(), datetime.now(UTC).isoformat(), json.dumps(data)),
+            )
+            self._db.commit()
+
+    def charge_reasons(self, since: datetime) -> list[dict[str, Any]]:
+        """The kept reasons of charges that began at or after since, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT data FROM charge_reasons WHERE start >= ? ORDER BY start", (since.astimezone(UTC).isoformat(),)
+            ).fetchall()
+        return [json.loads(data) for (data,) in rows]
+
+    def store_review(self, day: date, version: int, data: dict[str, Any] | None) -> None:
+        """Keep the review of a day; None marks a day without a complete record (not tried again)."""
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO day_reviews (day, version, made, data) VALUES (?, ?, ?, ?)",
+                (day.isoformat(), version, datetime.now(UTC).isoformat(), json.dumps(data) if data is not None else None),
+            )
+            self._db.commit()
+
+    def reviewed_days(self, version: int) -> set[date]:
+        """Days reviewed (or found incomplete) with this version of the computation."""
+        with self._lock:
+            rows = self._db.execute("SELECT day FROM day_reviews WHERE version = ?", (version,)).fetchall()
+        return {date.fromisoformat(day) for (day,) in rows}
+
+    def reviews(self, since: date) -> list[dict[str, Any]]:
+        """The reviews of complete days from since on, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT data FROM day_reviews WHERE day >= ? AND data IS NOT NULL ORDER BY day", (since.isoformat(),)
+            ).fetchall()
+        return [json.loads(data) for (data,) in rows]
 
     def store_vehicles(self, start: datetime, vehicles: dict[str, dict[str, Any]]) -> None:
         """Per wallbox the vehicle plugged in during the slot (and its card), for the charging statistics."""

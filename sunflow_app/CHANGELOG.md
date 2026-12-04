@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.58
+
+Plan: "Why does Sunflow charge from the grid?" explains every planned grid charge: what a kWh charged costs with losses and wear against grid power later (with the premium of "Battery use"), what the battery covers until the next cheap period, what should be left (reserve and buffer) and what keeps the charge from being larger. The reason is kept when a charge begins. Analysis: new "Review" computes every past day again as it ran, without control and with a perfect forecast (with and without the strategy), at the recorded prices with wear; energy left at the end of a day is valued by the measured next day. It shows what Sunflow saved against a battery without control, what forecast errors cost at most and what the strategy costs on purpose; a day opens the reason of its night charge.
+
 ## 0.80.57
 
 SolarEdge battery modules (solaredge_modbus_multi) are verified on hardware for measuring.

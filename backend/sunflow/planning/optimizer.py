@@ -374,12 +374,13 @@ def simulate_self_consumption(
     battery: BatterySpec | list[BatterySpec],
     per_slot: list[float] | None = None,
     dts: list[float] | None = None,
+    flows: list[tuple[float, float, float]] | None = None,
 ) -> tuple[float, list[float]]:
     """Cost in € and final SoC per battery in Wh without Sunflow: batteries only follow surplus or deficit.
 
     Several batteries take the surplus and cover the deficit one after the other.
-    per_slot, if given, receives the cost of every slot. dts: hours per slot (the running slot counts
-    for what is left of it, as in the plan it is compared with).
+    per_slot, if given, receives the cost of every slot; flows its import, export and discharge (W).
+    dts: hours per slot (the running slot counts for what is left of it, as in the plan it is compared with).
     """
     batteries = [battery] if isinstance(battery, BatterySpec) else battery
     socs = [b.soc_wh for b in batteries]
@@ -387,6 +388,7 @@ def simulate_self_consumption(
     for t, slot in enumerate(inputs):
         dt = dts[t] if dts is not None else DT_H
         rest = slot.pv_w - slot.load_w
+        discharged = 0.0
         for k, b in enumerate(batteries):
             if dt <= 0:
                 break
@@ -400,11 +402,14 @@ def simulate_self_consumption(
                 discharge = min(-rest, b.max_discharge_w, max(available, 0))
                 socs[k] -= discharge / b.efficiency_discharge * dt
                 rest += discharge
+                discharged += discharge
         export, imported = max(rest, 0.0), max(-rest, 0.0)
         slot_cost = (slot.price * imported - slot.feed_in * export) * dt / 1000
         cost += slot_cost
         if per_slot is not None:
             per_slot.append(slot_cost)
+        if flows is not None:
+            flows.append((imported, export, discharged))
     return cost, socs
 
 

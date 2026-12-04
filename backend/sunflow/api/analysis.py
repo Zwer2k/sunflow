@@ -21,6 +21,7 @@ from sunflow.analysis.energy import (
 from sunflow.analysis.inventory import data_inventory
 from sunflow.analysis.pv_planes import plane_comparison
 from sunflow.analysis.recommendations import build as build_recommendations
+from sunflow.analysis.review import REVIEW_DAYS, REVIEW_VERSION
 from sunflow.config.models import BatteryScenario, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
@@ -275,6 +276,32 @@ async def get_cost_history(request: Request, days: Annotated[int, Query(ge=1, le
         days,
         await _local_tz(request),
     )
+
+
+@router.get("/analysis/review")
+async def get_review(request: Request, days: Annotated[int, Query(ge=1, le=REVIEW_DAYS)] = REVIEW_DAYS) -> dict[str, Any]:
+    """Past days as they ran, without control and with a perfect forecast; with the night's charge reasons.
+
+    Days are computed in the background (hourly, yesterday first); pending counts those still missing.
+    """
+    runner = request.app.state.runner
+    tz = await _local_tz(request)
+    today = datetime.now(tz).date()
+    since = today - timedelta(days=days)
+    reviews = await asyncio.to_thread(runner.shadow.reviews, since)
+    reasons = await asyncio.to_thread(runner.shadow.charge_reasons, datetime.combine(since - timedelta(days=1), datetime.min.time(), tz))
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for reason in reasons:
+        # A charge belongs to the day it ends on (a night charge to the day after the night)
+        by_day.setdefault(datetime.fromisoformat(reason["end"]).astimezone(tz).date().isoformat(), []).append(reason)
+    for review in reviews:
+        review["charges"] = by_day.get(review["day"], [])
+    done = await asyncio.to_thread(runner.shadow.reviewed_days, REVIEW_VERSION)
+    return {
+        "days": reviews,
+        # From the day before yesterday on: a day is computed once its next day is recorded
+        "pending": sum(1 for k in range(2, days + 1) if today - timedelta(days=k) not in done),
+    }
 
 
 # The simulation reads hourly statistics and optimizes day by day: kept for a while

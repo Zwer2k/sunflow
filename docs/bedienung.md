@@ -166,6 +166,14 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   Laden aus dem Netz, Entladen begrenzt …) und Ladestand von → bis.
 - **Steuerbare Verbraucher**: je Verbraucher Ziel, Zeitpunkt und was eingeplant ist, oder
   warum nicht.
+- **Warum lädt Sunflow aus dem Netz?** Unter dem Ladestand-Diagramm steht zu jeder geplanten
+  Netzladung:
+  - was eine so geladene kWh mit Verlusten und Verschleiß kostet und was Netzstrom bis zur nächsten
+    günstigen Phase kostet (bei „Speichernutzung“ mit deren Aufschlag);
+  - was der Speicher bis dahin im Haus deckt und die Sonne nachlädt;
+  - was am Ende übrig bleiben soll: Entladegrenze bzw. Notstromreserve und Puffer;
+  - was mehr Ladung verhindert: Ladeleistung, voller Speicher, Platz für mehr Sonne – oder dass
+    mehr Ladung mehr kosten würde, als sie spart.
 - **Verlauf und Prognose**: Diagramme für Ladestand, PV-Erzeugung und Hausverbrauch,
   Netzbezug und Einspeisung, Kostenverlauf und Bezugspreis.
   - Zeitraum 24 h, 48 h oder 7 Tage; mit ‹ › blättern, **Jetzt** springt zurück.
@@ -205,6 +213,22 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Der Preis je Stunde kommt aus der Statistik der Tarif-Entität; wo sie fehlt oder endet, aus deren
   Zustandsverlauf und danach aus Sunflows eigener Aufzeichnung. Stunden ohne Preis fehlen in den
   Kosten und werden darunter genannt.
+- **Rückblick**: jeder vergangene Tag noch einmal gerechnet mit dem, was gemessen wurde – wie er
+  lief, **ohne Steuerung** (der Speicher folgt nur Überschuss und Bedarf, über derselben
+  Notstromreserve) und **mit perfekter Vorhersage** (der Optimierer kennt PV und Verbrauch des
+  Tages). Kosten sind Netzbezug minus Einspeisung plus Verschleiß des Speichers, wie der Plan sie
+  bewertet. Was am Tagesende im Speicher bleibt, zählt, was es am gemessenen Folgetag spart; ein Tag
+  wird daher erst gerechnet, wenn auch sein Folgetag aufgezeichnet ist (stündlich einige, die
+  letzten 30 Tage).
+  - **Ohne Steuerung**: was Sunflow gegenüber einem Speicher ohne Steuerung gespart oder gekostet hat.
+  - **Prognose und Abweichungen**: tatsächlich minus perfekte Vorhersage mit deiner Strategie – so
+    viel hätte eine perfekte Vorhersage höchstens gespart.
+  - **Strategie**: perfekte Vorhersage mit deiner Strategie minus perfekte Vorhersage nur nach
+    Kosten – was die Strategie bewusst kostet (z. B. der Aufschlag von „Speichernutzung“).
+
+  Ein Klick auf einen Tag zeigt die Begründung seiner Netzladung, wie sie beim Start der Ladung
+  geplant war, und was die perfekte Vorhersage geladen hätte. Die Verluste sind die eingestellten
+  Wirkungsgrade; verliert der echte Speicher mehr oder weniger, steckt das mit im Unterschied.
 - **Speicher planen**: rechnet mit deinen gemessenen Netz- und Speicherwerten und dem Preisverlauf
   der letzten 30 Tage, 90 Tage oder eines Jahres durch, was ein Speicher gespart hätte. Je Variante
   gibst du Kapazität, nutzbaren Anteil, Lade- und Entladeleistung, Wirkungsgrad von Speicher und

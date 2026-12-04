@@ -5,6 +5,7 @@ import { poll } from "../lib/poll.js";
 import { lineChart, priceChart, SERIES_COLORS, UNASSIGNED_COLOR } from "../components/charts.js";
 import { formatValue, toDisplay } from "../lib/format.js";
 import { plugInHints } from "../lib/plug-in.js";
+import { chargeReason } from "../lib/charge-reason.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import { ACTIONS } from "../lib/actions.js";
@@ -979,6 +980,12 @@ class SunflowPlan extends LitElement {
           </div>`
         : nothing}
       ${lineChart(series, { label: t("Ladestand gemessen und erwartet"), now, range: this._range, ...options })}
+      ${(plan.charges ?? []).length
+        ? html`<div class="charge-reasons">
+            <h3>${t("Warum lädt Sunflow aus dem Netz?")}</h3>
+            ${plan.charges.slice(0, 2).map((reason) => chargeReason(reason, plan.strategy))}
+          </div>`
+        : nothing}
       ${plan.pv_spread
         ? html`<p class="small muted">${t(
             "Gelernt aus {days} Tagen: Die PV lag meist zwischen {low} und {high} der Planung vom Vorabend. Danach richten sich Puffer und Platz für mehr Sonne.",
@@ -1133,6 +1140,9 @@ class SunflowPlan extends LitElement {
   }
 
   static styles = [toggleSheet, css`
+    .charge-reasons { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+    .charge-reasons h3 { margin: 0; font-size: 15px; }
+    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border, #ccc); }
     .band-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; opacity: 0.25; margin: 0 4px 0 8px; vertical-align: middle; }
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
