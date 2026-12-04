@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.60
+
+"Search and jump" searches every view, not only the settings: the sections of Live, Control, Planning, Analysis and Statistics are found by their heading or a related word ("log", "costs", "efficiency", "charging sessions"), and a result opens the view at that section and highlights it. The settings' own search box is gone; on a phone a button above the list of areas opens the search. The expert mode moved from below that list to Settings → Display (and stays in the search).
+
 ## 0.80.59
 
 Refreshed interface: a new menu bar (translucent while scrolling, on phones a bottom bar with icon and name) shows at a glance what Sunflow is doing: "Controlling", "Paused", "Preview" or "Offline"; a click opens Control. "Search and jump" (Ctrl+K, ⌘K or /) finds views, settings and devices and switches the colour scheme, explanations and expert mode. The open view is part of the address (`#/plan`, `#/setup/devices`): a reload stays on the page, the back button works and pages can be bookmarked. Settings → Display has a colour scheme per browser (like Home Assistant, light, dark). The areas of the settings stay in view while a long page scrolls. Buttons and alerts share one style sheet and answer to hover, press and keyboard focus the same way everywhere.

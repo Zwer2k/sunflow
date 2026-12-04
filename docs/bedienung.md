@@ -17,8 +17,10 @@ Rechts in der Menüleiste (am PC):
   oder „Offline“ (keine Verbindung zu Home Assistant). Ein Klick öffnet „Steuerung“. Auf dem Handy
   zeigt ein farbiger Punkt am Symbol „Steuerung“ dasselbe.
 - **Suchen und springen** (Lupe, **Strg+K** bzw. **⌘K**, oder **/** außerhalb von Eingabefeldern):
-  findet Ansichten, Bereiche der Einstellungen, einzelne Einstellungen (auch mit Tippfehlern und
-  verwandten Wörtern) und Geräte und springt dorthin. Von hier lassen sich auch das Farbschema, die
+  findet Ansichten, die Abschnitte aller Ansichten (z. B. „Protokoll“ unter Steuerung, „Kostenverlauf“
+  unter Planung, „Wirkungsgrade“ unter Analyse, „Ladevorgänge“ unter Statistik), Bereiche der
+  Einstellungen, einzelne Einstellungen und Geräte – auch mit Tippfehlern und verwandten Wörtern –
+  und springt dorthin; der Abschnitt wird kurz hervorgehoben. Von hier lassen sich auch das Farbschema, die
   Erklärtexte und der Expertenmodus umschalten. Pfeiltasten wählen, Enter öffnet, Esc schließt.
 
 Zwei Schalter blenden in allen Ansichten aus, was du nicht mehr brauchst; jeder Browser merkt sich

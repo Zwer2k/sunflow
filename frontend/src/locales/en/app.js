@@ -608,4 +608,9 @@ export default {
   "Hell": "Light",
   "Dunkel": "Dark",
   "Gilt nur für diesen Browser. „Wie Home Assistant“ folgt dem Thema von Home Assistant, ohne Home Assistant dem Gerät.": "Applies to this browser only. “Same as Home Assistant” follows Home Assistant's theme, without Home Assistant the device.",
+  "Tageswerte": "Today's values",
+  "Auf den Seiten": "On the pages",
+  "Seite, Inhalt, Einstellung oder Gerät suchen …": "Search for a page, content, setting or device …",
+  "Experteneinstellungen zeigen": "Show expert settings",
+  "Zeigt in den Einstellungen zusätzlich, was selten gebraucht wird, z. B. je Rolle Entität, Einheit, Faktor und Vorzeichen. Gilt nur für diesen Browser; auch über „Suchen und springen“ umschaltbar.": "Additionally shows in the settings what is rarely needed, e.g. entity, unit, factor and sign per role. Applies to this browser only; can also be switched through “Search and jump”.",
 };

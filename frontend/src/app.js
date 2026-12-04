@@ -7,6 +7,7 @@ import { withSuggestedName } from "./lib/names.js";
 import { openCatalog } from "./components/catalog.js";
 import { mismatchText, reportUrl } from "./lib/report.js";
 import { findLabel, normalize, searchSettings } from "./lib/settings-search.js";
+import { VIEW_ENTRIES } from "./lib/view-search.js";
 import "./views/live-view.js";
 import "./views/plan-view.js";
 import "./views/control-view.js";
@@ -247,8 +248,6 @@ class SunflowApp extends LitElement {
     _navMore: { state: true },
     _setupCompleted: { state: true },
     _advanced: { state: true },
-    _searchQuery: { state: true },
-    _searchActive: { state: true },
     _integrations: { state: true },
     _selected: { state: true },
     _previews: { state: true },
@@ -308,8 +307,6 @@ class SunflowApp extends LitElement {
     super();
     this._step = 0;
     this._advanced = readSetting(ADVANCED_KEY) === "1";
-    this._searchQuery = "";
-    this._searchActive = 0;
     this._integrations = null;
     this._selected = new Set();
     this._showUnusedIntegrations = false;
@@ -1270,18 +1267,24 @@ class SunflowApp extends LitElement {
       const text = normalize(`${item.label} ${item.keywords}`);
       return words.every((word) => text.includes(word));
     });
-    const areas = new Set(STEPS.map(([, label]) => label));
-    const found = searchSettings(query, STEPS, this._deviceEntries())
-      .filter((r) => !r.area && !matches.some((m) => m.label === r.label && areas.has(r.label)))
+    const viewName = Object.fromEntries(VIEWS.map(([view, label]) => [view, label]));
+    // What the other pages show: found by heading or a related word, opened at that heading
+    const pages = VIEW_ENTRIES.map(([view, label, keywords]) => ({ view, label: t(label), keywords: `${label} ${keywords}`, hint: viewName[view] }));
+    const found = searchSettings(query, STEPS, [...pages, ...this._deviceEntries()], 12)
+      .filter((r) => !r.area)
       .map((r) => ({
         label: r.label,
-        hint: [STEPS.find(([key]) => key === r.step)?.[1], r.hint].filter(Boolean).join(" · "),
-        group: t("Einstellungen"),
+        hint: r.view ? r.hint : [STEPS.find(([key]) => key === r.step)?.[1], r.hint].filter(Boolean).join(" · "),
+        icon: r.view ? VIEWS.find(([view]) => view === r.view)[2] : undefined,
+        group: r.view ? t("Auf den Seiten") : t("Einstellungen"),
         run: async () => {
-          await this._setView("setup", r.step);
-          if (this._view === "setup") this._openSearchResult(r);
+          await this._setView(r.view ?? "setup", r.view ? undefined : r.step);
+          if (r.view && this._view === r.view) this._reveal(r.label);
+          else if (!r.view && this._view === "setup") this._openSearchResult(r);
         },
-      }));
+      }))
+      // Pages before settings, each kind in the order of its match
+      .sort((x, y) => (x.group === t("Einstellungen")) - (y.group === t("Einstellungen")));
     return [...matches, ...found];
   }
 
@@ -1327,7 +1330,10 @@ class SunflowApp extends LitElement {
     return html`
       <div class="layout">
         <aside class="sidebar">
-        ${this._renderSearch()}
+        <button class="find" @click=${() => this._palette?.open()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+          ${t("Suchen und springen")}
+        </button>
         <div class="nav-wrap">
         ${this._navMore.left
           ? html`<button class="nav-more left" aria-label=${t("Weitere Bereiche links")} @click=${() => this._scrollNav(-1)}>‹</button>`
@@ -1349,10 +1355,6 @@ class SunflowApp extends LitElement {
           ? html`<button class="nav-more right" aria-label=${t("Weitere Bereiche rechts")} @click=${() => this._scrollNav(1)}>›</button>`
           : nothing}
         </div>
-        <button class="switch" aria-pressed=${this._advanced} @click=${() => this._setAdvanced(!this._advanced)}>
-          <span class="track ${this._advanced ? "on" : ""}"><span class="knob"></span></span>
-          ${t("Expertenmodus")}
-        </button>
         </aside>
         <main>
           ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
@@ -1376,75 +1378,43 @@ class SunflowApp extends LitElement {
     return (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
   }
 
-  /** Results for the search box: settings by name, synonym or a typo, and devices by name. */
-  _searchResults() {
-    return searchSettings(this._searchQuery, STEPS, this._deviceEntries());
-  }
-
-  _renderSearch() {
-    const results = this._searchQuery.trim() ? this._searchResults() : [];
-    const active = Math.min(this._searchActive, results.length - 1);
-    const area = (step) => STEPS.find(([key]) => key === step)?.[1] ?? "";
-    const onKey = (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const step = e.key === "ArrowDown" ? 1 : -1;
-        this._searchActive = (active + step + results.length) % Math.max(results.length, 1);
-      } else if (e.key === "Enter" && results[active]) {
-        this._openSearchResult(results[active]);
-      } else if (e.key === "Escape") {
-        this._searchQuery = "";
-      }
-    };
-    return html`<div class="settings-search" role="search">
-      <input type="search" .value=${this._searchQuery} placeholder=${t("Einstellung suchen …")} aria-label=${t("Einstellung suchen")}
-        role="combobox" aria-expanded=${results.length > 0} aria-controls="settings-search-results" autocomplete="off"
-        aria-activedescendant=${results.length ? `search-result-${active}` : nothing}
-        @input=${(e) => {
-          this._searchQuery = e.target.value;
-          this._searchActive = 0;
-        }}
-        @keydown=${onKey}>
-      ${this._searchQuery.trim()
-        ? html`<ul class="search-results" id="settings-search-results" role="listbox">
-            ${results.length
-              ? results.map((r, i) => html`<li id="search-result-${i}" role="option" aria-selected=${i === active}
-                  class=${i === active ? "active" : ""} @mousedown=${(e) => e.preventDefault()} @click=${() => this._openSearchResult(r)}>
-                  <span class="search-label">${r.label}</span>
-                  <span class="search-area">${r.area ? t("Bereich") : [area(r.step), r.hint].filter(Boolean).join(" · ")}</span>
-                </li>`)
-              : html`<li class="search-empty">${t("Nichts gefunden – versuch ein anderes Wort.")}</li>`}
-          </ul>`
-        : nothing}
-    </div>`;
-  }
-
   /** Opens the area of a result and shows the setting: scrolled into view, opened and highlighted. */
   async _openSearchResult(result) {
-    this._searchQuery = "";
     await this._goTo(result.step);
     if (STEPS[this._step][0] !== result.step) return;
     if (result.area) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    // Areas load their data after opening; some fields only show in expert mode
+    this._reveal(result.label, true);
+  }
+
+  /**
+   * Shows the heading or field with this text on the open page: scrolled into view, opened and
+   * highlighted. expert: switch the expert mode on when the text only shows there.
+   */
+  async _reveal(label, expert = false) {
+    // Pages load their data after opening
     const started = Date.now();
     let element = null;
     while (!element && Date.now() - started < 4000) {
       await this.updateComplete;
       await new Promise((resolve) => setTimeout(resolve, 150));
-      element = findLabel(this.renderRoot, result.label);
-      if (!element && !this._advanced && Date.now() - started > 1500) this._setAdvanced(true);
+      const page = this.renderRoot.querySelector(".layout main");
+      element = page && findLabel(page, label);
+      if (!element && expert && !this._advanced && Date.now() - started > 1500) this._setAdvanced(true);
     }
     if (!element) return;
     for (let node = element; node; node = node.parentNode ?? node.host) {
       if (node.tagName === "DETAILS") node.open = true;
     }
-    const target = element.closest(".field, fieldset, label, .card, details") ?? element;
+    const target = element.closest(".field, fieldset, label, .card, details, section") ?? element;
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
-    target.animate(
+    // A whole section is taller than the window: its heading goes to the top, below the menu bar
+    const tall = target.getBoundingClientRect().height > window.innerHeight * 0.6;
+    element.style.scrollMarginTop = "76px";
+    (tall ? element : target).scrollIntoView({ block: tall ? "start" : "center", behavior: "smooth" });
+    (tall ? element : target).animate(
       [{ boxShadow: "0 0 0 3px var(--sf-primary)", borderRadius: "8px" }, { boxShadow: "0 0 0 3px transparent", borderRadius: "8px" }],
       { duration: 2400, easing: "ease-in" },
     );
@@ -1601,6 +1571,12 @@ class SunflowApp extends LitElement {
           )}
         </select>
         <p class="small muted help">${t("Gilt für die Oberfläche und für Meldungen wie Planhinweise und Empfehlungen. Die Seite lädt danach neu.")}</p>
+      </section>
+      <section class="device compact">
+        <div class="device-title">${t("Expertenmodus")}</div>
+        <label class="inline">
+          <input type="checkbox" .checked=${this._advanced} @change=${(e) => this._setAdvanced(e.target.checked)}> ${t("Experteneinstellungen zeigen")}</label>
+        <p class="small muted help">${t("Zeigt in den Einstellungen zusätzlich, was selten gebraucht wird, z. B. je Rolle Entität, Einheit, Faktor und Vorzeichen. Gilt nur für diesen Browser; auch über „Suchen und springen“ umschaltbar.")}</p>
       </section>
       <section class="device compact">
         <div class="device-title">${t("Farbschema")}</div>
@@ -3549,14 +3525,6 @@ class SunflowApp extends LitElement {
     .small { font-size: 13px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
-    .switch {
-      display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; flex: none;
-      border: 0; background: transparent; cursor: pointer; font-size: 13px; color: var(--sf-muted); white-space: nowrap;
-    }
-    .track { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--sf-muted); transition: background .15s; }
-    .track.on { background: var(--sf-primary); }
-    .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left .15s; }
-    .track.on .knob { left: 18px; }
 
     .layout {
       max-width: 1240px; margin: 0 auto; padding: 16px;
@@ -3569,27 +3537,20 @@ class SunflowApp extends LitElement {
     /* Next to the page (wide windows) the areas stay in view while a long page scrolls */
     @media (min-width: 880px) {
       .sidebar { position: sticky; top: 68px; }
-      .sidebar nav { max-height: calc(100vh - 190px); overflow-y: auto; scrollbar-width: thin; }
+      .sidebar nav { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
     }
     /* Fixed width: long step names must not squeeze the switch below */
     .sidebar { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
     .nav-more { display: none; }
-    .settings-search { position: relative; margin-bottom: 4px; }
-    .settings-search input {
-      width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 12px; font: inherit; font-size: 14px;
-      border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
+    /* Phones have no search in the menu bar: it opens from here */
+    .find { display: none; }
+    @media (max-width: 700px) {
+      .find {
+        display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; margin-bottom: 4px; cursor: pointer;
+        border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-muted); font-size: 14px;
+      }
+      .find svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
     }
-    .settings-search input:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 1px; }
-    .search-results {
-      position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
-      background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 10px;
-      box-shadow: 0 6px 18px rgb(0 0 0 / 0.15); max-height: 60vh; overflow-y: auto;
-    }
-    .search-results li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
-    .search-results li.active, .search-results li:hover { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-    .search-results li.search-empty { cursor: default; color: var(--sf-muted); }
-    .search-results li.search-empty:hover { background: none; color: inherit; }
-    .search-area { font-size: 12px; opacity: 0.75; }
     .sidebar nav {
       background: var(--sf-surface);
       border: 1px solid var(--sf-border); border-radius: var(--sf-radius); padding: 8px;
@@ -3632,8 +3593,6 @@ class SunflowApp extends LitElement {
       }
       .nav-more.left { left: 1px; border-radius: 12px 0 0 12px; background: linear-gradient(to right, var(--sf-surface) 60%, transparent); }
       .nav-more.right { right: 1px; border-radius: 0 12px 12px 0; background: linear-gradient(to left, var(--sf-surface) 60%, transparent); }
-      /* Own row below the steps, always visible */
-      .switch { align-self: flex-end; padding: 0 4px; }
     }
     .heading { display: flex; flex-direction: column; gap: 6px; }
 

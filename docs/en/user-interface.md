@@ -16,8 +16,10 @@ At the right of the menu bar (on a PC):
   do) or "Offline" (no connection to Home Assistant). A click opens "Control". On a phone a coloured
   dot at the "Control" icon shows the same.
 - **Search and jump** (magnifier, **Ctrl+K** or **⌘K**, or **/** outside of input fields): finds
-  views, areas of the settings, single settings (also with typos and related words) and devices and
-  jumps there. The colour scheme, the explanations and the expert mode can be switched from here
+  views, the sections of every view (e.g. "Log" in Control, "Cost over time" in Planning, "Efficiencies"
+  in Analysis, "Sessions" in Statistics), areas of the settings, single settings and
+  devices – also with typos and related words – and jumps there; the section is highlighted
+  briefly. The colour scheme, the explanations and the expert mode can be switched from here
   too. Arrow keys choose, Enter opens, Esc closes.
 
 Two switches hide in every view what you no longer need; each browser remembers its choice, both

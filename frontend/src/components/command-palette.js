@@ -66,7 +66,7 @@ class SunflowCommandPalette extends LitElement {
         <div class="box">
           <div class="input">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
-            <input type="text" .value=${this._query} placeholder=${t("Seite, Einstellung oder Gerät suchen …")}
+            <input type="text" .value=${this._query} placeholder=${t("Seite, Inhalt, Einstellung oder Gerät suchen …")}
               aria-label=${t("Suchen und springen")} role="combobox" aria-expanded="true" aria-controls="palette-results"
               aria-activedescendant=${items.length ? `palette-${active}` : nothing} autocomplete="off" spellcheck="false"
               @input=${(e) => {
