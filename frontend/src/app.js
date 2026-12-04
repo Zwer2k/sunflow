@@ -3537,7 +3537,7 @@ class SunflowApp extends LitElement {
     /* Next to the page (wide windows) the areas stay in view while a long page scrolls */
     @media (min-width: 880px) {
       .sidebar { position: sticky; top: 68px; }
-      .sidebar nav { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
+      .sidebar nav { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
     }
     /* Fixed width: long step names must not squeeze the switch below */
     .sidebar { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

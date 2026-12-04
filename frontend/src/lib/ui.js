@@ -39,6 +39,8 @@ uiSheet.replaceSync(`
   }
   :is(.primary, .secondary, button.ok):active:not(:disabled) { transform: translateY(1px); }
   :where(summary) { cursor: pointer; }
+  /* The wheel at the end of a dialog's list stays there instead of moving on to what lies behind */
+  :where(dialog, dialog *, [role="listbox"]) { overscroll-behavior: contain; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; }
   }

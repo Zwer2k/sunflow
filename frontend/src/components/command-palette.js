@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
+import { showModal } from "../lib/modal.js";
 import { uiSheet } from "../lib/ui.js";
 
 /**
@@ -34,7 +35,7 @@ class SunflowCommandPalette extends LitElement {
     this._query = "";
     this._active = 0;
     await this.updateComplete;
-    if (!this._dialog.open) this._dialog.showModal();
+    showModal(this._dialog);
     this.renderRoot.querySelector("input").focus();
   }
 

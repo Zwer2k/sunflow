@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.61
+
+While a dialog is open (search and jump, confirmations, supported devices, optimizers, battery modules) the page behind it no longer scrolls with the mouse wheel. Lists in dialogs and dropdowns, and the list of areas in the settings, keep the wheel at their ends instead of handing it on to the page.
+
 ## 0.80.60
 
 "Search and jump" searches every view, not only the settings: the sections of Live, Control, Planning, Analysis and Statistics are found by their heading or a related word ("log", "costs", "efficiency", "charging sessions"), and a result opens the view at that section and highlights it. The settings' own search box is gone; on a phone a button above the list of areas opens the search. The expert mode moved from below that list to Settings → Display (and stays in the search).

@@ -6,6 +6,7 @@ import { OPTIMIZER_VALUES } from "./roof.js";
 import "./roof.js";
 import "./optimizer-history.js";
 import { t, tn } from "../lib/i18n.js";
+import { showModal } from "../lib/modal.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 
@@ -57,7 +58,7 @@ class SunflowOptimizerView extends LitElement {
   }
 
   firstUpdated() {
-    this.renderRoot.querySelector("dialog").showModal();
+    showModal(this.renderRoot.querySelector("dialog"));
   }
 
   async _load() {

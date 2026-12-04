@@ -5,6 +5,7 @@ import { lineChart, SERIES_COLORS, UNASSIGNED_COLOR } from "./charts.js";
 import { isoDay } from "./day-nav.js";
 import "./day-nav.js";
 import { locale, t, tn } from "../lib/i18n.js";
+import { showModal } from "../lib/modal.js";
 
 const REFRESH_MS = 10 * 1000;
 const VISIBLE_KEY = "sunflow.batteryModules.visible";
@@ -103,7 +104,7 @@ class SunflowBatteryModulesView extends LitElement {
   }
 
   firstUpdated() {
-    this.renderRoot.querySelector("dialog").showModal();
+    showModal(this.renderRoot.querySelector("dialog"));
   }
 
   async _load() {

@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
 import { lang, t } from "../lib/i18n.js";
+import { showModal } from "../lib/modal.js";
 import { reportUrl } from "../lib/report.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
@@ -62,7 +63,7 @@ class SunflowCatalog extends LitElement {
 
   async open() {
     await this.updateComplete;
-    this.renderRoot.querySelector("dialog").showModal();
+    showModal(this.renderRoot.querySelector("dialog"));
     this.renderRoot.querySelector("input")?.focus();
     try {
       this._entries = await api.catalog();

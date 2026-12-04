@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
+import { showModal } from "../lib/modal.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 
@@ -32,7 +33,7 @@ class SunflowDialog extends LitElement {
     return new Promise((resolve) => {
       this._resolve = resolve;
       this.updateComplete.then(() => {
-        this.renderRoot.querySelector("dialog").showModal();
+        showModal(this.renderRoot.querySelector("dialog"));
         // Enter must not delete: a dangerous confirmation starts on "cancel"
         this.renderRoot.querySelector(this.danger ? ".secondary" : ".confirm")?.focus();
       });
