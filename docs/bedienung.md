@@ -316,6 +316,12 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   kann: Verlauf in voller Auflösung (Aufbewahrung des Recorders), Langzeitstatistik, Wetter mit
   oder ohne Bewölkung und die vergangenen Solcast-Prognosen. Darunter je Messwert, seit wann er
   vorliegt und wie oft er sich ändert, auch je Optimierer (Leistung und Temperatur je Modul). Geprüft wird höchstens stündlich; **Neu prüfen** fragt sofort.
+- **Dauer der Planung**: wie lange die letzten Planungen gedauert haben (bis zu 200 Planungen,
+  seit dem letzten Start), gesamt und je Abschnitt: Zustände, Strompreise, PV-Prognose, Wetter,
+  Verläufe aus Home Assistant, Lernen, Optimierung. Nach einer Änderung der Einstellungen wartet die
+  Ansicht bis zu 20 s auf die neue Planung; der längste Abschnitt zeigt, worauf. Dauert eine Planung
+  10 s oder länger, steht das einmal im Log mit dem längsten Abschnitt, und noch einmal, wenn die
+  Planungen wieder schneller sind.
 - **Schattenbetrieb**: Sunflow zeichnet alle 15 Minuten auf, was es tun würde und was
   tatsächlich passiert ist. Das Diagramm vergleicht den tatsächlichen Ladestand mit dem, den der
   Plan **6 Stunden vorher** erwartet hat (jeder neue Plan startet beim gemessenen Ladestand, der

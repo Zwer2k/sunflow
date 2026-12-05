@@ -81,6 +81,7 @@ from .sources import (
     sum_forecasts,
     with_surcharges,
 )
+from .timing import timed
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
 from .vehicles import (
     PHASE_VOLTS,
@@ -1884,7 +1885,7 @@ async def compute_plan(
             warnings.append(t("{name}: Lade- oder Entladeleistung ist 0 – der Speicher kann so nicht genutzt werden.", name=device.name))
         return spec, problem
 
-    battery, problem = await spec_of(battery_device)
+    battery, problem = await timed("battery", spec_of(battery_device))
     if battery is None:
         return PlanResult(plan=Plan(status="no battery data"), warnings=[problem or ""])
     # Further batteries (e.g. a plug-in storage) are planned together with the first one
@@ -1892,7 +1893,7 @@ async def compute_plan(
     for device in config.devices:
         if device is battery_device or not controls_battery(profiles[device.profile]):
             continue
-        spec, problem = await spec_of(device)
+        spec, problem = await timed("battery", spec_of(device))
         if spec is None:
             warnings.append(t("{problem} {name} wird nicht eingeplant.", problem=problem or "", name=device.name))
         else:
@@ -1905,9 +1906,9 @@ async def compute_plan(
         tariff = config.tariff
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
         try:
-            prices = await fetch_prices(
+            prices = await timed("prices", fetch_prices(
                 client, state, entry, start, HORIZON_HOURS, tz, tariff.exchange_surcharge_ct, tariff.exchange_vat_pct
-            )
+            ))
         except HAError as err:
             warnings.append(t("Strompreise nicht abrufbar ({error}) – geplant wird nur auf Eigenverbrauch.", error=err))
         adapter = detect_price_adapter(state.get("attributes", {}), (entry or {}).get("platform"))
@@ -1916,10 +1917,10 @@ async def compute_plan(
             # Beyond the published prices, or for a source without a schedule: the usual ones of each
             # hour (the sensor's history)
             try:
-                history = await cached(
+                history = await timed("price_history", cached(
                     ("hourly", tariff.import_entity_id), HABITS_TTL,
                     lambda: fetch_hourly_means(client, tariff.import_entity_id or "", start, PRICE_HISTORY_DAYS),
-                )
+                ))
                 CONDITIONS.ok("price_history")
             except HAError as err:
                 CONDITIONS.failed("price_history", "History of the price %s unavailable, estimating from the known days: %s", tariff.import_entity_id, err)
@@ -1965,9 +1966,9 @@ async def compute_plan(
         try:
             match plane.source:
                 case "solcast":
-                    points = await solcast_forecast(client, plane.ref, start, HORIZON_HOURS)
+                    points = await timed("pv_forecast", solcast_forecast(client, plane.ref, start, HORIZON_HOURS))
                 case "forecast_solar":
-                    points = await forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS)
+                    points = await timed("pv_forecast", forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS))
                 case _:
                     continue
         except HACommandError as err:
@@ -1992,7 +1993,7 @@ async def compute_plan(
     history = []
     try:
         parts = [
-            (await cached(("hourly", term.entity_id), HOURLY_TTL, lambda e=term.entity_id: fetch_hourly_means(client, e, start)), term.factor)
+            (await timed("load_history", cached(("hourly", term.entity_id), HOURLY_TTL, lambda e=term.entity_id: fetch_hourly_means(client, e, start))), term.factor)
             for term in load_terms
         ]
         history = combined(parts)
@@ -2015,7 +2016,7 @@ async def compute_plan(
         ):
             try:
                 loadpoint_histories.append(
-                    await cached(("hourly", entity), HOURLY_TTL, lambda: fetch_hourly_means(client, entity, start))
+                    await timed("load_history", cached(("hourly", entity), HOURLY_TTL, lambda: fetch_hourly_means(client, entity, start)))
                 )
             except HACommandError as err:
                 warnings.append(t("Verlauf von {name} nicht abrufbar ({error}) – bleibt im Hausverbrauch.", name=device.name, error=err))
@@ -2043,7 +2044,7 @@ async def compute_plan(
 
     settings = optimizer_settings(config, battery, battery_device.id)
     feed_in = feed_in_of(config, battery_device)
-    exchange = await exchange_prices(client, snapshot, config, start, tz) if feed_in is not None and feed_in.model != "eeg_fixed" else None
+    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if feed_in is not None and feed_in.model != "eeg_fixed" else None
     if feed_in is not None and feed_in.model == "direct" and exchange is None:
         warnings.append(
             t("Direktvermarktung ohne Börsenpreis – geplant wird mit der eingetragenen Vergütung als festem Wert. Börsenpreis unter Einstellungen → Tarif & Prognose wählen.")
@@ -2067,14 +2068,14 @@ async def compute_plan(
         for plane, points in zip(used_planes, series, strict=False)
     }
     plane_expected = {key: list(powers) for key, powers in plane_slots.items()}
-    unused_pv = await unused_plane_forecasts(client, config, inputs, start)
+    unused_pv = await timed("unused_planes", unused_plane_forecasts(client, config, inputs, start))
     pv_15 = resample(pv, SLOT)
     # Range of the forecast (p10 to p90) for the chart, corrected like the forecast but without
     # leaning towards p10 for uncertainty
     band = [(value_at(pv_15, slot.start, "power10"), value_at(pv_15, slot.start, "power90")) for slot in inputs]
-    weather = await weather_forecast(
+    weather = await timed("weather", weather_forecast(
         client, weather_entity(config, snapshot), [slot.start for slot in inputs], ("cloud_coverage", "temperature")
-    )
+    ))
     clouds = weather["cloud_coverage"]
     if load_model is not None and load_model.useful:
         # Learned from this household with the outside temperature; slots without a
@@ -2091,7 +2092,7 @@ async def compute_plan(
         own, site = {}, None
     sun = {key: c for key, c in (sun_corrections or {}).items() if key in plane_slots} if config.optimizer.pv_sun else {}
     if site or own or sun:
-        location = await client.command("get_config") if sun else {}
+        location = await timed("weather", client.command("get_config")) if sun else {}
         corrected = []
         for index, (slot, cloud) in enumerate(zip(inputs, clouds, strict=True)):
             hour, kind = slot.start.astimezone(tz).hour, cloud_class(cloud)
@@ -2136,11 +2137,11 @@ async def compute_plan(
             else slot
             for slot, share in zip(inputs, risk_shares(risk, clouds, measured), strict=True)
         ]
-    departures = await vehicle_departures(client, config, profiles, snapshot, tz)
-    usages = await consumer_usages(client, config, profiles, snapshot)
-    hot_water = await hot_water_usages(client, config, profiles, snapshot, start, tz)
-    vehicle_usages = await learned_vehicle_usages(client, config, start, tz, vehicle_hours)
-    presences = await vehicle_presences(client, config, tz)
+    departures = await timed("consumers", vehicle_departures(client, config, profiles, snapshot, tz))
+    usages = await timed("consumers", consumer_usages(client, config, profiles, snapshot))
+    hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
+    vehicle_usages = await timed("consumers", learned_vehicle_usages(client, config, start, tz, vehicle_hours))
+    presences = await timed("consumers", vehicle_presences(client, config, tz))
     loads, flex_infos, flex_warnings, battery_gate = flex_loads(
         config,
         profiles,
@@ -2157,7 +2158,7 @@ async def compute_plan(
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     warnings += flex_warnings
-    care = await battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv)
+    care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
         settings, soc_limit_wh=care.limit_wh, full_charge_slot=care.full_charge_slot, grid_charge_blocked=care.grid_blocked
     )
@@ -2224,7 +2225,7 @@ async def compute_plan(
     thermal, inputs, thermal_warnings = thermal_loads(config, snapshot, inputs, weather["temperature"], house_model, tz)
     warnings += thermal_warnings
     # The solver is CPU bound; keep the event loop (HA connection, API) responsive
-    plan = await asyncio.to_thread(optimize, inputs, batteries, settings, loads, thermal)
+    plan = await timed("solver", asyncio.to_thread(optimize, inputs, batteries, settings, loads, thermal))
     device_actions(plan, profile, battery_device.id)
     for device, _ in others:
         device_actions(plan, profiles[device.profile], device.id)

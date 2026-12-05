@@ -34,6 +34,7 @@ export const VIEW_ENTRIES = [
   ["analysis", "Verschmutzung in der Historie", "verschmutzung schmutz reinigen module soiling dirt cleaning"],
   ["analysis", "PV-Prognosedienste im Vergleich", "solcast forecast.solar vergleich dienste compare services"],
   ["analysis", "Datenbestand fürs Lernen", "daten historie recorder aufbewahrung messwerte data inventory history"],
+  ["analysis", "Dauer der Planung", "dauer langsam schnell sekunden neuberechnung flaschenhals planung timing slow duration"],
   ["analysis", "Gemessene Geräte", "geräte verbrauch messung zähler steckdose measured devices"],
   ["analysis", "Wirkungsgrade", "wirkungsgrad verluste effizienz wechselrichter speicher efficiency losses"],
   ["analysis", "Schattenbetrieb", "schatten shadow vergleich was wäre wenn simulation"],

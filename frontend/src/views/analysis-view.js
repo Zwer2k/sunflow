@@ -23,6 +23,28 @@ const SHADE_STEPS = [0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.375, 1.5];
 const ORIENTATION_WARN_DEG = 15;
 
 /** Shadow mode evaluation: forecasts and decisions against reality, export/import. */
+// Parts of a plan (backend: planning/timing.py)
+const TIMING_PARTS = {
+  states: t("Zustände aus Home Assistant"),
+  setup: t("Vorbereitung (Sprache, Heizperiode, Eigenverbrauch des Speichers)"),
+  learning: t("Lernen (PV-Korrektur, Verbrauch)"),
+  own_data: t("Eigene Aufzeichnung lesen"),
+  battery: t("Ladestand"),
+  prices: t("Strompreise"),
+  price_history: t("Preisverlauf"),
+  pv_forecast: t("PV-Prognose"),
+  load_history: t("Verbrauchsverlauf"),
+  exchange_prices: t("Börsenpreis der Einspeisung"),
+  unused_planes: t("Nicht eingeplante Dachflächen"),
+  weather: t("Wettervorhersage"),
+  consumers: t("Verbraucher und Fahrzeuge"),
+  battery_care: t("Speicherpflege"),
+  solver: t("Optimierung"),
+  storing: t("Plan speichern"),
+  other: t("Rechnen"),
+};
+const TIMING_TRIGGERS = { slot: t("Viertelstunde"), request: t("nach einer Änderung"), deviation: t("Abweichung vom Plan") };
+
 class SunflowAnalysis extends LitElement {
   static properties = {
     _shadow: { state: true },
@@ -45,6 +67,7 @@ class SunflowAnalysis extends LitElement {
     _recommendations: { state: true },
     _costs: { state: true },
     _review: { state: true },
+    _timing: { state: true },
     // Day of the review whose details are open
     _reviewOpen: { state: true },
     _costDays: { state: true },
@@ -345,6 +368,7 @@ class SunflowAnalysis extends LitElement {
   async _load() {
     this._loadCosts();
     api.review(30).then((data) => (this._review = data)).catch(() => (this._review = null));
+    api.planTiming().then((data) => (this._timing = data)).catch(() => (this._timing = null));
     this._loadRecommendations();
     api.pvLearning().then((data) => (this._pvLearning = data)).catch(() => (this._pvLearning = null));
     this._loadEnergy();
@@ -380,6 +404,7 @@ class SunflowAnalysis extends LitElement {
       ${this._renderPvLearning()}
       ${this._renderPvSun()}
       ${this._renderInventory()}
+      ${this._renderTiming()}
       ${this._shadow === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
       ${this._renderShadow()}
     `;
@@ -820,6 +845,49 @@ class SunflowAnalysis extends LitElement {
         </div>
         <p class="small muted help">${t("Nach rechts die Sonnenrichtung, nach oben die Sonnenhöhe; nur klare Stunden. Die Farbe zeigt den Vergleich mit dem, was die Fläche bei klarem Himmel üblicherweise liefert ({pct} der Prognose): weiß wie üblich, kräftig ab der Hälfte weniger oder mehr.", { pct: `${Math.round(usual * 100)} %` })}</p>
       </div>
+    `;
+  }
+
+  /** How long the last plans took, per part: where a change of the settings waits. */
+  _renderTiming() {
+    const data = this._timing;
+    if (!data?.summary.count) return nothing;
+    const seconds = (s) => `${decimal(s < 10 ? s.toFixed(1) : s.toFixed(0))} s`;
+    const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
+    const last = data.plans.find((plan) => !plan.failed);
+    const parts = Object.entries(data.summary.phases)
+      .filter(([, part]) => part.max_s >= 0.05)
+      .sort(([, a], [, b]) => b.median_s - a.median_s || b.max_s - a.max_s);
+    const longest = Math.max(...parts.map(([, part]) => part.max_s), 0.001);
+    return html`
+      <section>
+        <h2>${t("Dauer der Planung")}</h2>
+        <p class="small muted help">${t("Wie lange die letzten Planungen gedauert haben, gesamt und je Abschnitt. Nach einer Änderung der Einstellungen wartet die Ansicht auf die neue Planung; der längste Abschnitt zeigt, worauf. Abfragen an Home Assistant laufen nacheinander.")}</p>
+        <div class="tiles">
+          ${last
+            ? html`<div class="tile now"><div class="small muted">${t("Letzte Planung")}</div><div class="value">${seconds(last.total_s)}</div>
+                <div class="small muted">${time.format(new Date(last.at))} · ${TIMING_TRIGGERS[last.trigger] ?? last.trigger}</div></div>`
+            : nothing}
+          <div class="tile"><div class="small muted">${t("Üblich (Median)")}</div><div class="value">${seconds(data.summary.total.median_s)}</div>
+            <div class="small muted">${t("{count} Planungen", { count: data.summary.count })}</div></div>
+          <div class="tile"><div class="small muted">${t("Längste")}</div><div class="value">${seconds(data.summary.total.max_s)}</div>
+            <div class="small muted">${data.summary.total.max_s >= data.slow_s
+              ? t("Über {limit} – steht im Log mit dem längsten Abschnitt.", { limit: seconds(data.slow_s) })
+              : t("Unter {limit}.", { limit: seconds(data.slow_s) })}</div></div>
+        </div>
+        <div class="table-wrap"><table class="timing">
+          <thead><tr><th>${t("Abschnitt")}</th><th>${t("üblich")}</th><th>${t("längste")}</th><th>${t("zuletzt")}</th><th aria-hidden="true"></th></tr></thead>
+          <tbody>${parts.map(([name, part]) => html`<tr>
+            <td>${TIMING_PARTS[name] ?? name}</td>
+            <td>${seconds(part.median_s)}</td>
+            <td>${seconds(part.max_s)}</td>
+            <td>${last ? seconds(last.phases[name] ?? 0) : "–"}</td>
+            <td class="bar-cell" aria-hidden="true"><span class="bar" style="width:${(100 * part.median_s) / longest}%"></span><span
+              class="bar max" style="width:${(100 * (part.max_s - part.median_s)) / longest}%"></span></td>
+          </tr>`)}</tbody>
+        </table></div>
+        <p class="small muted help">${t("Balken: üblich, heller bis zur längsten Dauer.")}</p>
+      </section>
     `;
   }
 
@@ -1304,6 +1372,11 @@ class SunflowAnalysis extends LitElement {
     tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--sf-subtle); }
     td.details { display: table-cell; padding: 10px; }
     td.details > * + * { margin-top: 8px; }
+    table.timing td:not(:first-child):not(.bar-cell) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.bar-cell { width: 30%; min-width: 80px; white-space: nowrap; font-size: 0; }
+    td.bar-cell .bar { display: inline-block; height: 8px; background: var(--sf-primary); vertical-align: middle; }
+    td.bar-cell .bar:first-child { border-radius: 4px 0 0 4px; }
+    td.bar-cell .bar.max { opacity: 0.3; border-radius: 0 4px 4px 0; }
     .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border); }
     .settings { border-top: 1px solid var(--sf-border); padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
     .strategy { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }

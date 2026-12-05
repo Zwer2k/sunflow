@@ -248,7 +248,7 @@ async def test_replan_waits_for_the_connection(tmp_path: Path, monkeypatch: pyte
     """A change while Home Assistant restarts is planned by the next tick once connected, without a warning."""
     attempts = []
 
-    async def replan(self: ShadowRunner, start: Any) -> None:
+    async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
         attempts.append(start)
 
     monkeypatch.setattr(ShadowRunner, "_replan", replan)
@@ -268,7 +268,7 @@ async def test_plan_request_waits_for_the_replan_after_a_change(tmp_path: Path, 
     """A view opened right after a change gets the new plan, not the one from before."""
     release = asyncio.Event()
 
-    async def replan(self: ShadowRunner, start: Any) -> None:
+    async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
         await release.wait()
         self.latest = "new"
 

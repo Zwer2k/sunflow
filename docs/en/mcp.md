@@ -42,6 +42,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_shadow`, `query_shadow_db` | recording planned vs. actual; free SQL query on it |
 | `get_energy`, `get_costs`, `get_efficiency` | balances, costs, efficiency |
 | `get_data_inventory` | how far back the HA history and past Solcast forecasts go |
+| `get_plan_timing` | how long the last plans took, in total and per part, median and maximum |
 | `get_learning_sources`, `get_learning_source_quality` | chosen learning sources and how plausible their values are |
 | `get_consumer_stats` | statistics of the loads as in evcc: sessions, solar share, price, cost per month, load and vehicle |
 | `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on all planes and in the weather forecast, direction from Solcast |

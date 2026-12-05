@@ -31,7 +31,8 @@ from sunflow.ha import HAError
 from sunflow.planning.appliances import learn_usage as learn_appliance_usage
 from sunflow.planning.plan import feed_in_price
 from sunflow.planning.sources import price_converter
-from sunflow.shadow.runner import ShadowRunner
+from sunflow.planning.timing import summary as timing_summary
+from sunflow.shadow.runner import SLOW_PLAN_S, ShadowRunner
 
 from .common import _library, _local_tz, _snapshot, keep_fresh, kept_fresh
 from .devices import _efficiency_estimate
@@ -301,6 +302,19 @@ async def get_review(request: Request, days: Annotated[int, Query(ge=1, le=REVIE
         "days": reviews,
         # From the day before yesterday on: a day is computed once its next day is recorded
         "pending": sum(1 for k in range(2, days + 1) if today - timedelta(days=k) not in done),
+    }
+
+
+
+@router.get("/analysis/plan-timing")
+async def get_plan_timing(request: Request) -> dict[str, Any]:
+    """How long the last plans took, in total and per part (Home Assistant's sources, learning, solver)."""
+    runner: ShadowRunner = request.app.state.runner
+    timings = list(runner.plan_timings)
+    return {
+        "slow_s": SLOW_PLAN_S,
+        "summary": timing_summary(timings),
+        "plans": [timing.as_dict() for timing in reversed(timings)],
     }
 
 

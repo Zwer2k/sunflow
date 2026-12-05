@@ -72,6 +72,7 @@ from sunflow.planning.pv_sun import (
     refresh_levels,
     snow_now,
 )
+from sunflow.planning.timing import PlanTiming, measure, phase
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import recognize, soc_of, unplugged_choices
 from sunflow.shadow.counters import EnergyCounters
@@ -120,6 +121,10 @@ REPLAN_RETRY = timedelta(minutes=5)
 REPLAN_RETRY_MAX = timedelta(minutes=30)
 # Seconds a plan request waits for a replan that is running after a change
 FRESH_PLAN_WAIT = 20.0
+# A plan taking longer is logged with its slowest part (once when it starts, once when it ends)
+SLOW_PLAN_S = 10.0
+# Kept for the analysis: about two days of quarter-hour plans and the requested ones in between
+PLAN_TIMINGS = 200
 # Live values deviating this much from the running slot replan before the next slot
 EARLY_REPLAN_PV_W = 800.0
 EARLY_REPLAN_PV_SHARE = 0.3
@@ -198,7 +203,8 @@ async def current_plan(
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
-    snapshot = await snapshots.get() if snapshots else await fetch_snapshot(client)
+    with phase("states"):
+        snapshot = await snapshots.get() if snapshots else await fetch_snapshot(client)
     return await compute_plan(
         client,
         store.load(),
@@ -441,6 +447,8 @@ class ShadowRunner:
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
+        self.plan_timings: deque[PlanTiming] = deque(maxlen=PLAN_TIMINGS)
+        self._slow_plan = False
         # Slot of the last successful plan; a failed replan is retried on the next tick
         self._planned_slot: datetime | None = None
         # A change arrived while a replan was running: plan once more afterwards
@@ -511,7 +519,7 @@ class ShadowRunner:
         if (why := self._deviation()) is not None and now >= self._replan_retry_at:
             _LOGGER.info("Replanning early: %s", why)
             try:
-                await self._replan(start)
+                await self._replan(start, "deviation")
             except Exception as err:
                 _LOGGER.warning("Early replan failed: %s", err, exc_info=not isinstance(err, (HAError, KeyError, ValueError)))
         if self.snapshots is not None:
@@ -712,7 +720,7 @@ class ShadowRunner:
                 self._planned_slot = None
                 return
             try:
-                await self._replan(slot_start(datetime.now(UTC)))
+                await self._replan(slot_start(datetime.now(UTC)), "request")
                 self.status.last_error = None
             except Exception as err:
                 _LOGGER.warning("Replan failed: %s", err)
@@ -1063,16 +1071,42 @@ class ShadowRunner:
             _LOGGER.info("Learned battery standby draw: %s", values)
             self._store.save(config)
 
-    async def _replan(self, start: datetime) -> None:
-        await i18n.update_language(self._client, self._store.load().display.language)
-        await self._update_heating_season()
-        await self._update_learned_standby()
-        if self.controller is not None:
-            # "A day" of the heat pump's block limits and price ranks is Home Assistant's
-            self.controller.tz = await local_timezone(self._client)
-        self.learn_house()
-        correction = await self.pv_correction()
-        self.learn_sun()
+    async def _replan(self, start: datetime, trigger: str = "slot") -> None:
+        """Plan, measuring how long each part takes (trigger: slot, request after a change, deviation)."""
+        timing: PlanTiming | None = None
+        try:
+            with measure(trigger) as timing:
+                await self._replan_steps(start)
+        finally:
+            if timing is not None:
+                self._keep_timing(timing)
+
+    def _keep_timing(self, timing: PlanTiming) -> None:
+        self.plan_timings.append(timing)
+        slow = timing.total_s >= SLOW_PLAN_S
+        if slow and not self._slow_plan:
+            name, seconds = timing.slowest()
+            _LOGGER.info("Planning is slow: %.1f s, longest part %s (%.1f s)", timing.total_s, name, seconds)
+        elif self._slow_plan and not slow and not timing.failed:
+            _LOGGER.info("Planning is fast again: %.1f s", timing.total_s)
+        if not timing.failed:
+            self._slow_plan = slow
+
+    async def _replan_steps(self, start: datetime) -> None:
+        with phase("setup"):
+            await i18n.update_language(self._client, self._store.load().display.language)
+            await self._update_heating_season()
+            await self._update_learned_standby()
+            if self.controller is not None:
+                # "A day" of the heat pump's block limits and price ranks is Home Assistant's
+                self.controller.tz = await local_timezone(self._client)
+        with phase("learning"):
+            self.learn_house()
+            correction = await self.pv_correction()
+            self.learn_sun()
+        with phase("own_data"):
+            own = await asyncio.to_thread(self.own_hours)
+            recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
         result = await current_plan(
             self._client,
             self._store,
@@ -1083,10 +1117,10 @@ class ShadowRunner:
             self.plane_corrections,
             self.live_pv(),
             self.live_load(),
-            *await asyncio.to_thread(self.own_hours),
+            *own,
             chargers=self.controller.chargers if self.controller is not None else None,
             sun_corrections=self.sun_corrections(),
-            pv_recent=await asyncio.to_thread(self.pv_recent, await local_timezone(self._client)),
+            pv_recent=recent,
             house_model=self.house_model,
             pv_spread=self.pv_spread,
         )
@@ -1114,6 +1148,11 @@ class ShadowRunner:
                 {key: {"soc_wh": share.soc_wh, "action": share.action} for key, share in first.batteries.items()}
             ),
         }
+        with phase("storing"):
+            await self._store_plan(start, planned, result)
+        self.review_days()
+
+    async def _store_plan(self, start: datetime, planned: dict[str, Any], result: PlanResult) -> None:
         await asyncio.to_thread(self.shadow.store_planned, start, planned)
         ahead = next((slot for slot in result.plan.slots if slot.start == start + PLAN_AHEAD), None)
         if ahead is not None:
@@ -1127,4 +1166,3 @@ class ShadowRunner:
             )
         await asyncio.to_thread(self._store_dayahead, result, await local_timezone(self._client))
         await asyncio.to_thread(self._store_charge_reason, result)
-        self.review_days()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.62
+
+Analysis → "Planning time" shows how long the last plans took, in total and per part: states, electricity prices, PV forecast, weather, histories from Home Assistant, learning, optimization and storing, with what started each plan (quarter hour, a change, a deviation from the plan). A change of the settings waits for the new plan; the longest part shows what it waits for. A plan taking 10 s or more is logged once with its longest part, and once more when plans are fast again. MCP tool `get_plan_timing` returns the same.
+
 ## 0.80.61
 
 While a dialog is open (search and jump, confirmations, supported devices, optimizers, battery modules) the page behind it no longer scrolls with the mouse wheel. Lists in dialogs and dropdowns, and the list of areas in the settings, keep the wheel at their ends instead of handing it on to the page.

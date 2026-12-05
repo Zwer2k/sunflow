@@ -304,6 +304,11 @@ How well do forecasts and decisions match reality?
   full resolution (the recorder's retention), long-term statistics, weather with or without cloud
   coverage, and Solcast's past forecasts. Below, per measurement, since when it is there and how
   often it changes, also per optimizer (power and temperature per module). Checked at most hourly; **Check again** asks right away.
+- **Planning time**: how long the last plans took (up to 200 plans, since the last start), in total
+  and per part: states, electricity prices, PV forecast, weather, histories from Home Assistant,
+  learning, optimization. After a change of the settings the view waits up to 20 s for the new
+  plan; the longest part shows what for. A plan taking 10 s or more is logged once with its longest
+  part, and once more when plans are fast again.
 - **Shadow mode**: every 15 minutes Sunflow records what it would do and what
   actually happened. The chart compares the actual state of charge with the one the plan expected
   **6 hours before** (every new plan starts from the measured state of charge, so the latest one
