@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.63
+
+Planning is several seconds faster: the PV forecast of each plane was converted to quarter hours again for every slot of the plan (three times per plane), which took about 4–5 s per plan on a site with three planes. Forecasts, prices and the load are now looked up by bisection with the same result. "Planning time" in the analysis splits the computing into its parts (PV per plane, load forecast, PV correction, buffers, heating, preparing the result).
+
 ## 0.80.62
 
 Analysis → "Planning time" shows how long the last plans took, in total and per part: states, electricity prices, PV forecast, weather, histories from Home Assistant, learning, optimization and storing, with what started each plan (quarter hour, a change, a deviation from the plan). A change of the settings waits for the new plan; the longest part shows what it waits for. A plan taking 10 s or more is logged once with its longest part, and once more when plans are fast again. MCP tool `get_plan_timing` returns the same.

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 import pytest
 from sunflow.api import create_app
-from sunflow.planning.timing import PlanTiming, measure, phase, summary, timed
+from sunflow.planning.timing import PlanTiming, lap, measure, phase, summary, timed
 from sunflow.shadow.runner import SLOW_PLAN_S, ShadowRunner
 from sunflow.shadow.store import ShadowStore
 
@@ -34,6 +34,21 @@ async def test_parts_add_up_and_the_solver_thread_counts() -> None:
     assert timing.phases["solver"] == pytest.approx(0.03, abs=0.03)
     assert timing.total_s >= sum(timing.phases.values())
     assert not timing.failed
+
+
+def test_lap_counts_the_computing_since_the_last_part() -> None:
+    """Code between parts goes to the lap that ends it, not to the part before."""
+    with measure("slot") as timing:
+        with phase("prices"):
+            time.sleep(0.01)
+        time.sleep(0.03)
+        lap("pv_planes")
+        lap("empty")
+
+    assert timing.phases["prices"] == pytest.approx(0.01, abs=0.01)
+    assert timing.phases["pv_planes"] == pytest.approx(0.03, abs=0.01)
+    assert timing.phases["empty"] < 0.005
+    assert timing.other_s < 0.01
 
 
 async def test_parts_outside_a_plan_are_not_kept() -> None:

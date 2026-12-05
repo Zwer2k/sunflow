@@ -1,6 +1,7 @@
 """How long the parts of a plan take: learning, each source in Home Assistant, the solver.
 
-A plan opens a measurement with `measure()`; code on its way wraps a part in `phase(name)`.
+A plan opens a measurement with `measure()`; code on its way wraps a part in `phase(name)`, or
+ends a block of computing with `lap(name)`, which counts the time since the last part ended.
 Parts without a running measurement (tests, the API computing a plan on its own) cost nothing.
 The context travels into `asyncio.to_thread`, so the solver in its thread counts as well.
 """
@@ -24,6 +25,8 @@ class PlanTiming:
     phases: dict[str, float] = field(default_factory=dict)
     total_s: float = 0.0
     failed: bool = False
+    # End of the last part counted: lap() counts the code since then
+    mark: float = field(default_factory=perf_counter)
 
     @property
     def other_s(self) -> float:
@@ -43,6 +46,11 @@ class PlanTiming:
             "failed": self.failed,
             "phases": {name: round(seconds, 3) for name, seconds in [*self.phases.items(), ("other", self.other_s)]},
         }
+
+    def add(self, name: str, seconds: float) -> None:
+        """Count seconds to the part name; what follows starts from now."""
+        self.phases[name] = self.phases.get(name, 0.0) + seconds
+        self.mark = perf_counter()
 
 
 _current: ContextVar[PlanTiming | None] = ContextVar("plan_timing", default=None)
@@ -75,7 +83,13 @@ def phase(name: str) -> Iterator[None]:
     try:
         yield
     finally:
-        timing.phases[name] = timing.phases.get(name, 0.0) + perf_counter() - start
+        timing.add(name, perf_counter() - start)
+
+
+def lap(name: str) -> None:
+    """Count the code run since the last part ended to the part name (a block computing in between)."""
+    if (timing := _current.get()) is not None:
+        timing.add(name, perf_counter() - timing.mark)
 
 
 async def timed[T](name: str, awaitable: Awaitable[T]) -> T:

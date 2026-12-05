@@ -1,9 +1,11 @@
 """Collect forecasts, prices and battery state and run the optimizer."""
 
 import asyncio
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from itertools import pairwise
 import logging
 import math
 from statistics import fmean, median
@@ -81,7 +83,7 @@ from .sources import (
     sum_forecasts,
     with_surcharges,
 )
-from .timing import timed
+from .timing import lap, timed
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
 from .vehicles import (
     PHASE_VOLTS,
@@ -1573,8 +1575,9 @@ def slot_feed_in(inputs: list[SlotInput], feed_in: FeedIn | None, exchange: list
         return inputs
     rate = (feed_in.rate_ct_per_kwh or 0.0) / 100
     result = []
+    market_prices = Timeline(exchange or [])
     for slot in inputs:
-        market = value_at(exchange or [], slot.start, "price")
+        market = market_prices.value(slot.start, "price")
         if feed_in.model == "solar_peak":
             negative = market < 0 if market is not None else slot.price < 0
             result.append(replace(slot, feed_in=0.0) if negative else slot)
@@ -1656,6 +1659,36 @@ def value_at(points: list[Any], moment: datetime, attribute: str) -> float | Non
     return None
 
 
+class Timeline:
+    """Points with start and end, looked up by moment: by bisection where they follow each other without overlap.
+
+    Gives the same point as value_at (the first covering the moment); points out of order or
+    overlapping are searched one by one as there.
+    """
+
+    def __init__(self, points: list[Any]) -> None:
+        """Index the points by their start."""
+        self.points = points
+        self._starts = [point.start for point in points]
+        self._ordered = all(a.end <= b.start for a, b in pairwise(points)) and all(
+            point.start < point.end for point in points
+        )
+
+    def at(self, moment: datetime) -> Any | None:
+        """The point covering moment, None if none does."""
+        if not self._ordered:
+            return next((point for point in self.points if point.start <= moment < point.end), None)
+        index = bisect_right(self._starts, moment) - 1
+        if index >= 0 and moment < self.points[index].end:
+            return self.points[index]
+        return None
+
+    def value(self, moment: datetime, attribute: str) -> Any | None:
+        """The attribute of the point covering moment."""
+        point = self.at(moment)
+        return getattr(point, attribute) if point is not None else None
+
+
 def build_inputs(
     start: datetime,
     prices: list[PricePoint],
@@ -1664,11 +1697,13 @@ def build_inputs(
     feed_in: float,
 ) -> list[SlotInput]:
     """Align all series on 15 minute slots until prices run out (at most the horizon)."""
-    pv_15 = resample(pv, SLOT)
+    pv_15 = Timeline(resample(pv, SLOT))
+    loads = Timeline(load.points)
+    price_points = Timeline(prices)
     inputs = []
     moment = start
     for _ in range(HORIZON_HOURS * 4):
-        point = next((p for p in prices if p.start <= moment < p.end), None)
+        point = price_points.at(moment)
         gap = None
         if prices and point is None:
             later = [p for p in prices if p.start > moment]
@@ -1681,9 +1716,9 @@ def build_inputs(
         inputs.append(
             SlotInput(
                 start=moment,
-                pv_w=value_at(pv_15, moment, "power") or 0.0,
-                pv_low_w=value_at(pv_15, moment, "power10"),
-                load_w=value_at(load.points, moment, "power") or 0.0,
+                pv_w=pv_15.value(moment, "power") or 0.0,
+                pv_low_w=pv_15.value(moment, "power10"),
+                load_w=loads.value(moment, "power") or 0.0,
                 price=price,
                 feed_in=feed_in,
                 price_estimated=gap is not None or (point.estimated if point is not None else False),
@@ -1737,8 +1772,8 @@ async def unused_plane_forecasts(
             # Only compared with, not planned with
             _LOGGER.debug("Forecast of plane %s for comparison unavailable: %s", plane.display_name, err)
             continue
-        slots = resample(points, SLOT)
-        result[plane.key] = [value_at(slots, slot.start, "power") or 0.0 for slot in inputs]
+        slots = Timeline(resample(points, SLOT))
+        result[plane.key] = [slots.value(slot.start, "power") or 0.0 for slot in inputs]
     return result
 
 
@@ -1956,6 +1991,7 @@ async def compute_plan(
     else:
         warnings.append(t("Kein Bezugspreis – geplant wird nur auf Eigenverbrauch."))
 
+    lap("prices")
     # PV forecast of all used planes
     series = []
     used_planes = []
@@ -1987,6 +2023,7 @@ async def compute_plan(
         prices = [p for p in prices if not p.estimated or p.end <= min(pv_ends)]
     warnings.extend(short_forecasts(used_planes, pv_ends, published_end, tz))
     pv = sum_forecasts(series) if series else []
+    lap("pv_forecast")
 
     # Load forecast from the history of the house load: measured, else from the balance of PV, grid and battery
     load_terms = site_values(config, profiles, snapshot)["load"].terms
@@ -2042,6 +2079,7 @@ async def compute_plan(
     if notice := large_load_notice(load, config.optimizer.large_load_threshold_w):
         warnings.append(notice)
 
+    lap("load_forecast")
     settings = optimizer_settings(config, battery, battery_device.id)
     feed_in = feed_in_of(config, battery_device)
     exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if feed_in is not None and feed_in.model != "eeg_fixed" else None
@@ -2054,25 +2092,19 @@ async def compute_plan(
         warnings.append(t("Preise reichen nur wenige Stunden in die Zukunft."))
     raw_pv = [slot.pv_w for slot in inputs]
     # Forecast per plane and slot, to learn and correct each plane on its own
-    plane_slots = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power") or 0.0 for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
+    plane_points = {plane.key: Timeline(resample(points, SLOT)) for plane, points in zip(used_planes, series, strict=False)}
+    plane_slots = {key: [points.value(slot.start, "power") or 0.0 for slot in inputs] for key, points in plane_points.items()}
     # The pessimistic case per plane: how uncertain Solcast is itself
-    plane_slots10 = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power10") for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
-    plane_slots90 = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power90") for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
+    plane_slots10 = {key: [points.value(slot.start, "power10") for slot in inputs] for key, points in plane_points.items()}
+    plane_slots90 = {key: [points.value(slot.start, "power90") for slot in inputs] for key, points in plane_points.items()}
     plane_expected = {key: list(powers) for key, powers in plane_slots.items()}
+    lap("pv_planes")
     unused_pv = await timed("unused_planes", unused_plane_forecasts(client, config, inputs, start))
-    pv_15 = resample(pv, SLOT)
+    pv_15 = Timeline(resample(pv, SLOT))
     # Range of the forecast (p10 to p90) for the chart, corrected like the forecast but without
     # leaning towards p10 for uncertainty
-    band = [(value_at(pv_15, slot.start, "power10"), value_at(pv_15, slot.start, "power90")) for slot in inputs]
+    band = [(pv_15.value(slot.start, "power10"), pv_15.value(slot.start, "power90")) for slot in inputs]
+    lap("pv_planes")
     weather = await timed("weather", weather_forecast(
         client, weather_entity(config, snapshot), [slot.start for slot in inputs], ("cloud_coverage", "temperature")
     ))
@@ -2137,6 +2169,7 @@ async def compute_plan(
             else slot
             for slot, share in zip(inputs, risk_shares(risk, clouds, measured), strict=True)
         ]
+    lap("pv_correction")
     departures = await timed("consumers", vehicle_departures(client, config, profiles, snapshot, tz))
     usages = await timed("consumers", consumer_usages(client, config, profiles, snapshot))
     hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
@@ -2157,6 +2190,7 @@ async def compute_plan(
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
+    lap("consumers")
     warnings += flex_warnings
     care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
@@ -2222,8 +2256,10 @@ async def compute_plan(
             settings,
             reserve_dip_wh=tuple(reserve_dips(inputs, batteries[0], settings.reserve_wh, floor, tz)),
         )
+    lap("buffers")
     thermal, inputs, thermal_warnings = thermal_loads(config, snapshot, inputs, weather["temperature"], house_model, tz)
     warnings += thermal_warnings
+    lap("thermal")
     # The solver is CPU bound; keep the event loop (HA connection, API) responsive
     plan = await timed("solver", asyncio.to_thread(optimize, inputs, batteries, settings, loads, thermal))
     device_actions(plan, profile, battery_device.id)
@@ -2236,7 +2272,7 @@ async def compute_plan(
                 share.action, share.action_power_w = "auto", None
         if (first := slot.batteries.get(battery_device.id)) is not None:
             slot.action, slot.action_power_w = first.action, first.action_power_w
-    return PlanResult(
+    result = PlanResult(
         raw_pv=raw_pv,
         pv_band=band,
         buffers=buffers,
@@ -2278,3 +2314,5 @@ async def compute_plan(
         reserve_wh=settings.reserve_wh,
         reserve_dip_wh=settings.reserve_dip_wh,
     )
+    lap("result")
+    return result

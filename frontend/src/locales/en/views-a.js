@@ -412,4 +412,10 @@ export default {
   "längste": "longest",
   "zuletzt": "last",
   "Balken: üblich, heller bis zur längsten Dauer.": "Bar: typical, lighter up to the longest time.",
+  "Lastprognose": "Load forecast",
+  "PV je Dachfläche": "PV per plane",
+  "PV-Korrektur und aktuelle Messung": "PV correction and current measurement",
+  "Puffer und Platz für mehr Sonne": "Buffer and room for more sun",
+  "Heizung": "Heating",
+  "Ergebnis aufbereiten": "Preparing the result",
 };
