@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.64
+
+SolarEdge StorEdge / Home Hub via solaredge_modbus_multi: control is verified on hardware (charge, hold, auto and limited discharge over 2.5 days, every command accepted; thanks to gorbi87). The devices page notes that the inverter sometimes drops the remote control command by itself (after a Modbus interruption or a status change while charging from the grid); Sunflow sets it again with its next control step.
+
 ## 0.80.63
 
 Planning is several seconds faster: the PV forecast of each plane was converted to quarter hours again for every slot of the plan (three times per plane), which took about 4–5 s per plan on a site with three planes. Forecasts, prices and the load are now looked up by bisection with the same result. "Planning time" in the analysis splits the computing into its parts (PV per plane, load forecast, PV correction, buffers, heating, preparing the result).

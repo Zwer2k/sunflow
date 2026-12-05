@@ -11,11 +11,16 @@
 # The inverter falls back to the default command mode when the command timeout runs out:
 # Sunflow sets it to self consumption and renews the command well before (refresh).
 # Charging from the grid needs the AC charge policy not to be "Disabled" (set by the installer).
-# Measuring verified on hardware (issue #4, SolarEdge with BYD Premium LVS); control not yet.
+# The inverter also drops a command by itself: after a Modbus interruption of about 25 s or more it
+# comes back with its defaults (self consumption, timeout 3600 s, limits 5000 W), and a status change
+# from off to MPPT while charging from the grid resets the command mode. Sunflow sees the difference
+# and sets the command again with its next control step.
+# Verified on hardware (issue #4, SolarEdge with BYD Premium LVS): measuring, and control over 2.5 days
+# (charge, hold, auto, limited discharge; all commands accepted).
 profile: solaredge_modbus_multi/storedge
 name: "SolarEdge StorEdge / Home Hub"
 source: {kind: hacs, repo: WillCodeForCats/solaredge-modbus-multi}
-verified: {measure: hardware, control: simulated}
+verified: {measure: hardware, control: hardware}
 version: 1
 match:
   integration: solaredge_modbus_multi
