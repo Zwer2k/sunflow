@@ -12,7 +12,9 @@
 profile: solaredgeoptimizers/optimizer
 name: SolarEdge
 source: {kind: hacs, repo: AndrewTapp/solaredgeoptimizers}
-verified: {measure: simulated}
+# Verified on hardware with the fork (issue #6): 14 optimizers on one SE5K string via Modbus, their sum
+# matching the inverter's PV power.
+verified: {measure: hardware}
 # Placed like an integration of its own (its inverter devices are not the plant): on the plant
 # chosen for it, by the layout name.
 match:

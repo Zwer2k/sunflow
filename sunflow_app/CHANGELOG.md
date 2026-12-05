@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.65
+
+SolarEdge optimizers (solaredgeoptimizers, maintained fork): measuring is verified on hardware – 14 optimizers on the single string of an inverter read over Modbus, their sum matching the PV power, and the correction by sun position learning from them (thanks to gorbi87).
+
 ## 0.80.64
 
 SolarEdge StorEdge / Home Hub via solaredge_modbus_multi: control is verified on hardware (charge, hold, auto and limited discharge over 2.5 days, every command accepted; thanks to gorbi87). The devices page notes that the inverter sometimes drops the remote control command by itself (after a Modbus interruption or a status change while charging from the grid); Sunflow sets it again with its next control step.
