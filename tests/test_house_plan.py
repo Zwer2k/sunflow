@@ -51,7 +51,7 @@ BATTERY = BatterySpec(capacity_wh=1000, soc_wh=100, min_soc_wh=100, max_charge_w
 # House τ 50 h, 25 kWh/K, a little internal gain; a fast surface
 MODEL = house_model()
 P = MODEL.params
-PROFILES = {"esphome/rotex_hpsu_can": {"capabilities": ["heat_pump"]}}
+PROFILES = {"daikin_heat_pump_control/rocon": {"capabilities": ["heat_pump"]}}
 
 
 def _slots(hours: int, price: list[float], load: float = 2000.0) -> list[SlotInput]:
@@ -151,7 +151,7 @@ def test_heat_output_limits_the_power_per_slot() -> None:
 
 
 def _config(mode: str = "heat", writing: bool = False, **climate: Any) -> SunflowConfig:
-    device = DeviceConfig(id="hp", ha_device_id="dev", profile="esphome/rotex_hpsu_can", profile_version=3, name="HPSU", flow_active=writing)
+    device = DeviceConfig(id="hp", ha_device_id="dev", profile="daikin_heat_pump_control/rocon", profile_version=3, name="HPSU", flow_active=writing)
     return SunflowConfig(devices=[device], house=HouseSettings(climate=ClimateSettings(mode=mode, **climate)))
 
 
@@ -376,7 +376,7 @@ def _api(tmp_path: Path, library: Any) -> tuple[TestClient, list[int]]:
     app.state.profiles = library
     app.state.store = ConfigStore(tmp_path, lambda: library.profiles)
     config = app.state.store.load()
-    config.devices = [DeviceConfig(id="hp", ha_device_id="x", profile="esphome/rotex_hpsu_can", profile_version=3, name="HPSU", flow_active=True)]
+    config.devices = [DeviceConfig(id="hp", ha_device_id="x", profile="daikin_heat_pump_control/rocon", profile_version=3, name="HPSU", flow_active=True)]
     app.state.store.save(config)
     replans: list[int] = []
     app.state.runner = SimpleNamespace(heat_pump=None, shadow=None, request_replan=lambda: replans.append(1))

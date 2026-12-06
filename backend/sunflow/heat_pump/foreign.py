@@ -1,7 +1,7 @@
 """Foreign writers of the set value (design/heat_pump.md, 12).
 
 Sunflow follows the real Max T-Vorlauf of the heat pump every minute. A change it did not write itself
-(an automation, a script, the ESP regulation, by hand) is a foreign write:
+(an automation, a script, the integration's own dashboard, by hand) is a foreign write:
 - the value Sunflow takes as written (in the shadow the virtual one) follows the real value, and the
   minimum spacing runs from the change, so Sunflow does not answer it at once;
 - the first foreign change of an episode goes into the journal (warning); further ones are counted in
@@ -12,11 +12,6 @@ it wrote within OWN_WRITE_CONFIRM_S of that write. In the shadow every real chan
 A change smaller than half a step of the entity is no change; an unknown value is skipped (the last
 known one stays). The last value seen is kept in heat_pump_state.json, so a change while Sunflow was not
 running counts as well.
-
-ESP regulation (optional role regulated_setpoint, key supply_setpoint_regulated of the CAN component):
-above 0 the component regulates Max T-Vorlauf itself; Sunflow then writes nothing (guard.py, inactive
-esp_regulation), says so once in the journal, in the status and the summary. 0 or unknown: not active,
-as the component itself treats it.
 """
 
 from dataclasses import dataclass, field
@@ -28,7 +23,6 @@ from sunflow.i18n import number, t
 from .defaults import FOREIGN_EPISODE_S, GUARD_RECENT_MAX, OWN_WRITE_CONFIRM_S
 
 FOREIGN_EVENT = "foreign_write"
-REGULATED_ROLE = "regulated_setpoint"
 EPISODE = timedelta(seconds=FOREIGN_EPISODE_S)
 CONFIRM = timedelta(seconds=OWN_WRITE_CONFIRM_S)
 _EPS = 1e-6
@@ -48,11 +42,6 @@ def _time(text: Any) -> datetime | None:
 
 def _float(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def regulation_active(value: float | None) -> bool:
-    """The ESP regulates itself: its regulated setpoint is above 0 (0, unknown: it does not)."""
-    return value is not None and value > 0
 
 
 @dataclass(kw_only=True)
@@ -93,7 +82,7 @@ class ForeignStep:
 
 
 class ForeignWatch:
-    """Foreign changes of the set value and the ESP regulation of one heat pump; kept in the guard's state."""
+    """Foreign changes of the set value of one heat pump; kept in the guard's state."""
 
     def __init__(self, state: Any = None) -> None:
         """From the stored state (unreadable parts are dropped)."""
@@ -102,9 +91,6 @@ class ForeignWatch:
         self.expect_c = _float(state.get("expect_c"))
         self.expect_at = _time(state.get("expect_at"))
         self.episode = Episode.from_dict(state.get("episode"))
-        regulation = state.get("regulation") if isinstance(state.get("regulation"), dict) else {}
-        self.regulation_since = _time(regulation.get("since"))
-        self.regulation_c = _float(regulation.get("value_c"))
         self.recent: list[dict[str, Any]] = [c for c in state.get("recent") or [] if isinstance(c, dict)][-GUARD_RECENT_MAX:]
 
     def as_dict(self) -> dict[str, Any]:
@@ -114,23 +100,16 @@ class ForeignWatch:
             "expect_c": self.expect_c,
             "expect_at": _iso(self.expect_at) if self.expect_at else None,
             "episode": self.episode.as_dict() if self.episode else None,
-            "regulation": {"since": _iso(self.regulation_since), "value_c": self.regulation_c} if self.regulation_since else None,
             "recent": self.recent[-GUARD_RECENT_MAX:],
         }
-
-    @property
-    def regulating(self) -> bool:
-        """The ESP regulation was active at the last minute."""
-        return self.regulation_since is not None
 
     def expect(self, value: float, now: datetime) -> None:
         """Sunflow wrote value to the heat pump for real: the change to it is its own."""
         self.expect_c, self.expect_at = value, now
 
-    def step(self, now: datetime, actual: float | None, regulated: float | None, step: float, written_c: float | None) -> ForeignStep:
-        """Follow the real set value and the ESP regulation for one minute."""
+    def step(self, now: datetime, actual: float | None, step: float, written_c: float | None) -> ForeignStep:
+        """Follow the real set value for one minute."""
         result = ForeignStep()
-        self._regulation(now, regulated, result)
         if self.episode is not None and now - self.episode.last_at > EPISODE:
             hours = round(EPISODE.total_seconds() / 3600)
             result.notes.append((t(
@@ -154,50 +133,26 @@ class ForeignWatch:
             result.own = True
             return result
         self.expect_c = self.expect_at = None
-        regulating = self.regulating
-        change = {
-            "at": _iso(now), "kind": FOREIGN_EVENT, "from_c": before, "value_c": actual, "written_c": written_c, "regulation": regulating,
-        }
+        change = {"at": _iso(now), "kind": FOREIGN_EVENT, "from_c": before, "value_c": actual, "written_c": written_c}
         result.change = change
         self.recent.append(change)
         del self.recent[:-GUARD_RECENT_MAX]
         if self.episode is None:
             self.episode = Episode(since=now, last_at=now, count=1, from_c=before, value_c=actual)
             message = t(
-                "Max T-Vorlauf von außen geändert: {before} → {value} °C, nicht von Sunflow (Automation, Skript, ESP-Regelung oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.",
+                "Max T-Vorlauf von außen geändert: {before} → {value} °C, nicht von Sunflow (Automation, Skript, Dashboard der Integration oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.",
                 before=number(before), value=number(actual),
             )
-            if regulating:
-                message = t("{message} Die ESP-Regelung ist aktiv.", message=message)
             result.notes.append((message, True))
         else:
             self.episode.last_at, self.episode.count, self.episode.value_c = now, self.episode.count + 1, actual
         return result
 
-    def _regulation(self, now: datetime, regulated: float | None, result: ForeignStep) -> None:
-        active = regulation_active(regulated)
-        if active:
-            self.regulation_c = regulated
-            if self.regulation_since is None:
-                self.regulation_since = now
-                result.notes.append((t(
-                    "ESP-Regelung des Vorlaufs aktiv ({value} °C): die ESP-Komponente regelt Max T-Vorlauf selbst; Sunflow schreibt nicht, solange sie aktiv ist. Zum Abschalten den Wert in ESPHome auf 0 setzen.",
-                    value=number(regulated or 0.0),
-                ), True))
-        elif self.regulation_since is not None:
-            self.regulation_since, self.regulation_c = None, None
-            result.notes.append((t("ESP-Regelung des Vorlaufs beendet."), False))
-
     def status(self, now: datetime) -> dict[str, Any]:
-        """For the status: the running episode, the latest foreign changes, the ESP regulation."""
+        """For the status: the running episode and the latest foreign changes."""
         return {
             "seen_c": self.seen_c,
             "episode": self.episode.as_dict() if self.episode and now - self.episode.last_at <= EPISODE else None,
             "recent": list(reversed(self.recent)),
-            "regulation": {
-                "active": self.regulating,
-                "value_c": self.regulation_c,
-                "since": _iso(self.regulation_since) if self.regulation_since else None,
-            },
             "own_pending": {"value_c": self.expect_c, "at": _iso(self.expect_at)} if self.expect_at else None,
         }

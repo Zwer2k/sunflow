@@ -25,7 +25,7 @@ from sunflow.heat_pump.states import Evaluation, Reading
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 ROOM = "sensor.wohnzimmer"
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 
 
 # Correction (9)
@@ -495,7 +495,7 @@ def test_setpoint_from_comfort_minimum(tmp_path: Path, comfort: Any, expected: f
 
     assert config.house.climate.setpoint_c == expected
     saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved["version"] == 6
+    assert saved["version"] == 7
     # The former fields stay for older versions
     assert {k: saved["house"][k] for k in house if k != "rooms"} == {k: v for k, v in house.items() if k != "rooms"}
     assert saved["house"]["rooms"][0]["reference"] is True

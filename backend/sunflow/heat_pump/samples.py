@@ -22,8 +22,7 @@ from typing import Any
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
-from sunflow.devices.profiles import manifest_id
-from sunflow.devices.resolver import UNAVAILABLE_STATES, device_entities, normalize, preview
+from sunflow.devices.resolver import UNAVAILABLE_STATES, normalize, preview
 from sunflow.i18n import t
 from sunflow.shadow.store import HEAT_PUMP_KEEP, ShadowStore
 
@@ -33,9 +32,10 @@ from .curve import Curve, learn as learn_curve
 from .defaults import CURVE_HISTORY_DAYS, CURVE_REFRESH_S, POWER_LEARN_DAYS, STOP_LEARN_DAYS
 from .learned import Learned, learn as learn_guard
 from .limits import ControlSettings
-from .manifest import bind_manifest
 from .shadow import FlowShadow
-from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, read, value_key
+from .entities import EntityInfo, companion_entities, role_infos
+from .link import HeatPumpLinks, links_heat_pump
+from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, read
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ NUMERIC = {
     "bypass_pct": "bypass_valve",
 }
 PEAK_ROLE = "flow_temperature_max"
-# Tv of the companion node (UART; profile companion), kept with each compressor stop (11)
+# Tv of the companion device (UART; profile companion), kept with each compressor stop (11)
 UART_ROLE = "flow_temperature_uart"
 # Roles whose changes are followed between the samples
 EVENT_ROLES = (
@@ -61,29 +61,10 @@ EVENT_ROLES = (
 )
 
 
-def companion_entities(profile: dict[str, Any], snapshot: Snapshot) -> dict[str, str | None]:
-    """Role -> entity of the profile's companion node (e.g. the UART node next to the CAN node): the one
-    device carrying the companion's manifest; nothing when there is none or more than one."""
-    companion = profile.get("companion") or {}
-    wanted = companion.get("manifest")
-    if not wanted or not companion.get("roles"):
-        return {}
-    found = [(device_id, manifests[wanted]) for device_id, manifests in (snapshot.manifests or {}).items() if wanted in manifests]
-    if len(found) != 1:
-        return {}
-    device_id, manifest = found[0]
-    return bind_manifest({"roles": companion["roles"]}, manifest.manifest, device_entities(snapshot, device_id))
-
-
 def interval_start(moment: datetime) -> datetime:
     """Start of the 5 minute interval containing moment (UTC)."""
     moment = moment.astimezone(UTC)
     return moment.replace(minute=moment.minute - moment.minute % 5, second=0, microsecond=0)
-
-
-def records_heat_pump(profile: dict[str, Any]) -> bool:
-    """A heat pump described by a manifest with states (e.g. the Rotex HPSU)."""
-    return "heat_pump" in profile.get("capabilities", []) and bool(manifest_id(profile)) and "states" in profile
 
 
 def _number(state: dict[str, Any] | None, default_unit: str | None = None) -> float | None:
@@ -136,7 +117,7 @@ class Minute:
     ventilation: tuple[str, ...] = ()
     # Highest tv_max published since the previous minute (11)
     tv_peak_c: float | None = None
-    # Parameters of the protection layer from the profile and the manifest (10, 11)
+    # Parameters of the protection layer from the profile and the entities (10, 11)
     control: ControlSettings | None = None
     # Entities Sunflow writes to once writing for real is switched on (4)
     targets: WriteTargets | None = None
@@ -150,7 +131,8 @@ class Recording:
     name: str
     tracker: HeatingTracker
     profile: dict[str, Any]
-    manifest: dict[str, Any] | None = None
+    # What the role entities offer (options, range, step), from the last sample
+    infos: dict[str, EntityInfo | None] = field(default_factory=dict)
     interval: datetime | None = None
     minutes: list[Minute] = field(default_factory=list)
     # By interval start: highest tv_max published in it, compressor starts and stops
@@ -181,13 +163,13 @@ class HeatPumpRecorder:
         self,
         store: ShadowStore,
         profiles: Callable[[], dict[str, dict[str, Any]]],
-        usable: Callable[[str], bool],
+        links: HeatPumpLinks,
         journal: ControlJournal | None = None,
     ) -> None:
-        """Initialize; usable tells whether a device is reachable and compatible (ManifestManager.usable)."""
+        """Initialize; links checks each minute whether a heat pump is reachable and compatible."""
         self._store = store
         self._profiles = profiles
-        self._usable = usable
+        self.links = links
         self.journal = journal
         self._recordings: dict[str, Recording] = {}
         # entity_id -> (device id, role) of the roles followed between the samples
@@ -245,9 +227,9 @@ class HeatPumpRecorder:
     def _activity_changed(self, recording: Recording, old: str | None, new: str | None, at: datetime) -> None:
         if old is None or new is None or old in UNAVAILABLE_STATES or new in UNAVAILABLE_STATES:
             return
-        entity = next((e for e in (recording.manifest or {}).get("entities", []) if e["key"] == recording.profile["roles"]["activity"]["key"]), None)
-        before = canonical(recording.profile, "activity", value_key(entity, old))
-        after = canonical(recording.profile, "activity", value_key(entity, new))
+        info = recording.infos.get("activity")
+        before = canonical(recording.profile, "activity", info.state_key(old) if info else None)
+        after = canonical(recording.profile, "activity", info.state_key(new) if info else None)
         if UNKNOWN not in (before, after):
             recording.tracker.activity_changed(before, after, at)
 
@@ -256,7 +238,8 @@ class HeatPumpRecorder:
     async def tick(self, config: SunflowConfig, snapshot: Snapshot, now: datetime) -> None:
         """Take a sample of every heat pump; store the intervals that ended; clear out old rows once a day."""
         profiles = self._profiles()
-        devices = [d for d in config.devices if records_heat_pump(profiles.get(d.profile, {}))]
+        devices = [d for d in config.devices if links_heat_pump(profiles.get(d.profile, {}))]
+        self.links.check(config, profiles, snapshot, now)
         for gone in set(self._recordings) - {d.id for d in devices}:
             del self._recordings[gone]
         rows: list[dict[str, Any]] = []
@@ -401,23 +384,22 @@ class HeatPumpRecorder:
         now: datetime,
         aired: tuple[str, ...] = (),
     ) -> tuple[Minute | None, dict[str, str | None]]:
-        found = (snapshot.manifests.get(device.ha_device_id) or {}).get(manifest_id(profile) or "")
-        recording.manifest = found.manifest if found else None
         values = preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         entities = {v.role: v.entity_id for v in values}
-        for role, entity_id in companion_entities(profile, snapshot).items():
+        recording.infos = role_infos(profile, snapshot, device.ha_device_id, entities)
+        for role, entity_id in companion_entities(profile, snapshot, device.ha_device_id).items():
             entities[role] = entity_id
             if (value := _number(snapshot.states.get(entity_id) if entity_id else None, "°C")) is not None:
                 recording.current[role] = value
-        if recording.manifest is None or all(v.raw_state is None or v.raw_state in UNAVAILABLE_STATES for v in values):
-            # Nothing to read (node away, no manifest): no sample
+        if all(v.raw_state is None or v.raw_state in UNAVAILABLE_STATES for v in values):
+            # Nothing to read (bridge away): no sample
             return None, entities
         numbers = {v.role: v.value for v in values}
         for role in EVENT_ROLES:
             if (number := numbers.get(role)) is not None:
                 recording.current[role] = number
-        reading = read(profile, recording.manifest, {role: snapshot.states.get(e) if e else None for role, e in entities.items()}, numbers)
-        evaluation = recording.tracker.evaluate(reading, now, self._usable(device.id))
+        reading = read(profile, recording.infos, {role: snapshot.states.get(e) if e else None for role, e in entities.items()}, numbers)
+        evaluation = recording.tracker.evaluate(reading, now, self.links.usable(device.id))
         heat_w, source = None, None
         if config.house.heat_entity:
             heat_w, source = _number(snapshot.states.get(config.house.heat_entity), "W"), "meter"
@@ -439,8 +421,8 @@ class HeatPumpRecorder:
             rooms=rooms,
             ventilation=aired,
             tv_peak_c=recording.minute_peak,
-            control=ControlSettings.from_profile(profile, recording.manifest, device.flow_min_c, device.flow_max_c),
-            targets=write_targets(profile, recording.manifest, entities),
+            control=ControlSettings.from_profile(profile, recording.infos, device.flow_min_c, device.flow_max_c),
+            targets=write_targets(profile, entities),
         )
         recording.minute_peak = None
         return minute, entities
@@ -510,7 +492,7 @@ class HeatPumpRecorder:
                 self._journal(device, t("Unbekannter Zustand „{value}“ ({role}) – Sunflow greift dann nicht ein.", value=text, role=role), now, warn=True)
         if reading.error is not None and reading.fault != recording.noted_fault:
             if reading.fault:
-                self._journal(device, t("Störung der Wärmepumpe: {error}", error=self._error_text(recording, reading)), now, warn=True)
+                self._journal(device, t("Störung der Wärmepumpe: {error}", error=(reading.error or "–").upper()), now, warn=True)
             elif recording.noted_fault:
                 self._journal(device, t("Störung der Wärmepumpe behoben"), now)
             recording.noted_fault = reading.fault
@@ -524,16 +506,6 @@ class HeatPumpRecorder:
             self._journal(device, t("Die Wärmepumpe begrenzt den Vorlauf selbst (Absenk-Zeit, T-Vorlauf Nacht)."), now)
         recording.noted_limit = evaluation.self_limited
 
-    @staticmethod
-    def _error_text(recording: Recording, reading: Reading) -> str:
-        """The error as the device shows it (text of the manifest), else its key."""
-        entity_key = recording.profile["roles"].get("error", {}).get("key")
-        entity = next((e for e in (recording.manifest or {}).get("entities", []) if e["key"] == entity_key), None)
-        for item in (entity or {}).get("values") or []:
-            if isinstance(item, list) and len(item) > 2 and item[2] == reading.error:
-                return str(item[1])
-        return reading.error or "–"
-
     def _journal(self, device: DeviceConfig, message: str, now: datetime, warn: bool = False) -> None:
         (_LOGGER.warning if warn else _LOGGER.info)("%s: %s", device.name, message)
         if self.journal is not None:
@@ -546,10 +518,10 @@ class HeatPumpRecorder:
         recording = self._recordings.get(device_id)
         return [e for events in (recording.events.values() if recording else []) for e in events]
 
-    def manifest(self, device_id: str) -> dict[str, Any] | None:
-        """The manifest the heat pump was last sampled with; None before."""
+    def infos(self, device_id: str) -> dict[str, EntityInfo | None]:
+        """What the role entities offered at the last sample (options, range, step); empty before."""
         recording = self._recordings.get(device_id)
-        return recording.manifest if recording is not None else None
+        return recording.infos if recording is not None else {}
 
     def status(self) -> dict[str, dict[str, Any]]:
         """Per heat pump: the latest states and whether it heats validly."""

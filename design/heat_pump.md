@@ -1,8 +1,8 @@
 # Vorlaufregelung für Wärmepumpen
 
 Stand: 25.11.2026. Verbindliche Beschreibung, wie Sunflow eine Wärmepumpe regelt. Code und Dokument
-entsprechen sich; was noch nicht umgesetzt ist, steht in Abschnitt 17. Geräteanbindung (Manifest, Profil,
-ESPHome-Komponenten): `heat_pump_device.md`. Speicherregeln: `datenhaltung.md`. Umgesetztes, das hier noch
+entsprechen sich; was noch nicht umgesetzt ist, steht in Abschnitt 17. Geräteanbindung (Integration, Profil,
+Kompatibilität): `heat_pump_device.md`. Speicherregeln: `datenhaltung.md`. Umgesetztes, das hier noch
 fehlt und zu klären ist: `heat_pump_undocumented.md`.
 
 ## 1. Ziel
@@ -13,8 +13,9 @@ fehlt und zu klären ist: `heat_pump_undocumented.md`.
 - Kompressor möglichst ohne ungewollte Abschaltungen, möglichst wenige Schreibvorgänge (EEPROM).
 - Einfach und nachvollziehbar: jeder Schritt hat einen Grund, der angezeigt wird.
 
-Erstes Gerät: Rotex/Daikin HPSU über die ESPHome-Komponente `daikin_rotex_can` (CAN, lesen und schreiben),
-optional `daikin_rotex_uart` (UART, nur lesen). Andere Wärmepumpen bekommen ein Profil.
+Erstes Gerät: Rotex HPSU / Daikin Altherma mit RoCon-Regler über die Integration Daikin Heat Pump Control
+(Gerät „Daikin CAN“: lesen und schreiben; optional „Daikin UART“: nur lesen). Andere Wärmepumpen bekommen
+ein Profil.
 
 ## 2. Begriffe
 
@@ -54,7 +55,7 @@ verlangen.
 | Lernen + Regeln | ja | ja | ja (nur in Sunflow einschaltbar, mit Bestätigung) |
 
 Einschalten von „Lernen + Regeln“ geht nur, wenn die WP kompatibel und erreichbar ist, Messwerte da sind,
-HK-Funktion „Fest“ gilt und die ESP-Regelung aus ist. Beim Einschalten schreibt Sunflow nichts; es übernimmt
+HK-Funktion „Fest“ gilt. Beim Einschalten schreibt Sunflow nichts; es übernimmt
 Max T-Vorlauf und Sperre, wie sie sind. Ausschalten stellt nichts zurück.
 
 **Zustände** (über das Profil auf kanonische Werte abgebildet):
@@ -122,7 +123,7 @@ T-Vorlauf). Bei „Witterungsgeführt“ lernt Sunflow, schreibt aber nichts.
   gereicht. Keine Gruppierung in Stunden, keine Mindestzahl. Zeilen ohne gespeicherten Raum-Soll zählen nicht.
 - Gewichtete Ausgleichsgerade über die letzten 28 Tage (Halbwertszeit 14 Tage), **zu den Startwerten hin
   gezogen**: die Startkurve zählt wie 24 Stunden auf ihr. S bleibt im Bereich der Steilheits-Entity der WP
-  (Manifest, HPSU 0–2,55; ohne sie 0–3), P in ±10 K. Derselbe Bereich gilt für den Startwert S₀.
+  (HPSU 0–2,55; ohne sie 0–3), P in ±10 K. Derselbe Bereich gilt für den Startwert S₀.
 - **Anteil des Gelernten** = Gewicht der Datenpunkte ÷ (Gewicht + 24): anfangs 0 % (nur Startwerte), dann
   steigend; 100 % wird nie erreicht (alle Zeilen der 28 Tage ≈ 94 %). Angezeigt mit S, P und S₀, P₀.
 - Ändert sich die gelernte Kurve, wird die Korrektur um alt − neu verschoben (in ±3 K): das Vorlauf-Ziel
@@ -143,7 +144,7 @@ T-Vorlauf). Bei „Witterungsgeführt“ lernt Sunflow, schreibt aber nichts.
 ## 10. Grenzen
 
 - Stellwert in [min, max]: Einstellung je WP, sonst Start je Heizflächentyp (Fußboden 25–40 °C, gemischt
-  25–50, Heizkörper 30–55), immer im Bereich der Entity laut Manifest. Max ist zugleich der höchste
+  25–50, Heizkörper 30–55), immer im Bereich der Entity (min/max laut Home Assistant). Max ist zugleich der höchste
   Vorlauf für die Heizflächen (Estrich) und darf die WP-eigene Grenze nicht überschreiten.
 - Rundung auf die Schrittweite der Entity; Schutzwerte aufwärts.
 - An einer Grenze (Vorlauf-Ziel oder Leistungsgrenze der WP) läuft die Korrektur nicht weiter in diese
@@ -161,7 +162,7 @@ Sunflow sagt das Schalten des Kompressors nicht voraus, es reagiert darauf.
 - **Untergrenze** = höchster Tv der letzten 5 min − Abschaltgrenze + Schwankung. Steigt Tv darüber, führt
   Sunflow den Stellwert nach (+ Schwankung als Abstand).
 - Während Warmwasser und Abtauen wird nichts geschrieben.
-- **Abschaltgrenze lernen:** Jeder Kompressor-Stopp wird mit Tv, `tv_max`, TVBH, Tv des UART-Knotens,
+- **Abschaltgrenze lernen:** Jeder Kompressor-Stopp wird mit Tv, `tv_max`, TVBH, Tv des UART-Geräts,
   wirksamem Soll, Aktivität und Sperre aufgezeichnet und eingeordnet: Abtauen/Warmwasser folgt innerhalb
   10 min, Sperre, andere Aktivität – sonst „Abschaltregel“. Abschaltgrenze = 10-%-Quantil von Tv − Soll
   dieser Stopps (0,5–8 K, letzte 14 Tage) ab 5 Stopps; größer als der Profilwert erst ab 10. Bis dahin der
@@ -183,8 +184,8 @@ Sunflow sagt das Schalten des Kompressors nicht voraus, es reagiert darauf.
 - Budget (Profil): 48 je Tag, dazu 24 nur für Wiederanlauf/Nachführen, höchstens 6 je Stunde; Tag in der
   Zeitzone von HA. Ist es erschöpft, wartet der Wert (Journal einmal). Die Sperre zählt nicht (kein EEPROM).
 - „Jetzt schreiben“ (UI) überspringt den Mindestabstand, nicht das Budget.
-- Nicht geschrieben bei Programm ≠ Heizen, Strategie ≠ Fest, Störung, unbekannten Werten, ESP-Regelung
-  aktiv, Gerät nicht nutzbar.
+- Nicht geschrieben bei Programm ≠ Heizen, Strategie ≠ Fest, Störung, unbekannten Werten, Gerät nicht
+  nutzbar.
 - **Fremde Schreiber:** Ändert sich Max T-Vorlauf, ohne dass Sunflow geschrieben hat, folgt Sunflow dem
   neuen Wert, wartet den Mindestabstand ab und warnt einmal je Episode im Journal.
 - Nach dem Schreiben prüft Sunflow, ob die WP den Wert übernommen hat (Warnung sonst).
@@ -309,7 +310,7 @@ Offen, in dieser Reihenfolge:
 3. Nach einigen Wochen: Vorausschau und Gewicht der Prognose-Änderung aus den Daten lernen (7).
 4. Lernphase der Abschaltgrenze auswerten (welcher Tv-Fühler, feste Schwelle?); die HPSU kennt laut
    Anleitung den Parameter „Vorlauftemperatur Überhöhung“ (0–4 K, Standard 3: Verdichter stoppt bei Tv >
-   Soll + Überhöhung, startet wieder bei Tv < Soll) – prüfen, ob die CAN-Komponente ihn liefert; dann
+   Soll + Überhöhung, startet wieder bei Tv < Soll) – prüfen, ob die Integration ihn liefert; dann
    auslesen statt lernen.
 5. Startwerte Budget nach einigen Wochen prüfen.
 6. Später: Sonne im Hausmodell (Einstrahlung und deren Prognose), COP der WP lernen (Strom aufzeichnen)

@@ -1,6 +1,6 @@
 """States of a heat pump and whether it heats validly (design/heat_pump.md, section 4).
 
-Two axes through language-neutral keys of the manifest, mapped by the profile's `states`: the
+Two axes through the language-neutral state keys of the entities, mapped by the profile's `states`: the
 program the user chose (operating mode) and what the heat pump is doing (activity). Besides them
 the strategy (`hk_function`), the room thermostat block and faults. "Valid heating" is the
 condition for control (tracking, correction) and learning; outside it everything is frozen.
@@ -14,19 +14,16 @@ from typing import Any
 
 from sunflow.devices.resolver import UNAVAILABLE_STATES
 
-from .compat import ON_OFF_DOMAINS
 from .defaults import DEADBAND_K, FROZEN_AFTER_S, SELF_LIMIT_AFTER_S, SETTLE_AFTER_BYPASS_S
-from .manifest import entities_by_key
+from .entities import EntityInfo
 
 UNKNOWN = "unknown"
 HEATING = "heating"
 FIXED = "fixed"
 # Roles read as states (text or on/off) rather than numbers
 STATE_ROLES = ("program", "activity", "strategy_select", "heating_block", "error")
-# A fault: error codes starting with E (HPSU); W codes are warnings. A text the manifest does not
-# list (newer firmware) counts by its beginning.
-FAULT_KEY = re.compile(r"^err_E\d")
-FAULT_TEXT = re.compile(r"^E\d")
+# A fault: error keys of E codes (e9001); W codes (w8006) are warnings, no_error none
+FAULT_KEY = re.compile(r"^e\d")
 _DURATION = re.compile(r"^(\d+)(s|min|h)$")
 _UNITS = {"s": 1, "min": 60, "h": 3600}
 
@@ -61,18 +58,6 @@ class StateSettings:
         )
 
 
-def value_key(entity: dict[str, Any] | None, raw: str) -> str | None:
-    """Language-neutral key of a shown state: translation key, else raw value; None if the manifest lacks it."""
-    if entity is None:
-        return None
-    if entity["domain"] in ON_OFF_DOMAINS:
-        return raw if raw in ("on", "off") else None
-    for item in entity.get("values") or []:
-        if isinstance(item, list) and len(item) > 1 and item[1] == raw:
-            return item[2] if len(item) > 2 and isinstance(item[2], str) else str(item[0])
-    return None
-
-
 def canonical(profile: dict[str, Any], axis: str, key: str | None) -> str:
     """Canonical state of a key on an axis of the profile (program, activity); unknown if not mapped."""
     for name, keys in profile.get("states", {}).get(axis, {}).items():
@@ -94,13 +79,13 @@ class Reading:
     """The states of a heat pump at one moment."""
 
     program: str = UNKNOWN
-    # Key of the program as the manifest names it (e.g. lowering), for the journal
+    # Key of the program as the entity shows it (e.g. lowering), for the journal
     program_key: str | None = None
     activity: str = UNKNOWN
     strategy: str = UNKNOWN
     # Room thermostat block: True blocked, False released, None unknown
     blocked: bool | None = None
-    # Key of the error (err_0, err_E9001) or a text the manifest does not list; None unreadable
+    # Key of the error (no_error, e9001, w8006) or a state the entity does not list; None unreadable
     error: str | None = None
     fault: bool = False
     compressor: bool | None = None
@@ -121,12 +106,12 @@ class Reading:
 
 def read(
     profile: dict[str, Any],
-    manifest: dict[str, Any] | None,
+    infos: dict[str, EntityInfo | None],
     states: dict[str, dict[str, Any] | None],
     values: dict[str, float | None],
 ) -> Reading:
-    """The states from the role entities' states (role -> Home Assistant state) and numeric values."""
-    by_key = entities_by_key(manifest)
+    """The states from the role entities' states (role -> Home Assistant state), what the entities offer
+    (role -> info) and numeric values."""
     roles = profile["roles"]
     keys: dict[str, str | None] = {}
     raws: dict[str, str | None] = {}
@@ -140,13 +125,13 @@ def read(
             keys[role] = raws[role] = None
             continue
         raws[role] = raw
-        keys[role] = value_key(by_key.get(roles[role]["key"]), raw)
+        keys[role] = info.state_key(raw) if (info := infos.get(role)) is not None else None
         if keys[role] is None:
             unknown[role] = raw
     program = canonical(profile, "program", keys.get("program"))
     activity = canonical(profile, "activity", keys.get("activity"))
     for role, state in (("program", program), ("activity", activity)):
-        # Known to the manifest but not to the profile (e.g. a new mode)
+        # Offered by the entity but not known to the profile (e.g. a new mode)
         if state == UNKNOWN and keys.get(role) is not None:
             unknown[role] = raws[role] or ""
     flow = profile.get("flow_control", {})
@@ -161,10 +146,7 @@ def read(
     block = flow.get("heating_block") or {}
     blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else None
     error_key, error_raw = keys.get("error"), raws.get("error")
-    fault = bool(error_key and FAULT_KEY.match(error_key)) or bool(error_key is None and error_raw and FAULT_TEXT.match(error_raw))
-    if fault and error_key is None:
-        # A fault code of a newer firmware: known enough
-        unknown.pop("error", None)
+    fault = bool(error_key and FAULT_KEY.match(error_key))
     compressor_state = (states.get("compressor") or {}).get("state")
     bypass = values.get("bypass_valve")
     return Reading(

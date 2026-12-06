@@ -2,8 +2,8 @@
 
 - Range of the set value: the user's setting per heat pump (flow_min_c/flow_max_c), else the start limits
   of the heating surface type (HEATING_SURFACES); never outside the written entity's own range
-  (manifest min/max).
-- Rounding to the entity's step (manifest), always the safe way where it protects (up).
+  (its min/max in Home Assistant).
+- Rounding to the entity's step, always the safe way where it protects (up).
 The heat output range is learned in learned.py; the write budget is in budget.py.
 """
 
@@ -30,7 +30,7 @@ from .defaults import (
     WRITE_MIN_INTERVAL_S,
     WRITE_PROTECT_INTERVAL_S,
 )
-from .manifest import entities_by_key
+from .entities import EntityInfo
 
 # Role of the heat pump's own heating curve slope (its entity's range is the slope's range, 8)
 SLOPE_ROLE = "heating_curve_slope"
@@ -50,7 +50,7 @@ def _optional(value: Any) -> float | None:
 
 @dataclass(frozen=True, kw_only=True)
 class ControlSettings:
-    """What the protection layer takes from the profile and the manifest of one heat pump."""
+    """What the protection layer takes from the profile and the entities of one heat pump."""
 
     start_margin: float = START_MARGIN_K
     stop_margin: float = STOP_MARGIN_K
@@ -68,7 +68,7 @@ class ControlSettings:
     protect_interval_s: float = WRITE_PROTECT_INTERVAL_S
     # Write budget of the set value (12): per day, emergency quota for protection steps, per hour
     budget: BudgetLimits = field(default_factory=BudgetLimits)
-    # Step and range of the written entity (manifest); None when it names none
+    # Step and range of the written entity; None when it names none
     step: float = DEFAULT_SETPOINT_STEP_K
     entity_min: float | None = None
     entity_max: float | None = None
@@ -77,7 +77,7 @@ class ControlSettings:
     user_max: float | None = None
     # Time the heat pump needs to take a written set value over (profile adopt_delay, 12)
     adopt_delay_s: float = ADOPT_DELAY_S
-    # Range and step of the heating curve's slope (8): those of the heat pump's own slope entity (manifest),
+    # Range and step of the heating curve's slope (8): those of the heat pump's own slope entity,
     # else the defaults
     slope_min: float = CURVE_SLOPE_RANGE[0]
     slope_max: float = CURVE_SLOPE_RANGE[1]
@@ -89,25 +89,29 @@ class ControlSettings:
 
     @classmethod
     def from_profile(
-        cls, profile: dict[str, Any], manifest: dict[str, Any] | None, user_min: float | None = None, user_max: float | None = None,
+        cls,
+        profile: dict[str, Any],
+        infos: dict[str, EntityInfo | None] | None,
+        user_min: float | None = None,
+        user_max: float | None = None,
     ) -> "ControlSettings":
-        """The profile's flow_control and the written entity of the strategy fixed; defaults where missing."""
+        """The profile's flow_control and the written entity of the strategy fixed (infos: role -> what its
+        entity offers); defaults where missing."""
+        infos = infos or {}
         flow = profile.get("flow_control") or {}
         rules = flow.get("compressor_rules") or {}
         learned = flow.get("learned_defaults") or {}
         power = flow.get("heat_power") or {}
         block = flow.get("heating_block") or {}
         role = ((flow.get("strategies") or {}).get(FIXED, {}).get("write") or {}).get("role")
-        key = (profile.get("roles", {}).get(role) or {}).get("key") if role else None
-        entity = entities_by_key(manifest).get(key) if key else None
-        step = _number((entity or {}).get("step"), 0.0)
+        entity = infos.get(role) if role else None
+        step = _number(entity.step if entity else None, 0.0)
         writes = flow.get("writes") or {}
-        slope_key = (profile.get("roles", {}).get(SLOPE_ROLE) or {}).get("key")
-        slope = entities_by_key(manifest).get(slope_key) if slope_key else None
-        slope_min, slope_max = _optional((slope or {}).get("min")), _optional((slope or {}).get("max"))
+        slope = infos.get(SLOPE_ROLE)
+        slope_min, slope_max = _optional(slope.minimum if slope else None), _optional(slope.maximum if slope else None)
         if slope_min is None or slope_max is None or slope_min >= slope_max:
             slope_min, slope_max = CURVE_SLOPE_RANGE
-        slope_step = _number((slope or {}).get("step"), 0.0)
+        slope_step = _number(slope.step if slope else None, 0.0)
         return cls(
             start_margin=_number(rules.get("start_margin"), START_MARGIN_K),
             stop_margin=_number(rules.get("stop_margin"), STOP_MARGIN_K),
@@ -122,8 +126,8 @@ class ControlSettings:
             protect_interval_s=max(duration(writes.get("protect_interval"), WRITE_PROTECT_INTERVAL_S).total_seconds(), WRITE_INTERVAL_FLOOR_S),
             budget=BudgetLimits.from_writes(writes),
             step=step if step > 0 else DEFAULT_SETPOINT_STEP_K,
-            entity_min=_optional((entity or {}).get("min")),
-            entity_max=_optional((entity or {}).get("max")),
+            entity_min=_optional(entity.minimum if entity else None),
+            entity_max=_optional(entity.maximum if entity else None),
             user_min=user_min,
             user_max=user_max,
             adopt_delay_s=duration(flow.get("adopt_delay"), ADOPT_DELAY_S).total_seconds(),

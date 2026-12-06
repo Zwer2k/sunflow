@@ -114,7 +114,7 @@ Haus). Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle
 Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
 zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in
 Sunflow eingeschaltet, mit Bestätigung, und geht nur, wenn die Wärmepumpe kompatibel und erreichbar ist,
-Messwerte da sind, die HK-Funktion auf Fest steht und die ESP-Regelung aus ist; vorher andere Regler
+Messwerte da sind und die HK-Funktion auf Fest steht; vorher andere Regler
 abschalten, die diese Werte schreiben. Beim Einschalten übernimmt Sunflow, ohne etwas zu schreiben: Die
 Korrektur wird so gesetzt, dass das Vorlauf-Ziel dem Max T-Vorlauf der Wärmepumpe entspricht (höchstens
 ±3 K, kein Sprung), Stellwert und Sperre gelten so, wie die Wärmepumpe sie
@@ -241,7 +241,7 @@ der Stellwert vom Vorlauf-Ziel ab, zeigt der Block **Schutz** in der Regelkette,
 „Stellwert → Vorlauf-Ziel“ mit allen Gründen.
 
 Die Abschaltgrenze lernt Sunflow aus echten Abschaltungen: Jeder Stopp des Kompressors wird mit Vorlauf
-(auch dem des UART-Knotens, falls vorhanden), Vorlauf-Soll und Umfeld aufgezeichnet und eingeordnet –
+(auch dem des UART-Geräts, falls vorhanden), Vorlauf-Soll und Umfeld aufgezeichnet und eingeordnet –
 Abtauen oder Warmwasser folgt, Sperre, andere Aktivität, sonst „Abschaltregel“. Aus den Abständen
 Vorlauf − Soll der Abschaltregel-Stopps (ab 5, aus den letzten 14 Tagen) ergibt sich die Grenze; eine
 größere als die des Profils (3 K) erst ab 10. Bis dahin gilt der Profilwert. In der **Lernphase**
@@ -279,14 +279,12 @@ Raumthermostat-Sperre zählt nicht ins Budget und nicht zum Mindestabstand: Die 
 nicht im EEPROM ab; gegen Takten gilt ihre Mindestdauer.
 
 **Fremde Schreiber:** Ändert sich Max T-Vorlauf an der Wärmepumpe, ohne dass Sunflow geschrieben hat
-(Automation, Skript, ESP-Regelung, von Hand), meldet Sunflow das als Warnung im Journal – einmal, solange
+(Automation, Skript, Dashboard der Integration, von Hand), meldet Sunflow das als Warnung im Journal – einmal, solange
 solche Änderungen aufeinander folgen; weitere zählt es nur. Erst 24 Stunden nach der letzten Änderung gilt
 das als beendet (Eintrag im Journal); bis dahin nennt auch die Zusammenfassung der Einrichtung die
 Wärmepumpe. Sunflow geht danach vom neuen Wert aus (bei „Nur Lernen“ auch für die gedachten Schreibvorgänge)
 und wartet den Mindestabstand ab, bevor es selbst wieder schreibt; fremde Änderungen zählen nicht in sein
-Budget. Ist die **ESP-Regelung** der CAN-Komponente aktiv („Vorlauf Soll Geregelt“ über 0), regelt die
-Komponente Max T-Vorlauf selbst: Sunflow schreibt dann nichts (bei „Nur Lernen“ „Würde nichts schreiben: ESP-Regelung aktiv“),
-meldet das im Journal und in der Zusammenfassung und regelt wieder, sobald der Wert in ESPHome auf 0 steht.
+Budget.
 
 **Haus:** Raumtemperaturen (einer oder mehrere Sensoren, wahlweise gewichtet, z. B. nach Fläche)
 und optional die Wärme ins Haus (z. B. ein Wärmemengenzähler der Heizung, sonst die Wärme der

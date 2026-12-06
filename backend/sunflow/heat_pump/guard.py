@@ -24,7 +24,7 @@ Rules (11): Sunflow does not predict when the compressor switches; it reacts to 
 - Wanted off only by the block: the room well above its target; each state of the block lasts at least
   its minimum duration. A block Sunflow did not set is never released (11).
 - Foreign writers (foreign.py): a change of the real Max T-Vorlauf Sunflow did not write is noted and the
-  written value follows it; while the ESP regulation is active nothing is written.
+  written value follows it.
 Limits (10): the set value stays within [min, max]; at a limit (set value range, heat output range) the
 correction does not move further beyond it (the direction is reported).
 """
@@ -48,7 +48,7 @@ from .defaults import (
     RESTART_DEMAND_K,
     ROOM_DEADBAND_K,
 )
-from .foreign import FOREIGN_EVENT, REGULATED_ROLE, ForeignWatch, regulation_active
+from .foreign import FOREIGN_EVENT, ForeignWatch
 from .learned import Values
 from .limits import ControlSettings, clamp, round_near, round_up, setpoint_range
 from .states import FIXED, HEATING, Evaluation, Reading
@@ -207,7 +207,7 @@ class Guard:
         )
         # A restart held back by the budget was noted (once per episode)
         self.unprotected = bool(state.get("unprotected"))
-        # Foreign writers and the ESP regulation (12)
+        # Foreign writers (12)
         self.foreign = ForeignWatch(state.get("foreign"))
         # In memory only: Tv of the running minutes (time, peak), when the compressor started running in
         # heating and since when it is off although heat is wanted
@@ -310,7 +310,7 @@ class Guard:
         once; the change does not count against Sunflow's budget."""
         values, now = data.reading.values, data.at
         actual = values.get("max_flow_setpoint")
-        seen = self.foreign.step(now, actual, values.get(REGULATED_ROLE), data.settings.step, self.written_c)
+        seen = self.foreign.step(now, actual, data.settings.step, self.written_c)
         if seen.change is not None and actual is not None:
             self.written_c, self.written_at, self.written_reason = actual, now, FOREIGN
             # With the activity of the heat pump at the change
@@ -391,9 +391,6 @@ class Guard:
             reasons.append("tv_missing")
         if reading.values.get("max_flow_setpoint") is None:
             reasons.append("setpoint_missing")
-        if regulation_active(reading.values.get(REGULATED_ROLE)):
-            # The ESP component regulates Max T-Vorlauf itself (12): no takeover
-            reasons.append("esp_regulation")
         return reasons
 
     @staticmethod

@@ -42,7 +42,7 @@ from sunflow.heat_pump.defaults import (
 from sunflow.i18n import t
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
-CONFIG_VERSION = 6
+CONFIG_VERSION = 7
 
 
 class RoleOverride(BaseModel):
@@ -397,12 +397,8 @@ class DeviceConfig(BaseModel):
     charger: ChargerSettings | None = None
     # Batteries: short name for the live diagram (e.g. "Haus", "Balk."); None: the name's first word
     short_name: str | None = Field(default=None, max_length=8)
-    # Devices recognized by their manifest (ESPHome): MAC address of the node, lower case, to find it
-    # again when its Home Assistant device id changed, and the component the manifest came from
-    mac: str | None = None
-    component: Literal["can", "uart"] | None = None
     # Heat pumps: range of the set value (Max T-Vorlauf) the user allows (design/heat_pump.md, 10); None:
-    # the start limit of the heating surface type. Always narrowed to the entity's range in the manifest.
+    # the start limit of the heating surface type. Always narrowed to the range of the written entity.
     # flow_max_c is also the highest flow the screed may get.
     flow_min_c: float | None = Field(default=None, ge=FLOW_LIMIT_LOW_C, le=FLOW_LIMIT_HIGH_C)
     flow_max_c: float | None = Field(default=None, ge=FLOW_LIMIT_LOW_C, le=FLOW_LIMIT_HIGH_C)

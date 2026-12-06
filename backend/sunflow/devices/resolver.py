@@ -1,13 +1,9 @@
 """Resolve profile roles to entities and normalize their values."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sunflow.heat_pump.manifest import DeviceManifest, bind_manifest
-
 from .discovery import Snapshot, entity_has_key, part_ids
-from .profiles import manifest_id
 
 UNAVAILABLE_STATES = {"unavailable", "unknown", ""}
 
@@ -73,23 +69,22 @@ def device_entities(snapshot: Snapshot, device_id: str) -> list[dict[str, Any]]:
     return sorted(found, key=lambda e: order[e["device_id"]])
 
 
-def bind_roles(
-    profile: dict[str, Any], entities: list[dict[str, Any]], manifests: Mapping[str, DeviceManifest] | None = None
-) -> dict[str, str | None]:
-    """Return role -> entity_id; parent device entities win over sub-devices.
+def role_domains(spec: dict[str, Any]) -> tuple[str, ...]:
+    """The entity domains a role accepts (its field domain, one or a list); empty: any."""
+    domain = spec.get("domain")
+    if isinstance(domain, str):
+        return (domain,)
+    return tuple(domain or ())
 
-    A profile matching on a manifest names manifest keys: they are resolved through the
-    device's manifest (manifests: by manifest id); without it no role is bound.
-    """
-    if (wanted := manifest_id(profile)) is not None:
-        found = (manifests or {}).get(wanted)
-        return bind_manifest(profile, found.manifest if found else None, entities)
+
+def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[str, str | None]:
+    """Return role -> entity_id; parent device entities win over sub-devices."""
     bindings: dict[str, str | None] = {}
     for role, spec in profile["roles"].items():
         matches = [e for e in entities if entity_has_key(e, spec["key"])]
         # The same key as sensor and switch (e.g. Zaptec's operation mode): the role names its domain
-        if domain := spec.get("domain"):
-            matches = [e for e in matches if e["entity_id"].startswith(f"{domain}.")]
+        if domains := role_domains(spec):
+            matches = [e for e in matches if e["entity_id"].split(".", 1)[0] in domains]
         # Prefer the shortest unique_id: "sofar_battery_power_total" over "sofar_battery_1_battery_power_total"
         matches.sort(key=lambda e: len(e.get("unique_id") or ""))
         bindings[role] = matches[0]["entity_id"] if matches else None
@@ -209,8 +204,7 @@ def preview(
     """
     overrides = overrides or {}
     entities = device_entities(snapshot, device_id)
-    manifests = getattr(snapshot, "manifests", None) or {}
-    bindings = bind_roles(profile, entities, manifests.get(device_id))
+    bindings = bind_roles(profile, entities)
     registry = {e["entity_id"]: e for e in entities}
     result: list[RoleValue] = []
     for role, spec in profile["roles"].items():

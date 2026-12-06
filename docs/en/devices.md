@@ -228,29 +228,24 @@ Per car you can also set (Settings → Vehicles → Charging):
 
 | Device | Connection | Profile | Measures | Control | Requirements | Measuring tested |
 |---|---|---|---|---|---|---|
-| Rotex/Daikin HPSU | ESPHome with the component `daikin_rotex_can` (CAN bus) | `esphome/rotex_hpsu_can` | Flow, flow peak, return, effective flow setpoint, heat output, outside temperature, operating mode, mode of operation, bypass valve, compressor, error code | "learning only": flow target computed; "learning + control": Max T-Vorlauf and room thermostat block | Firmware with manifest and `tv_max` | 🧪 |
+| Rotex HPSU, Daikin Altherma, ECH₂O (RoCon controller) | Daikin Heat Pump Control (HACS), device "Daikin CAN", plus "Daikin UART" | `daikin_heat_pump_control/rocon` | Flow, flow peak, return, effective flow setpoint, heat output, outside temperature, operating mode, mode of operation, bypass valve, compressor, error code; with UART also the indoor unit's flow, compressor current and speed | "learning only": flow target computed; "learning + control": Max T-Vorlauf and room thermostat block | Integration with the CAN bus; bridge firmware on the ESPs | 🧪 |
 
-Sunflow does not recognize the HPSU by entity names – they are free and translated in ESPHome –
-but by the **manifest** the component delivers as an ESPHome action (`…_rotex_can_manifest`).
-Other ESPHome devices therefore do not show up among the recognized devices. When adding the device,
-Sunflow stores the Home Assistant device, its MAC address and the component (CAN).
+The integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control) creates one
+device per bus: "Daikin CAN" (RoCon, read and write) and "Daikin UART" (indoor unit, read only), both
+below their bridge. Sunflow recognizes the CAN device and adds it; the UART device of the same entry is
+used automatically as a companion for the additional values. The entities' keys (end of the
+`unique_id`) and the states (`heating`, `hot_water`, `e9001` …) do not depend on the language.
 
-- **Assignment:** Sunflow finds the node through the manifest's entities. If several ESPHome devices have
-  them all, the device name decides: `HPSU.CAN` fits the action `hpsu_can_rotex_can_manifest`. If no
-  device or more than one fits, Sunflow assigns none and reports this in the summary.
-- **Compatibility:** On every load Sunflow checks each role of the profile: key present, matching
-  type (e.g. select), unit, every option it reacts to, and for Max T-Vorlauf that the range covers the
-  limits and the step is at most 0.5 K (older firmware with whole degrees: update the component). If a required role is missing or does not fit, the device is **not compatible**:
-  Sunflow does not use it and names the reason in the summary and the log (e.g. "key
-  max_target_flow_temp missing"). A missing optional role only disables that function.
-- **Reload:** after flashing (new firmware version), when the node is reachable again after an
-  outage, and hourly otherwise. A changed manifest is noted once in the log, as is every change of
-  the compatibility.
-- **Integration added again:** If Sunflow no longer finds the Home Assistant device, it looks for one
-  with the same MAC address and assigns it anew (log entry).
-- **Profile version:** If the profile is newer than when the device was added, the summary says so.
-  Version 2 adds the outside sensor of the outdoor unit (TA2, optional), version 3 the ESP regulation
-  "Vorlauf Soll Geregelt" (optional; not configured is the normal case and is not reported as missing).
+- **Compatibility:** Every minute Sunflow checks each role of the profile: entity present and enabled,
+  matching type (e.g. select), unit, every state it reacts to, and for Max T-Vorlauf that the range
+  covers the limits and the step is at most 0.5 K. If a required role is missing or does not fit, the
+  device is **not compatible**: Sunflow does not use it and names the reason in the summary and the log
+  (e.g. "key max_target_flow_temp missing"). A missing optional role only disables that function. When
+  adding the device Sunflow enables disabled entities the profile needs.
+- **Not reachable:** While all entities are unavailable (bridge away), Sunflow waits and writes
+  nothing until they are back.
+- **Device not found:** If the integration was deleted and added again, add the device again; what
+  was learned then starts anew.
 - **States and recording:** Every minute Sunflow reads operating mode, mode of operation, HK function,
   bypass valve, room thermostat and error code and stores the means with the states every 5 minutes
   (table `heat_pump_samples`, kept for a year; part of the export). Only this counts as **valid
@@ -258,16 +253,20 @@ Sunflow stores the Home Assistant device, its MAC address and the component (CAN
   10 minutes, no after-run (10 minutes after hot water or defrosting), no room thermostat block, no
   fault (error code starting with E; warnings with W do not count), the HPSU does not limit the flow
   itself (with "fixed": flow setpoint more than 0.5 K below Max T-Vorlauf for longer than 5 minutes,
-  e.g. T-Vorlauf Nacht) and the device is reachable and compatible. Only then will Sunflow control and
-  learn later. The log names unknown states, the start and end of a fault, the block on and off and
-  the start of the HPSU limiting the flow; `GET /api/v1/heat_pump/status` shows the current state.
-  Sunflow writes nothing; Settings → Heat pump shows the state as well.
+  e.g. T-Vorlauf Nacht) and the device is reachable and compatible. Only then does Sunflow control and
+  learn. The log names unknown states, the start and end of a fault, the block on and off and the start
+  of the HPSU limiting the flow; `GET /api/v1/heat_pump/status` and Settings → Heat pump show the
+  current state.
 - **Mode off / learning only / learning + control:** From the room setpoint (thermostat "Haus") and the
   room temperature Sunflow computes a flow target and shows it (Settings → Heat pump, attributes of the
   thermostat). With "learning only" (default) nothing is written to the heat pump; "learning + control"
   switches writing on (Settings → Heat pump); with "off" Sunflow neither learns nor records.
+- **Writing:** The integration writes only while it is master at the bridge and reports an error
+  otherwise; Sunflow then takes the value back and tries again later.
 
-The UART node (`daikin_rotex_uart`) as a companion and the flow control follow in a later step.
+Sunflow no longer supports the former ESPHome components (`daikin_rotex_can`, `daikin_rotex_uart`). A
+device added with them is removed from the configuration on update, with everything referring to it (the
+previous configuration stays as `config.v6.json`); add the heat pump again through the integration.
 
 ## Own loads
 

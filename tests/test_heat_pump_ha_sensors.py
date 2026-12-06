@@ -93,19 +93,12 @@ def test_held_by_the_budget_with_the_limit(tmp_path: Path) -> None:
     assert (status["pending_c"], status["pending_at"], status["held"], status["held_budget"]) == (32.0, None, "budget", "day")
 
 
-def test_held_by_the_esp_regulation_and_by_the_block(tmp_path: Path) -> None:
-    sim = _steady(30.0)
-    sim.target = 35.0
-    sim.extra = {"regulated_setpoint": 32.0}
-    sim.minute(30.0)
-    esp = _status(sim, tmp_path)
-
+def test_held_by_the_block(tmp_path: Path) -> None:
     blocked = Sim(written=30.0)
     blocked.room = 21.6
     blocked.minute(30.0)
     block = _status(blocked, tmp_path)
 
-    assert (esp["pending_c"], esp["held"]) == (None, "esp_regulation")
     assert (block["pending_c"], block["held"]) == (None, "block")
 
 

@@ -5,7 +5,7 @@ protection and write layers decide goes to the heat pump: the set value through 
 the strategy fixed (storage eeprom, counted by EepromGuard) and the room thermostat block (not stored in the
 heat pump's EEPROM, not counted). Switching off, mode off and failures reset nothing (4, 12).
 
-- WriteTargets: the entities and values to write, from the profile, the manifest and the bound entities.
+- WriteTargets: the entities and values to write, from the profile and the bound entities.
 - AdoptCheck: after a real write of the set value and the profile's adopt_delay, whether the heat pump took
   it over - the real Max T-Vorlauf shows it, and the effective setpoint follows it while heating.
 """
@@ -17,7 +17,6 @@ from typing import Any
 from sunflow.devices.executor import PlannedCall
 from sunflow.i18n import number, t
 
-from .manifest import entities_by_key
 from .states import FIXED, HEATING, Reading
 
 IDLE = "idle"
@@ -70,11 +69,10 @@ class WriteTargets:
         return PlannedCall(domain=domain, service=service, data=data, entity_id=self.block_entity, storage="volatile", write="always")
 
 
-def write_targets(profile: dict[str, Any], manifest: dict[str, Any] | None, entities: dict[str, str | None]) -> WriteTargets:
+def write_targets(profile: dict[str, Any], entities: dict[str, str | None]) -> WriteTargets:
     """The entities Sunflow writes to: the write role of the strategy fixed and the block (role heating_block).
 
-    A select is written with the option the manifest shows for the profile's key ("on" → "An"); a switch with
-    on/off."""
+    The block is written with the profile's keys: the option of a select, on/off of a switch."""
     flow = profile.get("flow_control") or {}
     write = ((flow.get("strategies") or {}).get(FIXED) or {}).get("write") or {}
     role = write.get("role")
@@ -85,17 +83,7 @@ def write_targets(profile: dict[str, Any], manifest: dict[str, Any] | None, enti
     block_entity = entities.get("heating_block") if block else None
     on = off = None
     if block_entity is not None:
-        domain = block_entity.split(".", 1)[0]
-        if domain == "select":
-            key = (profile.get("roles", {}).get("heating_block") or {}).get("key")
-            entity = entities_by_key(manifest).get(key) if key else None
-            options = {}
-            for item in (entity or {}).get("values") or []:
-                if isinstance(item, list) and len(item) > 1:
-                    options[item[2] if len(item) > 2 and isinstance(item[2], str) else str(item[0])] = str(item[1])
-            on, off = options.get(str(block.get("on"))), options.get(str(block.get("off")))
-        else:
-            on, off = str(block.get("on")), str(block.get("off"))
+        on, off = str(block.get("on")), str(block.get("off"))
     return WriteTargets(
         setpoint_entity=setpoint, setpoint_storage=str(write.get("storage") or "eeprom"),
         block_entity=block_entity, block_on=on, block_off=off,

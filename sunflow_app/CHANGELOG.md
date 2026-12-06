@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.80.67
+
+- Heat pumps: Sunflow now uses the integration **Daikin Heat Pump Control** (HACS) instead of the ESPHome components `daikin_rotex_can` and `daikin_rotex_uart`. It recognizes the device "Daikin CAN" (profile `daikin_heat_pump_control/rocon`) and uses the device "Daikin UART" of the same entry automatically for the indoor unit's flow, compressor current and speed – no manifest, no pairing, no MAC address any more.
+- Compatibility is checked every minute from what Home Assistant reports (entity present and enabled, unit, states, range and step of Max T-Vorlauf); "not reachable" while the bridge is away.
+- A heat pump added with the ESPHome components is removed from the configuration on update, with everything referring to it (the previous configuration stays as `config.v6.json`); add it again through the integration (what was learned starts anew).
+- Removed: the ESP regulation ("Vorlauf Soll Geregelt") and its reason "ESP regulation active"; the integration has no such regulation. The file `heat_pump_manifests.json` is no longer used.
+- Devices of a supported integration below a hub (e.g. the bus devices below a Daikin bridge) are recognized by their model; the hub then no longer shows as "not recognized". The summary names devices whose profile this version does not know.
+
 ## 0.80.66
 
 New flow temperature control for heat pumps (merged from the heat pump branch):

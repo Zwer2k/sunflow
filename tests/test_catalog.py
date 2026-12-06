@@ -86,7 +86,7 @@ SNAPSHOT = Snapshot(
         pytest.param("peblar/charger", set(), ("loadpoints", "missing", "https://www.home-assistant.io/integrations/peblar"), id="core-missing"),
         # Sunflow connects itself: nothing to install
         pytest.param("modbus/keba_p30", set(), ("loadpoints", "available", None), id="direct"),
-        pytest.param("esphome/rotex_hpsu_can", set(), ("heat_pumps", "missing", "https://www.home-assistant.io/integrations/esphome"), id="heat-pump"),
+        pytest.param("daikin_heat_pump_control/rocon", set(), ("heat_pumps", "missing", "https://github.com/wrfz/daikin-heat-pump-control"), id="heat-pump"),
         pytest.param("tesla_fleet/vehicle", set(), ("vehicles", "missing", "https://www.home-assistant.io/integrations/tesla_fleet"), id="vehicle"),
     ],
 )

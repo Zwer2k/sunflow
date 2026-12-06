@@ -313,6 +313,39 @@ def test_old_heat_pump_removed_with_its_references(tmp_path: Path, caplog: pytes
     assert "Heat pump 'hp' removed" in caplog.text
 
 
+def test_esphome_heat_pump_removed_with_its_references(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Version 6 knew the heat pump of the former ESPHome components; version 7 removes it and everything that
+    refers to it; the previous configuration stays as config.v6.json."""
+    import json
+
+    from sunflow.config.models import CONFIG_VERSION
+
+    hp = "hp"
+    pv = _device("pv", "huawei_solar/pv_only")
+    stored = {
+        "version": 6,
+        "devices": [_device(hp, "esphome/rotex_hpsu_can", flow_active=True), pv],
+        "disabled_devices": [_device("hp2", "esphome/rotex_hpsu_can")],
+        "planning": {hp: {"strategy": "cost"}},
+        "priorities": [hp, "battery"],
+        "control": {"enabled": True, "devices": {hp: True}},
+        "display": {"live_controls": [hp]},
+    }
+    (tmp_path / "config.json").write_text(json.dumps(stored))
+
+    config = ConfigStore(tmp_path, lambda: {"huawei_solar/pv_only"}).load()
+
+    assert [d.id for d in config.devices] == ["pv"]
+    assert config.disabled_devices == []
+    assert config.set_aside == {}
+    assert (config.planning, config.priorities, config.control.devices, config.display.live_controls) == ({}, ["battery"], {}, [])
+    saved = json.loads((tmp_path / "config.json").read_text())
+    assert saved["version"] == CONFIG_VERSION == 7
+    assert "esphome/rotex_hpsu_can" not in json.dumps(saved)
+    assert json.loads((tmp_path / "config.v6.json").read_text()) == stored
+    assert "Heat pump 'hp' removed: now through the integration Daikin Heat Pump Control" in caplog.text
+
+
 def test_device_with_unknown_profile_set_aside(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """A profile of a newer version (e.g. after a downgrade): the device is skipped, but saved again unchanged."""
     import json

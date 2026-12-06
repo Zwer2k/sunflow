@@ -246,13 +246,19 @@
       }
     },
     "companion": {
-      "description": "A second device that only adds optional roles (e.g. the UART node of a heat pump next to its CAN node); its roles are bound against the companion's manifest.",
+      "description": "A second device of the same config entry that only adds optional roles (e.g. the UART device of a heat pump next to its CAN device); its roles are bound against that device's entities.",
       "type": "object",
-      "required": ["profile", "roles"],
+      "required": ["profile", "match", "roles"],
       "additionalProperties": false,
       "properties": {
         "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
-        "manifest": {"description": "Manifest id of the companion node; Sunflow binds the companion roles on the one device carrying it.", "type": "string", "pattern": "^[a-z0-9_]+$"},
+        "match": {
+          "description": "The companion device: the one other device of the config entry whose model matches.",
+          "type": "object",
+          "required": ["model"],
+          "additionalProperties": false,
+          "properties": {"model": {"type": "string"}}
+        },
         "roles": {
           "type": "object",
           "minProperties": 1,
@@ -262,7 +268,7 @@
       }
     },
     "states": {
-      "description": "Device states mapped to canonical states: role -> canonical state -> the role's value keys (translation keys of the manifest). The compatibility check requires every key listed here.",
+      "description": "Device states mapped to canonical states: role -> canonical state -> the role's value keys (the states or options of its entity). The compatibility check requires every key listed here.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/identifier"},
       "additionalProperties": {
@@ -407,14 +413,7 @@
             {"type": "array", "items": {"type": "string"}, "minItems": 1}
           ]
         },
-        "manufacturer": {"type": "string"},
-        "manifest": {
-          "description": "The device describes its entities itself (ESPHome manifest action); matches when its manifest has this id. Roles then name manifest keys.",
-          "type": "object",
-          "required": ["id"],
-          "additionalProperties": false,
-          "properties": {"id": {"type": "string", "pattern": "^[a-z0-9_]+$"}}
-        }
+        "manufacturer": {"type": "string"}
       }
     },
     "range": {
@@ -433,24 +432,20 @@
           "type": "string"
         },
         "domain": {
-          "description": "Integrations: only entities of this domain (e.g. sensor), when an integration uses the same key on several platforms. Manifest profiles: the entity domains the role accepts (as the firmware creates them, e.g. text_sensor).",
+          "description": "Integrations: only entities of this domain (e.g. sensor), when an integration uses the same key on several platforms. A list: the entity domains the role accepts (checked for compatibility).",
           "oneOf": [
             {"type": "string", "pattern": "^[a-z_]+$"},
             {
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
-              "items": {"enum": ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "text"]}
+              "items": {"enum": ["sensor", "binary_sensor", "number", "select", "switch"]}
             }
           ]
         },
         "unit": {"type": "string"},
         "sign": {"enum": ["charge_positive", "discharge_positive", "import_positive", "export_positive"]},
         "optional": {"type": "boolean", "default": false},
-        "missing_ok": {
-          "description": "Optional role whose absence is the normal case (e.g. an alternative controller that is not configured): a missing key is not reported as a missing function.",
-          "type": "boolean"
-        },
         "minus": {
           "description": "Another role of the profile subtracted from this one, for values measured by two sensors (e.g. grid_power as import minus grid_export_power).",
           "type": "string"

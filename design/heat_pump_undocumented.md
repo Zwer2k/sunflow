@@ -73,7 +73,7 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 
 | # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
 |---|---|---|---|---|---|
-| G1 | Journal je Änderung: unbekannter Zustand, Störung/behoben (Klartext aus dem Manifest), Sperre an/aus, WP begrenzt selbst. | `samples.py` (`_note`) | ins Design | Macht Zustände nachvollziehbar, beeinflusst keine Rechnung. | E5 |
+| G1 | Journal je Änderung: unbekannter Zustand, Störung/behoben (Fehlercode), Sperre an/aus, WP begrenzt selbst. | `samples.py` (`_note`) | ins Design | Macht Zustände nachvollziehbar, beeinflusst keine Rechnung. | E5 |
 | G2 | `tv_max`, Kompressor-Start/-Stopp kommen aus `state_changed`-Ereignissen, nicht aus dem Minutentakt. | `samples.py` | ins Design (Geräteanbindung) | Korrektheit: ein Minutentakt verpasst kurze Spitzen und Stopps. | E1, E7 |
 
 ## H. Räume (6)

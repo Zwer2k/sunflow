@@ -70,6 +70,8 @@ def _cards_with_settings(raw: dict[str, Any]) -> dict[str, Any]:
 
 # The former heat pump (measured, SG-Ready and the like); replaced by the flow temperature control
 OLD_HEAT_PUMP = "generic/heat_pump"
+# The Rotex HPSU through the former ESPHome components; replaced by the integration Daikin Heat Pump Control
+ESPHOME_HEAT_PUMP = "esphome/rotex_hpsu_can"
 
 
 def _without_ids(raw: dict[str, Any], ids: set[str]) -> None:
@@ -127,17 +129,15 @@ def _without_ids(raw: dict[str, Any], ids: set[str]) -> None:
                 placement["string"] = None
 
 
-def _old_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:
-    """The former heat pump devices go, with everything that refers to them; they are added anew."""
+def _devices_removed(raw: dict[str, Any], profile: str, reason: str) -> dict[str, Any]:
+    """The devices of a profile go, with everything that refers to them; they are added anew."""
     ids = set()
     for section in ("devices", "disabled_devices"):
         kept = []
         for device in raw.get(section) or []:
-            if isinstance(device, dict) and device.get("profile") == OLD_HEAT_PUMP:
+            if isinstance(device, dict) and device.get("profile") == profile:
                 ids.add(device.get("id"))
-                _LOGGER.warning(
-                    "Heat pump '%s' removed: new heat pump control, please add the device again", device.get("name")
-                )
+                _LOGGER.warning("Heat pump '%s' removed: %s, please add the device again", device.get("name"), reason)
             else:
                 kept.append(device)
         if section in raw:
@@ -145,6 +145,16 @@ def _old_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:
     if ids:
         _without_ids(raw, ids)
     return raw
+
+
+def _old_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:
+    """The former heat pump devices go, with everything that refers to them; they are added anew."""
+    return _devices_removed(raw, OLD_HEAT_PUMP, "new heat pump control")
+
+
+def _esphome_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:
+    """Heat pumps of the former ESPHome components go; they are added anew through Daikin Heat Pump Control."""
+    return _devices_removed(raw, ESPHOME_HEAT_PUMP, "now through the integration Daikin Heat Pump Control")
 
 
 def _room_setpoint_from_comfort(raw: dict[str, Any]) -> dict[str, Any]:
@@ -176,6 +186,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     3: _cards_with_settings,
     4: _old_heat_pumps_removed,
     5: _room_setpoint_from_comfort,
+    6: _esphome_heat_pumps_removed,
 }
 # A configuration of a newer Sunflow can hold values this one does not know
 MAX_REPAIRS = 20

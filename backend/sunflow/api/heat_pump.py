@@ -1,4 +1,4 @@
-"""Heat pumps: link status of devices recognized by their manifest, their current states, the house's
+"""Heat pumps: link status (found, reachable, compatible), their current states, the house's
 room setpoint (climate entity "Haus") and the shadow flow control."""
 
 import asyncio
@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from sunflow.config.models import ClimateSettings, SunflowConfig
 from sunflow.config.store import ConfigStore
-from sunflow.devices.profiles import manifest_id
 from sunflow.heat_pump.budget import BudgetLimits
 from sunflow.heat_pump.defaults import (
     CURVE_SHIFT_RANGE_K,
@@ -24,7 +23,7 @@ from sunflow.heat_pump.defaults import (
 from sunflow.heat_pump.guard import daily_counts
 from sunflow.heat_pump.house import PAST_HOURS, SHOW_HOURS, USABLE_HOURS, HouseModel, outside_hours, predict
 from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
-from sunflow.heat_pump.samples import records_heat_pump
+from sunflow.heat_pump.link import links_heat_pump
 from sunflow.heat_pump.shadow import climate_status
 from sunflow.planning.house_plan import heat_pump_device, uses_model
 
@@ -33,16 +32,11 @@ from .common import _library, _local_tz, _replan
 router = APIRouter()
 
 
-def manifest_status(request: Request) -> dict[str, dict[str, Any]]:
-    """Per configured device: link status (compatible, incompatible, unavailable, ...)."""
-    manifests = getattr(request.app.state, "manifests", None)
-    return manifests.status() if manifests is not None else {}
-
-
-def manifest_notes(request: Request) -> list[str]:
-    """Manifests no Home Assistant device could be assigned to."""
-    manifests = getattr(request.app.state, "manifests", None)
-    return manifests.notes() if manifests is not None else []
+def link_status(request: Request) -> dict[str, dict[str, Any]]:
+    """Per configured heat pump: link status (compatible, incompatible, unavailable, not_found)."""
+    recorder = _recorder(request)
+    links = getattr(recorder, "links", None)
+    return links.status() if links is not None else {}
 
 
 def _recorder(request: Request) -> Any:
@@ -50,23 +44,23 @@ def _recorder(request: Request) -> Any:
 
 
 def heat_pump_notes(request: Request, config: SunflowConfig) -> list[str]:
-    """Heat pumps whose set value someone else changes or the ESP regulates (12, for the setup summary)."""
+    """Heat pumps whose set value someone else changes (12, for the setup summary)."""
     flow = getattr(_recorder(request), "flow", None)
     if flow is None or not hasattr(flow, "summary_notes"):
         return []
     return flow.summary_notes({d.id: d.name for d in config.devices}, datetime.now(UTC))
 
 
-def _manifest(request: Request, device: Any) -> dict[str, Any] | None:
-    """The manifest the device was last linked with (entity ranges); None before the first one."""
+def _infos(request: Request, device: Any) -> dict[str, Any]:
+    """What the role entities offered at the last sample (entity ranges); empty before the first one."""
     recorder = _recorder(request)
-    return recorder.manifest(device.id) if recorder is not None and hasattr(recorder, "manifest") else None
+    return recorder.infos(device.id) if recorder is not None and hasattr(recorder, "infos") else {}
 
 
-def flow_limits(config: SunflowConfig, device: Any, profile: dict[str, Any], manifest: dict[str, Any] | None) -> dict[str, Any]:
+def flow_limits(config: SunflowConfig, device: Any, profile: dict[str, Any], infos: dict[str, Any]) -> dict[str, Any]:
     """Range of the set value (10): the user's setting, the heating surface type's start limits, the
-    entity's range from the manifest and what applies."""
-    settings = ControlSettings.from_profile(profile, manifest, device.flow_min_c, device.flow_max_c)
+    entity's range and what applies."""
+    settings = ControlSettings.from_profile(profile, infos, device.flow_min_c, device.flow_max_c)
     surface = config.house.heating_surface
     default_min, default_max = surface_range(surface)
     low, high = setpoint_range(surface, settings)
@@ -82,7 +76,7 @@ def flow_limits(config: SunflowConfig, device: Any, profile: dict[str, Any], man
 def house_status(request: Request, config: SunflowConfig) -> dict[str, Any] | None:
     """Room setpoint, mode and room temperature; None without rooms and heat pump (no climate entity then)."""
     profiles = _library(request).profiles
-    if not config.house.rooms and not any(records_heat_pump(profiles.get(d.profile, {})) for d in config.devices):
+    if not config.house.rooms and not any(links_heat_pump(profiles.get(d.profile, {})) for d in config.devices):
         return None
     recorder = _recorder(request)
     flow = getattr(recorder, "flow", None)
@@ -93,31 +87,29 @@ def house_status(request: Request, config: SunflowConfig) -> dict[str, Any] | No
         {"id": d.id, "name": d.name, "activity": (states.get(d.id) or {}).get("activity"),
          "compressor": (states.get(d.id) or {}).get("compressor"), "flow": (states.get(d.id) or {}).get("flow")}
         for d in config.devices
-        if records_heat_pump(profiles.get(d.profile, {}))
+        if links_heat_pump(profiles.get(d.profile, {}))
     ]
     return status
 
 
 @router.get("/heat_pump/status")
 async def heat_pump_status(request: Request) -> dict[str, Any]:
-    """Devices recognized by their manifest with compatibility, manifest and profile version."""
+    """Heat pumps with link status, compatibility and profile version."""
     library = _library(request)
-    status = manifest_status(request)
+    status = link_status(request)
     recorder = _recorder(request)
     states = recorder.status() if recorder is not None else {}
     config = request.app.state.store.load()
     devices = []
     for device in config.devices:
         profile = library.profiles.get(device.profile)
-        if profile is None or not manifest_id(profile):
+        if profile is None or not links_heat_pump(profile):
             continue
         devices.append(
             {
                 "id": device.id,
                 "name": device.name,
                 "ha_device_id": device.ha_device_id,
-                "mac": device.mac,
-                "component": device.component,
                 "profile": device.profile,
                 "profile_version": {"configured": device.profile_version, "current": profile["version"]},
                 # The user's switch: Sunflow writes to the heat pump for real (4)
@@ -127,12 +119,12 @@ async def heat_pump_status(request: Request) -> dict[str, Any]:
                 # Start values of the heating curve as stored (8); None: not set yet
                 "curve_start": curve_start(request, device),
             }
-            | status.get(device.id, {"status": "pending", "usable": False, "problems": [], "manifest": None})
+            | status.get(device.id, {"status": "pending", "usable": False, "problems": [], "checked_at": None})
             # Program, activity, block, fault, whether it heats validly (section 4) and the
             # flow control (sections 8-12); None before the first sample
-            | {"state": states.get(device.id), "flow_limits": flow_limits(config, device, profile, _manifest(request, device))}
+            | {"state": states.get(device.id), "flow_limits": flow_limits(config, device, profile, _infos(request, device))}
         )
-    return {"devices": devices, "notes": manifest_notes(request), "house": house_status(request, config)}
+    return {"devices": devices, "house": house_status(request, config)}
 
 
 # Days the counts of planned writes cover at most
@@ -147,7 +139,7 @@ async def shadow_writes(request: Request, device_id: str, days: int = Query(defa
     config = request.app.state.store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     now = datetime.now(UTC)
     tz = await _local_tz(request)
@@ -213,7 +205,7 @@ async def history(request: Request, device_id: str, hours: int = Query(default=2
     config = request.app.state.store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     now = datetime.now(UTC)
     since = now - timedelta(hours=hours)
@@ -241,7 +233,7 @@ async def write_now(request: Request, device_id: str) -> dict[str, Any]:
     config = request.app.state.store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     flow = getattr(_recorder(request), "flow", None)
     if flow is None:
@@ -262,19 +254,16 @@ class Writing(BaseModel):
 
 def writing_refused(request: Request, device_id: str) -> str | None:
     """Why writing for real cannot be switched on now (4), None when it can: the heat pump
-    must be compatible and reachable, sampled, in the strategy fixed and without the ESP regulation."""
-    manifests = getattr(request.app.state, "manifests", None)
-    if manifests is None or not manifests.usable(device_id):
-        return "incompatible"
+    must be compatible and reachable, sampled and in the strategy fixed."""
     recorder = _recorder(request)
+    links = getattr(recorder, "links", None)
+    if links is None or not links.usable(device_id):
+        return "incompatible"
     state = (recorder.status() if recorder is not None else {}).get(device_id)
     if state is None:
         return "no_sample"
     if state.get("strategy") != "fixed":
         return "strategy"
-    guard = getattr(getattr(recorder, "flow", None), "guards", {}).get(device_id)
-    if guard is not None and guard.foreign.regulating:
-        return "esp_regulation"
     return None
 
 
@@ -282,14 +271,14 @@ def writing_refused(request: Request, device_id: str) -> str | None:
 async def set_writing(request: Request, device_id: str, body: Writing) -> dict[str, Any]:
     """Switch writing to the heat pump for real on or off (4; default off).
 
-    On: 409 with the reason when the heat pump is not compatible, not sampled yet, not in the strategy fixed
-    or the ESP regulates; Sunflow takes over with the next tick (correction so that the flow target is the real Max T-Vorlauf) and writes only
+    On: 409 with the reason when the heat pump is not compatible, not sampled yet, not in the strategy fixed;
+    Sunflow takes over with the next tick (correction so that the flow target is the real Max T-Vorlauf) and writes only
     when the rules ask for it. Off: always; nothing at the heat pump is reset (4)."""
     store: ConfigStore = request.app.state.store
     config = store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     if body.active and not device.flow_active and (reason := writing_refused(request, device_id)) is not None:
         raise HTTPException(status_code=409, detail={"reason": reason})
@@ -310,7 +299,7 @@ async def set_learn_stops(request: Request, device_id: str, body: Writing) -> di
     config = store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     if device.flow_learn_stops != body.active:
         device.flow_learn_stops = body.active
@@ -333,15 +322,15 @@ def _heat_pump(request: Request, device_id: str) -> tuple[ConfigStore, SunflowCo
     config = store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     return store, config, device
 
 
 def curve_range(request: Request, device: Any) -> ControlSettings:
-    """Range and step of the slope: those of the heat pump's own slope entity (manifest), else the defaults."""
+    """Range and step of the slope: those of the heat pump's own slope entity, else the defaults."""
     profile = _library(request).profiles.get(device.profile) or {}
-    return ControlSettings.from_profile(profile, _manifest(request, device))
+    return ControlSettings.from_profile(profile, _infos(request, device))
 
 
 def curve_start(request: Request, device: Any) -> dict[str, Any]:
@@ -511,7 +500,7 @@ async def preview(
     hourly_forecast, daily_forecast = await _outside_forecast(request, config)
     start = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     outside, source = outside_hours(start, days * 24, hourly_forecast, daily_forecast, measured)
-    limits = setpoint_range(config.house.heating_surface, ControlSettings.from_profile(profile, _manifest(request, device), device.flow_min_c, device.flow_max_c))
+    limits = setpoint_range(config.house.heating_surface, ControlSettings.from_profile(profile, _infos(request, device), device.flow_min_c, device.flow_max_c))
     curve = flow.curve(device_id, config, now) if flow is not None else None
     start_values = flow.start(device_id, config) if flow is not None and hasattr(flow, "start") else None
     current_slope = curve.slope if curve is not None else (start_values.slope if start_values else 0.0)
@@ -567,7 +556,7 @@ async def set_flow_limits(request: Request, device_id: str, body: FlowLimits) ->
     config = store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
-    if device is None or profile is None or not records_heat_pump(profile):
+    if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
     low = round(body.min_c, 1) if body.min_c is not None else None
     high = round(body.max_c, 1) if body.max_c is not None else None
@@ -576,7 +565,7 @@ async def set_flow_limits(request: Request, device_id: str, body: FlowLimits) ->
         raise HTTPException(status_code=422, detail="The lower limit must be below the upper limit")
     device.flow_min_c, device.flow_max_c = low, high
     store.save(config)
-    return flow_limits(config, device, profile, _manifest(request, device))
+    return flow_limits(config, device, profile, _infos(request, device))
 
 
 class ClimateUpdate(BaseModel):

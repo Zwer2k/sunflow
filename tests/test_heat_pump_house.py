@@ -38,7 +38,7 @@ ROOM = "sensor.wohnen"
 WEIGHTS = {ROOM: 1.0}
 TRUE = Params(u=0.15, kf=1.2, cs=6.0, cb=25.0, g=0.3)
 KW = 0.8
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 
 
 def _row(start: datetime, **values: Any) -> dict[str, Any]:

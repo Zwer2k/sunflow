@@ -1,15 +1,18 @@
-# Rotex/Daikin HPSU through the ESPHome component daikin_rotex_can (CAN bus). Entity names in
-# ESPHome are free and translated, so the node is recognized only by the manifest its component
-# delivers (action rotex_can_manifest) and roles name the component's keys, not unique_id endings.
-# Design: design/heat_pump_device.md, sections 1 and 2.
-profile: esphome/rotex_hpsu_can
-name: "Rotex/Daikin HPSU (ESPHome, CAN)"
-source: {kind: core}
+# Rotex HPSU / Daikin Altherma / ECH2O with RoCon controller through the integration Daikin Heat Pump
+# Control. It offers one device per bus: "Daikin CAN" (RoCon, read and write) and "Daikin UART" (indoor
+# unit, read only); its unique_ids end with stable keys and its states are language-neutral keys.
+# Design: design/heat_pump_device.md.
+profile: daikin_heat_pump_control/rocon
+name: "Rotex HPSU / Daikin Altherma (Daikin Heat Pump Control)"
+name_en: "Rotex HPSU / Daikin Altherma (Daikin Heat Pump Control)"
+source: {kind: hacs, repo: wrfz/daikin-heat-pump-control}
 verified: {measure: simulated}
-version: 3
+version: 1
 match:
-  integration: esphome
-  manifest: {id: rotex_hpsu_can}
+  integration: daikin_heat_pump_control
+  # The CAN device; it hangs below its bridge, as does the UART device
+  model: "RoCon (CAN)"
+  requires: [tv, max_target_flow_temp]
 
 capabilities: [heat_pump]
 
@@ -20,35 +23,33 @@ roles:
   # The setpoint the heat pump currently regulates with
   flow_setpoint: {key: target_supply_temperature, domain: [sensor], unit: "°C"}
   heat_power: {key: thermal_power, domain: [sensor], unit: kW}
-  # Highest flow temperature between two tv values (component reads tv every 2 s)
+  # Highest flow temperature between two tv values (the integration reads tv every 2 s)
   flow_temperature_max: {key: tv_max, domain: [sensor], unit: "°C"}
   outside_temperature: {key: temperature_outside, domain: [sensor], unit: "°C"}
   # Sensor of the outdoor unit (TA2); selectable as the outside temperature (house.outside_source)
   outside_temperature_unit: {key: ta2, domain: [sensor], unit: "°C", optional: true}
   compressor: {key: status_kompressor, domain: [binary_sensor]}
-  program: {key: operating_mode, domain: [select, text_sensor]}
-  activity: {key: mode_of_operating, domain: [text_sensor]}
-  strategy_select: {key: hk_function, domain: [select, text_sensor]}
+  program: {key: operating_mode, domain: [select]}
+  activity: {key: mode_of_operating, domain: [sensor]}
+  strategy_select: {key: hk_function, domain: [select]}
   bypass_valve: {key: bypass_valve, domain: [sensor], unit: "%"}
   # Room thermostat input: on = heating blocked, off = released
-  heating_block: {key: room_therm, domain: [select, switch]}
-  error: {key: error_code, domain: [text_sensor, sensor]}
+  heating_block: {key: room_therm, domain: [switch]}
+  error: {key: error_code, domain: [sensor]}
   # Max T-Vorlauf: the set value of the strategy "fixed"; written, so checked as a number with range and step
   max_flow_setpoint: {key: max_target_flow_temp, domain: [number], unit: "°C"}
-  # Regulation of the component itself ("Vorlauf Soll Geregelt"): above 0 it writes Max T-Vorlauf, Sunflow
-  # then writes nothing (heat_pump.md 12); read only. Not configured is the normal case.
-  regulated_setpoint: {key: supply_setpoint_regulated, domain: [number], unit: "°C", optional: true, missing_ok: true}
   # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); read only
-  heating_curve_slope: {key: heating_curve, domain: [number, sensor], optional: true, missing_ok: true}
-  outdoor_unit: {key: outdoor_unit, domain: [select, text_sensor], optional: true}
+  heating_curve_slope: {key: heating_curve, domain: [number], optional: true}
+  outdoor_unit: {key: outdoor_unit, domain: [select], optional: true}
   electric_energy: {key: total_electrical_energy, domain: [sensor], unit: kWh, optional: true}
 
+# The UART device of the same config entry (indoor unit); only optional roles
 companion:
-  profile: esphome/rotex_hpsu_uart
-  manifest: rotex_hpsu_uart
+  profile: daikin_heat_pump_control/indoor_unit
+  match: {model: "Indoor unit (UART)"}
   roles:
-    # Tv as the UART node reads it: kept with each compressor stop to learn which Tv the heat pump switches by
-    flow_temperature_uart: {key: tv, domain: [sensor], unit: "°C", optional: true, missing_ok: true}
+    # Tv as the indoor unit reports it: kept with each compressor stop to learn which Tv the heat pump switches by
+    flow_temperature_uart: {key: tv, domain: [sensor], unit: "°C", optional: true}
     compressor_current: {key: inv_prim_current, domain: [sensor], unit: A, optional: true}
     compressor_speed: {key: inv_freq, domain: [sensor], unit: rpm, optional: true}
 
@@ -60,7 +61,7 @@ states:
     cooling: [cooling]
   activity:
     heating: [heating]
-    hot_water: [hot_water_production]
+    hot_water: [hot_water]
     defrost: [defrosting]
     idle: [standby]
     cooling: [cooling]

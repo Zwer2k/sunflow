@@ -107,16 +107,6 @@ class ProfileLibrary:
         """Return the profiles of devices Sunflow connects to itself (no integration)."""
         return [p for p in self.profiles.values() if "connection" in p]
 
-    def manifest_only(self, domain: str) -> bool:
-        """Every profile of the integration recognizes devices by their manifest."""
-        profiles = self.for_integration(domain)
-        return bool(profiles) and all(manifest_id(p) for p in profiles)
-
-
-def manifest_id(profile: dict[str, Any]) -> str | None:
-    """The manifest id a profile matches on (devices describing themselves), else None."""
-    return profile.get("match", {}).get("manifest", {}).get("id")
-
 
 def _reference_errors(data: dict[str, Any]) -> list[str]:
     """Roles named in states and flow_control that the profile does not have."""

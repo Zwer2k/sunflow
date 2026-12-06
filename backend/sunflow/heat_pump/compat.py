@@ -1,8 +1,9 @@
-"""Compatibility of a manifest with a profile (design/heat_pump_device.md, 1.6).
+"""Compatibility of a heat pump's entities with its profile (design/heat_pump_device.md, 1.3).
 
-Sunflow checks on every load exactly what it uses: per role of the profile (companion
-included) the key, its domain, unit and value keys, and for written roles the range and
-step. What a role needs is derived from the profile in one place, role_requirements.
+Sunflow checks exactly what it uses: per role of the profile (companion included) that an entity
+exists and is enabled, its domain, unit and state keys, and for written roles the range and step.
+What a role needs is derived from the profile in one place, role_requirements; what an entity offers
+comes from Home Assistant (entities.py).
 """
 
 from dataclasses import dataclass
@@ -11,17 +12,15 @@ from typing import Any
 from sunflow.i18n import language, t
 
 from .defaults import MAX_SETPOINT_STEP_K
-from .manifest import entities_by_key, valid_manifest
+from .entities import EntityInfo
 
-# Domains whose state is on/off without a value map in the manifest
-ON_OFF_DOMAINS = {"switch", "binary_sensor"}
 # Sunflow writes a set value only to a number entity
 WRITABLE_DOMAIN = "number"
 
 
 @dataclass(frozen=True, kw_only=True)
 class RoleRequirement:
-    """What Sunflow needs from the manifest entity of a role."""
+    """What Sunflow needs from the entity of a role."""
 
     role: str
     key: str
@@ -35,15 +34,13 @@ class RoleRequirement:
     max_step: float | None
     optional: bool
     companion: bool = False
-    # Optional role whose absence is the normal case: a missing key is no problem
-    missing_ok: bool = False
     # Sunflow writes this role: domain number, range and step are checked
     written: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class RoleProblem:
-    """A role the manifest does not serve as needed."""
+    """A role whose entity does not serve as needed."""
 
     role: str
     key: str
@@ -95,17 +92,23 @@ def role_requirements(profile: dict[str, Any]) -> dict[str, RoleRequirement]:
                 role=role,
                 key=spec["key"],
                 # A written role is a number, whatever else the profile allows
-                domains=(WRITABLE_DOMAIN,) if is_written else tuple(spec["domain"]) if "domain" in spec else None,
+                domains=(WRITABLE_DOMAIN,) if is_written else _domains(spec),
                 unit=spec.get("unit"),
                 values=frozenset(values.get(role, set())),
                 cover=(limits["min"], limits["max"]) if is_written and limits else None,
                 max_step=MAX_SETPOINT_STEP_K if is_written else None,
                 optional=spec.get("optional", False),
                 companion=companion,
-                missing_ok=bool(spec.get("optional", False) and spec.get("missing_ok", False)),
                 written=is_written,
             )
     return result
+
+
+def _domains(spec: dict[str, Any]) -> tuple[str, ...] | None:
+    domain = spec.get("domain")
+    if isinstance(domain, str):
+        return (domain,)
+    return tuple(domain) if domain else None
 
 
 def _number(value: float) -> str:
@@ -113,84 +116,63 @@ def _number(value: float) -> str:
     return text.replace(".", ",") if language() == "de" else text
 
 
-def _value_keys(entity: dict[str, Any]) -> set[str]:
-    """Keys a manifest entity can take: translation keys, else raw values."""
-    if entity["domain"] in ON_OFF_DOMAINS:
-        return {"on", "off"}
-    keys = set()
-    for item in entity.get("values") or []:
-        if isinstance(item, list) and item:
-            keys.add(str(item[0]))
-            if len(item) > 2 and isinstance(item[2], str):
-                keys.add(item[2])
-    return keys
-
-
-def role_problems(requirement: RoleRequirement, entity: dict[str, Any] | None) -> list[str]:
-    """Why the manifest entity does not serve the role; empty when it does."""
+def role_problems(requirement: RoleRequirement, entity: EntityInfo | None) -> list[str]:
+    """Why the role's entity does not serve it; empty when it does. Units, options and ranges are only
+    checked on an available entity (Home Assistant shows no attributes while it is unavailable)."""
     key = requirement.key
     if entity is None:
         return [t("Schlüssel {key} fehlt", key=key)]
+    if entity.disabled:
+        return [t("{entity} ist in Home Assistant deaktiviert", entity=entity.entity_id)]
     problems = []
-    if requirement.domains and entity["domain"] not in requirement.domains:
+    if requirement.domains and entity.domain not in requirement.domains:
         problems.append(
-            t("Schlüssel {key} ist {domain} statt {expected}", key=key, domain=entity["domain"], expected="/".join(requirement.domains))
+            t("Schlüssel {key} ist {domain} statt {expected}", key=key, domain=entity.domain, expected="/".join(requirement.domains))
         )
-    if requirement.unit is not None and entity.get("unit") != requirement.unit:
+    if not entity.available:
+        return problems
+    if requirement.unit is not None and entity.unit != requirement.unit:
         problems.append(
-            t("Schlüssel {key} hat die Einheit {unit} statt {expected}", key=key, unit=entity.get("unit") or "–", expected=requirement.unit)
+            t("Schlüssel {key} hat die Einheit {unit} statt {expected}", key=key, unit=entity.unit or "–", expected=requirement.unit)
         )
-    if missing := sorted(requirement.values - _value_keys(entity)):
+    if requirement.values and (missing := sorted(requirement.values - (entity.options or frozenset()))):
         problems.append(t("Schlüssel {key}: Auswahlwerte fehlen: {values}", key=key, values=", ".join(missing)))
     if requirement.cover is not None:
         low, high = requirement.cover
-        lowest, highest = entity.get("min"), entity.get("max")
-        if not isinstance(lowest, int | float) or not isinstance(highest, int | float) or lowest > low or highest < high:
+        lowest, highest = entity.minimum, entity.maximum
+        if lowest is None or highest is None or lowest > low or highest < high:
             problems.append(
                 t(
                     "Schlüssel {key}: Bereich {min}–{max} deckt {low}–{high} nicht ab",
                     key=key,
-                    min=_number(lowest) if isinstance(lowest, int | float) else "?",
-                    max=_number(highest) if isinstance(highest, int | float) else "?",
+                    min=_number(lowest) if lowest is not None else "?",
+                    max=_number(highest) if highest is not None else "?",
                     low=_number(low),
                     high=_number(high),
                 )
             )
     if requirement.max_step is not None:
-        step = entity.get("step")
-        if not isinstance(step, int | float) or not 0 < step <= requirement.max_step:
+        step = entity.step
+        if step is None or not 0 < step <= requirement.max_step:
             problems.append(
                 t(
-                    "Schrittweite von {name} zu grob ({step} K, höchstens {max} K) – Firmware der Komponente aktualisieren",
-                    name=entity["name"],
-                    step=_number(step) if isinstance(step, int | float) else "?",
+                    "Schrittweite von {entity} zu grob ({step} K, höchstens {max} K)",
+                    entity=entity.entity_id,
+                    step=_number(step) if step is not None else "?",
                     max=_number(requirement.max_step),
                 )
             )
     return problems
 
 
-def check_compatibility(
-    profile: dict[str, Any], manifest: dict[str, Any] | None, companion: dict[str, Any] | None = None
-) -> Compatibility:
-    """Check every role of the profile against the manifest; companion roles only with a companion manifest."""
-    if not valid_manifest(manifest):
-        return Compatibility(problems=(RoleProblem(role="", key="", optional=False, reason=t("Manifest nicht lesbar")),))
-    expected = profile.get("match", {}).get("manifest", {}).get("id")
-    if expected is not None and manifest["id"] != expected:
-        return Compatibility(
-            problems=(RoleProblem(role="", key="", optional=False, reason=t("Manifest {id} statt {expected}", id=manifest["id"], expected=expected)),)
-        )
-    own, other = entities_by_key(manifest), entities_by_key(companion) if valid_manifest(companion) else None
+def check_compatibility(profile: dict[str, Any], entities: dict[str, EntityInfo | None]) -> Compatibility:
+    """Check every role of the profile against its entity (role -> what it offers); companion roles only
+    count when the companion device was found (some role of it is in entities)."""
     problems = []
     for requirement in role_requirements(profile).values():
-        entities = other if requirement.companion else own
-        if entities is None:
+        if requirement.companion and requirement.role not in entities:
             continue
-        if requirement.missing_ok and requirement.key not in entities:
-            # Not configured (e.g. the ESP regulation): nothing missing
-            continue
-        if reasons := role_problems(requirement, entities.get(requirement.key)):
+        if reasons := role_problems(requirement, entities.get(requirement.role)):
             problems.append(
                 RoleProblem(role=requirement.role, key=requirement.key, optional=requirement.optional, reason="; ".join(reasons))
             )

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from heat_pump_node import joined
+from heat_pump_node import infos
 import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, SunflowConfig
@@ -29,7 +29,7 @@ from sunflow.heat_pump.writer import Writer, write_step
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 FIVE = timedelta(minutes=5)
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 
 
 class Sim:
@@ -52,7 +52,7 @@ class Sim:
         self.heat: float | None = None
         self.surface = "underfloor"
         self.mode = "heat"
-        # Further role values of the reading (e.g. regulated_setpoint)
+        # Further role values of the reading
         self.extra: dict[str, float | None] = {}
         self.results: list[tuple[datetime, float, GuardResult]] = []
 
@@ -507,13 +507,13 @@ def test_too_little_data_keeps_the_start_values() -> None:
     assert used.sources["stop_margin"] == "start"
 
 
-def test_settings_from_the_profile_and_manifest(library: Any) -> None:
-    settings = ControlSettings.from_profile(library.profiles[PROFILE], joined())
+def test_settings_from_the_profile_and_the_entities(library: Any) -> None:
+    settings = ControlSettings.from_profile(library.profiles[PROFILE], infos(library.profiles[PROFILE]))
 
     assert (settings.step, settings.entity_min, settings.entity_max) == (0.1, 20.0, 90.0)
     assert (settings.start_margin, settings.stop_margin, settings.steady_swing) == (3.0, 3.0, 0.5)
     assert (settings.power_min_w, settings.power_max_w, settings.block_min_s, settings.has_block) == (600, 6000, 1200, True)
-    # Without a manifest: the coarsest allowed step, rounding stays safe
+    # Without the entity's step: the coarsest allowed step, rounding stays safe
     assert ControlSettings.from_profile(library.profiles[PROFILE], None).step == 0.5
 
 
@@ -563,7 +563,7 @@ async def test_recorder_notes_planned_writes(tmp_path: Path, library: Any, monke
         # Pause: compressor off, Tv down; after 5 minutes Sunflow would restart it
         pump.event("status_kompressor", "on", "off", NOW + 3 * MIN - timedelta(seconds=20))
         pump.states["status_kompressor"] = ("off", None)
-        pump.states["mode_of_operating"] = ("Bereitschaft", None)
+        pump.states["mode_of_operating"] = ("standby", None)
         pump.states["tv"] = ("28.0", "°C")
         await pump.minutes(NOW + 3 * MIN, 7)
         # The room well above the setpoint: the block

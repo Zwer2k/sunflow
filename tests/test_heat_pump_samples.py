@@ -5,7 +5,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from heat_pump_node import Node, snapshot, with_manifest
+from types import SimpleNamespace
+
+from heat_pump_node import Node, snapshot
 import pytest
 from sunflow.config.models import DeviceConfig, HouseSettings, Room, SunflowConfig
 from sunflow.control.journal import ControlJournal
@@ -14,10 +16,10 @@ from sunflow.devices.profiles import ProfileLibrary
 from sunflow.heat_pump.samples import HeatPumpRecorder
 from sunflow.shadow.store import ShadowStore
 
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-# Shown states of a German firmware, heating validly
+# States as the integration shows them, heating validly
 STATES: dict[str, tuple[str, str | None]] = {
     "tv": ("30.0", "°C"),
     "tv_max": ("30.4", "°C"),
@@ -29,22 +31,20 @@ STATES: dict[str, tuple[str, str | None]] = {
     "temperature_outside": ("5.0", "°C"),
     "ta2": ("3.0", "°C"),
     "status_kompressor": ("on", None),
-    "operating_mode": ("Heizen", None),
-    "mode_of_operating": ("Heizen", None),
-    "hk_function": ("Fest", None),
+    "operating_mode": ("heating", None),
+    "mode_of_operating": ("heating", None),
+    "hk_function": ("fixed", None),
     "bypass_valve": ("0.0", "%"),
-    "room_therm": ("Aus", None),
-    "error_code": ("Kein Fehler", None),
-    # ESP regulation off (0): Sunflow may write (12)
-    "supply_setpoint_regulated": ("0.0", "°C"),
+    "room_therm": ("off", None),
+    "error_code": ("no_error", None),
 }
 
 
 class Pump:
     """A configured HPSU, its states and the recorder."""
 
-    def __init__(self, tmp_path: Path, library: ProfileLibrary) -> None:
-        self.node = Node()
+    def __init__(self, tmp_path: Path, library: ProfileLibrary, uart: bool = False) -> None:
+        self.node = Node(uart=uart)
         self.states = dict(STATES)
         self.extra: dict[str, dict[str, Any]] = {"sensor.wohnzimmer": self._state("21.0", "°C")}
         self.config = SunflowConfig(
@@ -56,7 +56,8 @@ class Pump:
         self.usable = True
         # State of every other entity of the node
         self.base = "1"
-        self.recorder = HeatPumpRecorder(self.store, lambda: library.profiles, lambda _: self.usable, self.journal)
+        links = SimpleNamespace(check=lambda *_: None, usable=lambda _: self.usable, status=dict)
+        self.recorder = HeatPumpRecorder(self.store, lambda: library.profiles, links, self.journal)
 
     @staticmethod
     def _state(value: str, unit: str | None = None, changed: datetime | None = None) -> dict[str, Any]:
@@ -70,8 +71,12 @@ class Pump:
         snap = snapshot(self.node, state=self.base)
         states = dict(snap.states)
         for key, (value, unit) in self.states.items():
-            states[self.node.entity_id(key)] = {"entity_id": self.node.entity_id(key)} | self._state(value, unit)
-        return with_manifest(replace(snap, states=states | self.extra), self.node)
+            entity_id = self.node.entity_id(key)
+            state = self._state(value, unit)
+            # The attributes the integration reports (options, range) stay
+            state["attributes"] = (states.get(entity_id) or {}).get("attributes", {}) | state["attributes"]
+            states[entity_id] = {"entity_id": entity_id} | state
+        return replace(snap, states=states | self.extra)
 
     async def tick(self, at: datetime) -> None:
         await self.recorder.tick(self.config, self.snapshot(), at)
@@ -119,7 +124,7 @@ async def test_five_minute_row(pump: Pump) -> None:
     # kW of the heat pump as W
     assert (row["heat_w"], row["heat_source"]) == (1500.0, "measured")
     assert row["outside_c"] == 5.0
-    assert (row["program"], row["activity"], row["strategy"], row["error"]) == ("heating", "heating", "fixed", "err_0")
+    assert (row["program"], row["activity"], row["strategy"], row["error"]) == ("heating", "heating", "fixed", "no_error")
     assert row["compressor"] == 1.0
     assert row["rooms"] == {"sensor.wohnzimmer": 21.0}
     [event] = row["events"]
@@ -131,7 +136,7 @@ async def test_five_minute_row(pump: Pump) -> None:
 async def test_row_is_valid_only_when_every_minute_was(pump: Pump) -> None:
     """Hot water starting in the interval: the row is not valid and names why; the most frequent activity counts."""
     await pump.minutes(NOW, 3)
-    pump.states["mode_of_operating"] = ("Warmwasserbereitung", None)
+    pump.states["mode_of_operating"] = ("hot_water", None)
     pump.states["bypass_valve"] = ("100.0", "%")
     await pump.minutes(NOW + 3 * MIN, 3)
 
@@ -146,9 +151,9 @@ async def test_row_is_valid_only_when_every_minute_was(pump: Pump) -> None:
 
 async def test_after_run_flag(pump: Pump) -> None:
     """The after-run following hot water is stored as a flag of its own."""
-    pump.states["mode_of_operating"] = ("Warmwasserbereitung", None)
+    pump.states["mode_of_operating"] = ("hot_water", None)
     await pump.tick(NOW)
-    pump.states["mode_of_operating"] = ("Heizen", None)
+    pump.states["mode_of_operating"] = ("heating", None)
     await pump.minutes(NOW + MIN, 5)
 
     [row] = pump.rows()
@@ -209,23 +214,23 @@ async def test_no_row_without_values(pump: Pump) -> None:
 
 async def test_journal_on_changes_only(pump: Pump) -> None:
     """Unknown values, faults, the block and the heat pump limiting itself are noted once per change."""
-    pump.states["operating_mode"] = ("Party", None)
+    pump.states["operating_mode"] = ("party", None)
     await pump.minutes(NOW, 2)
-    pump.states["operating_mode"] = ("Heizen", None)
-    pump.states["error_code"] = ("E9001 Rücklauffühler", None)
-    pump.states["room_therm"] = ("An", None)
+    pump.states["operating_mode"] = ("heating", None)
+    pump.states["error_code"] = ("e9001", None)
+    pump.states["room_therm"] = ("on", None)
     await pump.minutes(NOW + 2 * MIN, 2)
-    pump.states["error_code"] = ("Kein Fehler", None)
-    pump.states["room_therm"] = ("Aus", None)
+    pump.states["error_code"] = ("no_error", None)
+    pump.states["room_therm"] = ("off", None)
     pump.states["target_supply_temperature"] = ("29.0", "°C")
     await pump.minutes(NOW + 4 * MIN, 12)
     # Hot water starts and ends: frozen and valid again, but no journal entry for that
-    pump.states["mode_of_operating"] = ("Warmwasserbereitung", None)
+    pump.states["mode_of_operating"] = ("hot_water", None)
     await pump.minutes(NOW + 16 * MIN, 2)
 
     assert pump.notes() == [
-        "Unbekannter Zustand „Party“ (program) – Sunflow greift dann nicht ein.",
-        "Störung der Wärmepumpe: E9001 Rücklauffühler",
+        "Unbekannter Zustand „party“ (program) – Sunflow greift dann nicht ein.",
+        "Störung der Wärmepumpe: E9001",
         "Raumthermostat-Sperre aktiv: die Wärmepumpe heizt nicht.",
         "Störung der Wärmepumpe behoben",
         "Raumthermostat-Sperre aufgehoben",
@@ -252,7 +257,7 @@ async def test_status_api_shows_the_states(pump: Pump, library: ProfileLibrary, 
     from sunflow.api.heat_pump import router  # noqa: PLC0415
     from sunflow.config.store import ConfigStore  # noqa: PLC0415
 
-    pump.states["room_therm"] = ("An", None)
+    pump.states["room_therm"] = ("on", None)
     await pump.tick(NOW)
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
@@ -270,7 +275,7 @@ async def test_status_api_shows_the_states(pump: Pump, library: ProfileLibrary, 
     assert (state["valid"], state["frozen"]) == (False, ["blocked"])
 
 
-# Mode off ("Aus", 16 step 3): nothing recorded, nothing learned
+# Mode off ("off", 16 step 3): nothing recorded, nothing learned
 
 
 async def test_mode_off_records_and_learns_nothing(tmp_path: Path, library: ProfileLibrary) -> None:
@@ -303,33 +308,22 @@ async def test_mode_off_records_and_learns_nothing(tmp_path: Path, library: Prof
     assert len(again) > 1
 
 
-async def test_stop_event_carries_the_uart_tv(pump: Pump) -> None:
-    """The companion node (UART manifest) is bound by its manifest; its Tv goes with each compressor stop (11)."""
-    from dataclasses import replace as replaced  # noqa: PLC0415
+async def test_stop_event_carries_the_uart_tv(tmp_path: Path, library: ProfileLibrary) -> None:
+    """The UART device of the same config entry is the companion; its Tv goes with each compressor stop (11)."""
+    pump = Pump(tmp_path, library, uart=True)
+    uart_tv = pump.node.entity_id("tv", "uart")
+    pump.extra[uart_tv] = pump._state("30.6", "°C")
+    try:
+        await pump.tick(NOW)
+        pump.recorder.on_state_changed({"data": {
+            "entity_id": uart_tv, "old_state": {"state": "30.6"},
+            "new_state": {"state": "33.1", "attributes": {"unit_of_measurement": "°C"}, "last_updated": (NOW + MIN).isoformat()},
+        }})
+        pump.event("status_kompressor", "on", "off", NOW + 2 * MIN)
+        await pump.minutes(NOW + MIN, 5)
+        rows = pump.rows()
+    finally:
+        pump.store.close()
 
-    from sunflow.heat_pump.manifest import DeviceManifest  # noqa: PLC0415
-
-    uart = {"id": "rotex_hpsu_uart", "entities": [{"key": "tv", "domain": "sensor", "name": "TV"}]}
-    found = DeviceManifest(service="hpsu_uart_rotex_uart_manifest", node="hpsu_uart", component="uart", manifest=uart, hash="x", ha_device_id="dev_uart")
-    entity = {"entity_id": "sensor.hpsu_uart_tv", "unique_id": "AA:BB/0/sensor/TV", "original_name": "TV", "platform": "esphome",
-              "device_id": "dev_uart", "disabled_by": None}
-    plain = pump.snapshot
-
-    def snapshot() -> Snapshot:
-        snap = plain()
-        return replaced(
-            snap, entities=[*snap.entities, entity], manifests=snap.manifests | {"dev_uart": {"rotex_hpsu_uart": found}},
-            states=snap.states | {"sensor.hpsu_uart_tv": pump._state("30.6", "°C")},
-        )
-
-    pump.snapshot = snapshot  # type: ignore[method-assign]
-    await pump.tick(NOW)
-    pump.recorder.on_state_changed({"data": {
-        "entity_id": "sensor.hpsu_uart_tv", "old_state": {"state": "30.6"},
-        "new_state": {"state": "33.1", "attributes": {"unit_of_measurement": "°C"}, "last_updated": (NOW + MIN).isoformat()},
-    }})
-    pump.event("status_kompressor", "on", "off", NOW + 2 * MIN)
-    await pump.minutes(NOW + MIN, 5)
-
-    [event] = [e for e in pump.rows()[0]["events"] if e["kind"] == "stop"]
+    [event] = [e for e in rows[0]["events"] if e["kind"] == "stop"]
     assert (event["tv_uart_c"], event["tvbh_c"], event["activity"], event["blocked"]) == (33.1, 30.2, "heating", False)

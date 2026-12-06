@@ -118,7 +118,6 @@ function inactiveText(reason) {
     fault: t("Störung"),
     tv_missing: t("Vorlauf unbekannt"),
     setpoint_missing: t("Max T-Vorlauf unbekannt"),
-    esp_regulation: t("ESP-Regelung aktiv"),
   }[reason];
   if (fixed) return fixed;
   if (reason.startsWith("strategy_")) return t("Strategie: {state}", { state: STRATEGIES()[reason.slice(9)] ?? reason.slice(9) });
@@ -134,6 +133,7 @@ const ACTIVITIES = () => ({
 const STRATEGIES = () => ({ fixed: t("Fest"), weather: t("Witterungsgeführt"), unknown: t("unbekannt") });
 const LINK = () => ({
   compatible: t("verbunden, passt"), incompatible: t("passt nicht"), unavailable: t("nicht erreichbar"), pending: t("wird geprüft"),
+  not_found: t("Gerät nicht gefunden"),
 });
 /** Why control and learning are frozen, in words; unknown reasons as their key. */
 function frozenText(reason) {
@@ -192,7 +192,6 @@ const WRITING_REFUSED = () => ({
   incompatible: t("Wärmepumpe nicht kompatibel oder nicht erreichbar"),
   no_sample: t("noch keine Messwerte"),
   strategy: t("HK Funktion nicht auf Fest"),
-  esp_regulation: t("ESP-Regelung aktiv"),
 });
 
 /** Settings area "Wärmepumpe": status, mode and room setpoint on top, then per heat pump the control chain,
@@ -612,7 +611,7 @@ class SunflowHeatPump extends LitElement {
     const one1 = (v) => `${one(v)} °C`;
     return html`
       ${named ? html`<div class="title-row device-name"><h2>${device.name}</h2>
-        <span class="small ${device.status === "compatible" ? "muted" : "warn-text"}">${LINK()[device.status] ?? device.status}${device.mac ? ` · ${device.mac}` : ""}</span></div>` : nothing}
+        <span class="small ${device.status === "compatible" ? "muted" : "warn-text"}">${LINK()[device.status] ?? device.status}</span></div>` : nothing}
       ${(device.problems ?? []).length
         ? html`<ul class="small warn-text">${device.problems.map((p) => html`<li>${p.reason}${p.optional ? ` (${t("optional")})` : ""}</li>`)}</ul>`
         : nothing}
@@ -1342,7 +1341,7 @@ class SunflowHeatPump extends LitElement {
     return html`
       <div class="title-row"><h3>${t("Abschaltungen des Kompressors")}</h3>
         <span class="small muted">${Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => `${STOP_KINDS()[kind] ?? kind} ${n}`).join(" · ")}</span></div>
-      <p class="help small">${t("Jeder Stopp des Kompressors im Heizbetrieb, eingeordnet nach dem, was folgte: Abtauen, Warmwasser, Sperre – sonst „Abschaltregel“. Nur diese zählen für die Abschaltgrenze. „über Soll“: Vorlauf (Spitze) − wirksamer Vorlauf-Soll; UART: derselbe Abstand mit dem Vorlauf des UART-Knotens. Stündlich neu ausgewertet.")}</p>
+      <p class="help small">${t("Jeder Stopp des Kompressors im Heizbetrieb, eingeordnet nach dem, was folgte: Abtauen, Warmwasser, Sperre – sonst „Abschaltregel“. Nur diese zählen für die Abschaltgrenze. „über Soll“: Vorlauf (Spitze) − wirksamer Vorlauf-Soll; UART: derselbe Abstand mit dem Vorlauf des UART-Geräts. Stündlich neu ausgewertet.")}</p>
       ${stops.length
         ? html`<table>
             <thead><tr><th>${t("Zeit")}</th><th>${t("Art")}</th><th>${t("Vorlauf")}</th><th>${t("Soll")}</th><th>${t("über Soll")}</th><th>UART</th></tr></thead>
@@ -1546,7 +1545,7 @@ class SunflowHeatPump extends LitElement {
     const set = (key, text) => (this._limitsEdit = { ...this._limitsEdit, [device.id]: { min: value("min"), max: value("max"), [key]: text } });
     const entity = limits.entity_min_c != null || limits.entity_max_c != null
       ? t("Die Wärmepumpe erlaubt {min}–{max} °C; enger gilt immer.", { min: one(limits.entity_min_c), max: one(limits.entity_max_c) })
-      : t("Den Bereich der Wärmepumpe kennt Sunflow noch nicht (Manifest).");
+      : t("Den Bereich der Wärmepumpe kennt Sunflow noch nicht (Entity nicht erreichbar).");
     return html`
       <fieldset class="group">
         <legend>${named ? t("Grenzen des Stellwerts: {name}", { name: device.name }) : t("Grenzen des Stellwerts")}</legend>

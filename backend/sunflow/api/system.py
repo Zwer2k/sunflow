@@ -33,7 +33,7 @@ from sunflow.shadow.store import (
     forecast_quality,
 )
 
-from .common import _library, _snapshot, _with_manifests
+from .common import _library, _snapshot
 
 # Unpacked size an import may have (years of slots stay far below)
 IMPORT_MAX_BYTES = 2_000_000_000
@@ -135,7 +135,7 @@ async def supported_devices(request: Request) -> list[dict[str, Any]]:
 async def discovery(request: Request) -> list[dict[str, Any]]:
     """Return integrations and devices found in Home Assistant."""
     # Newly installed integrations must show up right away
-    snapshot = await _with_manifests(request, await _snapshot(request, fresh=True), force=True)
+    snapshot = await _snapshot(request, fresh=True)
     found = discover_optimizers(snapshot, _library(request))
     used = used_entries(request.app.state.store.load(), found)
     # An integration with optimizers only (e.g. Tigo) can be chosen for them

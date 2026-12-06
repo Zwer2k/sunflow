@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from heat_pump_node import joined
+from heat_pump_node import infos
 import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig
@@ -23,7 +23,7 @@ from test_heat_pump_guard import Sim
 
 NOW = datetime(2026, 11, 21, 10, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 SETTINGS = ControlSettings(step=0.1)
 LIMITS = (25.0, 40.0)
 
@@ -162,8 +162,8 @@ def test_rounding_the_safe_way(value: float, reason: str, step: float, written: 
 
 def test_spacing_from_the_profile(library: Any) -> None:
     profile = library.profiles[PROFILE]
-    settings = ControlSettings.from_profile(profile, joined())
-    shorter = ControlSettings.from_profile({**profile, "flow_control": {**profile["flow_control"], "writes": {"min_interval": "1min", "protect_interval": "10s"}}}, joined())
+    settings = ControlSettings.from_profile(profile, infos(profile))
+    shorter = ControlSettings.from_profile({**profile, "flow_control": {**profile["flow_control"], "writes": {"min_interval": "1min", "protect_interval": "10s"}}}, infos(profile))
     without = ControlSettings.from_profile({**profile, "flow_control": {}}, None)
 
     assert (settings.min_interval_s, settings.protect_interval_s) == (300, 120)

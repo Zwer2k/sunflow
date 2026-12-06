@@ -1,88 +1,122 @@
-"""A Rotex HPSU ESPHome node as Home Assistant sees it: manifest action, registries, states."""
+"""A heat pump of the integration Daikin Heat Pump Control as Home Assistant sees it: config entry, a
+bridge device with the bus devices "Daikin CAN" and "Daikin UART" below it, entities and states."""
 
-import asyncio
-import copy
-import json
-from pathlib import Path
 from typing import Any
 
 from sunflow.devices.discovery import Snapshot
-from sunflow.ha import HAError
+from sunflow.devices.resolver import bind_roles, device_entities
+from sunflow.heat_pump.entities import EntityInfo, role_infos
 
-# The manifest of the CAN component (two pages) as a node delivers it
-PAGES: list[dict[str, Any]] = json.loads((Path(__file__).parent / "data" / "rotex_hpsu_can_manifest.json").read_text())
-HA_DOMAINS = {"text_sensor": "sensor"}
+DOMAIN = "daikin_heat_pump_control"
+PROFILE = "daikin_heat_pump_control/rocon"
+ERRORS = ["no_error", "e9001", "e9002", "e9003", "e9004", "e9005", "w8006", "w8007", "unknown"]
 
-
-def joined(pages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The manifest as fetch_manifest returns it."""
-    pages = pages or PAGES
-    head = {k: v for k, v in pages[0].items() if k not in ("page", "pages", "entities")}
-    return head | {"entities": [e for page in pages for e in page["entities"]]}
+# Entities of the CAN device: key -> domain and attributes as the integration reports them
+CAN: dict[str, dict[str, Any]] = {
+    "tv": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "tvbh": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "tr": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "tv_max": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "target_supply_temperature": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "thermal_power": {"domain": "sensor", "unit_of_measurement": "kW"},
+    "temperature_outside": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "ta2": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "bypass_valve": {"domain": "sensor", "unit_of_measurement": "%"},
+    "total_electrical_energy": {"domain": "sensor", "unit_of_measurement": "kWh"},
+    "status_kompressor": {"domain": "binary_sensor"},
+    "mode_of_operating": {"domain": "sensor", "options": ["standby", "heating", "cooling", "defrosting", "hot_water"]},
+    "error_code": {"domain": "sensor", "options": ERRORS},
+    "operating_mode": {
+        "domain": "select", "options": ["standby", "heating", "lowering", "summer", "cooling", "automatic_1", "automatic_2"],
+    },
+    "hk_function": {"domain": "select", "options": ["weather_dependent", "fixed"]},
+    "outdoor_unit": {"domain": "select", "options": ["none", "4", "6", "8", "11", "14", "16"]},
+    "room_therm": {"domain": "switch"},
+    "max_target_flow_temp": {"domain": "number", "unit_of_measurement": "°C", "min": 20, "max": 90, "step": 0.1},
+    "heating_curve": {"domain": "number", "min": 0, "max": 2.55, "step": 0.01},
+}
+# Entities of the UART device
+UART: dict[str, dict[str, Any]] = {
+    "tv": {"domain": "sensor", "unit_of_measurement": "°C"},
+    "inv_prim_current": {"domain": "sensor", "unit_of_measurement": "A"},
+    "inv_freq": {"domain": "sensor", "unit_of_measurement": "rpm"},
+    "mode_of_operating": {"domain": "sensor", "options": ["standby", "heating", "cooling", "defrosting", "hot_water"]},
+}
 
 
 class Node:
-    """One ESPHome node with the CAN component."""
+    """One config entry of the integration with a bridge, the CAN device and optionally the UART device."""
 
-    def __init__(
-        self,
-        node: str = "hpsu_can",
-        mac: str = "34:b7:da:5e:53:40",
-        device_id: str = "dev_can",
-        entry_id: str = "entry_can",
-    ) -> None:
+    def __init__(self, entry_id: str = "entry_dhpc", device_id: str = "dev_can", uart: bool = False) -> None:
         """Initialize."""
-        self.node, self.mac, self.device_id, self.entry_id = node, mac, device_id, entry_id
-        self.pages = copy.deepcopy(PAGES)
-        self.sw_version = "2026.11.0 (2026-11-18 22:50:38 +0100)"
-        self.offline = False
+        self.entry_id, self.device_id = entry_id, device_id
+        self.bridge_id = f"{device_id}_bridge"
+        self.uart_id = f"{device_id}_uart" if uart else None
+        self.can = {k: dict(v) for k, v in CAN.items()}
+        self.uart = {k: dict(v) for k, v in UART.items()}
+        self.disabled: set[str] = set()
 
-    @property
-    def service(self) -> str:
-        """The manifest action in Home Assistant."""
-        return f"{self.node}_rotex_can_manifest"
+    def entity_id(self, key: str, bus: str = "can") -> str:
+        """Entity id of a key on a bus device."""
+        table = self.can if bus == "can" else self.uart
+        return f"{table[key]['domain']}.daikin_{bus}_{key}"
 
-    def entity_id(self, key: str) -> str:
-        """Entity id of a manifest key."""
-        entity = next(e for page in self.pages for e in page["entities"] if e["key"] == key)
-        return f"{HA_DOMAINS.get(entity['domain'], entity['domain'])}.{self.node}_{key}"
-
-    def entities(self) -> list[dict[str, Any]]:
-        """Registry entries as ESPHome creates them (unique_id <MAC>/0/<domain>/<name>)."""
+    def _bus_entities(self, bus: str, table: dict[str, dict[str, Any]], device_id: str) -> list[dict[str, Any]]:
         return [
             {
-                "entity_id": f"{HA_DOMAINS.get(e['domain'], e['domain'])}.{self.node}_{e['key']}",
-                "unique_id": f"{self.mac.upper()}/0/{e['domain']}/{e['name']}",
-                "original_name": e["name"],
-                "platform": "esphome",
-                "device_id": self.device_id,
+                "entity_id": f"{spec['domain']}.daikin_{bus}_{key}",
+                "unique_id": f"{self.entry_id}_{bus}_{key}",
+                "platform": DOMAIN,
+                "device_id": device_id,
                 "config_entry_id": self.entry_id,
-                "disabled_by": None,
+                "disabled_by": "integration" if f"{spec['domain']}.daikin_{bus}_{key}" in self.disabled else None,
             }
-            for page in self.pages
-            for e in page["entities"]
+            for key, spec in table.items()
         ]
 
-    def entry(self) -> dict[str, Any]:
-        """The ESPHome config entry."""
-        return {"entry_id": self.entry_id, "domain": "esphome", "title": self.node.upper(), "state": "loaded", "unique_id": self.mac}
+    def entities(self) -> list[dict[str, Any]]:
+        """Registry entries: the bridge's diagnosis, the CAN entities and (with UART) the UART entities."""
+        bridge = [{
+            "entity_id": "sensor.daikin_bridge_hpsu_wifi_signal",
+            "unique_id": f"{self.entry_id}_34b7da5e5340_wifi_signal",
+            "platform": DOMAIN,
+            "device_id": self.bridge_id,
+            "config_entry_id": self.entry_id,
+            "disabled_by": None,
+        }]
+        uart = self._bus_entities("uart", self.uart, self.uart_id) if self.uart_id else []
+        return bridge + self._bus_entities("can", self.can, self.device_id) + uart
 
-    def device(self) -> dict[str, Any]:
-        """The device registry entry."""
-        return {
-            "id": self.device_id,
-            "name": self.node.upper().replace("_", "."),
-            "manufacturer": "Espressif",
-            "model": "esp32-s3-devkitc-1",
-            "sw_version": self.sw_version,
-            "config_entries": [self.entry_id],
-            "connections": [["mac", self.mac]],
-            "via_device_id": None,
-        }
+    def entry(self) -> dict[str, Any]:
+        """The config entry."""
+        return {"entry_id": self.entry_id, "domain": DOMAIN, "title": "Daikin Heat Pump Control", "state": "loaded"}
+
+    def devices(self) -> list[dict[str, Any]]:
+        """The device registry entries: bridge, CAN and (with UART) UART device below it."""
+        devices = [
+            {"id": self.bridge_id, "name": "Daikin Bridge hpsu", "manufacturer": "wrfz", "model": "CAN + UART bridge",
+             "config_entries": [self.entry_id], "via_device_id": None},
+            {"id": self.device_id, "name": "Daikin CAN", "manufacturer": "Daikin", "model": "RoCon (CAN)",
+             "config_entries": [self.entry_id], "via_device_id": self.bridge_id},
+        ]
+        if self.uart_id:
+            devices.append(
+                {"id": self.uart_id, "name": "Daikin UART", "manufacturer": "Daikin", "model": "Indoor unit (UART)",
+                 "config_entries": [self.entry_id], "via_device_id": self.bridge_id}
+            )
+        return devices
 
     def states(self, state: str = "1") -> dict[str, dict[str, Any]]:
-        """Every entity with the same state."""
-        return {e["entity_id"]: {"entity_id": e["entity_id"], "state": state, "attributes": {}} for e in self.entities()}
+        """Every enabled entity with the same state and the attributes the integration reports."""
+        result = {}
+        for bus, table in (("can", self.can), ("uart", self.uart if self.uart_id else {})):
+            for key, spec in table.items():
+                entity_id = f"{spec['domain']}.daikin_{bus}_{key}"
+                if entity_id in self.disabled:
+                    continue
+                attributes = {k: v for k, v in spec.items() if k != "domain"}
+                result[entity_id] = {"entity_id": entity_id, "state": state, "attributes": attributes}
+        return result
 
 
 def snapshot(*nodes: Node, state: str = "1", extra_entries: list[dict[str, Any]] | None = None) -> Snapshot:
@@ -92,64 +126,18 @@ def snapshot(*nodes: Node, state: str = "1", extra_entries: list[dict[str, Any]]
         states |= node.states(state)
     return Snapshot(
         entries=[n.entry() for n in nodes] + (extra_entries or []),
-        devices=[n.device() for n in nodes],
+        devices=[d for n in nodes for d in n.devices()],
         entities=[e for n in nodes for e in n.entities()],
         states=states,
         energy_prefs=None,
-        integration_names={"esphome": "ESPHome"},
+        integration_names={DOMAIN: "Daikin Heat Pump Control"},
     )
 
 
-def with_manifest(snap: Snapshot, *nodes: Node) -> Snapshot:
-    """The snapshot with the nodes' manifests assigned to their devices, as the manifest manager adds them."""
-    from dataclasses import replace  # noqa: PLC0415 - only this helper needs it
-
-    from sunflow.heat_pump.manifest import DeviceManifest, manifest_hash  # noqa: PLC0415
-
-    manifests = {}
-    for node in nodes:
-        manifest = joined(node.pages)
-        found = DeviceManifest(
-            service=node.service, node=node.node, component="can", manifest=manifest, hash=manifest_hash(manifest),
-            ha_device_id=node.device_id, mac=node.mac,
-        )
-        manifests[node.device_id] = {found.id: found}
-    return replace(snap, manifests=manifests)
-
-
-class FakeHA:
-    """Home Assistant answering get_services and the manifest actions of the nodes."""
-
-    def __init__(self, *nodes: Node) -> None:
-        """Initialize with the nodes that offer a manifest."""
-        self.nodes = {n.service: n for n in nodes}
-        self.generation = 1
-        self.calls: list[tuple[str, int]] = []
-        self.subscriptions: list[tuple[str | None, Any]] = []
-
-    async def command(self, msg_type: str, **data: Any) -> Any:
-        """Only the service list."""
-        assert msg_type == "get_services"
-        return {"esphome": {service: {} for service in self.nodes} | {"other_node_restart": {}}, "light": {"turn_on": {}}}
-
-    async def call_service(
-        self, domain: str, service: str, data: dict[str, Any] | None = None, target: Any = None, return_response: bool = False
-    ) -> Any:
-        """A page of the node's manifest."""
-        assert domain == "esphome" and return_response
-        node = self.nodes[service]
-        self.calls.append((service, data["page"]))
-        # Gives other tasks a turn, as a real request does (no waiting time)
-        await asyncio.sleep(0)
-        if node.offline:
-            raise HAError("Timeout waiting for response from action call")
-        return {"context": {"id": "x"}, "response": node.pages[data["page"]]}
-
-    async def subscribe(self, callback: Any, msg_type: str = "subscribe_events", **data: Any) -> Any:
-        """Remember the subscription."""
-        self.subscriptions.append((data.get("event_type"), callback))
-
-        async def unsubscribe() -> None:
-            return None
-
-        return unsubscribe
+def infos(profile: dict[str, Any], node: Node | None = None, **attributes: dict[str, Any]) -> dict[str, EntityInfo | None]:
+    """What the role entities of the node offer (attributes: key -> attributes replacing the CAN entity's)."""
+    node = node or Node()
+    for key, changed in attributes.items():
+        node.can[key] = {"domain": node.can[key]["domain"], **changed}
+    snap = snapshot(node)
+    return role_infos(profile, snap, node.device_id, bind_roles(profile, device_entities(snap, node.device_id)))

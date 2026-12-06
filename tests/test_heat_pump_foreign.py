@@ -1,24 +1,20 @@
 """Foreign writers of the set value (design/heat_pump.md, 12): a change of the real
 Max T-Vorlauf Sunflow did not write is noted once per episode (journal, status, setup summary), the written
-value follows it (in the shadow the virtual one); while the ESP regulation is active nothing is written."""
+value follows it (in the shadow the virtual one)."""
 
-import copy
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from heat_pump_node import joined
 from sunflow.analysis.summary import build_summary
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.heat_pump.budget import WriteBudget
-from sunflow.heat_pump.compat import check_compatibility
 from sunflow.heat_pump.guard import Guard, GuardResult, daily_counts
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 from test_heat_pump_guard import NOW, Sim
-from test_heat_pump_manifest import _without
 
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 MIN = timedelta(minutes=1)
 
 
@@ -44,7 +40,7 @@ def test_foreign_change_is_noted_once_and_the_written_value_follows() -> None:
     result = sim.minute(30.0)
 
     [event] = _foreign(sim)
-    assert (event["from_c"], event["value_c"], event["written_c"], event["shadow"], event["regulation"]) == (30.0, 33.0, 30.0, True, False)
+    assert (event["from_c"], event["value_c"], event["written_c"], event["shadow"]) == (30.0, 33.0, 30.0, True)
     assert event["activity"] == "heating"
     assert result.foreign == event
     # The virtual written value follows the real one; the spacing runs from the change
@@ -161,75 +157,12 @@ def test_shadow_writes_are_never_own() -> None:
     assert [e["value_c"] for e in _foreign(sim)] == [32.0]
 
 
-# ESP regulation (optional role regulated_setpoint)
-
-
-def test_esp_regulation_writes_nothing_and_is_noted() -> None:
-    sim = _steady(30.0)
-    sim.target = 35.0
-    sim.extra = {"regulated_setpoint": 32.0}
-    result = sim.minute(30.0)
-
-    assert "esp_regulation" in result.inactive and result.phase == "inactive"
-    assert result.request is None and result.pending is None
-    assert sim.notes()[-1].startswith("ESP-Regelung des Vorlaufs aktiv (32,0 °C)")
-    # The ESP writes Max T-Vorlauf: foreign, marked as regulation
-    sim.real_setpoint = 32.0
-    sim.minute(30.0)
-    [event] = _foreign(sim)
-    assert event["regulation"] is True
-    assert sim.notes()[-1].endswith("Die ESP-Regelung ist aktiv.")
-    status = sim.guard.foreign.status(sim.now)
-    assert (status["regulation"]["active"], status["regulation"]["value_c"]) == (True, 32.0)
-
-    # Set to 0: Sunflow writes again by its rules
-    sim.extra = {"regulated_setpoint": 0.0}
-    result = sim.minute(30.0)
-    assert "esp_regulation" not in result.inactive
-    assert sim.notes()[-1] == "ESP-Regelung des Vorlaufs beendet."
-    assert len([n for n in sim.notes() if n.startswith("ESP-Regelung des Vorlaufs aktiv")]) == 1
-
-
-def test_unknown_regulation_counts_as_off() -> None:
-    sim = _steady(30.0)
-    sim.extra = {"regulated_setpoint": None}
-    result = sim.minute(30.0)
-
-    assert "esp_regulation" not in result.inactive
-    assert sim.notes() == []
-
-
-def test_regulation_state_survives_a_restart() -> None:
-    sim = _steady(30.0)
-    sim.extra = {"regulated_setpoint": 32.0}
-    sim.minute(30.0)
-
-    restarted = Sim(written=30.0)
-    restarted.guard = Guard(sim.guard.as_dict())
-    restarted.extra = {"regulated_setpoint": 32.0}
-    restarted.minute(30.0)
-    assert restarted.notes() == []
-
-
-def test_missing_regulation_key_is_nothing_missing(library: Any) -> None:
-    profile = library.profiles[PROFILE]
-
-    assert check_compatibility(profile, _without(joined(), "supply_setpoint_regulated")).problems == ()
-    # Present but not as needed: an optional problem as for every role
-    manifest = copy.deepcopy(joined())
-    entity = next(e for e in manifest["entities"] if e["key"] == "supply_setpoint_regulated")
-    entity["unit"] = "K"
-    [problem] = check_compatibility(profile, manifest).problems
-    assert (problem.role, problem.optional) == ("regulated_setpoint", True)
-
-
 # Status, summary, counts
 
 
-def test_summary_names_foreign_writers_and_the_regulation(tmp_path: Path, library: Any) -> None:
+def test_summary_names_foreign_writers(tmp_path: Path, library: Any) -> None:
     sim = _steady(30.0)
     sim.real_setpoint = 33.0
-    sim.extra = {"regulated_setpoint": 31.0}
     sim.minute(30.0)
     flow = FlowShadow(HeatPumpStateStore(tmp_path))
     flow.guards["hp"] = sim.guard
@@ -237,11 +170,10 @@ def test_summary_names_foreign_writers_and_the_regulation(tmp_path: Path, librar
     notes = flow.summary_notes({"hp": "HPSU CAN"}, sim.now + timedelta(minutes=30))
     assert notes == [
         "HPSU CAN: Max T-Vorlauf wird von außen geändert, nicht von Sunflow (1× geändert, zuletzt vor 31 min) – andere Regler abschalten, die ihn schreiben.",
-        "HPSU CAN: ESP-Regelung des Vorlaufs aktiv – Sunflow schreibt nicht, solange sie aktiv ist (in ESPHome auf 0 setzen).",
     ]
     assert flow.summary_notes({"hp": "HPSU CAN"}, sim.now + timedelta(hours=5))[0].endswith("zuletzt vor 5 h) – andere Regler abschalten, die ihn schreiben.")
-    # After the episode only the regulation remains
-    assert len(flow.summary_notes({"hp": "HPSU CAN"}, sim.now + timedelta(days=2))) == 1
+    # After the episode nothing remains
+    assert flow.summary_notes({"hp": "HPSU CAN"}, sim.now + timedelta(days=2)) == []
 
     device = DeviceConfig(id="hp", ha_device_id="dev", profile=PROFILE, profile_version=3, name="HPSU CAN")
     summary = build_summary(SunflowConfig(devices=[device]), library.profiles, heat_pump_notes=notes)
@@ -262,14 +194,13 @@ def test_daily_counts_count_foreign_writes() -> None:
     assert (today["foreign_writes"], today["setpoint"]) == (2, 0)
 
 
-async def test_recorder_reads_the_regulation_role(tmp_path: Path, library: Any) -> None:
+async def test_recorder_notes_a_foreign_change(tmp_path: Path, library: Any) -> None:
     from test_heat_pump_samples import Pump  # noqa: PLC0415
 
     pump = Pump(tmp_path, library)
     pump.recorder.flow = FlowShadow(HeatPumpStateStore(tmp_path))
     try:
         await pump.minutes(NOW, 2)
-        pump.states["supply_setpoint_regulated"] = ("32.0", "°C")
         pump.states["max_target_flow_temp"] = ("32.5", "°C")
         await pump.minutes(NOW + 2 * MIN, 4)
         status = pump.recorder.status()["hp"]["flow"]["guard"]
@@ -277,10 +208,7 @@ async def test_recorder_reads_the_regulation_role(tmp_path: Path, library: Any) 
     finally:
         pump.store.close()
 
-    assert "esp_regulation" in status["inactive"]
-    assert status["foreign"]["regulation"]["active"] is True
     assert status["foreign"]["episode"]["value_c"] == 32.5
     assert status["setpoint_c"] == 32.5
-    assert any(n.startswith("ESP-Regelung des Vorlaufs aktiv (32,0 °C)") for n in pump.notes())
     assert any(n.startswith("Max T-Vorlauf von außen geändert: 31,0 → 32,5 °C") for n in pump.notes())
     assert [e["value_c"] for row in rows for e in row["events"] if e["kind"] == "foreign_write"] == [32.5]

@@ -55,7 +55,7 @@ async def test_rows_keep_flow_target_and_room_setpoint(tmp_path: Path, library: 
         await pump.minutes(NOW, 3)
         # Pause: after 5 minutes Sunflow would restart the compressor (a write event)
         pump.states["status_kompressor"] = ("off", None)
-        pump.states["mode_of_operating"] = ("Bereitschaft", None)
+        pump.states["mode_of_operating"] = ("standby", None)
         pump.states["tv"] = ("28.0", "°C")
         await pump.minutes(NOW + 3 * MIN, 8)
         rows = pump.rows()

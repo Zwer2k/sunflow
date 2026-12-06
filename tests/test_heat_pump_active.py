@@ -16,7 +16,6 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from heat_pump_node import joined
 import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, HouseSettings, Room, SunflowConfig
@@ -33,11 +32,11 @@ from sunflow.heat_pump.states import HeatingTracker, Reading, StateSettings
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 ROOM = "sensor.wohnzimmer"
-SETPOINT_ENTITY = "number.hpsu_can_max_t_vorlauf"
-BLOCK_ENTITY = "select.hpsu_can_raum_thermostat"
-TARGETS = WriteTargets(setpoint_entity=SETPOINT_ENTITY, block_entity=BLOCK_ENTITY, block_on="An", block_off="Aus")
+SETPOINT_ENTITY = "number.daikin_can_max_target_flow_temp"
+BLOCK_ENTITY = "switch.daikin_can_room_therm"
+TARGETS = WriteTargets(setpoint_entity=SETPOINT_ENTITY, block_entity=BLOCK_ENTITY, block_on="on", block_off="off")
 SETTINGS = ControlSettings(step=0.1, entity_min=20.0, entity_max=90.0)
 
 
@@ -124,7 +123,7 @@ class FakeHA:
         if entity == SETPOINT_ENTITY:
             self.hpsu.write(float((data or {})["value"]), self.now)
         elif entity == BLOCK_ENTITY:
-            self.hpsu.blocked = (data or {})["option"] == "An"
+            self.hpsu.blocked = service == "turn_on"
 
 
 class Plant:
@@ -197,21 +196,21 @@ def test_switch_is_off_by_default_and_only_true_switches_it_on() -> None:
     assert DeviceConfig(ha_device_id="x", profile=PROFILE, profile_version=3, name="HPSU", flow_active=True).flow_active is True
 
 
-def test_write_targets_from_the_profile_and_the_manifest(library: Any) -> None:
+def test_write_targets_from_the_profile(library: Any) -> None:
     entities = {"max_flow_setpoint": SETPOINT_ENTITY, "heating_block": BLOCK_ENTITY}
 
-    targets = write_targets(library.profiles[PROFILE], joined(), entities)
+    targets = write_targets(library.profiles[PROFILE], entities)
 
-    assert targets == WriteTargets(setpoint_entity=SETPOINT_ENTITY, setpoint_storage="eeprom", block_entity=BLOCK_ENTITY, block_on="An", block_off="Aus")
+    assert targets == WriteTargets(setpoint_entity=SETPOINT_ENTITY, setpoint_storage="eeprom", block_entity=BLOCK_ENTITY, block_on="on", block_off="off")
     setpoint = targets.setpoint_call(32.5)
     assert setpoint is not None and (setpoint.domain, setpoint.service, setpoint.data, setpoint.storage) == ("number", "set_value", {"value": 32.5}, "eeprom")
     block = targets.block_call(True)
-    assert block is not None and (block.domain, block.service, block.data, block.storage) == ("select", "select_option", {"option": "An"}, "volatile")
-    # A switch as block, a sensor where the number should be: no setpoint target
-    switch = write_targets(library.profiles[PROFILE], joined(), {"max_flow_setpoint": "sensor.x", "heating_block": "switch.block"})
-    assert switch.setpoint_entity is None
-    off = switch.block_call(False)
-    assert off is not None and (off.domain, off.service) == ("switch", "turn_off")
+    assert block is not None and (block.domain, block.service, block.data, block.storage) == ("switch", "turn_on", {}, "volatile")
+    # A select as block is written with the profile's key; a sensor where the number should be: no setpoint target
+    select = write_targets(library.profiles[PROFILE], {"max_flow_setpoint": "sensor.x", "heating_block": "select.block"})
+    assert select.setpoint_entity is None
+    off = select.block_call(False)
+    assert off is not None and (off.domain, off.service, off.data) == ("select", "select_option", {"option": "off"})
 
 
 async def test_shadow_writes_nothing(tmp_path: Path) -> None:
@@ -389,7 +388,7 @@ async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path
     plant.room = 21.6
     await plant.run(3)
 
-    assert ("select", "select_option", {"option": "An"}, BLOCK_ENTITY) in plant.ha.calls
+    assert ("switch", "turn_on", {}, BLOCK_ENTITY) in plant.ha.calls
     guard = plant.flow.guard("hp")
     assert (guard.block, guard.block_reason) == (True, "room_warm")
     assert plant.hpsu.blocked and not plant.hpsu.compressor
@@ -479,9 +478,9 @@ async def test_simulation_block_pause_start_without_self_caused_shutdown(tmp_pat
     await plant.run(60)
 
     setpoint_calls = [c for c in plant.ha.calls if c[3] == SETPOINT_ENTITY]
-    block_calls = [c[2]["option"] for c in plant.ha.calls if c[3] == BLOCK_ENTITY]
+    block_calls = [c[1] for c in plant.ha.calls if c[3] == BLOCK_ENTITY]
     writes = plant.writes()
-    assert block_calls == ["An", "Aus"]
+    assert block_calls == ["turn_on", "turn_off"]
     reasons = [r for r, _ in writes if r in ("normal", "start", "track")]
     # One restart: two writes of the set value (restart, lowered once)
     assert reasons == ["start", "normal"]
@@ -530,25 +529,24 @@ def _api(tmp_path: Path, library: Any, flow: Any, usable: bool = True, strategy:
     config = app.state.store.load()
     config.devices = [DeviceConfig(id="hp", ha_device_id="x", profile=PROFILE, profile_version=3, name="HPSU")]
     app.state.store.save(config)
-    app.state.manifests = SimpleNamespace(usable=lambda device_id: usable, status=dict, notes=list)
+    links = SimpleNamespace(usable=lambda device_id: usable, status=dict)
     status = {"hp": {"strategy": strategy}} if sampled else {}
-    app.state.runner = SimpleNamespace(heat_pump=SimpleNamespace(flow=flow, status=lambda: status), shadow=None, request_replan=lambda: None)
+    app.state.runner = SimpleNamespace(
+        heat_pump=SimpleNamespace(flow=flow, status=lambda: status, links=links), shadow=None, request_replan=lambda: None
+    )
     return TestClient(app)
 
 
 @pytest.mark.parametrize(
-    ("usable", "strategy", "sampled", "regulating", "reason"),
+    ("usable", "strategy", "sampled", "reason"),
     [
-        (False, "fixed", True, False, "incompatible"),
-        (True, "fixed", False, False, "no_sample"),
-        (True, "weather", True, False, "strategy"),
-        (True, "fixed", True, True, "esp_regulation"),
+        (False, "fixed", True, "incompatible"),
+        (True, "fixed", False, "no_sample"),
+        (True, "weather", True, "strategy"),
     ],
 )
-def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, strategy: str, sampled: bool, regulating: bool, reason: str) -> None:
+def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, strategy: str, sampled: bool, reason: str) -> None:
     flow = FlowShadow(HeatPumpStateStore(tmp_path))
-    if regulating:
-        flow.guard("hp").foreign.regulation_since = NOW
     client = _api(tmp_path, library, flow, usable=usable, strategy=strategy, sampled=sampled)
 
     answer = client.put("/api/v1/heat_pump/hp/writing", json={"active": True})

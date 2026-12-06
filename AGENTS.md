@@ -7,7 +7,7 @@ HA-Integration `sunflow_ems`, Geräteprofile. Aufbau siehe `README.md` („Repos
 
 - **Wärmepumpe, Heizung, Vorlauf, Räume, Hausmodell:** zuerst `design/heat_pump.md` – die
   verbindliche Spezifikation, kompakt halten (keine Historie, keine Umsetzungsdetails, kein Widerspruch zum
-  Code). Geräteanbindung (Manifest, Profil, ESP): `design/heat_pump_device.md`.
+  Code). Geräteanbindung (Integration Daikin Heat Pump Control, Profil, Kompatibilität): `design/heat_pump_device.md`.
 - **Gespeicherte Daten (SQLite, `config.json`, Migrationen):** `design/datenhaltung.md`.
 - **Umsetzung der Wärmepumpen-Regelung:** in der Reihenfolge von `heat_pump.md` Abschnitt 17 (offene
   Punkte und Umsetzungsstand) – nicht stillschweigend entscheiden, sondern nachfragen.

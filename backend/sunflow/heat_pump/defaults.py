@@ -119,7 +119,7 @@ def correction_ti_h(surface: str | None) -> float:
 # (half-life CURVE_HALF_LIFE_DAYS). A point is a 5 minute row (worth 1/12 hour) of valid heating, no fast
 # change, room within CURVE_ROOM_BAND_K of its setpoint. The fit is pulled to the start curve as if
 # CURVE_PRIOR_HOURS hours on it said so, spread over CURVE_PRIOR_X_K of R − A; slope within the range of the
-# heat pump's own slope entity (manifest), else CURVE_SLOPE_RANGE; shift within ±CURVE_SHIFT_RANGE_K.
+# heat pump's own slope entity, else CURVE_SLOPE_RANGE; shift within ±CURVE_SHIFT_RANGE_K.
 # CURVE_SLOPE_LIMIT only bounds what config.json may hold.
 CURVE_REFRESH_S = 3600
 CURVE_HISTORY_DAYS = 28
@@ -133,10 +133,10 @@ CURVE_SLOPE_STEP = 0.01
 CURVE_SHIFT_RANGE_K = 10.0
 
 # Limits (10). The set value stays within the start limits of the heating surface type (HEATING_SURFACES)
-# and the entity's own range (manifest min/max). Without a step in the manifest the coarsest allowed one
+# and the entity's own range (its min/max). Without a step of the entity the coarsest allowed one
 # counts (rounding then still goes the safe way).
 # Range a user setting of the set value limits (DeviceConfig.flow_min_c/flow_max_c) may name at all; within
-# it the entity's range from the manifest still narrows the setting
+# it the entity's range still narrows the setting
 FLOW_LIMIT_LOW_C = 15.0
 FLOW_LIMIT_HIGH_C = 70.0
 DEFAULT_SETPOINT_STEP_K = MAX_SETPOINT_STEP_K

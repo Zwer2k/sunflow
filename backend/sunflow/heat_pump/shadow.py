@@ -64,8 +64,7 @@ SLOPE_ROLE = "heating_curve_slope"
 SHADOW = "shadow"
 ACTIVE = "active"
 # Why nothing is written although Sunflow would (setpoint.held): besides the write layer's spacing and
-# budget, the ESP regulation and the room thermostat block
-HELD_ESP = "esp_regulation"
+# budget, the room thermostat block
 HELD_BLOCK = "block"
 
 
@@ -608,7 +607,7 @@ class FlowShadow:
     # Status
 
     def summary_notes(self, names: dict[str, str], now: datetime) -> list[str]:
-        """For the setup summary: heat pumps whose set value someone else changes, or the ESP regulates."""
+        """For the setup summary: heat pumps whose set value someone else changes."""
         notes = []
         for device_id, guard in self.guards.items():
             name = names.get(device_id)
@@ -622,10 +621,6 @@ class FlowShadow:
                 notes.append(t(
                     "{name}: Max T-Vorlauf wird von außen geändert, nicht von Sunflow ({n}× geändert, zuletzt vor {ago}) – andere Regler abschalten, die ihn schreiben.",
                     name=name, n=episode.count, ago=ago,
-                ))
-            if status["regulation"]["active"]:
-                notes.append(t(
-                    "{name}: ESP-Regelung des Vorlaufs aktiv – Sunflow schreibt nicht, solange sie aktiv ist (in ESPHome auf 0 setzen).", name=name,
                 ))
         return notes
 
@@ -672,7 +667,7 @@ class FlowShadow:
         written: the last written Max T-Vorlauf (in the shadow the virtual one), a foreign change taken over
         with reason foreign; None until a value is known. pending: a value waiting, with when it is due and
         why it is wanted. held: why it waits (spacing, budget) or why nothing is written although Sunflow
-        would (esp_regulation, block). writes_today: writes of the set value on the local day, None until the
+        would (block). writes_today: writes of the set value on the local day, None until the
         writes before this run are counted and Home Assistant's time zone is known (never a premature 0).
         """
         guard = self.guards.get(device_id)
@@ -681,9 +676,7 @@ class FlowShadow:
         pending = result.pending if result is not None else None
         held: str | None = pending.held if pending is not None else None
         if held is None and guard is not None and result is not None:
-            if HELD_ESP in result.inactive:
-                held = HELD_ESP
-            elif guard.block:
+            if guard.block:
                 held = HELD_BLOCK
         writes_today: int | None = None
         budget = self.budgets.get(device_id)
@@ -744,7 +737,7 @@ class FlowShadow:
             } if writer is not None else None,
             # Budget (12): used today and in the last hour, left, what it holds back (virtual in the shadow)
             "budget": self.budget(device_id).status(now, virtual=not self.writing_active(device_id)),
-            # Foreign writers (12): the running episode, the latest foreign changes, the ESP regulation
+            # Foreign writers (12): the running episode and the latest foreign changes
             "foreign": guard.foreign.status(now),
             # Writing for real (12): whether the heat pump took the last write over
             "adopt": self.adopt_checks[device_id].status() if device_id in self.adopt_checks else None,

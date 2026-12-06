@@ -1,7 +1,7 @@
 """Discovery of integrations and devices in Home Assistant."""
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
@@ -9,9 +9,8 @@ import logging
 from typing import Any, Protocol
 
 from sunflow.ha import HAClient, HAError
-from sunflow.heat_pump.manifest import DeviceManifest, key_entity
 
-from .profiles import ProfileLibrary, manifest_id
+from .profiles import ProfileLibrary
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,9 +29,6 @@ class DiscoveredDevice:
     components: list[DiscoveredDevice] = field(default_factory=list)
     # Entities the profile needs that are disabled in Home Assistant (enabled when taken over)
     disabled_entities: list[str] = field(default_factory=list)
-    # Devices recognized by their manifest: MAC address and component (e.g. "can")
-    mac: str | None = None
-    component: str | None = None
     # A device of a supported integration no profile fits: the closest profile and what it lacks
     mismatch: dict[str, Any] | None = None
 
@@ -61,8 +57,6 @@ class Snapshot:
     states: dict[str, dict[str, Any]]
     energy_prefs: dict[str, Any] | None
     integration_names: dict[str, str] = field(default_factory=dict)
-    # Manifests of devices describing themselves: Home Assistant device id -> manifest id -> manifest
-    manifests: dict[str, dict[str, DeviceManifest]] = field(default_factory=dict)
 
 
 def as_sub_device(device: dict[str, Any], parents: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -108,20 +102,6 @@ class Contributor(Protocol):
 
     def contribute(self, snapshot: Snapshot) -> Snapshot:
         """Snapshot with the own devices added."""
-
-
-class Contributors:
-    """Several contributors applied in order."""
-
-    def __init__(self, *parts: Contributor) -> None:
-        """Initialize with the contributors."""
-        self._parts = parts
-
-    def contribute(self, snapshot: Snapshot) -> Snapshot:
-        """Snapshot with every part's additions."""
-        for part in self._parts:
-            snapshot = part.contribute(snapshot)
-        return snapshot
 
 
 async def fetch_snapshot(client: HAClient, direct: Contributor | None = None) -> Snapshot:
@@ -348,12 +328,12 @@ def match_profile(
     device: dict[str, Any],
     device_entities: list[dict[str, Any]],
     entry_has_battery: bool,
-    manifests: Mapping[str, DeviceManifest] | None = None,
+    by_model: bool = False,
 ) -> str | None:
-    """Return the id of the first profile matching the device; manifests: the device's, by manifest id."""
+    """Return the id of the first profile matching the device; by_model: only profiles naming a model."""
     for profile in library.for_integration(domain):
         match = profile["match"]
-        if (wanted := manifest_id(profile)) is not None and wanted not in (manifests or {}):
+        if by_model and "model" not in match:
             continue
         if "has_battery" in match and match["has_battery"] != entry_has_battery:
             continue
@@ -433,7 +413,6 @@ DIRECT_DOMAIN = "sunflow_direct"
 
 def _discovered_device(
     library: ProfileLibrary,
-    snapshot: Snapshot,
     domain: str,
     device: dict[str, Any],
     device_entities: list[dict[str, Any]],
@@ -445,41 +424,32 @@ def _discovered_device(
 ) -> DiscoveredDevice:
     """One device with its profile; sub is set for a device below another of the entry, explain names why
     no profile fits (supported integrations)."""
-    manifests = snapshot.manifests.get(device["id"], {})
     if domain == DIRECT_DOMAIN:
         profile_id = device.get("model") if device.get("model") in library.profiles else None
     elif is_component:
-        profile_id = None
+        # A part with a model a profile names is a device of its own (the bus devices below a bridge)
+        profile_id = match_profile(library, domain, device, device_entities, has_battery, by_model=True)
     else:
-        profile_id = match_profile(library, domain, device, device_entities, has_battery, manifests)
+        profile_id = match_profile(library, domain, device, device_entities, has_battery)
     if sub and profile_id is None:
         is_component = True
     profile = library.profiles[profile_id] if profile_id else None
     needed = needed_keys(profile) if profile else set()
-    found = manifests.get(manifest_id(profile)) if profile and manifest_id(profile) else None
-    if found is not None:
-        # The node names its entities freely: they are found through the manifest
-        disabled = {e["entity_id"] for key in needed if (e := key_entity(found.manifest, key, device_entities)) and e.get("disabled_by")}
-    else:
-        disabled = {e["entity_id"] for e in device_entities if e.get("disabled_by") and any(entity_has_key(e, key) for key in needed)}
+    disabled = {e["entity_id"] for e in device_entities if e.get("disabled_by") and any(entity_has_key(e, key) for key in needed)}
     mismatch = (
         match_problems(library, domain, device, device_entities, has_battery)
         if profile_id is None and not is_component and explain
         else None
     )
-    # A node describing itself has no useful model ("esp32-s3-devkitc-1"): without a registry name its manifest names it
-    fallback = found.manifest.get("name") if found is not None else None
     return DiscoveredDevice(
         device_id=device["id"],
-        name=device.get("name_by_user") or device.get("name") or fallback or device["id"],
+        name=device.get("name_by_user") or device.get("name") or device["id"],
         manufacturer=device.get("manufacturer"),
         model=device.get("model"),
         entity_count=entity_count,
         disabled_entities=sorted(disabled),
         profile=profile_id,
         capabilities=profile["capabilities"] if profile else [],
-        mac=found.mac if found else None,
-        component=found.component if found else None,
         mismatch=mismatch,
     )
 
@@ -532,20 +502,21 @@ def discover(
                 _is_battery(snapshot.states.get(e["entity_id"], {})) for d in group for e in entities_by_device.get(d, [])
             )
             sub = device.get("via_device_id") in entry_device_ids
+            # A part with its own profile is matched on its own entities
+            own = all_by_device.get(device["id"], []) if sub and device["id"] in part_of else None
             by_id[device["id"]] = _discovered_device(
-                library, snapshot, domain, device, [e for d in group for e in all_by_device.get(d, [])],
+                library, domain, device, own if own is not None else [e for d in group for e in all_by_device.get(d, [])],
                 len(entities_by_device.get(device["id"], [])), has_battery,
                 # Parts and peers without a profile of their own (battery modules) are shown with their parent
                 is_component=sub and device["id"] in part_of,
                 sub=sub,
-                # Nodes known only by manifests (ESPHome) are no candidates of a profile
-                explain=domain in supported_domains and not library.manifest_only(domain),
+                explain=domain in supported_domains,
             )
-        # Nodes of an integration known only by manifests (ESPHome) count when one of them matches
-        if library.manifest_only(domain) and entry_id not in optimizer_entries and not any(d.profile for d in by_id.values()):
-            supported = False
-            if not in_energy:
-                continue
+        for device in entry_devices:
+            discovered = by_id[device["id"]]
+            if discovered.profile is not None and (parent := by_id.get(device.get("via_device_id"))) is not None:
+                # A device carrying a recognized part (a bridge with its bus devices) is no candidate itself
+                parent.mismatch = None
         integration = DiscoveredIntegration(
             entry_id=entry_id,
             domain=domain,

@@ -22,7 +22,7 @@ FIVE = timedelta(minutes=5)
 MIN = timedelta(minutes=1)
 ROOM = "sensor.wohnzimmer"
 WEIGHTS = {ROOM: 1.0}
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 # The house the rows come from: this curve keeps the room at its setpoint
 S_TRUE, P_TRUE, SETPOINT = 0.8, 1.5, 21.0
 START = Start(slope=0.5, shift_k=0.0, source=FROM_HEAT_PUMP)
@@ -342,12 +342,13 @@ async def test_start_values_api_and_read_once_from_the_heat_pump(tmp_path: Path,
 
 
 def test_slope_range_from_the_heat_pumps_entity() -> None:
-    """The slope's range and step are those of the heat pump's slope entity in the manifest (HPSU 0-2.55)."""
+    """The slope's range and step are those of the heat pump's slope entity (HPSU 0-2.55)."""
+    from sunflow.heat_pump.entities import EntityInfo  # noqa: PLC0415
     from sunflow.heat_pump.limits import ControlSettings  # noqa: PLC0415
 
     profile = {"roles": {"heating_curve_slope": {"key": "heating_curve"}}}
-    manifest = {"entities": [{"key": "heating_curve", "min": 0, "max": 2.55, "step": 0.01}]}
-    with_entity = ControlSettings.from_profile(profile, manifest)
+    slope = EntityInfo(entity_id="number.daikin_can_heating_curve", domain="number", available=True, minimum=0, maximum=2.55, step=0.01)
+    with_entity = ControlSettings.from_profile(profile, {"heating_curve_slope": slope})
     without = ControlSettings.from_profile(profile, None)
 
     assert (with_entity.slope_min, with_entity.slope_max, with_entity.slope_step) == (0.0, 2.55, 0.01)

@@ -18,7 +18,7 @@ from test_heat_pump_guard import Sim
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 BERLIN = ZoneInfo("Europe/Berlin")
 
 

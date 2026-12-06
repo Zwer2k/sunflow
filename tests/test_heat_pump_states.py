@@ -3,12 +3,12 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from heat_pump_node import joined
+from heat_pump_node import infos
 import pytest
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.heat_pump.states import HeatingTracker, Reading, StateSettings, read
 
-PROFILE = "esphome/rotex_hpsu_can"
+PROFILE = "daikin_heat_pump_control/rocon"
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 
@@ -28,19 +28,19 @@ def _state(raw: str | None, changed: datetime | None = None) -> dict[str, Any] |
 def reading(
     profile: dict[str, Any],
     *,
-    program: str = "Heizen",
-    activity: str = "Heizen",
+    program: str = "heating",
+    activity: str = "heating",
     activity_since: datetime | None = NOW - timedelta(hours=1),
-    strategy: str = "Fest",
-    block: str = "Aus",
-    error: str | None = "Kein Fehler",
+    strategy: str = "fixed",
+    block: str = "off",
+    error: str | None = "no_error",
     bypass: float | None = 0.0,
     bypass_since: datetime | None = NOW - timedelta(hours=1),
     setpoint: float | None = 30.0,
     max_setpoint: float | None = 30.0,
     compressor: str = "on",
 ) -> Reading:
-    """A reading of the HPSU as its German firmware shows it; by default heating validly."""
+    """A reading of the heat pump as the integration shows it; by default heating validly."""
     states = {
         "program": _state(program),
         "activity": _state(activity, activity_since),
@@ -51,7 +51,7 @@ def reading(
         "bypass_valve": _state(None if bypass is None else str(bypass), bypass_since),
     }
     values = {"bypass_valve": bypass, "flow_setpoint": setpoint, "max_flow_setpoint": max_setpoint}
-    return read(profile, joined(), states, values)
+    return read(profile, infos(profile), states, values)
 
 
 def tracker(profile: dict[str, Any]) -> HeatingTracker:
@@ -64,14 +64,14 @@ def tracker(profile: dict[str, Any]) -> HeatingTracker:
 @pytest.mark.parametrize(
     ("shown", "program", "key"),
     [
-        ("Bereitschaft", "standby", "standby"),
-        ("Heizen", "heating", "heating"),
-        ("Absenken", "heating", "lowering"),
-        ("Sommer", "summer", "summer"),
-        ("Automatik 1", "heating", "automatic_1"),
-        ("Automatik 2", "heating", "automatic_2"),
-        ("Kühlen", "cooling", "cooling"),
-        ("Party", "unknown", None),
+        ("standby", "standby", "standby"),
+        ("heating", "heating", "heating"),
+        ("lowering", "heating", "lowering"),
+        ("summer", "summer", "summer"),
+        ("automatic_1", "heating", "automatic_1"),
+        ("automatic_2", "heating", "automatic_2"),
+        ("cooling", "cooling", "cooling"),
+        ("party", "unknown", None),
     ],
 )
 def test_programs(profile: dict[str, Any], shown: str, program: str, key: str | None) -> None:
@@ -85,12 +85,12 @@ def test_programs(profile: dict[str, Any], shown: str, program: str, key: str | 
 @pytest.mark.parametrize(
     ("shown", "activity"),
     [
-        ("Bereitschaft", "idle"),
-        ("Heizen", "heating"),
-        ("Kühlen", "cooling"),
-        ("Abtauen", "defrost"),
-        ("Warmwasserbereitung", "hot_water"),
-        ("Lüften", "unknown"),
+        ("standby", "idle"),
+        ("heating", "heating"),
+        ("cooling", "cooling"),
+        ("defrosting", "defrost"),
+        ("hot_water", "hot_water"),
+        ("airing", "unknown"),
     ],
 )
 def test_activities(profile: dict[str, Any], shown: str, activity: str) -> None:
@@ -99,26 +99,25 @@ def test_activities(profile: dict[str, Any], shown: str, activity: str) -> None:
 
 
 def test_strategy_and_block(profile: dict[str, Any]) -> None:
-    """hk_function gives the strategy; the room thermostat "An" blocks heating."""
+    """hk_function gives the strategy; the room thermostat "on" blocks heating."""
     assert reading(profile).strategy == "fixed"
-    assert reading(profile, strategy="Witterungsgeführt").strategy == "weather"
-    assert reading(profile, block="An").blocked is True
+    assert reading(profile, strategy="weather_dependent").strategy == "weather"
+    assert reading(profile, block="on").blocked is True
     assert reading(profile).blocked is False
 
 
 @pytest.mark.parametrize(
     ("error", "fault", "unknown"),
     [
-        pytest.param("Kein Fehler", False, False, id="no error"),
-        pytest.param("E9001 Rücklauffühler", True, False, id="E code"),
-        pytest.param("E75 Fehler Außentemperaturfühler", True, False, id="short E code"),
-        pytest.param("W8006 Warnung Druckverlust", False, False, id="warning"),
-        pytest.param("E9999 Neuer Fehler", True, False, id="E code unknown to the manifest"),
-        pytest.param("Irgendwas", False, True, id="unknown text"),
+        pytest.param("no_error", False, False, id="no error"),
+        pytest.param("e9001", True, False, id="E code"),
+        pytest.param("w8006", False, False, id="warning"),
+        pytest.param("unknown", False, False, id="code unknown to the integration"),
+        pytest.param("Irgendwas", False, True, id="state the entity does not offer"),
     ],
 )
 def test_faults(profile: dict[str, Any], error: str, fault: bool, unknown: bool) -> None:
-    """Codes starting with E are faults, warnings are not; an unknown text that is no E code is noted."""
+    """E codes are faults, warnings are not; a state the entity does not offer is noted."""
     result = reading(profile, error=error)
 
     assert result.fault is fault
@@ -136,17 +135,17 @@ def test_valid_heating(profile: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        pytest.param({"program": "Sommer"}, "program_summer", id="summer"),
-        pytest.param({"program": "Bereitschaft"}, "program_standby", id="standby"),
-        pytest.param({"program": "Kühlen"}, "program_cooling", id="cooling"),
-        pytest.param({"program": "Party"}, "program_unknown", id="unknown program"),
-        pytest.param({"activity": "Warmwasserbereitung"}, "activity_hot_water", id="hot water"),
-        pytest.param({"activity": "Abtauen"}, "activity_defrost", id="defrost"),
-        pytest.param({"activity": "Bereitschaft"}, "activity_idle", id="compressor pause"),
+        pytest.param({"program": "summer"}, "program_summer", id="summer"),
+        pytest.param({"program": "standby"}, "program_standby", id="standby"),
+        pytest.param({"program": "cooling"}, "program_cooling", id="cooling"),
+        pytest.param({"program": "party"}, "program_unknown", id="unknown program"),
+        pytest.param({"activity": "hot_water"}, "activity_hot_water", id="hot water"),
+        pytest.param({"activity": "defrosting"}, "activity_defrost", id="defrost"),
+        pytest.param({"activity": "standby"}, "activity_idle", id="compressor pause"),
         pytest.param({"bypass": 40.0}, "bypass", id="bypass open"),
         pytest.param({"bypass": None}, "bypass_missing", id="bypass unreadable"),
-        pytest.param({"block": "An"}, "blocked", id="room thermostat"),
-        pytest.param({"error": "E9001 Rücklauffühler"}, "fault", id="fault"),
+        pytest.param({"block": "on"}, "blocked", id="room thermostat"),
+        pytest.param({"error": "e9001"}, "fault", id="fault"),
         pytest.param({"error": None}, "error_missing", id="error unreadable"),
         pytest.param({"setpoint": None}, "setpoint_missing", id="setpoint unreadable"),
     ],
@@ -168,7 +167,7 @@ def test_unusable_device(profile: dict[str, Any]) -> None:
 
 def test_warning_does_not_freeze(profile: dict[str, Any]) -> None:
     """A warning (W code) leaves heating valid."""
-    assert tracker(profile).evaluate(reading(profile, error="W8006 Warnung Druckverlust"), NOW, usable=True).valid
+    assert tracker(profile).evaluate(reading(profile, error="w8006"), NOW, usable=True).valid
 
 
 @pytest.mark.parametrize(("closed_for", "valid"), [(9, False), (10, True), (11, True)])
@@ -190,7 +189,7 @@ def test_bypass_settling_without_last_change(profile: dict[str, Any]) -> None:
     assert track.evaluate(reading(profile, bypass_since=None), NOW, usable=True).valid
 
 
-@pytest.mark.parametrize(("shown", "kind"), [("Warmwasserbereitung", "hot_water"), ("Abtauen", "defrost")])
+@pytest.mark.parametrize(("shown", "kind"), [("hot_water", "hot_water"), ("defrosting", "defrost")])
 @pytest.mark.parametrize(("after", "valid"), [(9, False), (11, True)])
 def test_after_run(profile: dict[str, Any], shown: str, kind: str, after: int, valid: bool) -> None:
     """10 minutes after hot water or defrost heating is still frozen (the bypass closed long before here)."""
@@ -217,7 +216,7 @@ def test_after_run_from_the_event(profile: dict[str, Any]) -> None:
 def test_after_run_and_bypass_run_side_by_side(profile: dict[str, Any]) -> None:
     """The bypass closed 12 minutes ago, defrost ended 5 minutes ago: the later end counts, nothing adds up."""
     track = tracker(profile)
-    track.evaluate(reading(profile, activity="Abtauen", bypass_since=NOW - 12 * MIN), NOW - 6 * MIN, usable=True)
+    track.evaluate(reading(profile, activity="defrosting", bypass_since=NOW - 12 * MIN), NOW - 6 * MIN, usable=True)
 
     frozen = track.evaluate(reading(profile, activity_since=NOW - 5 * MIN, bypass_since=NOW - 12 * MIN), NOW, usable=True)
     later = track.evaluate(reading(profile, activity_since=NOW - 5 * MIN, bypass_since=NOW - 12 * MIN), NOW + 6 * MIN, usable=True)
@@ -229,7 +228,7 @@ def test_after_run_and_bypass_run_side_by_side(profile: dict[str, Any]) -> None:
 def test_valid_at_from_after_run_and_bypass(profile: dict[str, Any]) -> None:
     """Only waiting times hold it: valid_at is the later end (defrost after-run 10 min, bypass 10 min)."""
     track = tracker(profile)
-    track.evaluate(reading(profile, activity="Abtauen", bypass_since=NOW - 2 * MIN), NOW - 6 * MIN, usable=True)
+    track.evaluate(reading(profile, activity="defrosting", bypass_since=NOW - 2 * MIN), NOW - 6 * MIN, usable=True)
 
     evaluation = track.evaluate(reading(profile, activity_since=NOW - 5 * MIN, bypass_since=NOW - 2 * MIN), NOW, usable=True)
 
@@ -291,7 +290,7 @@ def test_self_limit_only_with_the_strategy_fixed(profile: dict[str, Any]) -> Non
     """With the weather-dependent curve Max T-Vorlauf is only a cap: the criterion does not apply."""
     track = tracker(profile)
     for minute in range(11):
-        evaluation = track.evaluate(reading(profile, strategy="Witterungsgeführt", setpoint=25.0, max_setpoint=None), NOW + minute * MIN, usable=True)
+        evaluation = track.evaluate(reading(profile, strategy="weather_dependent", setpoint=25.0, max_setpoint=None), NOW + minute * MIN, usable=True)
 
     assert evaluation.valid
     assert not evaluation.self_limited

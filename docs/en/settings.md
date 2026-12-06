@@ -111,7 +111,7 @@ only that one.
 The thermostat "Haus" in Home Assistant knows only heat/off: off there is **Off**, heat there returns to the
 level that applied last (learning only or learning + control). **Learning + control** is switched on only in
 Sunflow, with a confirmation, and only when the heat pump is compatible and reachable, values are there, the
-heating circuit function is fixed and the ESP regulation is off; switch off other controllers writing these
+heating circuit function is fixed; switch off other controllers writing these
 values first. When switched on, Sunflow takes over without writing anything: the
 correction is set so that the flow target equals the heat pump's Max T-Vorlauf (at most ±3 K, no jump), set value and block count as the heat pump has them (a block set by someone else
 stays someone else's). Sunflow writes only when the rules ask for it; every write is in the journal with its
@@ -231,7 +231,7 @@ of the control chain shows why it waits and until when (e.g. "waits until 09:05 
 of defrosting)"); a click shows the tile "Set value → flow target" with all reasons.
 
 Sunflow learns the stop margin from real stops: each compressor stop is recorded with the flow (also the
-UART node's, if there is one), the flow setpoint and the context, and classified – defrosting or hot
+UART device's, if there is one), the flow setpoint and the context, and classified – defrosting or hot
 water follows, block, other activity, else "shutdown rule". The flow − setpoint distances of the
 shutdown-rule stops (from 5, of the last 14 days) give the margin; one larger than the profile's (3 K)
 only from 10. Until then the profile value applies. In the **learning phase** (switch in the section
@@ -266,14 +266,11 @@ budget nor for the spacing: the HPSU does not store this input in its EEPROM; it
 prevents cycling.
 
 **Foreign writers:** When Max T-Vorlauf changes at the heat pump without Sunflow having written it
-(automation, script, ESP regulation, by hand), Sunflow reports it as a warning in the journal – once while
+(automation, script, the integration's dashboard, by hand), Sunflow reports it as a warning in the journal – once while
 such changes follow each other; further ones it only counts. It counts as over only 24 hours after the
 last change (journal entry); until then the setup summary names the heat pump as well. Sunflow assumes the
 new value from then on (with "learning only" also for the writes it would make) and waits for the minimum spacing before
-writing again itself; foreign changes do not count against its budget. While the **ESP regulation** of the
-CAN component is active ("Vorlauf Soll Geregelt" above 0), the component regulates Max T-Vorlauf itself:
-Sunflow then writes nothing (with "learning only" "Would write nothing: ESP regulation active"), reports it in the journal and the
-summary, and controls again once the value is set to 0 in ESPHome.
+writing again itself; foreign changes do not count against its budget.
 
 **House:** room temperatures (one or more sensors, optionally weighted, e.g. by area) and
 optionally the heat into the house (e.g. the heating's heat meter, otherwise the heat pump's heat).
