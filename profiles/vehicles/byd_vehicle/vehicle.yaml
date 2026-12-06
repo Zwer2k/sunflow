@@ -1,0 +1,26 @@
+# BYD via the custom integration byd_vehicle (HACS, jkaberg; cloud). Unique ids look like
+# "<vin>_<source>_<key>". Keys read from its sources; not verified on a car. It can start a
+# charge, but neither stop it nor set a target.
+profile: byd_vehicle/vehicle
+name: "BYD"
+source: {kind: hacs, repo: jkaberg/hass-byd-vehicle}
+verified: {measure: none, control: none}
+match:
+  integration: byd_vehicle
+  requires: [realtime_elec_percent]
+
+values:
+  soc: {key: realtime_elec_percent, domain: sensor, unit: "%"}
+  range: {key: realtime_endurance_mileage, domain: sensor}
+  plugged: {key: charging_is_charger_connected, domain: binary_sensor}
+  charging: {key: realtime_is_charging, domain: binary_sensor}
+  charge_power: {key: realtime_total_power, domain: sensor, unit: kW}
+  odometer: {key: realtime_total_mileage, domain: sensor}
+
+control:
+  start_charging:
+    - press: {key: button_start_charging}
+
+limits:
+  command_interval_min: 15
+  commands_wake: true

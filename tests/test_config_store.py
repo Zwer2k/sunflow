@@ -254,7 +254,10 @@ def test_relations_move_out_of_devices_and_vehicles(tmp_path: Path) -> None:
     assert config.feed_in["pv"].rate_ct_per_kwh == 8.2
     assert config.measured_by["pv"].device_id == "wb"
     assert config.battery_modules == {"inv": ["m1"]}
-    assert config.vehicles[0].model_dump().keys() == {"id", "name", "capacity_wh", "charge_efficiency_pct", "soc_entity", "plugged_entity", "estimate_soc", "max_power_1p_w", "max_power_3p_w", "aux_battery"}
+    assert config.vehicles[0].model_dump().keys() == {"id", "name", "capacity_wh", "charge_efficiency_pct", "soc_entity", "plugged_entity", "estimate_soc", "max_power_1p_w", "max_power_3p_w", "aux_battery",
+        "ha_device_id", "profile", "entities", "plugged_on_states", "plugged_off_states",
+        "charge_limit_entity", "min_soc_pct", "phases", "min_current_a", "commands", "sync_charge_limit", "wake",
+    }
     (profile,) = config.charging
     # Version 4: the card became one of a list, with the settings it charged with until then
     ((card,),) = [profile.cards]

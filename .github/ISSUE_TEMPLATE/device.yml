@@ -1,0 +1,36 @@
+name: Gerät fehlt / Device missing
+description: Ein Gerät oder eine Integration wird nicht erkannt oder nicht unterstützt. / A device or integration is not recognized or not supported.
+title: "Gerät fehlt: "
+labels: ["device"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sunflow füllt die Felder aus, wenn du den Link „Gerät melden“ in Sunflow nutzt. Bitte prüfe sie und entferne Seriennummern, VINs oder Namen, die du nicht teilen willst.
+        Sunflow fills in the fields when you use the "Report device" link in Sunflow. Please check them and remove serial numbers, VINs or names you do not want to share.
+  - type: input
+    id: integration
+    attributes:
+      label: Integration (Domain)
+      description: z. B. / e.g. solax_modbus, kia_uvo
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Gerät / Device
+      description: Hersteller und Modell, wie Home Assistant sie zeigt / Manufacturer and model as Home Assistant shows them
+  - type: textarea
+    id: details
+    attributes:
+      label: Was Sunflow meldet / What Sunflow reports
+      description: Nächstes Profil und was ihm fehlt / Closest profile and what it lacks
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnose / Diagnostics
+      description: Die Diagnose-Datei der Integration (Einstellungen → Geräte & Dienste → Integration → ⋮ → Diagnose herunterladen) hilft am meisten. / The integration's diagnostics file helps most (Settings → Devices & services → integration → ⋮ → Download diagnostics).
+  - type: input
+    id: version
+    attributes:
+      label: Sunflow-Version / Sunflow version

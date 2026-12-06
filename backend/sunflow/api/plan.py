@@ -19,6 +19,7 @@ from sunflow.control.controller import PlanController
 from sunflow.devices.profiles import controls_battery, planned_battery, volatile_action
 from sunflow.ha import HAError
 from sunflow.i18n import t
+from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.plan import expected_levels
 from sunflow.shadow.runner import ShadowRunner, current_plan
 
@@ -106,6 +107,10 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
             for b in result.buffers
             if b.slot < len(plan.slots)
         ],
+        # Why each planned grid charge: its price against later, what it covers, what stays at the end
+        "charges": [reason.as_dict() for reason in plan_charge_reasons(result, config)],
+        # Measured / planned PV of the recent days: what buffer and room for more sun are sized by
+        "pv_spread": result.pv_spread.as_dict() if result.pv_spread else None,
         # Room kept free for more PV than planned (end of sunny periods)
         "headrooms": [
             {"at": plan.slots[h.slot].end.isoformat(), "wh": round(h.wh), "max_wh": round(h.max_wh), "penalty": round(h.penalty, 4)}
@@ -138,6 +143,7 @@ async def get_plan(request: Request) -> dict[str, Any]:
             runner.load_model if runner else None,
             runner.plane_corrections if runner else None,
             chargers=controller.chargers if controller is not None else None,
+            pv_spread=runner.pv_spread if runner else None,
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err

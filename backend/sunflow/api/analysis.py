@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from sunflow.analysis.battery_sim import STRATEGIES, history_hours, simulate
-from sunflow.analysis.costs import cost_history
+from sunflow.analysis.costs import PriceSource, cost_history
 from sunflow.analysis.energy import (
     battery_counters,
     efficiency_history,
@@ -21,14 +21,18 @@ from sunflow.analysis.energy import (
 from sunflow.analysis.inventory import data_inventory
 from sunflow.analysis.pv_planes import plane_comparison
 from sunflow.analysis.recommendations import build as build_recommendations
-from sunflow.config.models import BatteryScenario
+from sunflow.analysis.review import REVIEW_DAYS, REVIEW_VERSION
+from sunflow.config.models import BatteryScenario, SunflowConfig
 from sunflow.config.store import ConfigStore
+from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import controls_battery, planned_battery
 from sunflow.devices.site import device_parameters
 from sunflow.ha import HAError
 from sunflow.planning.appliances import learn_usage as learn_appliance_usage
 from sunflow.planning.plan import feed_in_price
-from sunflow.shadow.runner import ShadowRunner
+from sunflow.planning.sources import price_converter
+from sunflow.planning.timing import summary as timing_summary
+from sunflow.shadow.runner import SLOW_PLAN_S, ShadowRunner
 
 from .common import _library, _local_tz, _snapshot, keep_fresh, kept_fresh
 from .devices import _efficiency_estimate
@@ -138,7 +142,7 @@ async def get_data_inventory(request: Request, refresh: bool = False, entities: 
             inventory = await data_inventory(
                 request.app.state.ha,
                 config,
-                _library(request).profiles,
+                _library(request),
                 await _snapshot(request),
                 await _local_tz(request),
                 extra,
@@ -243,6 +247,21 @@ async def dismiss_recommendation(request: Request, body: Dismiss) -> None:
         store.save(config)
 
 
+async def _price_source(request: Request, config: SunflowConfig, snapshot: Snapshot, days: int) -> PriceSource:
+    """The tariff's price of past hours as the plan reads it, with Sunflow's own recording behind it."""
+    tariff = config.tariff
+    entity = tariff.import_entity_id
+    entry = next((e for e in snapshot.entities if e["entity_id"] == entity), None) if entity else None
+    runner: ShadowRunner = request.app.state.runner
+    recorded = await asyncio.to_thread(runner.shadow.hourly_prices, datetime.now(UTC) - timedelta(days=days + 1))
+    return PriceSource(
+        entity_id=entity,
+        fixed=tariff.fixed_price_ct / 100 if tariff.fixed_price_ct is not None else None,
+        convert=price_converter(snapshot.states.get(entity) if entity else None, entry, tariff.exchange_surcharge_ct, tariff.exchange_vat_pct),
+        recorded=recorded,
+    )
+
+
 @router.get("/costs/history")
 async def get_cost_history(request: Request, days: Annotated[int, Query(ge=1, le=90)] = 30) -> list[dict[str, Any]]:
     """Daily electricity costs, feed-in revenue and the cost without PV and battery."""
@@ -250,16 +269,53 @@ async def get_cost_history(request: Request, days: Annotated[int, Query(ge=1, le
     profiles = _library(request).profiles
     snapshot = await _snapshot(request)
     battery_device = planned_battery(config.devices, profiles)
-    fixed = config.tariff.fixed_price_ct
     return await cost_history(
         request.app.state.ha,
         energy_sources(config, profiles, snapshot),
-        config.tariff.import_entity_id,
-        fixed / 100 if fixed is not None else None,
+        await _price_source(request, config, snapshot, days),
         feed_in_price(config, battery_device),
         days,
         await _local_tz(request),
     )
+
+
+@router.get("/analysis/review")
+async def get_review(request: Request, days: Annotated[int, Query(ge=1, le=REVIEW_DAYS)] = REVIEW_DAYS) -> dict[str, Any]:
+    """Past days as they ran, without control and with a perfect forecast; with the night's charge reasons.
+
+    Days are computed in the background (hourly, yesterday first); pending counts those still missing.
+    """
+    runner = request.app.state.runner
+    tz = await _local_tz(request)
+    today = datetime.now(tz).date()
+    since = today - timedelta(days=days)
+    reviews = await asyncio.to_thread(runner.shadow.reviews, since)
+    reasons = await asyncio.to_thread(runner.shadow.charge_reasons, datetime.combine(since - timedelta(days=1), datetime.min.time(), tz))
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for reason in reasons:
+        # A charge belongs to the day it ends on (a night charge to the day after the night)
+        by_day.setdefault(datetime.fromisoformat(reason["end"]).astimezone(tz).date().isoformat(), []).append(reason)
+    for review in reviews:
+        review["charges"] = by_day.get(review["day"], [])
+    done = await asyncio.to_thread(runner.shadow.reviewed_days, REVIEW_VERSION)
+    return {
+        "days": reviews,
+        # From the day before yesterday on: a day is computed once its next day is recorded
+        "pending": sum(1 for k in range(2, days + 1) if today - timedelta(days=k) not in done),
+    }
+
+
+
+@router.get("/analysis/plan-timing")
+async def get_plan_timing(request: Request) -> dict[str, Any]:
+    """How long the last plans took, in total and per part (Home Assistant's sources, learning, solver)."""
+    runner: ShadowRunner = request.app.state.runner
+    timings = list(runner.plan_timings)
+    return {
+        "slow_s": SLOW_PLAN_S,
+        "summary": timing_summary(timings),
+        "plans": [timing.as_dict() for timing in reversed(timings)],
+    }
 
 
 # The simulation reads hourly statistics and optimizes day by day: kept for a while
@@ -333,12 +389,10 @@ async def get_battery_simulation(
     async def compute() -> dict[str, Any]:
         profiles = _library(request).profiles
         snapshot = await _snapshot(request)
-        fixed = config.tariff.fixed_price_ct
         hours = await history_hours(
             request.app.state.ha,
             energy_sources(config, profiles, snapshot),
-            config.tariff.import_entity_id,
-            fixed / 100 if fixed is not None else None,
+            await _price_source(request, config, snapshot, days),
             feed_in_price(config, planned_battery(config.devices, profiles)),
             days,
             await _local_tz(request),

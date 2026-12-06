@@ -19,6 +19,7 @@ from sunflow import API_VERSION, __version__
 from sunflow.config.models import McpSettings
 from sunflow.config.store import ConfigStore
 from sunflow.control.journal import JOURNAL_FILE
+from sunflow.devices.catalog import catalog
 from sunflow.devices.discovery import discover
 from sunflow.devices.optimizers import discover as discover_optimizers, used_entries
 from sunflow.ha import HAClient, HAError
@@ -26,7 +27,11 @@ from sunflow.i18n import t
 from sunflow.integration_link import app_host, host_port
 from sunflow.mcp_key import McpKey
 from sunflow.shadow.runner import ShadowRunner
-from sunflow.shadow.store import evaluate as evaluate_shadow
+from sunflow.shadow.store import (
+    FORECAST_QUALITY_DAYS,
+    evaluate as evaluate_shadow,
+    forecast_quality,
+)
 
 from .common import _library, _snapshot, _with_manifests
 
@@ -117,12 +122,21 @@ async def profiles(request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/catalog")
+async def supported_devices(request: Request) -> list[dict[str, Any]]:
+    """Every device Sunflow supports, with whether its integration runs here and the profile is in use."""
+    snapshot = await _snapshot(request)
+    config = request.app.state.store.load()
+    used = {d.profile for d in [*config.devices, *config.disabled_devices]} | {v.profile for v in config.vehicles if v.profile}
+    return catalog(_library(request), snapshot, used)
+
+
 @router.get("/discovery")
 async def discovery(request: Request) -> list[dict[str, Any]]:
     """Return integrations and devices found in Home Assistant."""
     # Newly installed integrations must show up right away
     snapshot = await _with_manifests(request, await _snapshot(request, fresh=True), force=True)
-    found = discover_optimizers(snapshot)
+    found = discover_optimizers(snapshot, _library(request))
     used = used_entries(request.app.state.store.load(), found)
     # An integration with optimizers only (e.g. Tigo) can be chosen for them
     with_optimizers = frozenset(entry for o in found for entry in o.entry_ids)
@@ -225,8 +239,10 @@ async def get_shadow(request: Request, hours: Annotated[int, Query(ge=1, le=90 *
     runner: ShadowRunner = request.app.state.runner
     since = datetime.now(UTC) - timedelta(hours=hours)
     rows = await asyncio.to_thread(runner.shadow.rows, since)
+    longer = await asyncio.to_thread(runner.shadow.rows, datetime.now(UTC) - timedelta(days=FORECAST_QUALITY_DAYS))
     return {
         "status": asdict(runner.status),
         "evaluation": evaluate_shadow(rows),
+        "forecast_quality": forecast_quality(longer),
         "rows": rows,
     }

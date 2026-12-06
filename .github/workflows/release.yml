@@ -1,5 +1,7 @@
 # A tag vX.Y.Z on main releases that state as the stable App "Sunflow":
 # images for both architectures, then the App's version, then the GitHub release.
+# The tag is annotated: its message holds the highlights since the last stable release
+# (first line "Sunflow X.Y.Z", a blank line, then the highlights); the release notes start with them.
 # The version is raised in sunflow_app/config.yaml only after the images exist, so the
 # Supervisor never offers an update it cannot pull. Sunflow Edge is not affected.
 name: Release
@@ -32,6 +34,12 @@ jobs:
           integration=$(sed -n 's/^  "version": "\(.*\)",\?$/\1/p' custom_components/sunflow_ems/manifest.json)
           if [ "$version" != "$integration" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match custom_components/sunflow_ems/manifest.json ($integration)"
+            exit 1
+          fi
+          # checkout keeps only the commit of a tag, not its message
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          if [ -z "$(git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" | tr -d '[:space:]')" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME has no highlights: annotate it with \"Sunflow $version\", a blank line and the highlights since the last release"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -83,7 +91,15 @@ jobs:
         run: |
           previous=$(sed -n 's/^version: "\(.*\)"$/\1/p' sunflow_app/config.yaml)
           # Every section from the top down to the last stable version (Edge versions in between)
-          awk -v stop="## $previous" '$0 == stop {exit} /^## / {found=1} found' sunflow_app/CHANGELOG.md > notes.md
+          awk -v stop="## $previous" '$0 == stop {exit} /^## / {found=1} found' sunflow_app/CHANGELOG.md > changes.md
+          git fetch --force origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
+          {
+            echo "## Highlights since $previous"
+            echo
+            git tag -l --format='%(contents:body)' "v$VERSION"
+            echo
+            cat changes.md
+          } > notes.md
       - name: Offer the release to the stable App
         run: |
           git config user.name "github-actions[bot]"

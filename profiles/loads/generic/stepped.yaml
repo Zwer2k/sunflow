@@ -2,6 +2,10 @@
 # "off / 0,7kW / 1,4kW / 2,1kW / 2,8kW"), added by hand. The watts of each option are
 # kept with the device (read from the option names, editable).
 profile: generic/stepped
+name: "Leistungsstufen (ESPHome-Heizstab mit Stufen)"
+name_en: "Power levels (ESPHome heating rod with levels)"
+source: {kind: manual}
+verified: {control: simulated}
 version: 1
 match:
   integration: manual

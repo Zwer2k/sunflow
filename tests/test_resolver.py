@@ -5,7 +5,13 @@ from typing import Any
 import pytest
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
-from sunflow.devices.resolver import RoleValue, check_balance, normalize, preview
+from sunflow.devices.resolver import (
+    RoleValue,
+    check_balance,
+    device_entities,
+    normalize,
+    preview,
+)
 
 SOFAR_STATES = {
     "battery_capacity_total": ("29", "%"),
@@ -156,3 +162,21 @@ def test_fine_keys_replace_coarse_total() -> None:
 
     states["sensor.p1"] = {"state": "unknown", "attributes": {"unit_of_measurement": "kW"}}
     assert preview(profile, snapshot, "d")[0].value == -500
+
+
+def test_cascade_inverter_does_not_take_the_values_of_the_second() -> None:
+    """Huawei cascade: inverter 2 hangs below inverter 1; the battery (a part) counts, inverter 2 does not."""
+    keys = ["input_power", "active_power", "device_status", "daily_yield_energy"]
+    devices = [
+        {"id": "inv1", "via_device_id": None}, {"id": "bat", "via_device_id": "inv1"}, {"id": "inv2", "via_device_id": "inv1"},
+    ]
+    entities = (
+        [{"entity_id": f"sensor.inv2_{k}", "unique_id": f"HV2_{k}", "device_id": "inv2"} for k in [*keys, "pv_02_voltage"]]
+        + [{"entity_id": f"sensor.inv1_{k}", "unique_id": f"HV1_{k}", "device_id": "inv1"} for k in keys]
+        + [{"entity_id": f"sensor.bat_{k}", "unique_id": f"HV1_{k}", "device_id": "bat"} for k in ["storage_state_of_capacity", "storage_total_charge"]]
+    )
+    snapshot = Snapshot(entries=[], devices=devices, entities=entities, states={}, energy_prefs=None)
+
+    found = {e["entity_id"] for e in device_entities(snapshot, "inv1")}
+
+    assert found == {f"sensor.inv1_{k}" for k in keys} | {"sensor.bat_storage_state_of_capacity", "sensor.bat_storage_total_charge"}

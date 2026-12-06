@@ -1,0 +1,40 @@
+# Tesla via the core integration tessie. Unique ids look like "<vin>-<key>"; energy sites of the
+# same integration have no charge_state keys. Keys from homeassistant/components/tessie.
+# Some keys exist as sensor and number or switch: the value names its domain.
+profile: tessie/vehicle
+name: "Tesla (Tessie)"
+source: {kind: core}
+verified: {measure: none, control: none}
+match:
+  integration: tessie
+  requires: [charge_state_usable_battery_level]
+
+values:
+  soc: {key: charge_state_usable_battery_level, domain: sensor, unit: "%"}
+  range: {key: charge_state_battery_range, domain: sensor}
+  plugged: {key: charge_state_conn_charge_cable, domain: binary_sensor}
+  charging: {key: charge_state_charging_state, domain: binary_sensor}
+  charge_limit: {key: charge_state_charge_limit_soc, domain: number, unit: "%"}
+  charge_power: {key: charge_state_charger_power, domain: sensor, unit: kW}
+  odometer: {key: vehicle_state_odometer, domain: sensor}
+  max_current: {key: charge_state_charge_current_request_max, domain: number, unit: A}
+
+control:
+  set_charge_limit:
+    - number: {key: charge_state_charge_limit_soc, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: charge_state_charging_state, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: charge_state_charging_state, state: "off", write: if_differs}
+  set_charge_current:
+    - number: {key: charge_state_charge_current_request, value: "{{ current_a }}", write: if_differs}
+  wake:
+    - press: {key: wake}
+
+# Commands go through Tesla's cloud, which bills them and wakes the car
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 1

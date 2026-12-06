@@ -5,7 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sunflow.planning.optimizer import BatterySpec, Plan, Settings, SlotInput, optimize
-from sunflow.planning.plan import headroom_share, pv_headrooms
+from sunflow.planning.plan import (
+    headroom_share,
+    hold_cost,
+    pv_headrooms,
+    storage_buffers,
+)
+from sunflow.planning.pv_spread import PvSpread
 
 START = datetime(2026, 11, 7, 22, 0, tzinfo=UTC)
 SLOT = timedelta(minutes=15)
@@ -96,3 +102,66 @@ def test_battery_use_leaves_room_for_the_sun() -> None:
     # W per quarter hour: 2 kWh less from the grid at night
     assert _night_import(wide) / 4 < _night_import(narrow) / 4 - 2000
     assert wide.slots[SUN[-1]].soc_wh < narrow.slots[SUN[-1]].soc_wh
+
+
+SPREAD = PvSpread(ratios=sorted([0.7, 0.75, 0.8, 0.85, 0.9, 0.9, 0.95, 1.0, 1.0, 1.05, 1.1, 1.2, 1.4, 1.8]))
+
+
+SPILL = 0.226 - 0.08
+
+
+@pytest.mark.parametrize(
+    ("hold", "room"),
+    [
+        # Keeping room costs nothing: room for the sunniest day seen (4 h, 2 kW planned surplus, +80 %)
+        pytest.param(0.0, 4 * 2000 * 0.8, id="free-room"),
+        # Empty room costs much less than spilled PV: room for a day sunnier than 88 % of them
+        pytest.param(0.02, 4 * 2000 * (SPREAD.quantile(SPILL / (SPILL + 0.02)) - 1), id="cheap-room"),
+        # Both cost the same: the middle day is below the plan, no room
+        pytest.param(SPILL, None, id="even-costs"),
+    ],
+)
+def test_room_from_the_learned_spread(hold: float, room: float | None) -> None:
+    """The room is the surplus of as sunny a day as the costs of spilling and of empty room call for."""
+    headrooms = pv_headrooms(_slots(), _band(9999.0), 0.3, 9800.0, spread=SPREAD, hold=hold)
+
+    assert [h.wh for h in headrooms] == ([pytest.approx(room)] if room else [])
+
+
+def test_no_room_where_the_plan_is_mostly_too_high() -> None:
+    """Learned days mostly below the plan: Solcast's wide upside does not count."""
+    below = PvSpread(ratios=[0.6 + 0.02 * i for i in range(14)])
+
+    assert pv_headrooms(_slots(), _band(5000.0), 0.7, 9800.0, spread=below, hold=0.05) == []
+
+
+def test_measured_slots_have_no_upside() -> None:
+    """Today's PV already measured leaves no room to keep for it."""
+    measured = [1.0] * 128
+
+    assert pv_headrooms(_slots(), _band(9999.0), 0.3, 9800.0, spread=SPREAD, hold=0.0, measured=measured) == []
+
+
+def test_learned_spread_charges_less_at_night() -> None:
+    """As on a site on Dec 3: Solcast's p10 at half the plan made the battery hold a big buffer.
+
+    The measured days mostly came to 70 % of the plan or more: a smaller buffer, so the cheap
+    night charges less and a sunnier day than planned still fits in.
+    """
+    big = BatterySpec(capacity_wh=20000, soc_wh=10000, min_soc_wh=6000, max_charge_w=5000, max_discharge_w=5000)
+    slots = [replace(slot, pv_low_w=slot.pv_w / 2) for slot in _slots(2000.0)]
+
+    def plan(spread: PvSpread | None) -> Plan:
+        buffers = storage_buffers(slots, 1.64, 0.15, 0.84, 0.5, 7000, 0.10, spread.quantile(0.1) if spread else None)
+        rooms = pv_headrooms(slots, _band(3000.0), 0.7, 19600.0, spread=spread, hold=hold_cost(slots, 0.84, 0.10))
+        settings = Settings(
+            wear_ct_per_kwh=0.0,
+            buffer=tuple((b.slot, b.wh, b.penalty) for b in buffers),
+            headroom=tuple((h.slot, h.max_wh, h.penalty) for h in rooms),
+        )
+        return optimize(slots, big, settings)
+
+    solcast, learned = plan(None), plan(SPREAD)
+
+    assert _night_import(learned) < _night_import(solcast)
+    assert learned.slots[SUN[-1]].soc_wh < solcast.slots[SUN[-1]].soc_wh

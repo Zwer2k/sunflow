@@ -30,7 +30,7 @@ def test_efficiency_suggests_conversion_value() -> None:
 
     rec = next(r for r in found if r["id"] == "battery_efficiency:bat")
     assert rec["severity"] == "warn"
-    assert rec["action"] == {"type": "set_parameter", "device_id": "bat", "name": "efficiency_pct", "value": 93.5}
+    assert rec["action"] == {"type": "set_parameter", "device_id": "bat", "name": "efficiency_pct", "value": 93.7}
     assert "89 W" in rec["text"]
 
 
@@ -39,6 +39,25 @@ def test_efficiency_without_split_is_not_suggested() -> None:
     found = build(_config(), None, {"bat": _estimate(0.85)}, [], 0, None, [])
 
     assert not any(r["id"] == "battery_efficiency:bat" for r in found)
+
+
+@pytest.mark.parametrize(
+    ("standby", "stored", "suggested"),
+    [
+        pytest.param(71.0, {}, [], id="learned-without-an-own-value"),
+        pytest.param(71.0, {"standby_w": 20.0}, [70], id="own-value-far-off"),
+        pytest.param(71.0, {"standby_w": 65.0}, [], id="own-value-close"),
+        pytest.param(None, {}, [], id="no-split"),
+    ],
+)
+def test_standby_is_suggested(standby: float | None, stored: dict[str, float], suggested: list[int]) -> None:
+    """Only an own value far from the measured standby draw is worth a hint, rounded to 5 W."""
+    config = _config()
+    config.devices[0].parameters.update(stored)
+    found = build(config, None, {"bat": _estimate(0.71, 0.87, standby)}, [], 0, None, [])
+
+    actions = [r["action"]["value"] for r in found if r["id"] == "battery_standby:bat"]
+    assert actions == suggested
 
 
 def test_hot_water_demand_plausibility() -> None:

@@ -1,6 +1,10 @@
 # A grid meter added by hand from any sensors (Tibber cloud, DSMR, Shelly 3EM, template …):
 # one signed power, or import and export as two sensors.
 profile: generic/grid_meter
+name: "Netzzähler von Hand"
+name_en: "Grid meter by hand"
+source: {kind: manual}
+verified: {measure: simulated}
 version: 1
 match:
   integration: manual

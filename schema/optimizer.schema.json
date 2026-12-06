@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sunflow/schema/optimizer.schema.json",
+  "title": "Sunflow optimizer profile",
+  "description": "PV module optimizers of an integration that shows each optimizer as a Home Assistant device, and the entities of their values. Files under profiles/optimizers/.",
+  "type": "object",
+  "required": ["profile", "name", "match", "required", "values"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
+    "name": {"type": "string", "minLength": 1, "description": "Name of the source in the UI (e.g. the manufacturer)."},
+    "name_en": {"type": "string", "minLength": 1, "description": "English name in the UI when it differs from name."},
+    "source": {
+      "description": "Where the device's connection comes from, for the list of supported devices: a core or HACS integration (with its GitHub repository), Sunflow itself (modbus, http, eebus) or entities chosen by hand.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["core", "hacs", "modbus", "http", "eebus", "manual"]},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repository of a HACS integration (owner/name)."}
+      }
+    },
+    "verified": {
+      "description": "How far measuring and control are tested: on real hardware, against a simulated device with the integration's entity keys, or not yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "measure": {"enum": ["hardware", "simulated", "none"]},
+        "control": {"enum": ["hardware", "simulated", "none"]}
+      }
+    },
+    "url": {"type": "string", "pattern": "^https://", "description": "Where to get the integration, if it is no core integration."},
+    "match": {
+      "type": "object",
+      "required": ["integration"],
+      "additionalProperties": false,
+      "properties": {
+        "integration": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "sub_device": {"type": "boolean", "description": "Optimizers are sub-devices of their inverter."},
+        "exclude_identifier": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+          ],
+          "description": "Devices with this text (or one of these texts) in an identifier are no optimizer (e.g. sums over a string)."
+        }
+      }
+    },
+    "name_strip": {"type": "string", "minLength": 1, "description": "Prefix removed from the device name."},
+    "label_string_base": {
+      "type": "integer", "enum": [0, 1],
+      "description": "Number of the first string in labels with a numbered string (SolarEdge counts from 0). Default 1."
+    },
+    "label_position": {
+      "type": "string",
+      "description": "Regular expression on the label whose two groups give string (letter or number) and module number (\"A1\": string A, module 1; \"1.1.5\" with ^\\d+\\.(\\d+)\\.(\\d+)$: string 1, module 5)."
+    },
+    "required": {
+      "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/value_name"},
+      "description": "Values a device must have to count as optimizer."
+    },
+    "values": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/value_name"},
+      "additionalProperties": {
+        "description": "End of the entity's unique_id, matched like role keys ('_' or '-' before it, wildcards allowed); several matches: the shortest unique_id.",
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {
+            "type": "object",
+            "required": ["key"],
+            "additionalProperties": false,
+            "properties": {
+              "key": {"type": "string", "minLength": 1},
+              "or": {
+                "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
+                "description": "Keys tried in this order when key matches nothing (another version of the integration)."
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "value_name": {
+      "enum": ["power", "voltage_in", "current_in", "voltage_out", "current_out", "temperature", "pwm", "energy_today", "energy_total"]
+    }
+  }
+}

@@ -12,8 +12,20 @@ Tariff & forecast; all sensors with a unit per kWh are offered.
 | Nord Pool | nordpool (HACS) | attributes `raw_today` / `raw_tomorrow` | as configured in the integration |
 | aWATTar, smartENERGY, Energy-Charts, SMARD, ENTSO-E, Tibber, Energyforecast | EPEX Spot (HACS) | attribute `data` | sensor "Total Price": final price; "Market Price": net spot price |
 | ENTSO-E | ENTSO-e (HACS) | attribute `prices` | as configured in the integration |
-| Octopus (time-of-use tariffs) | Octopus Germany (HACS) | attribute `timeslots` | final price |
-| others | any price sensor | current value only | assumed constant |
+| Octopus (dynamic tariffs) | Octopus Germany (HACS) | attribute `rates` (price per quarter hour, today and tomorrow once published); while it is missing, the usual course of the last weeks with a warning | final price |
+| Octopus (Go, Heat, Intelligent Go, fixed price) | Octopus Germany (HACS) | attribute `timeslots`, for a fixed price the current value | final price |
+| Octopus with variable grid fee (module 3) | Octopus Germany (HACS), sensor "… with Variable Grid Fee" | attribute `price_combinations` (today) | final price |
+| Tibber | Tibber Prices (HACS) | action `tibber_prices.get_price` | final price incl. taxes |
+| Green Planet Energy | Green Planet Energy (Core) | action `green_planet_energy.get_prices` (24 hours at most) | final price |
+| Rabot Energy | Rabot Energy (HACS) | attribute `prices` | final price |
+| Ostrom | Ostrom (HACS, oliverwehrens) | attribute `prices` (per hour) | final price |
+| 1KOMMA5° | 1KOMMA5° (HACS, BirknerAlex or mrebbert) | attribute `forecast` | final price with grid fee and VAT |
+| Swiss tariffs (ElCom) | ElCom Tariffs (HACS) | attributes `raw_today` / `raw_tomorrow` in CHF | final price |
+| Energi Data Service | Energi Data Service (HACS) | attributes `raw_today` / `raw_tomorrow` | as configured in the integration |
+| others | any price sensor | current value only; if it usually varies over the day, its course of the last weeks | otherwise assumed constant |
+
+Prices in CHF/kWh or Rp/kWh are planned like €/kWh or ct/kWh; the display stays in €. Then also
+enter the feed-in rate and wear costs in Rappen.
 
 A pure spot price (Nord Pool Core, EPEX Spot "Market Price") lacks grid fees, levies, the
 supplier's fee and VAT. Enter a surcharge in ct/kWh and the VAT for it; Sunflow then calculates
@@ -32,3 +44,19 @@ hours repeated. Estimated prices are dashed in the plan and marked as "estimated
 they only shape the end of the plan and are replaced as soon as the real prices arrive. Prices
 are only estimated as far as all PV forecasts reach, so that missing PV yield does not distort
 the plan. Time-of-use tariffs and fixed prices are known anyway and cover the whole period.
+
+## Feed-in by exchange price
+
+Set the feed-in remuneration per inverter under Settings → Tariff & forecast:
+
+| Model | Remuneration per quarter hour |
+|---|---|
+| Fixed EEG rate | the entered rate |
+| Solar peak law | the entered rate, nothing at a negative exchange price |
+| Direct marketing | exchange price plus the entered premium (e.g. market premium minus the marketer's fee); at a negative exchange price the exchange price without premium |
+
+Both models need the net exchange price. If the import price is an exchange price itself (Nord
+Pool Core, EPEX Spot "Market Price"), Sunflow takes it without surcharges. Otherwise choose an
+"Exchange price" source below the feed-in remuneration, e.g. the "Market Price" sensor of EPEX
+Spot. Without an exchange price Sunflow only sees negative prices in a negative import price, and
+direct marketing uses the premium as a fixed rate.

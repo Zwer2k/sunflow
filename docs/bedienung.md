@@ -3,8 +3,25 @@
 **Deutsch** · [English](en/user-interface.md)
 
 Oben wählst du eine der sechs Ansichten: **Live**, **Steuerung**, **Planung**, **Analyse**,
-**Statistik** und **Einstellungen**. Auf dem Handy liegen sie als Symbole am unteren Rand. Eine Zahl an „Analyse“
+**Statistik** und **Einstellungen**. Auf dem Handy liegen sie mit Symbol und Namen am unteren Rand. Eine Zahl an „Analyse“
 zeigt offene Empfehlungen.
+
+Die geöffnete Ansicht steht in der Adresse (z. B. `#/plan`, `#/setup/devices`): Neu laden bleibt auf
+der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
+Lesezeichen ablegen.
+
+Rechts in der Menüleiste (am PC):
+
+- **Was Sunflow gerade tut**: „Steuert“ (grün – Sunflow steuert Geräte), „Pausiert“ (gelb, der Grund
+  steht im Tooltip), „Vorschau“ (Sunflow steuert nichts, die Planung zeigt nur, was es tun würde)
+  oder „Offline“ (keine Verbindung zu Home Assistant). Ein Klick öffnet „Steuerung“. Auf dem Handy
+  zeigt ein farbiger Punkt am Symbol „Steuerung“ dasselbe.
+- **Suchen und springen** (Lupe, **Strg+K** bzw. **⌘K**, oder **/** außerhalb von Eingabefeldern):
+  findet Ansichten, die Abschnitte aller Ansichten (z. B. „Protokoll“ unter Steuerung, „Kostenverlauf“
+  unter Planung, „Wirkungsgrade“ unter Analyse, „Ladevorgänge“ unter Statistik), Bereiche der
+  Einstellungen, einzelne Einstellungen und Geräte – auch mit Tippfehlern und verwandten Wörtern –
+  und springt dorthin; der Abschnitt wird kurz hervorgehoben. Von hier lassen sich auch das Farbschema, die
+  Erklärtexte und der Expertenmodus umschalten. Pfeiltasten wählen, Enter öffnet, Esc schließt.
 
 Zwei Schalter blenden in allen Ansichten aus, was du nicht mehr brauchst; jeder Browser merkt sich
 seine Wahl, beide sind anfangs an. Sie erscheinen nur, wo es etwas auszublenden gibt (Erklärtexte
@@ -60,7 +77,19 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
   eingerichtet sind (erkannt am Namen); die Geräte im Haus sieht man durchs große Fenster.
 
 - **Haus** zeigt den Verbrauch ohne die steuerbaren Verbraucher, darunter „gesamt“ mit ihnen.
-- **Speicher** zeigt Leistung, Richtung und Ladestand; der Ring ist der Ladestand.
+- **Speicher** zeigt Leistung, Richtung und Ladestand; der Ring ist der Ladestand. Meldet der
+  Speicher Werte je Modul, steht die Anzahl der Module am Kreis, und ein Klick öffnet sie:
+  - **Jetzt**: die Module als Turm, jedes mit Ladestand als Füllung. Welche Werte erscheinen
+    (Ladestand, Spannung, Strom, Temperatur, Zellspreizung, SOH, Zyklen, Kapazität), lässt sich
+    ein- und ausblenden. Markiert werden ein Ladestand, der 10 Prozentpunkte oder mehr vom
+    Durchschnitt der Module abweicht, sowie gemeldete Alarme, Schutzabschaltungen und Fehler.
+  - **Tagesverlauf**: Ladestand, Strom, Temperatur (wärmster Fühler) und Zellspreizung je Modul
+    über einen Tag. Auseinanderlaufende Ladestände zeigen ein Ungleichgewicht, eine wachsende
+    Zellspreizung eine schwache Zelle oder fehlendes Balancing.
+
+  Welche Speicher Werte je Modul liefern, beschreiben die Modul-Profile (siehe
+  [Geräte](geraete.md#ein-gerät-fehlt-oder-ist-geprüft)); heute Sofar BTS, Huawei LUNA2000 (je Pack) und SolarEdge-Speicher.
+  Werte, die eine Integration nicht hat, fehlen einfach.
 - **Wallbox** zeigt Ladeleistung und Ladestand des erkannten Autos.
 - **PV-Strings**: Die Zahl am Kreis ist die Anzahl der Optimierer. Ein Klick öffnet die
   Modul-Optimierer des Strings mit ihren aktuellen Werten (siehe [Optimierer](optimierer.md)).
@@ -89,7 +118,8 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
   Verluste von Wechselrichter und Speicher, Autarkie und Eigenverbrauch.
 - **Verluste Wechselrichter/Speicher** (unter dem Energiefluss, Mittel der letzten Minuten):
   Bilanz aus PV, Netz und Speicher minus gemessenem Hausverbrauch, also Wandlungsverluste und
-  Eigenverbrauch der Geräte. Das Energie-Dashboard von Home Assistant zählt sie zum Hausverbrauch;
+  Eigenverbrauch der Geräte. Unter **Heute** enthält der Wert auch den Eigenverbrauch des
+  Speichers (aus dem Ladestand) und keine Zählerabweichung; die steht als eigene Kachel daneben. Das Energie-Dashboard von Home Assistant zählt sie zum Hausverbrauch;
   deshalb zeigt es mehr Verbrauch und mehr Autarkie als Sunflow. Nur mit einem Verbrauchszähler
   bzw. einer Verbrauchsmessung.
 
@@ -99,9 +129,13 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
 
 ![Steuerung](images/control.png)
 
-Hier greifst du vorübergehend in den Plan ein. Danach gilt wieder der Standard aus den
-Einstellungen. **Eingriffe gelten** legt fest, wie lange: bis Mitternacht, 4 Stunden oder bis
-auf Weiteres. Nach jeder Änderung plant Sunflow sofort neu.
+Hier greifst du in den Plan ein. Strategie, Ziel und Speichermodus gelten vorübergehend, danach
+gilt wieder der Standard aus den Einstellungen. Beim Hausspeicher legt **Eingriffe gelten** fest,
+wie lange: bis Mitternacht, 4 Stunden oder bis auf Weiteres. Bei einem Verbraucher erscheint nach
+einer Änderung oben im Rahmen eine eigene kleine Auswahl. An einer Wallbox gilt eine Änderung
+zunächst **bis Ladeende**, also bis das Auto abgesteckt wird, sonst bis Mitternacht. Die Schalter
+unter „Sunflow steuert“, die Priorität und ein ausgewähltes Fahrzeug (bis zum Abstecken) gelten
+dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
 
 - **Sunflow steuert**: Hauptschalter und Schalter je Gerät, dazu der Zustand jedes Geräts.
   Zugeklappt zeigt der Abschnitt, wie viele Geräte gesteuert werden und ob eines ein Problem hat.
@@ -152,6 +186,14 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
 - **Raumheizung** (mit Wärmepumpe): Planziel der Raumtemperatur im Spielraum um den Raum-Soll und die
   Stromaufnahme der Wärmepumpe, geplant und ohne Planung; bei „Nur Lernen“ als „würde vorheizen“
   gekennzeichnet, sonst der Grund, warum nicht geplant wird (siehe [Planung](planung.md#raumheizung)).
+- **Warum lädt Sunflow aus dem Netz?** Unter dem Ladestand-Diagramm steht zu jeder geplanten
+  Netzladung:
+  - was eine so geladene kWh mit Verlusten und Verschleiß kostet und was Netzstrom bis zur nächsten
+    günstigen Phase kostet (bei „Speichernutzung“ mit deren Aufschlag);
+  - was der Speicher bis dahin im Haus deckt und die Sonne nachlädt;
+  - was am Ende übrig bleiben soll: Entladegrenze bzw. Notstromreserve und Puffer;
+  - was mehr Ladung verhindert: Ladeleistung, voller Speicher, Platz für mehr Sonne – oder dass
+    mehr Ladung mehr kosten würde, als sie spart.
 - **Verlauf und Prognose**: Diagramme für Ladestand, PV-Erzeugung und Hausverbrauch,
   Netzbezug und Einspeisung, Kostenverlauf und Bezugspreis.
   - Zeitraum 24 h, 48 h oder 7 Tage; mit ‹ › blättern, **Jetzt** springt zurück.
@@ -174,9 +216,39 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   hoch angesetzter Warmwasserbedarf oder ein gemessener Wirkungsgrad des Speichers.
   **Öffnen** führt zur Einstellung, **Ausblenden** verwirft den Hinweis.
 - **Energiebilanz**: Autarkie, Eigenverbrauch, PV, Verbrauch, Netz, Speicher und Wirkungsgrad
-  für heute, 7 oder 30 Tage, aus den Energiezählern der Geräte.
+  für heute, 7 oder 30 Tage, aus den Energiezählern der Geräte. Dazu die Aufteilung der Verluste:
+  - **Im Speicher geblieben**: Inhalt am Ende minus am Anfang, aus dem Ladestand.
+  - **Eigenverbrauch Speicher**: geladen, aber weder entladen noch gespeichert, also was BMS und
+    Wandler der Module selbst ziehen. Hält Sunflow eine Reserve, wird das immer wieder aus dem
+    Netz nachgeladen.
+  - **Verluste Wandlung**: Wandlung und Leerlauf der Wechselrichter.
+  - **Zählerabweichung**: kommt das Netz aus dem Energie-Dashboard (meist der Hauszähler) und
+    der Verbrauch vom Wechselrichter, dessen Netzzähler etwas anderes misst, ist der Unterschied
+    kein Verlust. Positiv heißt: der Hauszähler zählt mehr Bezug.
+
+  Der Ladestand kommt in 1-%-Schritten, die Zähler oft in 0,1 kWh; über einen Tag oder länger
+  ist die Aufteilung belastbar, über wenige Stunden nicht.
 - **Kosten pro Tag**: Nettokosten (Bezug minus Einspeisung) gegenüber „ohne PV und Speicher“
   und die Ersparnis, über 30 oder 90 Tage.
+  Der Preis je Stunde kommt aus der Statistik der Tarif-Entität; wo sie fehlt oder endet, aus deren
+  Zustandsverlauf und danach aus Sunflows eigener Aufzeichnung. Stunden ohne Preis fehlen in den
+  Kosten und werden darunter genannt.
+- **Rückblick**: jeder vergangene Tag noch einmal gerechnet mit dem, was gemessen wurde – wie er
+  lief, **ohne Steuerung** (der Speicher folgt nur Überschuss und Bedarf, über derselben
+  Notstromreserve) und **mit perfekter Vorhersage** (der Optimierer kennt PV und Verbrauch des
+  Tages). Kosten sind Netzbezug minus Einspeisung plus Verschleiß des Speichers, wie der Plan sie
+  bewertet. Was am Tagesende im Speicher bleibt, zählt, was es am gemessenen Folgetag spart; ein Tag
+  wird daher erst gerechnet, wenn auch sein Folgetag aufgezeichnet ist (stündlich einige, die
+  letzten 30 Tage).
+  - **Ohne Steuerung**: was Sunflow gegenüber einem Speicher ohne Steuerung gespart oder gekostet hat.
+  - **Prognose und Abweichungen**: tatsächlich minus perfekte Vorhersage mit deiner Strategie – so
+    viel hätte eine perfekte Vorhersage höchstens gespart.
+  - **Strategie**: perfekte Vorhersage mit deiner Strategie minus perfekte Vorhersage nur nach
+    Kosten – was die Strategie bewusst kostet (z. B. der Aufschlag von „Speichernutzung“).
+
+  Ein Klick auf einen Tag zeigt die Begründung seiner Netzladung, wie sie beim Start der Ladung
+  geplant war, und was die perfekte Vorhersage geladen hätte. Die Verluste sind die eingestellten
+  Wirkungsgrade; verliert der echte Speicher mehr oder weniger, steckt das mit im Unterschied.
 - **Speicher planen**: rechnet mit deinen gemessenen Netz- und Speicherwerten und dem Preisverlauf
   der letzten 30 Tage, 90 Tage oder eines Jahres durch, was ein Speicher gespart hätte. Je Variante
   gibst du Kapazität, nutzbaren Anteil, Lade- und Entladeleistung, Wirkungsgrad von Speicher und
@@ -247,15 +319,30 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   kann: Verlauf in voller Auflösung (Aufbewahrung des Recorders), Langzeitstatistik, Wetter mit
   oder ohne Bewölkung und die vergangenen Solcast-Prognosen. Darunter je Messwert, seit wann er
   vorliegt und wie oft er sich ändert, auch je Optimierer (Leistung und Temperatur je Modul). Geprüft wird höchstens stündlich; **Neu prüfen** fragt sofort.
+- **Dauer der Planung**: wie lange die letzten Planungen gedauert haben (bis zu 200 Planungen,
+  seit dem letzten Start), gesamt und je Abschnitt: Zustände, Strompreise, PV-Prognose, Wetter,
+  Verläufe aus Home Assistant, Lernen, Optimierung. Nach einer Änderung der Einstellungen wartet die
+  Ansicht bis zu 20 s auf die neue Planung; der längste Abschnitt zeigt, worauf. Dauert eine Planung
+  10 s oder länger, steht das einmal im Log mit dem längsten Abschnitt, und noch einmal, wenn die
+  Planungen wieder schneller sind.
 - **Schattenbetrieb**: Sunflow zeichnet alle 15 Minuten auf, was es tun würde und was
-  tatsächlich passiert ist. Die Kacheln vergleichen PV- und Lastprognose mit der Messung, das
-  Diagramm den tatsächlichen Ladestand mit dem, den der Plan **6 Stunden vorher** erwartet hat
-  (jeder neue Plan startet beim gemessenen Ladestand, der jüngste läge deshalb immer fast genau auf
-  der Messung). Werte gibt es ab 0.78.33. Aus demselben Grund steht unter PV- und Lastprognose
-  auch, wie weit der Plan von vor 6 Stunden danebenlag (mittlere Abweichung je Viertelstunde und
-  ob er im Mittel zu hoch oder zu niedrig war; ab 0.78.62): Der Plan der Viertelstunde selbst folgt
-  schon dem bisherigen Tag und liegt deshalb fast immer richtig. Die Tabelle zeigt die Abschnitte, in
-  denen die Entscheidung abwich. Hier liegen auch **Daten exportieren** und **Export importieren**.
+  tatsächlich passiert ist. Das Diagramm vergleicht den tatsächlichen Ladestand mit dem, den der
+  Plan **6 Stunden vorher** erwartet hat (jeder neue Plan startet beim gemessenen Ladestand, der
+  jüngste läge deshalb immer fast genau auf der Messung). Werte gibt es ab 0.78.33. Die Tabelle
+  zeigt die Abschnitte, in denen die Entscheidung abwich. Hier liegen auch **Daten exportieren**
+  und **Export importieren**.
+- **PV- und Lastprognose** (Kacheln, letzte 14 Tage): bewertet wird, was vorher bekannt war, nicht
+  der Plan der Viertelstunde selbst. Der folgt schon dem bisherigen Tag und läge fast immer
+  richtig. Der große Wert ist die Prognose vom **Vorabend**: Den ersten Plan ab 18 Uhr hält Sunflow
+  für den ganzen Folgetag fest, denn auf ihm beruhen Entscheidungen wie das Laden aus dem Netz zum
+  günstigen Tarif. Darunter steht die mittlere Abweichung je Viertelstunde (und ob die Prognose im
+  Mittel zu hoch oder zu niedrig war) für den Vorabend und für den Plan von **6 Stunden vorher**.
+  PV zählt nur bei Tageslicht, damit Nächte den Fehler nicht kleinrechnen. Die Lastprognose wird
+  ohne steuerbare Verbraucher verglichen. Die Vorabend-Werte gibt es ab 0.80.14.
+- **PV-Prognosedienste im Vergleich**: die Rohprognose (vor dem Lernen) vom Vorabend je Dienst
+  gegen die gemessene PV aller Flächen. Flächen eines Dienstes, die keinem Wechselrichter zugeordnet
+  sind (z. B. Forecast.Solar neben Solcast), ruft Sunflow dafür mit ab, plant aber nicht mit ihnen.
+  So zeigt sich, welcher Dienst bei dir besser trifft.
 
 ## Statistik
 
@@ -274,7 +361,7 @@ nach einer Stunde ohne Leistung.
   Speicher bringt also keine Sonne ins Auto. **Bezahlt** ist der Netzbezug samt Netzanteil des
   Speichers, **Gespart** der Unterschied zu allem aus dem Netz; beides nur aus Sunflows eigener Aufzeichnung.
   **Ø Leistung** zählt nur die Zeit, in der Leistung floss, nicht das Angesteckt-Warten.
-- **Diagramm wie bei evcc**: Energie, Sonnenanteil oder Preis je Monat oder Jahr; die Energie
+- **Diagramm wie bei evcc**: Energie, Sonnenanteil oder Preis je Tag (bis 100 Tage, bei „30 Tage“ von selbst), Monat oder Jahr; die Energie
   gestapelt nach Herkunft (Sonne, Hausspeicher aus Sonne, Hausspeicher aus Netz, Netz), nach Verbraucher oder nach Fahrzeug (die
   fünf größten, der Rest als „Andere“).
 - **Aufteilung der Energie** als Ringe je Verbraucher und je Fahrzeug, dazu Tabellen je

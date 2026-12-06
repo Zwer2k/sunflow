@@ -83,13 +83,13 @@ TOOLS = [
     ),
     Tool(
         name="get_shadow", area="history",
-        description="Aufgezeichnete Slots: geplant gegen tatsächlich, mit Auswertung.",
+        description="Aufgezeichnete Slots: geplant gegen tatsächlich, mit Auswertung; forecast_quality: Güte der Vortags- und 6-h-Prognose und der Rohprognose je Dienst über 14 Tage.",
         path="/shadow",
         params={"hours": HOURS},
     ),
     Tool(
         name="get_energy", area="history",
-        description="Energiebilanz eines Zeitraums.",
+        description="Energiebilanz eines Zeitraums. losses = Wandlung + Eigenverbrauch der Speicher; loss_split teilt auf (conversion, battery, meter_difference = Hauszähler minus Wechselrichter-Zähler, kein Verlust); battery_stored_change aus dem Ladestand.",
         path="/energy",
         params={"period": {"type": "string", "enum": ["today", "7d", "30d"]}},
     ),
@@ -115,6 +115,11 @@ TOOLS = [
         name="get_appliances", area="history",
         description="Verbraucher, die nur gemessen werden (Herd, Waschmaschine …): Verbrauch je Tag, aktive Tage, übliche Stunden.",
         path="/appliances/usage",
+    ),
+    Tool(
+        name="get_plan_timing", area="history",
+        description="Dauer der letzten Planungen (s) gesamt und je Abschnitt: Zustände, Preise, PV-Prognose, Wetter, Verläufe, Lernen, Solver; Median und Maximum.",
+        path="/analysis/plan-timing",
     ),
     Tool(name="get_recommendations", area="live", description="Empfehlungen von Sunflow.", path="/recommendations"),
     Tool(name="get_config", area="config", description="Konfiguration: Geräte, Tarif, Prognose, Fahrzeuge, Steuerung.", path="/config"),

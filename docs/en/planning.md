@@ -88,6 +88,21 @@ optimistic forecast (p90):
   (the cheapest price after it less the feed-in tariff, with "Absorb PV" plus 5 ct). The battery
   rather covers the house at night instead of holding.
 
+### Learned from your own days
+
+Every evening Sunflow keeps the plan for the next day. With "PV forecast: adapt to the system" it compares it with
+the measured PV of whole days (the last 60 days). From 14 days on this replaces Solcast's range,
+which does not know the learned corrections and is often too wide below and too narrow above:
+
+- **Buffer**: instead of p10 the poor day of your own days counts (the tenth worst in 100). If the
+  PV seldom came far below the plan, the buffer gets smaller and less is charged at night.
+- **Room for more sun**: room for as much more PV as is worth it. A kWh of room too little costs
+  what the exported PV would replace; a kWh of room left empty is missing in the buffer (as much as
+  the buffer values it). The cheaper empty room is, the sunnier the days that fit in. If the PV was
+  mostly below the plan, little room is kept, but the buffer is small too.
+
+Under "State of charge" the plan then says from how many days it learned and where the PV mostly was.
+
 The plan says under "State of charge" how much the battery should hold at most then.
 
 The strategy is set under Settings → Planning, temporarily under Control, or with the action
@@ -103,7 +118,9 @@ differences. This is intended, not a bug.
 ## Protecting the battery
 
 - **Everyday charge limit**: Sunflow only charges above it for a due full charge.
-- **Full charge every … days**: to balance the cells, preferably with PV.
+- **Full charge every … days**: to balance the cells, preferably with PV. If PV is not enough, the
+  full charge waits for the next cheap tariff (e.g. night rate) after which nothing would be fed in
+  the next day. Sunflow never charges from the grid at the normal price for it.
 - **From the grid at the latest after … days**: if PV has not filled the battery for that long,
   Sunflow fills it from the grid at the cheapest time.
 - **Aging at high SoC** (calendar aging): cells age faster the longer they sit
@@ -112,6 +129,9 @@ differences. This is intended, not a bug.
   midnight. Example: 4 kWh above 80 % for 10 hours cost about 4 ct at 0.1 ct.
 - **Backup reserve**: in every strategy this state of charge stays free for power outages. If the
   battery is below it, Sunflow refills it first, from the grid if allowed.
+  Except when it slipped just one percentage point below it, e.g. by its standby use while held:
+  then Sunflow waits for cheaper hours. Sunflow learns the battery's **standby use** from the energy
+  meters (or you set it in its parameters); the plan accounts for it and charges it ahead cheaply.
   With **"Go below it on a safe forecast"** the plan may go below the reserve during the day's PV
   phase, down to a lowest level (default 10 %). Meant for mornings when the battery is at the
   reserve and large loads run: no grid import right away. Only as much is allowed as the pessimistic
@@ -220,7 +240,9 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
   of the raw forecast: otherwise a clear week in autumn lifts a south roof but not a north roof,
   and the north roof would look soiled. A plane is only compared with the planes measured on all
   the days looked at: a plane that joins later is no step of the others.
-- **The day so far**: the PV measured in the last minutes carries on into the next hour. How the
+- **The day so far**: the PV measured in the last ten minutes carries on into the next hours, half
+  of it after half an hour, after an hour under a clear sky: a cloud in a broken sky has mostly
+  passed soon. How the
   last three hours went against what Sunflow expected for exactly those hours carries the rest of
   the day, half of it after three hours: a clear day above what was learned lifts the afternoon
   too, a dull one lowers it. A roof shaded in the morning as learned does not lower the afternoon.

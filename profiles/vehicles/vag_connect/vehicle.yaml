@@ -1,0 +1,39 @@
+# Volkswagen, Audi, Škoda, SEAT, Cupra and Porsche via the custom integration vag_connect
+# (HACS, its-me-prash; cloud). Unique ids look like "<vin>_<key>". Keys are facts read from its
+# sources (no code taken over); not verified on a car. target_soc is a sensor and a number.
+profile: vag_connect/vehicle
+name: "VW-Konzern (VAG Connect)"
+source: {kind: hacs, repo: its-me-prash/vwgroup-connect-ha}
+verified: {measure: none, control: none}
+match:
+  integration: vag_connect
+  requires: [battery_soc]
+
+values:
+  soc: {key: battery_soc, domain: sensor, unit: "%"}
+  range: {key: electric_range_km, domain: sensor, unit: km}
+  plugged: {key: plug_connected, domain: binary_sensor}
+  charge_limit: {key: target_soc, domain: number, unit: "%"}
+  charge_power: {key: charging_power_kw, domain: sensor, unit: kW}
+  odometer: {key: odometer_km, domain: sensor, unit: km}
+  aux_voltage: {key: voltage_12v, domain: sensor, unit: V}
+  max_current: {key: max_charge_current, domain: number, unit: A}
+
+control:
+  set_charge_limit:
+    - number: {key: target_soc, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: charging_switch, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: charging_switch, state: "off", write: if_differs}
+  set_charge_current:
+    - number: {key: max_charge_current, value: "{{ current_a }}", write: if_differs}
+  wake:
+    - press: {key: wake_button}
+
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 10
+  charge_limit_max: 100
+  charge_limit_step: 5

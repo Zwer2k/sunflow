@@ -59,6 +59,8 @@ class FeedIn(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     model: Literal["eeg_fixed", "solar_peak", "direct"] = "eeg_fixed"
+    # Fixed rate; with direct marketing what comes on top of the exchange price (market premium
+    # minus the marketer's fee, may be negative)
     rate_ct_per_kwh: float | None = None
 
 
@@ -129,6 +131,29 @@ class Vehicle(BaseModel):
     max_power_1p_w: float | None = Field(default=None, gt=0, le=50000)
     max_power_3p_w: float | None = Field(default=None, gt=0, le=50000)
     aux_battery: AuxBatteryGuard = Field(default_factory=AuxBatteryGuard)
+    # From a car integration: its Home Assistant device and vehicle profile (profiles/vehicles/).
+    # The profile finds the entities of the car's values; one chosen in entities wins. The fields
+    # above (soc_entity, plugged_entity, aux_battery.voltage_entity) then follow from it.
+    ha_device_id: str | None = None
+    profile: str | None = None
+    entities: dict[str, str] = Field(default_factory=dict)
+    # States of the plugged entity meaning plugged in / not (from the profile); None: on, home, …
+    plugged_on_states: list[str] | None = None
+    plugged_off_states: list[str] | None = None
+    # The car's own charge limit (from the profile): caps the plan, set by Sunflow only with sync_charge_limit
+    charge_limit_entity: str | None = None
+    # Below this the car charges at once, from the grid if need be; unknown SoC counts as empty
+    min_soc_pct: float | None = Field(default=None, ge=0, le=100)
+    # Phases of the car's on-board charger (plug-in hybrids often 1 or 2); None: those of the wallbox
+    phases: int | None = Field(default=None, ge=1, le=3)
+    # Smallest current the car charges with (some need more than the 6 A of the standard)
+    min_current_a: float | None = Field(default=None, ge=6, le=32)
+    # Commands to the car through its integration (cloud quota, wakes the car): off unless the owner allows them
+    commands: bool = False
+    # Write the planned target as the car's charge limit; else the car stays at its limit and Sunflow stops at the target
+    sync_charge_limit: bool = False
+    # Wake the car when it does not start charging although the wallbox gives power
+    wake: bool = True
 
 
 class ChargingCard(BaseModel):
@@ -190,6 +215,8 @@ class Connection(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     # None: the profile's default unit id
     unit_id: int | None = Field(default=None, ge=0, le=255)
+    # The device behind a gateway, for profiles with a remote (e.g. an EEBUS wallbox's SKI)
+    remote: str | None = Field(default=None, max_length=64, pattern=r"^[0-9a-fA-F]*$")
 
 
 class Room(BaseModel):
@@ -353,6 +380,8 @@ class DeviceConfig(BaseModel):
     profile_version: int
     name: str
     parameters: dict[str, float] = Field(default_factory=dict)
+    # Parameter values Sunflow learned from the measurements; a stored parameter wins
+    learned: dict[str, float] = Field(default_factory=dict)
     role_overrides: dict[str, RoleOverride] = Field(default_factory=dict)
     test_passed_at: datetime | None = None
     # Loadpoints: a car or a heater; None: from the unit of its "SoC" (°C means heater).
@@ -434,6 +463,9 @@ class TariffConfig(BaseModel):
     # Added to a pure exchange price (Nord Pool, EPEX market price): grid fee, levies, provider fee
     exchange_surcharge_ct: float | None = Field(default=None, ge=-50, le=100)
     exchange_vat_pct: float | None = Field(default=None, ge=0, le=50)
+    # Net exchange price for the feed-in (direct marketing, solar peak law); without it the import
+    # price when that is an exchange price
+    exchange_entity_id: str | None = None
 
 
 class ForecastPlane(BaseModel):
@@ -615,6 +647,8 @@ class DeviceOverride(BaseModel):
     paused: bool = False
     # None: until reset
     until: datetime | None = None
+    # At a wallbox: ends when the car is unplugged (the charging session is over)
+    until_done: bool = False
 
     def active(self, now: datetime) -> bool:
         """Return True while the override applies."""

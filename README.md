@@ -175,6 +175,12 @@ Profiles are grouped by kind of device (`profiles/inverters/`, `meters/`,
 `loadpoints/`, `loads/`); a profile is identified by its `profile` field, not
 its path.
 
+Module optimizers have profiles of their own in `profiles/optimizers/` (schema
+`schema/optimizer.schema.json`), battery modules in `profiles/battery_modules/`
+(schema `schema/battery_module.schema.json`). Each names the integration, how its
+devices are recognised and the unique_id key of each value; values an integration
+does not have are simply left out.
+
 ## Development
 
 The backend runs as a plain process during development and connects to a
@@ -205,3 +211,4 @@ Inside the App it uses the Supervisor proxy and `SUPERVISOR_TOKEN` instead.
 
 Copyright 2026 Zwer2k. Licensed under the [Apache License 2.0](LICENSE).
 The bundled Lit library (`frontend/vendor/`) is © Google LLC under the BSD-3-Clause license.
+Licences of works of others and the sources of device facts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

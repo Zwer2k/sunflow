@@ -1,6 +1,6 @@
 """Tests for shadow mode recording and evaluation."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -268,3 +268,24 @@ def test_interrupted_migration_is_finished(tmp_path: Path) -> None:
     db = sqlite3.connect(tmp_path / "shadow.db")
     assert db.execute("PRAGMA user_version").fetchone()[0] == shadow.SCHEMA_VERSION
     db.close()
+
+
+def test_charge_reasons_and_reviews_are_kept(tmp_path: Path) -> None:
+    """The reason of a charge stays as it was when the charge began; a day is reviewed once per version."""
+    store = ShadowStore(tmp_path)
+    try:
+        until = START + timedelta(hours=20)
+        store.store_charge_reason(until, START, {"grid_wh": 6000})
+        # A replan within the charge does not replace it
+        store.store_charge_reason(until, START + timedelta(minutes=15), {"grid_wh": 4000})
+        store.store_review(date(2026, 12, 2), 1, {"day": "2026-12-02"})
+        # Found incomplete: not tried again, not shown
+        store.store_review(date(2026, 12, 1), 1, None)
+        store.store_review(date(2026, 11, 30), 0, {"day": "2026-11-30"})
+        reasons, reviewed, reviews = store.charge_reasons(START), store.reviewed_days(1), store.reviews(date(2026, 11, 1))
+    finally:
+        store.close()
+
+    assert reasons == [{"grid_wh": 6000}]
+    assert reviewed == {date(2026, 12, 2), date(2026, 12, 1)}
+    assert [r["day"] for r in reviews] == ["2026-11-30", "2026-12-02"]

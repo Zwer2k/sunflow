@@ -1,6 +1,10 @@
 # A consumer that is only measured (stove, washing machine, dryer …), added by hand.
 # Sunflow does not switch it: it learns when and how much the consumer runs.
 profile: generic/meter
+name: "Nur messen (Herd, Waschmaschine, Trockner, Spülmaschine)"
+name_en: "Only measure (stove, washing machine, dryer, dishwasher)"
+source: {kind: manual}
+verified: {control: none}
 version: 1
 match:
   integration: manual

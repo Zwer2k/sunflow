@@ -6,6 +6,10 @@
 # current_interval_min and the user's value is restored when Sunflow lets go.
 # Charging is started and stopped with the force state.
 profile: goecharger_mqtt/charger
+name: "go-e Charger mit API v2 (Gemini, HOME+, HOMEfix)"
+name_en: "go-e Charger with API v2 (Gemini, HOME+, HOMEfix)"
+source: {kind: hacs, repo: syssi/homeassistant-goecharger-mqtt}
+verified: {measure: hardware, control: simulated}
 version: 2
 match:
   integration: goecharger_mqtt

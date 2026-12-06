@@ -7,6 +7,7 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { lineChart, SERIES_COLORS } from "../components/charts.js";
 import { chainDiagram, curveChart, diagramStyles, historyChart, plantDiagram, previewChart } from "../components/heat-pump-diagrams.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 
 // Room temperature at which the cooling rate is shown (api/house.py)
@@ -1710,7 +1711,7 @@ class SunflowHeatPump extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, diagramStyles, css`
+  static styles = [uiSheet, toggleSheet, diagramStyles, css`
     :host { display: flex; flex-direction: column; gap: 12px; }
     ul.checks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 2px; }
     * { box-sizing: border-box; }
@@ -1769,9 +1770,6 @@ class SunflowHeatPump extends LitElement {
     .group { border: 1px solid var(--sf-border); border-radius: 8px; padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .group legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .primary, .secondary { min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
     .warn-text { color: var(--sf-warn-text); }
     .room { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
     .room .grow { flex: 1 1 260px; }
@@ -1802,8 +1800,6 @@ class SunflowHeatPump extends LitElement {
     .bar > div { height: 100%; background: var(--sf-primary); }
     .bar.emergency > div { background: var(--sf-warn-text); }
     .alert.warn { padding: 10px 14px; border-radius: 8px; background: var(--sf-warn-bg, var(--sf-subtle)); color: var(--sf-warn-text); font-weight: 600; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
     @media (max-width: 760px) {
       .controls { grid-template-columns: 1fr; }
       .sum { display: none; }

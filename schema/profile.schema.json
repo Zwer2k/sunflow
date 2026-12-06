@@ -17,6 +17,27 @@
       "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"
     },
     "version": {"type": "integer", "minimum": 1},
+    "name": {"type": "string", "minLength": 1, "description": "Name of the device in the UI and the list of supported devices (German)."},
+    "name_en": {"type": "string", "minLength": 1, "description": "English name in the UI when it differs from name."},
+    "source": {
+      "description": "Where the device's connection comes from, for the list of supported devices: a core or HACS integration (with its GitHub repository), Sunflow itself (modbus, http, eebus) or entities chosen by hand.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["core", "hacs", "modbus", "http", "eebus", "manual"]},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repository of a HACS integration (owner/name)."}
+      }
+    },
+    "verified": {
+      "description": "How far measuring and control are tested: on real hardware, against a simulated device with the integration's entity keys, or not yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "measure": {"enum": ["hardware", "simulated", "none"]},
+        "control": {"enum": ["hardware", "simulated", "none"]}
+      }
+    },
     "match": {"$ref": "#/$defs/match"},
     "connection": {
       "description": "Sunflow talks to the device itself (no integration). Each point becomes an entity whose unique_id ends with its key, so roles name points by key as for integrations. The address (host, port, unit id) is entered when adding the device.",
@@ -25,10 +46,36 @@
       "additionalProperties": false,
       "properties": {
         "type": {"enum": ["modbus_tcp", "http"]},
+        "host": {"description": "Default address, for a gateway at a fixed place (e.g. the Sunflow EEBUS App).", "type": "string"},
+        "remote": {"description": "The device sits behind a gateway and is named per device: eebus, its SKI (put in for {remote} in paths).", "enum": ["eebus"]},
         "port": {"description": "Default port (502 for Modbus TCP, 80 for HTTP).", "type": "integer", "minimum": 1, "maximum": 65535},
         "unit_id": {"description": "Default Modbus unit id.", "type": "integer", "minimum": 0, "maximum": 255},
         "word_order": {"description": "Order of the 16-bit words of 32-bit values.", "enum": ["big", "little"], "default": "big"},
         "poll": {"$ref": "#/$defs/duration"},
+        "keepalive": {
+          "description": "While Sunflow controls the device (until it hands it back): written every interval, so the device does not fall back to its safe mode. steps: fixed writes (a heartbeat register); rewrite: addresses whose last written value is written again (a setpoint valid only for a while).",
+          "type": "object",
+          "required": ["every"],
+          "additionalProperties": false,
+          "properties": {
+            "every": {"$ref": "#/$defs/duration"},
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["address", "value"],
+                "additionalProperties": false,
+                "properties": {
+                  "address": {"type": "integer", "minimum": 0, "maximum": 65535},
+                  "value": {"type": "number"},
+                  "encoding": {"$ref": "#/$defs/encoding"},
+                  "type": {"enum": ["holding", "coil"]}
+                }
+              }
+            },
+            "rewrite": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 65535}}
+          }
+        },
         "manufacturer": {"type": "string"},
         "model": {"type": "string"},
         "points": {
@@ -48,7 +95,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["pv", "pv_ext", "battery", "grid_meter", "battery_window", "battery_control", "curtail", "switch_off", "ev_charger", "load", "loadpoint", "appliance", "heat_pump"]
+        "enum": ["pv", "pv_ext", "battery", "grid_meter", "load_meter", "battery_window", "battery_control", "curtail", "switch_off", "ev_charger", "load", "loadpoint", "appliance", "heat_pump"]
       }
     },
     "coupling": {
@@ -166,6 +213,12 @@
         },
         "follow": {
           "description": "Used instead of charge when less than full power is planned and the device can follow the PV surplus itself.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/step"}
+        },
+        "wake": {
+          "description": "Wakes a car that does not start charging, e.g. by interrupting the control pilot for a few seconds.",
           "type": "array",
           "minItems": 1,
           "items": {"$ref": "#/$defs/step"}
@@ -319,6 +372,10 @@
           "description": "Only shown for devices of this kind (e.g. an evcc loadpoint with a vehicle or a heater).",
           "enum": ["vehicle", "heater"]
         },
+        "learn": {
+          "description": "Suggest the value Sunflow learns from the measurements (standby: the battery's own draw from its energy counters).",
+          "enum": ["standby"]
+        },
         "derive": {
           "description": "Suggest a value from sensors: sum of all entities (device and sub-devices) with this key, times factor.",
           "type": "object",
@@ -375,6 +432,18 @@
           "description": "Entity key; matched against the end of the entity's unique_id.",
           "type": "string"
         },
+        "domain": {
+          "description": "Integrations: only entities of this domain (e.g. sensor), when an integration uses the same key on several platforms. Manifest profiles: the entity domains the role accepts (as the firmware creates them, e.g. text_sensor).",
+          "oneOf": [
+            {"type": "string", "pattern": "^[a-z_]+$"},
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "text"]}
+            }
+          ]
+        },
         "unit": {"type": "string"},
         "sign": {"enum": ["charge_positive", "discharge_positive", "import_positive", "export_positive"]},
         "optional": {"type": "boolean", "default": false},
@@ -400,13 +469,6 @@
         "includes_pv_ext": {
           "description": "pv_energy: the counter also counts the external PV the device measures (pv_ext_power); a plant measured by it then does not count its own counter again.",
           "type": "boolean"
-        },
-        "domain": {
-          "description": "Manifest profiles: entity domains the role accepts (as the firmware creates them, e.g. text_sensor).",
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {"enum": ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "text"]}
         }
       }
     },
@@ -439,17 +501,25 @@
       "additionalProperties": false,
       "properties": {
         "address": {"type": "integer", "minimum": 0, "maximum": 65535},
-        "type": {"enum": ["holding", "input"], "default": "holding"},
+        "type": {"enum": ["holding", "input", "coil"], "default": "holding"},
         "encoding": {"$ref": "#/$defs/encoding"},
+        "length": {"description": "Registers of a text (encoding string), two ASCII characters each.", "type": "integer", "minimum": 1, "maximum": 32},
+        "mask": {"description": "Bits kept after the shift (e.g. 4 for bit 2, 127 for the low 7 bits).", "type": "integer", "minimum": 0},
+        "shift": {"description": "Bits shifted right before the mask (e.g. 8 for the high byte).", "type": "integer", "minimum": 0, "maximum": 63},
+        "states": {"description": "Names of a numeric or text status ({1: \"B\"}, {\"B1\": \"B\"}), e.g. the IEC 61851 states A-F; other values stay as read.", "type": "object", "additionalProperties": {"type": "string"}},
         "path": {"type": "string", "pattern": "^/"},
         "json": {"description": "Dotted path into the response; list items by index.", "type": "string"},
         "scale": {"type": "number"},
         "unit": {"type": "string"},
         "device_class": {"type": "string"}
       },
-      "oneOf": [{"required": ["address", "encoding"]}, {"required": ["path"]}]
+      "oneOf": [
+        {"required": ["address", "encoding"]},
+        {"required": ["address", "type"], "properties": {"type": {"const": "coil"}}},
+        {"required": ["path"]}
+      ]
     },
-    "encoding": {"enum": ["int16", "uint16", "int32", "uint32"]},
+    "encoding": {"enum": ["int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64", "string"]},
     "duration": {"type": "string", "pattern": "^[0-9]+(s|min|h)$"},
     "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
     "step_options": {
@@ -501,12 +571,13 @@
           ]
         },
         "modbus": {
-          "description": "Write a holding register of a directly connected device; value / scale is written.",
+          "description": "Write a holding register of a directly connected device; value / scale is written. type coil switches a coil (value 1 or 0).",
           "type": "object",
           "required": ["address", "value"],
           "additionalProperties": false,
           "properties": {
             "address": {"type": "integer", "minimum": 0, "maximum": 65535},
+            "type": {"enum": ["holding", "coil"], "default": "holding"},
             "encoding": {"$ref": "#/$defs/encoding"},
             "scale": {"type": "number"},
             "value": {"type": ["number", "string"]},
@@ -523,7 +594,7 @@
           "required": ["path"],
           "additionalProperties": false,
           "properties": {
-            "method": {"enum": ["POST", "PUT", "PATCH", "GET"], "default": "POST"},
+            "method": {"enum": ["POST", "PUT", "PATCH", "GET", "DELETE"], "default": "POST"},
             "path": {"type": "string", "pattern": "^/"},
             "body": {},
             "storage": {"$ref": "#/$defs/storage"},

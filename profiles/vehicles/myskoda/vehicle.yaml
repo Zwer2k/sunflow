@@ -1,0 +1,37 @@
+# Škoda via the custom integration myskoda (HACS, skodaconnect; cloud with push). Unique ids
+# look like "<vin>_<key>". Keys read from its sources; not verified on a car. The shortest
+# unique id wins, so battery_percentage is not target_battery_percentage.
+profile: myskoda/vehicle
+name: "Škoda (MySkoda)"
+source: {kind: hacs, repo: skodaconnect/homeassistant-myskoda}
+verified: {measure: none, control: none}
+match:
+  integration: myskoda
+  requires: [battery_percentage]
+
+values:
+  soc: {key: battery_percentage, domain: sensor, unit: "%"}
+  range: {key: electric_range, domain: sensor}
+  plugged: {key: charger_connected, domain: binary_sensor}
+  charging: {key: charging_state, domain: sensor, on_states: [charging]}
+  charge_limit: {key: target_battery_percentage, domain: sensor, unit: "%"}
+  charge_power: {key: charging_power, domain: sensor, unit: kW}
+  # sic: the integration spells it so
+  odometer: {key: milage, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: charge_limit, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: charging, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: charging, state: "off", write: if_differs}
+  wake:
+    - press: {key: wakeup}
+
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 10

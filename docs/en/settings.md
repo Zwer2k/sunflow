@@ -6,12 +6,12 @@ The settings are split into areas; on first start Sunflow walks through them in 
 [Installation and setup](installation.md)). Unsaved changes in one area are kept when you switch
 to another.
 
-**Search** (box above the list) finds a setting by its name, by other words for it ("battery",
-"backup", "Tibber", "export limit"), despite typos, and your devices by name. A result opens the
-area, scrolls to the setting and highlights it briefly. Arrow keys and Enter choose, Esc clears
-the box.
+**Search and jump** (magnifier in the menu bar, **Ctrl+K**; on a phone the button above the list)
+finds a setting by its name, by other words for it ("battery", "backup", "Tibber", "export
+limit"), despite typos, and your devices by name. A result opens the area, scrolls to the setting
+and highlights it briefly. More under [User interface](user-interface.md).
 
-**Expert mode** (switch below the list) additionally shows entity, unit, factor,
+**Expert mode** (under "Display" or through "Search and jump") additionally shows entity, unit, factor,
 sign, decimals, polling interval and RAM/flash per role. These values are stored as deviations
 from the profile. The browser remembers the switch.
 
@@ -345,10 +345,10 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Home battery strategy (default) | Balanced, Absorb as much PV as possible, As self-sufficient as possible or Battery use. "What does … do?" expands the explanation. |
 | Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. |
 | Charge limit applies | "always" or "except before bad-weather days": if the preview (tomorrow up to 5 days) has a day with less PV than consumption, the battery may become full to store the PV before it. |
-| Full charge every … days | To balance and calibrate the cells, preferably with PV. Empty = never on purpose. |
+| Full charge every … days | To balance and calibrate the cells, preferably with PV; if it is not enough, in the next cheap tariff after which nothing would be fed in the next day. Empty = never on purpose. |
 | From the grid at the latest after … days | If the battery has not been full for that long (e.g. in winter), Sunflow fills it from the grid at the cheapest time. |
 | Aging at high SoC | Every kWh above the threshold (default 80 %) costs a small amount per hour (default 0.1 ct). Sunflow then charges as late as possible before the demand. Can be switched off. |
-| Backup reserve | Applies in every strategy: in everyday use Sunflow never plans the battery below this level. If it is below, Sunflow refills it first, from the grid if allowed, whatever the price. **Go below it on a safe forecast**: during the day's PV phase down to the lowest level, as far as the pessimistic PV forecast (p10) surely brings the battery back to the reserve on the same day (e.g. large loads in the morning without grid import right away). Consumption counts 25 % above the forecast; the lowest level defaults to 10 %. |
+| Backup reserve | Applies in every strategy: in everyday use Sunflow never plans the battery below this level. If it is below, Sunflow refills it first, from the grid if allowed, whatever the price; just one percentage point below (e.g. by the battery's standby use) it waits for cheaper hours. **Go below it on a safe forecast**: during the day's PV phase down to the lowest level, as far as the pessimistic PV forecast (p10) surely brings the battery back to the reserve on the same day (e.g. large loads in the morning without grid import right away). Consumption counts 25 % above the forecast; the lowest level defaults to 10 %. |
 | Home consumption per day (initial value) | Used while less than 7 days of history exist. |
 | Exclude large loads from | Hours with higher house consumption (e.g. oven, sauna) are left out of the load forecast. Controllable loads are subtracted anyway. |
 | Battery short name | Per battery under Devices → Battery, up to 8 characters; shown with several batteries in Live and Plan. Without one: the first word of the name. |
@@ -392,6 +392,8 @@ Assistant.
 - **Language**: "Same as Home Assistant" (default: German if Home Assistant is set to German, English
   otherwise), "Deutsch" or "English". Applies to the interface and to messages such as plan notices
   and recommendations. The page reloads afterwards.
+- **Colour scheme**: "Same as Home Assistant" (default: light or dark like Home Assistant's theme,
+  without Home Assistant like the device), "Light" or "Dark". Applies to this browser only.
 - **House pictures in the live view**: where the "House" and "3D" views show strings, inverters and
   consumers. The default everywhere is "Automatic": strings go to the roof faces by the names of
   their forecast planes ("North", "Carport" …), consumers are recognized by kind and name (heat

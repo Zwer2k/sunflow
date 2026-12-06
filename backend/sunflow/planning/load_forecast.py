@@ -46,6 +46,10 @@ class LoadForecast:
     daily_spread: float | None = None
 
 
+# Statistics that end longer ago than this are continued from the states
+STATISTICS_STALE = timedelta(hours=3)
+
+
 async def fetch_hourly_means(
     client: HAClient, statistic_id: str, now: datetime, days: int = HISTORY_DAYS, kind: str = "mean"
 ) -> list[tuple[datetime, float]]:
@@ -66,11 +70,27 @@ async def fetch_hourly_means(
         if row.get(kind) is None:
             continue
         rows.append((datetime.fromtimestamp(row["start"] / 1000, UTC), float(row[kind])))
-    if rows:
-        return rows
-    # A sensor without statistics (no state_class): its states are kept for the purge period
     start = (now - timedelta(days=days)).replace(minute=0, second=0, microsecond=0)
-    return await state_means(client, statistic_id, start, now, timedelta(hours=1))
+    if not rows:
+        # A sensor without statistics (no state_class): its states are kept for the purge period
+        return await state_means(client, statistic_id, start, now, timedelta(hours=1))
+    last = rows[-1][0]
+    if kind == "mean" and now - last > STATISTICS_STALE:
+        # The statistics ended while the sensor goes on (e.g. a unit the recorder lost): its states continue
+        rows += [(moment, value) for moment, value in await state_means(client, statistic_id, last + timedelta(hours=1), now, timedelta(hours=1)) if value is not None]
+    return rows
+
+
+def combined(histories: list[tuple[list[tuple[datetime, float]], float]]) -> list[tuple[datetime, float]]:
+    """A load from several statistics (e.g. PV + grid - battery), each with its factor, hour by hour.
+
+    Only hours all of them have: a part alone is no load.
+    """
+    if not histories:
+        return []
+    by_hour = [dict(history) for history, _ in histories]
+    hours = sorted(set.intersection(*(set(h) for h in by_hour)))
+    return [(hour, max(sum(h[hour] * factor for h, (_, factor) in zip(by_hour, histories, strict=True)), 0.0)) for hour in hours]
 
 
 def subtract_loads(
@@ -212,8 +232,3 @@ def build_load_forecast(
         history_daily_kwh=fmean(v for _, v in kept) * 24 / 1000 if len(kept) >= OWN_HISTORY_HOURS else None,
         daily_spread=daily_spread(kept, tz),
     )
-
-
-def find_load_entity(roles: list[Any]) -> str | None:
-    """Return the entity of the load_power role from resolved role values."""
-    return next((r.entity_id for r in roles if r.role == "load_power" and r.entity_id), None)

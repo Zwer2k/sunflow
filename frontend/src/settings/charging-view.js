@@ -4,6 +4,7 @@ import { fromDisplay, toDisplay } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const DETECTION = [
   ["card", t("Karte an der Wallbox"), t("Die gescannte Karte bestimmt das Fahrzeug.")],
@@ -279,7 +280,7 @@ class SunflowCharging extends LitElement {
     return !this._dirty.size;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 12px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -331,11 +332,6 @@ class SunflowCharging extends LitElement {
     .device-toggle { display: flex; gap: 8px; align-items: flex-start; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font-size: 14px; }
     .caret { width: 14px; color: var(--sf-muted); line-height: 20px; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .primary, .secondary { min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
   `];
 }
 

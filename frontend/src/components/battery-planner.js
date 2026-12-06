@@ -4,6 +4,7 @@ import { fromDisplay, toDisplay } from "../lib/format.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { STRATEGIES } from "../lib/strategies.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 // Numeric fields of a scenario: key, label, unit shown, optional
 const FIELDS = [
@@ -271,7 +272,7 @@ class SunflowBatteryPlanner extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     * { box-sizing: border-box; }
     section { display: flex; flex-direction: column; gap: 10px; }
@@ -279,7 +280,6 @@ class SunflowBatteryPlanner extends LitElement {
     p { margin: 0; }
     .small { font-size: 13px; }
     .muted { color: var(--sf-muted); }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); font-size: 14px; }
     .section-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
     .range { display: flex; gap: 4px; background: var(--sf-subtle); padding: 4px; border-radius: 10px; }
     .range button {

@@ -8,6 +8,8 @@ from sunflow.devices.discovery import Snapshot, match_profile
 from sunflow.devices.profiles import ProfileLibrary, load_profiles
 from sunflow.devices.resolver import preview
 
+REPO_SCHEMA = Path(__file__).resolve().parents[1] / "schema"
+
 
 def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
     """All shipped profiles pass the schema."""
@@ -18,13 +20,18 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "generic/stepped", "generic/current", "solax_modbus/solax_gen4_5", "huawei_solar/sun2000_luna2000", "modbus/victron_gx",
         "solaredge_modbus/storedge", "fronius/gen24", "goodwe/hybrid", "kostal_plenticore/plenticore", "indevolt/indevolt",
         "homevolt/homevolt", "marstek_modbus/venus", "zendure_ha/manager", "generic/relays",
-        "generic/grid_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solarman/deye_micro",
-        "esphome/rotex_hpsu_can",
+        "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solarman/deye_micro",
+        "solaredge_modbus_multi/storedge", "esphome/rotex_hpsu_can",
+        "peblar/charger", "nrgkick/charger", "openevse/charger", "v2c/charger", "wallbox/charger", "lektrico/charger", "easee/charger", "keba/charger", "heidelberg_energy_control/charger", "unite_ev_charger/charger", "cfos_powerbrain/charger", "mennekes_amtron/charger", "smaev/charger", "wattpilot/charger", "ocpp/chargepoint",
+        "modbus/abb_terra_ac", "modbus/alfen_eve", "modbus/webasto_next", "modbus/vestel_evc04", "modbus/keba_p30", "modbus/bender_cc613", "modbus/mennekes_hcc3", "modbus/phoenix_ev_eth", "modbus/compleo_ebox", "modbus/cfos_powerbrain", "modbus/amperfied_connect", "eebus/wallbox",
     }
+    assert set(library.optimizers) == {"huawei_solar/optimizer", "tigo_rs485/optimizer", "solaredgeoptimizers/optimizer"}
+    assert set(library.battery_modules) == {"solax_modbus/sofar_bts", "huawei_solar/luna2000", "solaredge_modbus_multi/battery"}
     assert library.integrations == {
         "solax_modbus", "huawei_solar", "evcc_intg", "manual", "tibber_local", "edl21", "homewizard", "powerfox", "discovergy",
         "goecharger_mqtt", "goecharger", "solaredge_modbus", "fronius", "goodwe", "kostal_plenticore", "indevolt", "homevolt",
-        "marstek_modbus", "zendure_ha", "solarman", "esphome",
+        "marstek_modbus", "zendure_ha", "solarman", "solaredge_modbus_multi", "esphome",
+        "cfos_powerbrain", "easee", "heidelberg_energy_control", "keba", "lektrico", "mennekes_amtron", "nrgkick", "ocpp", "openevse", "peblar", "smaev", "unite_ev_charger", "v2c", "wallbox", "wattpilot",
     }
 
 
@@ -51,6 +58,48 @@ def test_invalid_profile_is_reported(tmp_path: Path, schema: dict[str, Any]) -> 
     assert "profile" in messages["bad.yaml"]
     assert "capabilities/0" in messages["bad.yaml"]
     assert "broken.yaml" in messages
+
+
+HEAD = "profile: x/y\nname: X\nmatch: {integration: x}\n"
+
+
+@pytest.mark.parametrize(
+    ("folder", "content", "message"),
+    [
+        pytest.param(
+            "optimizers", HEAD + "required: [power]\nvalues: {power: power, soc: soc}\n", "values: 'soc' is not one of",
+            id="optimizer_with_a_module_value",
+        ),
+        pytest.param(
+            "battery_modules", HEAD + "required: [soc]\nvalues: {soc: soc, pwm: pwm}\n", "values: 'pwm' is not one of",
+            id="module_with_an_optimizer_value",
+        ),
+        pytest.param(
+            "battery_modules", HEAD + "label_position: '^([A-Z])(\\d)'\nrequired: [soc]\nvalues: {soc: soc}\n",
+            "Additional properties are not allowed", id="module_with_label_position",
+        ),
+        pytest.param(
+            "optimizers", HEAD + "required: [pwm]\nvalues: {power: power}\n", "required names no value: pwm",
+            id="required_without_value",
+        ),
+        pytest.param(
+            "optimizers", HEAD + "label_position: '^([A-Z])'\nrequired: [power]\nvalues: {power: power}\n",
+            "label_position needs two groups (string, module)", id="label_position_groups",
+        ),
+    ],
+)
+def test_invalid_optimizer_or_module_profile_is_reported(
+    tmp_path: Path, schema: dict[str, Any], folder: str, content: str, message: str
+) -> None:
+    """Optimizers and battery modules each follow their own schema; device profiles skip their folders."""
+    (tmp_path / folder).mkdir()
+    (tmp_path / folder / "x.yaml").write_text(content)
+
+    library = load_profiles(tmp_path, schema, REPO_SCHEMA)
+
+    assert (library.profiles, library.optimizers, library.battery_modules) == ({}, {}, {})
+    (error,) = library.errors
+    assert message in error.message
 
 
 def test_duplicate_profile_id(tmp_path: Path, schema: dict[str, Any]) -> None:

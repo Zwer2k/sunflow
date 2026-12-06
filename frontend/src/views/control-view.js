@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import "../components/picker.js";
 import { api } from "../lib/api.js";
 import { confirmDialog } from "../components/dialog.js";
@@ -10,7 +11,7 @@ import { STRATEGIES, strategyDetails } from "../lib/strategies.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import "../components/target-dial.js";
-import { MODES, currentMode, defaultTarget, targetRange, modeChanges, overrideFor, untilFor, untilText } from "../lib/device-modes.js";
+import { MODES, currentMode, defaultTarget, targetRange, modeChanges, defaultDuration, deviceOverride, durationFields, untilFor, untilText } from "../lib/device-modes.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 
 const REFRESH_MS = 30 * 1000;
@@ -50,6 +51,8 @@ const DURATIONS = {
   hours4: t("4 Stunden"),
   open: t("bis auf Weiteres"),
 };
+// A change at a wallbox lasts until the car is unplugged by default
+const SESSION = { session: t("bis Ladeende") };
 
 const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -146,9 +149,9 @@ class SunflowControl extends LitElement {
   }
 
   _setDevice(device, changes) {
-    const next = overrideFor(device, changes);
+    const next = deviceOverride(device, changes);
     if (next === null) return this._apply(() => api.clearDeviceOverride(device.id));
-    return this._apply(() => api.setDeviceOverride(device.id, { ...next, until: untilFor(this._duration) }));
+    return this._apply(() => api.setDeviceOverride(device.id, next));
   }
 
   _setMode(device, mode) {
@@ -172,17 +175,9 @@ class SunflowControl extends LitElement {
             <h1>${t("Steuerung")}</h1>
             <sf-display-toggles placement="title" help></sf-display-toggles>
           </div>
-          <p class="muted help">${t("Vorübergehende Eingriffe – danach gilt wieder der Standard aus den Einstellungen.")}
+          <p class="muted help">${t("Eingriffe in Strategie, Ziel und Speichermodus gelten vorübergehend (Dauer im jeweiligen Rahmen), danach gilt wieder der Standard aus den Einstellungen. Steuerung und Priorität gelten dauerhaft.")}
             ${t("Sunflow plant nach jeder Änderung sofort neu.")}</p>
         </div>
-        <label class="duration">
-          <span class="small muted">${t("Eingriffe gelten")}</span>
-          <select aria-label=${t("Eingriffe gelten")} @change=${(e) => (this._duration = e.target.value)}>
-            ${Object.entries(DURATIONS).map(
-              ([value, label]) => html`<option value=${value} ?selected=${this._duration === value}>${label}</option>`,
-            )}
-          </select>
-        </label>
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${data === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
@@ -366,6 +361,30 @@ class SunflowControl extends LitElement {
     return [...data.devices].sort((a, b) => (rank[a.id] ?? 99) - (rank[b.id] ?? 99));
   }
 
+  /** How long a consumer's change lasts; shown once something was changed. */
+  _renderDeviceDuration(device) {
+    const override = device.override;
+    const options = { ...(defaultDuration(device) === "session" ? SESSION : {}), ...DURATIONS };
+    const current = override.until_done ? "session" : override.until === null ? "open" : "at";
+    return html`<select class="mini" aria-label=${t("Änderung von {name} gilt", { name: device.name })} ?disabled=${this._busy}
+      @change=${(e) => this._apply(() => api.setDeviceOverride(device.id, { ...override, ...durationFields(e.target.value) }))}>
+      ${current === "at" ? html`<option value="at" selected disabled>${untilText(override.until)}</option>` : nothing}
+      ${Object.entries(options).map(([value, label]) => html`<option value=${value} ?selected=${current === value}>${label}</option>`)}
+    </select>`;
+  }
+
+  /** How long changes of the battery strategy and mode last. */
+  _renderDuration() {
+    return html`<label class="duration">
+      <span class="small muted">${t("Eingriffe gelten")}</span>
+      <select aria-label=${t("Eingriffe gelten")} @change=${(e) => (this._duration = e.target.value)}>
+        ${Object.entries(DURATIONS).map(
+          ([value, label]) => html`<option value=${value} ?selected=${this._duration === value}>${label}</option>`,
+        )}
+      </select>
+    </label>`;
+  }
+
   _renderBattery(strategy, batteries) {
     return html`
       <section class="card">
@@ -374,9 +393,12 @@ class SunflowControl extends LitElement {
             <h2>${t("Hausspeicher")}</h2>
             <span class="small muted">${t("Standard: {strategy}", { strategy: STRATEGIES[strategy.default].short })}</span>
           </div>
-          ${strategy.override
-            ? html`<span class="chip">${STRATEGIES[strategy.effective].short} · ${untilText(strategy.override.until)}</span>`
-            : nothing}
+          <div class="head-end">
+            ${strategy.override
+              ? html`<span class="chip">${STRATEGIES[strategy.effective].short} · ${untilText(strategy.override.until)}</span>`
+              : nothing}
+            ${this._renderDuration()}
+          </div>
         </div>
         <div class="segmented strategies" role="group" aria-label=${t("Strategie Hausspeicher")}>
           ${Object.entries(STRATEGIES).map(
@@ -497,7 +519,7 @@ class SunflowControl extends LitElement {
             <span class="small muted">${CATEGORY_LABELS[device.category] ?? KIND_LABELS[device.kind] ?? t("Verbraucher")} · ${status.join(" · ")}</span>
           </div>
           <div class="head-actions">
-            ${device.override ? html`<span class="chip">${t("angepasst")} · ${untilText(device.override.until)}</span>` : nothing}
+            ${device.override ? this._renderDeviceDuration(device) : nothing}
             <button class="pin ${device.live ? "on" : ""}" aria-pressed=${Boolean(device.live)} ?disabled=${this._busy}
               title=${device.live ? t("Nicht mehr in Live zeigen") : t("Schnellsteuerung in Live zeigen")}
               aria-label=${t("Schnellsteuerung von {name} in Live zeigen", { name: device.name })}
@@ -637,7 +659,7 @@ class SunflowControl extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -651,12 +673,13 @@ class SunflowControl extends LitElement {
     .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .heading > div:first-child { flex: 1 1 260px; min-width: 0; }
     .heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
-    .duration { display: flex; flex-direction: column; gap: 4px; }
+    .duration { display: flex; align-items: center; gap: 8px; }
+    .head-end { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+    select.mini { font-size: 12px; min-height: 28px; padding: 0 6px; border-radius: 6px; }
     select {
       min-height: 40px; padding: 0 10px; font: inherit; font-size: 14px; border: 1px solid var(--sf-border-strong);
       border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
     }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     section { display: flex; flex-direction: column; gap: 10px; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; }
     .card {
@@ -674,7 +697,6 @@ class SunflowControl extends LitElement {
     .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
     .switch input { width: 18px; height: 18px; margin: 0; }
     .alert.warn { padding: 10px 14px; border-radius: 8px; background: var(--sf-warn-bg); color: var(--sf-warn-text); margin-top: 8px; }
-    .alert.info { padding: 10px 14px; border-radius: 8px; background: var(--sf-primary-bg); color: var(--sf-primary-text); }
     .warn-text { color: var(--sf-warn-text); }
     .log-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .log-filters .device-filter { flex: 1 1 200px; max-width: 320px; }

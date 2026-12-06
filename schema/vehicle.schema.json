@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sunflow/schema/vehicle.schema.json",
+  "title": "Sunflow vehicle profile",
+  "description": "An electric car as an integration shows it: the values Sunflow reads and the commands it may send the car. Files under profiles/vehicles/. See design/vehicle.md.",
+  "type": "object",
+  "required": ["profile", "name", "match", "values"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
+    "name": {"type": "string", "minLength": 1, "description": "Name in the UI, e.g. \"Tesla (Fleet API)\"."},
+    "name_en": {"type": "string", "minLength": 1, "description": "English name in the UI when it differs from name."},
+    "source": {
+      "description": "Where the device's connection comes from, for the list of supported devices: a core or HACS integration (with its GitHub repository), Sunflow itself (modbus, http, eebus) or entities chosen by hand.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["core", "hacs", "modbus", "http", "eebus", "manual"]},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repository of a HACS integration (owner/name)."}
+      }
+    },
+    "verified": {
+      "description": "How far measuring and control are tested: on real hardware, against a simulated device with the integration's entity keys, or not yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "measure": {"enum": ["hardware", "simulated", "none"]},
+        "control": {"enum": ["hardware", "simulated", "none"]}
+      }
+    },
+    "match": {
+      "type": "object",
+      "required": ["integration"],
+      "additionalProperties": false,
+      "properties": {
+        "integration": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "requires": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Keys a device must have to be this car."}
+      }
+    },
+    "values": {
+      "description": "Values of the car by standard name; the integration's entity is found by the end of its unique_id.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"enum": ["soc", "range", "plugged", "charging", "at_home", "charge_limit", "charge_power", "aux_voltage", "odometer", "capacity", "max_current"]},
+      "additionalProperties": {"$ref": "#/$defs/value"}
+    },
+    "control": {
+      "description": "Commands to the car. limit_pct (set_charge_limit) and current_a (set_charge_current) are given at runtime, device_id (the car's Home Assistant device, for actions) always.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "set_charge_limit": {"$ref": "#/$defs/steps"},
+        "start_charging": {"$ref": "#/$defs/steps"},
+        "stop_charging": {"$ref": "#/$defs/steps"},
+        "set_charge_current": {"$ref": "#/$defs/steps"},
+        "wake": {"$ref": "#/$defs/steps"}
+      }
+    },
+    "limits": {
+      "description": "How carefully the car is asked: cloud quotas, waking the car, costs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_interval_min": {"type": "integer", "minimum": 1, "description": "Shortest time between two commands of one kind."},
+        "commands_wake": {"type": "boolean", "description": "Every command wakes the car (drains the 12 V battery, may cost API credits)."},
+        "charge_limit_min": {"type": "integer", "minimum": 0, "maximum": 100},
+        "charge_limit_max": {"type": "integer", "minimum": 0, "maximum": 100},
+        "charge_limit_step": {"type": "integer", "minimum": 1, "maximum": 50}
+      }
+    }
+  },
+  "$defs": {
+    "value": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"type": "string", "description": "End of the entity's unique_id; wildcards allowed."},
+        "domain": {"type": "string", "pattern": "^[a-z_]+$", "description": "Only entities of this domain."},
+        "unit": {"type": "string", "description": "Unit when the entity has none."},
+        "on_states": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "States meaning yes (e.g. plugged); others mean no."},
+        "off_states": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "States meaning no; others mean yes."},
+        "optional": {"type": "boolean", "default": true}
+      }
+    },
+    "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
+    "step": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "object", "required": ["key", "value"], "additionalProperties": false,
+          "properties": {"key": {"type": "string"}, "value": {"type": ["number", "string"]}, "write": {"enum": ["always", "if_differs"]}, "tolerance": {"type": "number", "minimum": 0}}
+        },
+        "select": {
+          "type": "object", "required": ["key", "option"], "additionalProperties": false,
+          "properties": {"key": {"type": "string"}, "option": {"type": "string"}, "write": {"enum": ["always", "if_differs"]}}
+        },
+        "switch": {
+          "type": "object", "required": ["key", "state"], "additionalProperties": false,
+          "properties": {"key": {"type": "string"}, "state": {"enum": ["on", "off"]}, "write": {"enum": ["always", "if_differs"]}}
+        },
+        "press": {
+          "type": "object", "required": ["key"], "additionalProperties": false,
+          "properties": {"key": {"type": "string"}}
+        },
+        "service": {
+          "type": "object", "required": ["action"], "additionalProperties": false,
+          "properties": {"action": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}, "data": {"type": "object"}}
+        }
+      }
+    }
+  }
+}

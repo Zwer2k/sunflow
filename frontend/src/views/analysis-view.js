@@ -1,5 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { api, renewIngressSession } from "../lib/api.js";
 import { confirmDialog } from "../components/dialog.js";
 import { poll } from "../lib/poll.js";
@@ -9,6 +10,8 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import "../components/battery-planner.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { chargeReason } from "../lib/charge-reason.js";
+import { STRATEGIES } from "../lib/strategies.js";
 
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 const REFRESH_MS = 5 * 60 * 1000;
@@ -20,6 +23,34 @@ const SHADE_STEPS = [0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.375, 1.5];
 const ORIENTATION_WARN_DEG = 15;
 
 /** Shadow mode evaluation: forecasts and decisions against reality, export/import. */
+// Parts of a plan (backend: planning/timing.py)
+const TIMING_PARTS = {
+  states: t("Zustände aus Home Assistant"),
+  setup: t("Vorbereitung (Sprache, Eigenverbrauch des Speichers)"),
+  learning: t("Lernen (PV-Korrektur, Verbrauch)"),
+  own_data: t("Eigene Aufzeichnung lesen"),
+  battery: t("Ladestand"),
+  prices: t("Strompreise"),
+  price_history: t("Preisverlauf"),
+  pv_forecast: t("PV-Prognose"),
+  load_history: t("Verbrauchsverlauf"),
+  load_forecast: t("Lastprognose"),
+  exchange_prices: t("Börsenpreis der Einspeisung"),
+  unused_planes: t("Nicht eingeplante Dachflächen"),
+  pv_planes: t("PV je Dachfläche"),
+  weather: t("Wettervorhersage"),
+  pv_correction: t("PV-Korrektur und aktuelle Messung"),
+  consumers: t("Verbraucher und Fahrzeuge"),
+  battery_care: t("Speicherpflege"),
+  buffers: t("Puffer und Platz für mehr Sonne"),
+  thermal: t("Heizung"),
+  solver: t("Optimierung"),
+  result: t("Ergebnis aufbereiten"),
+  storing: t("Plan speichern"),
+  other: t("Rechnen"),
+};
+const TIMING_TRIGGERS = { slot: t("Viertelstunde"), request: t("nach einer Änderung"), deviation: t("Abweichung vom Plan") };
+
 class SunflowAnalysis extends LitElement {
   static properties = {
     _shadow: { state: true },
@@ -41,6 +72,10 @@ class SunflowAnalysis extends LitElement {
     _inventoryError: { state: true },
     _recommendations: { state: true },
     _costs: { state: true },
+    _review: { state: true },
+    _timing: { state: true },
+    // Day of the review whose details are open
+    _reviewOpen: { state: true },
     _costDays: { state: true },
     _applying: { state: true },
     _importing: { state: true },
@@ -196,6 +231,83 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
+  /** Past days computed again: as they ran, without control and with a perfect forecast. */
+  _renderReview() {
+    const data = this._review;
+    if (!data || (!data.days.length && !data.pending)) return nothing;
+    const euro = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" });
+    const date = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "numeric" });
+    const days = [...data.days].reverse();
+    const sum = (run) => days.reduce((total, d) => total + d[run].cost, 0);
+    const actual = sum("actual");
+    const own = sum("self_consumption");
+    const steered = sum("with_strategy");
+    const best = sum("optimal");
+    const strategy = days[0]?.strategy;
+    const kwh = (wh) => formatValue(wh, "Wh");
+    const pv = (d) => (d.pv_planned_wh === null ? kwh(d.pv_wh) : `${kwh(d.pv_planned_wh)} → ${kwh(d.pv_wh)}`);
+    return html`
+      <section>
+        <h2>${t("Rückblick")}</h2>
+        <p class="small muted help">${t("Jeder vergangene Tag noch einmal gerechnet mit dem, was gemessen wurde: wie er lief, ohne Steuerung (der Speicher folgt nur Überschuss und Bedarf) und mit perfekter Vorhersage. Kosten sind Netzbezug minus Einspeisung plus Verschleiß des Speichers; was am Tagesende im Speicher bleibt, zählt, was es am Folgetag spart.")}</p>
+        ${days.length
+          ? html`
+              <div class="tiles">
+                <div class="tile now"><div class="small muted">${t("Tatsächlich")}</div><div class="value">${euro.format(actual)}</div>
+                  <div class="small muted">${t("{count} Tage", { count: days.length })}</div></div>
+                <div class="tile"><div class="small muted">${t("Ohne Steuerung")}</div><div class="value">${euro.format(own)}</div>
+                  <div class="small muted">${own >= actual
+                    ? t("Sunflow hat {value} gespart.", { value: euro.format(own - actual) })
+                    : t("Sunflow hat {value} mehr gekostet.", { value: euro.format(actual - own) })}</div></div>
+                <div class="tile"><div class="small muted">${t("Prognose und Abweichungen")}</div><div class="value">${euro.format(actual - steered)}</div>
+                  <div class="small muted">${t("So viel hätte eine perfekte Vorhersage höchstens gespart.")}</div></div>
+                ${steered - best >= 0.01
+                  ? html`<div class="tile"><div class="small muted">${t("Strategie „{strategy}“", { strategy: STRATEGIES[strategy]?.label ?? strategy })}</div>
+                      <div class="value">${euro.format(steered - best)}</div>
+                      <div class="small muted">${t("So viel kostet die Strategie bewusst gegenüber den geringsten Kosten.")}</div></div>`
+                  : nothing}
+              </div>
+              <div class="table-wrap"><table class="review">
+                <thead><tr>
+                  <th>${t("Tag")}</th><th>${t("tatsächlich")}</th><th>${t("ohne Steuerung")}</th><th>${t("perfekte Vorhersage")}</th>
+                  <th>${t("Netzladung")}</th><th>${t("PV Plan → gemessen")}</th>
+                </tr></thead>
+                <tbody>${days.map((d) => {
+                  const open = this._reviewOpen === d.day;
+                  const toggle = () => (this._reviewOpen = open ? null : d.day);
+                  return html`<tr class="clickable" tabindex="0" aria-expanded=${open} @click=${toggle}
+                      @keydown=${(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}>
+                      <td>${date.format(new Date(`${d.day}T12:00`))}</td>
+                      <td>${euro.format(d.actual.cost)}</td>
+                      <td>${euro.format(d.self_consumption.cost)}</td>
+                      <td>${euro.format(d.with_strategy.cost)}</td>
+                      <td>${kwh(d.actual.grid_charge_wh)} / ${kwh(d.with_strategy.grid_charge_wh)}</td>
+                      <td>${pv(d)}</td>
+                    </tr>
+                    ${open
+                      ? html`<tr><td colspan="6" class="details">
+                          ${d.charges.length
+                            ? d.charges.map((reason) => chargeReason(reason, d.strategy))
+                            : html`<p class="small muted">${t("Keine Netzladung aufgezeichnet.")}</p>`}
+                          <p class="small muted">${t("Mit perfekter Vorhersage: {grid} aus dem Netz geladen, am Ende {end} im Speicher (gemessen {actual_end}). Nur nach Kosten, ohne die Strategie: {best}.", {
+                            grid: kwh(d.with_strategy.grid_charge_wh),
+                            end: kwh(d.with_strategy.end_soc_wh),
+                            actual_end: kwh(d.actual.end_soc_wh),
+                            best: euro.format(d.optimal.cost),
+                          })}</p>
+                        </td></tr>`
+                      : nothing}`;
+                })}</tbody>
+              </table></div>
+              <p class="small muted help">${t("Netzladung: tatsächlich / mit perfekter Vorhersage. Ein Tag öffnet die Begründung der Netzladung, wie sie beim Start der Ladung geplant war.")}</p>`
+          : nothing}
+        ${data.pending
+          ? html`<p class="small muted">${t("{count} Tag(e) noch nicht gerechnet: Sunflow rechnet stündlich einige nach, einen Tag erst, wenn auch sein Folgetag aufgezeichnet ist.", { count: data.pending })}</p>`
+          : nothing}
+      </section>
+    `;
+  }
+
   async _loadCosts() {
     const days = this._costDays ?? 30;
     try {
@@ -225,6 +337,7 @@ class SunflowAnalysis extends LitElement {
     ];
     const lowest = Math.min(0, ...days.map((d) => d.net_cost));
     const incomplete = days.filter((d) => !d.complete).length;
+    const unpriced = days.reduce((total, d) => total + (d.unpriced_hours ?? 0), 0);
     return html`
       <section>
         <div class="section-head">
@@ -252,13 +365,16 @@ class SunflowAnalysis extends LitElement {
         </div>
         ${lineChart(lines, { label: t("Stromkosten pro Tag"), formatY: (v) => euro.format(v), yMin: lowest })}
         <p class="small muted help">${t("Aus Energiezählern und dem Preisverlauf der Tarif-Entität; Einspeisung zur eingestellten Vergütung.")}
-          ${incomplete ? t("{count} Tag(e) mit Lücken in der Statistik.", { count: incomplete }) : ""}</p>
+          ${incomplete ? t("{count} Tag(e) mit Lücken in der Statistik.", { count: incomplete }) : ""}
+          ${unpriced ? t("Für {count} Stunde(n) ist kein Preis bekannt – weder in der Statistik noch im Verlauf der Tarif-Entität noch in Sunflows Aufzeichnung; sie fehlen in den Kosten.", { count: unpriced }) : ""}</p>
       </section>
     `;
   }
 
   async _load() {
     this._loadCosts();
+    api.review(30).then((data) => (this._review = data)).catch(() => (this._review = null));
+    api.planTiming().then((data) => (this._timing = data)).catch(() => (this._timing = null));
     this._loadRecommendations();
     api.pvLearning().then((data) => (this._pvLearning = data)).catch(() => (this._pvLearning = null));
     this._loadEnergy();
@@ -287,12 +403,14 @@ class SunflowAnalysis extends LitElement {
       ${this._renderRecommendations()}
       ${this._renderEnergy()}
       ${this._renderCosts()}
+      ${this._renderReview()}
       <sf-battery-planner></sf-battery-planner>
       ${this._renderEfficiency()}
       ${this._renderPvPlanes()}
       ${this._renderPvLearning()}
       ${this._renderPvSun()}
       ${this._renderInventory()}
+      ${this._renderTiming()}
       ${this._shadow === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
       ${this._renderShadow()}
     `;
@@ -342,6 +460,14 @@ class SunflowAnalysis extends LitElement {
           ${tile(t("Speicher geladen"), totals.battery_charge === null ? null : wh(totals.battery_charge))}
           ${tile(t("Speicher entladen"), totals.battery_discharge === null ? null : wh(totals.battery_discharge),
             e.battery_ratio === null ? null : t("{value} der geladenen Energie (ohne Ladestandsänderung)", { value: pct(e.battery_ratio) }))}
+          ${tile(t("Im Speicher geblieben"), e.battery_stored_change == null ? null : wh(e.battery_stored_change),
+            t("Inhalt am Ende minus am Anfang, aus dem Ladestand"))}
+          ${tile(t("Verluste Wandlung"), e.loss_split?.conversion == null ? null : wh(e.loss_split.conversion),
+            t("Wechselrichter: Wandlung und Leerlauf"))}
+          ${tile(t("Eigenverbrauch Speicher"), e.loss_split?.battery == null ? null : wh(e.loss_split.battery),
+            t("Geladen, aber weder entladen noch gespeichert"))}
+          ${tile(t("Zählerabweichung"), e.loss_split?.meter_difference == null ? null : wh(e.loss_split.meter_difference),
+            t("Netz laut Hauszähler minus laut Wechselrichter-Zähler; kein Verlust"))}
           ${e.inverters.map((i) => tile(t("Wirkungsgrad {name}", { name: i.name }), pct(i.efficiency),
             i.dc_wh === null ? null : t("{ac} AC aus {dc} DC", { ac: wh(i.ac_wh), dc: wh(i.dc_wh) })))}
         </div>` : nothing}
@@ -728,6 +854,49 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
+  /** How long the last plans took, per part: where a change of the settings waits. */
+  _renderTiming() {
+    const data = this._timing;
+    if (!data?.summary.count) return nothing;
+    const seconds = (s) => `${decimal(s < 10 ? s.toFixed(1) : s.toFixed(0))} s`;
+    const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
+    const last = data.plans.find((plan) => !plan.failed);
+    const parts = Object.entries(data.summary.phases)
+      .filter(([, part]) => part.max_s >= 0.05)
+      .sort(([, a], [, b]) => b.median_s - a.median_s || b.max_s - a.max_s);
+    const longest = Math.max(...parts.map(([, part]) => part.max_s), 0.001);
+    return html`
+      <section>
+        <h2>${t("Dauer der Planung")}</h2>
+        <p class="small muted help">${t("Wie lange die letzten Planungen gedauert haben, gesamt und je Abschnitt. Nach einer Änderung der Einstellungen wartet die Ansicht auf die neue Planung; der längste Abschnitt zeigt, worauf. Abfragen an Home Assistant laufen nacheinander.")}</p>
+        <div class="tiles">
+          ${last
+            ? html`<div class="tile now"><div class="small muted">${t("Letzte Planung")}</div><div class="value">${seconds(last.total_s)}</div>
+                <div class="small muted">${time.format(new Date(last.at))} · ${TIMING_TRIGGERS[last.trigger] ?? last.trigger}</div></div>`
+            : nothing}
+          <div class="tile"><div class="small muted">${t("Üblich (Median)")}</div><div class="value">${seconds(data.summary.total.median_s)}</div>
+            <div class="small muted">${t("{count} Planungen", { count: data.summary.count })}</div></div>
+          <div class="tile"><div class="small muted">${t("Längste")}</div><div class="value">${seconds(data.summary.total.max_s)}</div>
+            <div class="small muted">${data.summary.total.max_s >= data.slow_s
+              ? t("Über {limit} – steht im Log mit dem längsten Abschnitt.", { limit: seconds(data.slow_s) })
+              : t("Unter {limit}.", { limit: seconds(data.slow_s) })}</div></div>
+        </div>
+        <div class="table-wrap"><table class="timing">
+          <thead><tr><th>${t("Abschnitt")}</th><th>${t("üblich")}</th><th>${t("längste")}</th><th>${t("zuletzt")}</th><th aria-hidden="true"></th></tr></thead>
+          <tbody>${parts.map(([name, part]) => html`<tr>
+            <td>${TIMING_PARTS[name] ?? name}</td>
+            <td>${seconds(part.median_s)}</td>
+            <td>${seconds(part.max_s)}</td>
+            <td>${last ? seconds(last.phases[name] ?? 0) : "–"}</td>
+            <td class="bar-cell" aria-hidden="true"><span class="bar" style="width:${(100 * part.median_s) / longest}%"></span><span
+              class="bar max" style="width:${(100 * (part.max_s - part.median_s)) / longest}%"></span></td>
+          </tr>`)}</tbody>
+        </table></div>
+        <p class="small muted help">${t("Balken: üblich, heller bis zur längsten Dauer.")}</p>
+      </section>
+    `;
+  }
+
   async _loadInventory(refresh = false) {
     try {
       this._inventory = await api.dataInventory(refresh);
@@ -943,18 +1112,8 @@ class SunflowAnalysis extends LitElement {
           ? html`<p class="muted">${t("Noch keine abgeschlossenen Zeitabschnitte – der erste erscheint nach dem nächsten Viertelstundenwechsel.")}</p>`
           : html`
               <div class="tiles">
-                <div class="tile">
-                  <div class="small muted">${t("PV-Prognose")}</div>
-                  <div class="value">${kwh(e.pv_forecast_kwh)}</div>
-                  <div class="small muted">${t("tatsächlich {actual} ({deviation})", { actual: kwh(e.pv_actual_kwh), deviation: deviation(e.pv_forecast_kwh, e.pv_actual_kwh) })}</div>
-                  ${this._aheadLine(e, "pv")}
-                </div>
-                <div class="tile">
-                  <div class="small muted">${t("Lastprognose (ohne steuerbare Verbraucher)")}</div>
-                  <div class="value">${kwh(e.load_forecast_kwh)}</div>
-                  <div class="small muted">${t("tatsächlich {actual} ({deviation})", { actual: kwh(e.load_actual_kwh), deviation: deviation(e.load_forecast_kwh, e.load_actual_kwh) })}</div>
-                  ${this._aheadLine(e, "load")}
-                </div>
+                ${this._forecastTile(shadow.forecast_quality, "pv", t("PV-Prognose"), kwh, deviation)}
+                ${this._forecastTile(shadow.forecast_quality, "load", t("Lastprognose (ohne steuerbare Verbraucher)"), kwh, deviation)}
                 <div class="tile">
                   <div class="small muted">${t("Ladestand-Abweichung")}</div>
                   <div class="value">${e.soc_mae_wh === null ? "–" : formatValue(e.soc_mae_wh, "Wh")}</div>
@@ -977,6 +1136,7 @@ class SunflowAnalysis extends LitElement {
                 ],
                 { label: t("Ladestand Plan gegen Ist"), formatY: (v) => formatValue(v, "Wh") },
               )}
+              ${this._renderServices(shadow.forecast_quality, kwh)}
               ${this._renderBatteries(rows)}
               ${this._renderDifferences(rows)}
             `}
@@ -1059,13 +1219,52 @@ class SunflowAnalysis extends LitElement {
 
 
   /** How far the plan made hours before was off: the plan of the slot itself already follows the day so far. */
-  _aheadLine(e, kind) {
-    const mae = e[`${kind}_ahead_mae_w`];
-    const bias = e[`${kind}_ahead_bias_w`];
-    if (mae === null || mae === undefined) return nothing;
-    return html`<div class="small muted">${t("Plan von vor {hours} h: ±{mae} je Viertelstunde, im Mittel {bias}", {
-      hours: e.soc_ahead_hours, mae: formatValue(mae, "W"), bias: formatSigned(Math.round(bias), "W"),
-    })}</div>`;
+  /**
+   * A forecast as it was known in advance, over the last days: the plan of the evening before, else the
+   * plan some hours before. The plan of the slot itself follows the measurement and would always look right.
+   */
+  _forecastTile(quality, kind, title, kwh, deviation) {
+    const dayahead = quality?.[kind]?.dayahead;
+    const ahead = quality?.[kind]?.ahead;
+    const main = dayahead ?? ahead;
+    const line = (stats, label) => stats
+      ? html`<div class="small muted">${t("{label}: ±{mae} je Viertelstunde, im Mittel {bias}", {
+          label, mae: formatValue(stats.mae_w, "W"), bias: formatSigned(Math.round(stats.bias_w), "W"),
+        })}</div>`
+      : nothing;
+    return html`<div class="tile">
+      <div class="small muted">${title}</div>
+      ${main
+        ? html`<div class="value">${kwh(main.forecast_kwh)}</div>
+            <div class="small muted">${t("tatsächlich {actual} ({deviation})", { actual: kwh(main.actual_kwh), deviation: deviation(main.forecast_kwh, main.actual_kwh) })}</div>`
+        : html`<div class="value">–</div>`}
+      ${line(dayahead, t("Vorabend ({hour} Uhr)", { hour: quality.dayahead_hour }))}
+      ${line(ahead, t("{hours} h vorher", { hours: quality?.ahead_hours }))}
+      ${dayahead
+        ? html`<div class="small muted">${t("letzte {days} Tage", { days: quality.days })}</div>`
+        : html`<div class="small muted">${t("Die Prognose vom Vorabend wird ab {hour} Uhr aufgezeichnet.", { hour: quality?.dayahead_hour ?? 18 })}</div>`}
+    </div>`;
+  }
+
+  /** The raw forecast of each PV service as known the evening before, also of services only recorded for comparison. */
+  _renderServices(quality, kwh) {
+    const services = (quality?.services ?? []).filter((s) => s.raw);
+    if (!services.length) return nothing;
+    const names = { solcast: "Solcast", forecast_solar: "Forecast.Solar" };
+    return html`
+      <h3>${t("PV-Prognosedienste im Vergleich")}</h3>
+      <p class="small muted">${t("Rohprognose vom Vorabend, vor dem Lernen, gegen die gemessene PV aller Flächen. Dienste, mit denen nicht geplant wird, ruft Sunflow nur zum Vergleich ab.")}</p>
+      <div class="table-wrap"><table class="services">
+        <thead><tr><th>${t("Dienst")}</th><th>${t("Prognose")}</th><th>${t("tatsächlich")}</th><th>${t("Abweichung je Viertelstunde")}</th><th>${t("im Mittel")}</th></tr></thead>
+        <tbody>${services.map((s) => html`<tr>
+          <td>${names[s.service] ?? s.service}${s.planned_with ? "" : html` <span class="muted small">(${t("nur Vergleich")})</span>`}</td>
+          <td>${kwh(s.raw.forecast_kwh)}</td>
+          <td>${kwh(s.raw.actual_kwh)}</td>
+          <td>±${formatValue(s.raw.mae_w, "W")}</td>
+          <td>${formatSigned(Math.round(s.raw.bias_w), "W")}</td>
+        </tr>`)}</tbody>
+      </table></div>
+    `;
   }
 
   _renderDifferences(rows) {
@@ -1090,7 +1289,7 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     /* A long page: a fine line tells where one topic ends */
@@ -1106,9 +1305,6 @@ class SunflowAnalysis extends LitElement {
     .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .heading > div:first-child { flex: 1 1 260px; min-width: 0; }
     .heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     .tile { background: var(--sf-subtle); border-radius: 8px; padding: 12px 14px; }
     .tile.now { background: var(--sf-primary-bg); }
@@ -1178,6 +1374,16 @@ class SunflowAnalysis extends LitElement {
     table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 13px; }
     th { text-align: left; font-weight: 600; background: var(--sf-subtle); padding: 8px 10px; }
     td { padding: 6px 10px; border-top: 1px solid var(--sf-border); }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--sf-subtle); }
+    td.details { display: table-cell; padding: 10px; }
+    td.details > * + * { margin-top: 8px; }
+    table.timing td:not(:first-child):not(.bar-cell) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.bar-cell { width: 30%; min-width: 80px; white-space: nowrap; font-size: 0; }
+    td.bar-cell .bar { display: inline-block; height: 8px; background: var(--sf-primary); vertical-align: middle; }
+    td.bar-cell .bar:first-child { border-radius: 4px 0 0 4px; }
+    td.bar-cell .bar.max { opacity: 0.3; border-radius: 0 4px 4px 0; }
+    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border); }
     .settings { border-top: 1px solid var(--sf-border); padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
     .strategy { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
     .strategy legend { margin-bottom: 8px; padding: 0; }
@@ -1209,8 +1415,6 @@ class SunflowAnalysis extends LitElement {
       text-decoration: none; color: var(--sf-text); cursor: pointer; font-size: 14px;
     }
     .ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
   `];
 }
 

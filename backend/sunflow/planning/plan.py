@@ -1,9 +1,11 @@
 """Collect forecasts, prices and battery state and run the optimizer."""
 
 import asyncio
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from itertools import pairwise
 import logging
 import math
 from statistics import fmean, median
@@ -28,8 +30,11 @@ from sunflow.devices.profiles import (
 )
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
+from sunflow.devices.site_values import site_values
+from sunflow.devices.vehicle_values import means_plugged
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
+from sunflow.log_state import Conditions
 
 from .habits import (
     ConsumerUsage,
@@ -43,19 +48,31 @@ from .house_plan import ACTIVE as HOUSE_ACTIVE, HouseInput, HousePlan, house_pla
 from .load_forecast import (
     LoadForecast,
     build_load_forecast,
+    combined,
     fetch_hourly_means,
-    find_load_entity,
     subtract_loads,
     unmeasured_consumers,
 )
 from .load_model import LoadModel
-from .optimizer import DT_H, BatterySpec, FlexLoad, Plan, Settings, SlotInput, optimize
-from .price_estimate import extend_prices
+from .optimizer import (
+    DT_H,
+    FULL_FRACTION,
+    BatterySpec,
+    FlexLoad,
+    Plan,
+    Settings,
+    SlotInput,
+    optimize,
+)
+from .price_estimate import extend_prices, from_history
 from .pv_learning import PvCorrection, cloud_class
+from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
 from .sources import (
+    NO_SCHEDULE_ADAPTERS,
     ForecastPoint,
     PricePoint,
+    detect_price_adapter,
     fetch_prices,
     forecast_solar_forecast,
     is_exchange,
@@ -65,8 +82,21 @@ from .sources import (
     sum_forecasts,
     with_surcharges,
 )
+from .timing import lap, timed
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
-from .vehicles import PLUGGED, Recognized, recognize, soc_of, vehicle_max_power
+from .vehicles import (
+    PHASE_VOLTS,
+    Recognized,
+    car_limit,
+    recognize,
+    soc_of,
+    syncs_limit,
+    vehicle_max_power,
+)
+
+_LOGGER = logging.getLogger(__name__)
+# Sources the plan makes do without: logged when they fail and when they work again
+CONDITIONS = Conditions(_LOGGER)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -177,6 +207,11 @@ class FlexInfo:
     arrival_soc: float | None = None
     # At home (its presence sensor) but not plugged in: worth plugging in when energy is planned
     at_home: bool = False
+    # Vehicles: the charge limit set in the car, when it lowers the target
+    car_limit: float | None = None
+    # Below its minimum SoC: charged at once up to it; its SoC unknown and counted as empty
+    min_soc_charge: bool = False
+    soc_assumed: bool = False
 
 
 def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> list[dict[str, Any]]:
@@ -202,8 +237,9 @@ def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> lis
 
 def is_home(vehicle_id: str, presences: dict[str, Departure] | None, states: dict[str, dict[str, Any]] | None) -> bool:
     """Whether the car's presence sensor says it is at home now."""
-    entity = (presences or {})[vehicle_id].entity_id if vehicle_id in (presences or {}) else None
-    return str((states or {}).get(entity or "", {}).get("state", "")).lower() in PLUGGED
+    presence = (presences or {}).get(vehicle_id)
+    state = str((states or {}).get(presence.entity_id or "", {}).get("state", "")) if presence else ""
+    return bool(state) and state.lower() not in ("unknown", "unavailable") and means_plugged(state, presence.on_states, presence.off_states)
 
 
 def coming_back(recognized: Recognized, assigned: list[Vehicle], connected: bool) -> tuple[Vehicle | None, str | None]:
@@ -411,6 +447,7 @@ def flex_loads(
             info.daily_wh = daily
         else:
             connected = roles.get("connected") is not None and roles["connected"].raw_state == "on"
+            vehicle = None
             if assigned := config.vehicles_at(device.id):
                 recognized = recognize(config, device, roles, snapshot.states)
                 vehicle, method = coming_back(recognized, assigned, connected)
@@ -429,8 +466,13 @@ def flex_loads(
                 if (limit := vehicle_max_power(vehicle)) is not None and max_power:
                     # The car's own charger may take less than the wallbox gives
                     max_power = info.max_power_w = min(max_power, limit)
+                if vehicle.phases and max_power:
+                    # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
+                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
                 params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": vehicle.charge_efficiency_pct}
-                current = info.current = soc_of(vehicle, snapshot.states)
+                # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
+                own = soc_of(vehicle, snapshot.states)
+                current = info.current = own if own is not None else current
                 info.level_entity = vehicle.soc_entity or info.level_entity
                 info.capacity_wh, info.level_range = vehicle.capacity_wh, (0.0, 100.0)
                 # How this vehicle charges at this wallbox, with the scanned card its own settings; a change in
@@ -440,6 +482,9 @@ def flex_loads(
                 settings, paused = config.effective_flex(device, slot_starts[0], base)
                 ready_by = next_time(settings.ready_by, slot_starts[0], tz) if settings.ready_by else None
                 target = info.target = settings.target if settings.target is not None else target
+                if (limit := car_limit(vehicle, snapshot.states)) is not None and limit < (target or 100) and not syncs_limit(vehicle):
+                    # The car stops at its own limit: more is neither planned nor waited for
+                    target = info.target = info.car_limit = limit
             # On the way: planned from its usual arrival with the SoC it usually comes back with
             used = on_the_way(info, connected, vehicle_usages, departures, slot_starts, tz, presences, snapshot.states)
             if used is None:
@@ -454,11 +499,20 @@ def flex_loads(
                 info.reason = t("Akkukapazität fehlt in den Kenndaten")
                 warnings.append(t("{name}: Akkukapazität des Fahrzeugs fehlt – Laden wird nicht eingeplant.", name=device.name))
                 continue
+            if current is None and connected and vehicle is not None and vehicle.min_soc_pct:
+                # Safety first (as evcc): an unknown SoC counts as empty until the car reports
+                current = info.current = 0.0
+                info.soc_assumed = True
             if current is None:
                 info.reason = t("Ladestand des Fahrzeugs unbekannt")
                 if connected:
                     unknown.add(device.id)
                 continue
+            if connected and vehicle is not None and vehicle.min_soc_pct and current < vehicle.min_soc_pct:
+                # Up to the minimum at once, from the grid or the battery as well; then the strategy again
+                target = info.target = min(target or 100, vehicle.min_soc_pct)
+                settings = settings.model_copy(update={"strategy": "fast", "uses_battery": True})
+                info.min_soc_charge = True
             learned = (departures or {}).get(device.id)
             if ready_by:
                 info.deadline = min(ready_by, horizon_end)
@@ -647,10 +701,15 @@ class PlanResult:
     # What the battery should still hold at the end of each expensive period
     buffers: list[Buffer] = field(default_factory=list)
     headrooms: list[Headroom] = field(default_factory=list)
+    # Measured / planned PV of the recent days, when enough are recorded
+    pv_spread: PvSpread | None = None
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
     plane_corrections: dict[str, PvCorrection] = field(default_factory=dict)
+    # Per plane not used for planning (no inverter chosen, e.g. a second forecast service) and slot: its
+    # forecast, only recorded to compare the services
+    unused_pv: dict[str, list[float]] = field(default_factory=dict)
     clouds: list[float | None] = field(default_factory=list)
     temperatures: list[float | None] = field(default_factory=list)
     load_model: LoadModel | None = None
@@ -686,8 +745,10 @@ async def consumer_usages(
             continue
         try:
             usage = await cached(("usage", entity), HABITS_TTL, lambda entity=entity, learner=learner: learner(client, entity))
-        except HAError:
+        except HAError as err:
+            CONDITIONS.failed(f"usage:{entity}", "Learning the usage of %s from %s failed: %s", device.name, entity, err)
             continue
+        CONDITIONS.ok(f"usage:{entity}")
         if usage is not None:
             result[device.id] = usage
     return result
@@ -719,8 +780,10 @@ async def hot_water_usages(
                 HABITS_TTL,
                 lambda t=level.entity_id, p=power.entity_id, k=wh_per_kelvin: learn_hot_water(client, t, p, k, now, tz),
             )
-        except HAError:
+        except HAError as err:
+            CONDITIONS.failed(f"hot_water:{device.id}", "Learning the hot water use of %s failed: %s", device.name, err)
             continue
+        CONDITIONS.ok(f"hot_water:{device.id}")
         if usage is not None:
             result[device.id] = usage
     return result
@@ -741,7 +804,9 @@ async def learned_vehicle_usages(
                 HABITS_TTL,
                 lambda e=vehicle.soc_entity: fetch_hourly_means(client, e, now, kind="max"),
             )
-        except HAError:
+            CONDITIONS.ok(f"vehicle_soc:{vehicle.id}")
+        except HAError as err:
+            CONDITIONS.failed(f"vehicle_soc:{vehicle.id}", "History of the SoC of %s unavailable: %s", vehicle.name, err)
             socs = []
         # A sensor without statistics: the samples Sunflow kept itself
         if (usage := vehicle_usage_from(socs or (own or {}).get(vehicle.id, []), tz)) is not None:
@@ -757,9 +822,13 @@ async def vehicle_presences(client: HAClient, config: SunflowConfig, tz: tzinfo)
             continue
         try:
             result[vehicle.id] = await cached(
-                ("presence", vehicle.plugged_entity), HABITS_TTL, lambda e=vehicle.plugged_entity: learn_departure(client, e, tz)
+                ("presence", vehicle.plugged_entity),
+                HABITS_TTL,
+                lambda v=vehicle: learn_departure(client, v.plugged_entity or "", tz, v.plugged_on_states, v.plugged_off_states),
             )
-        except HAError:
+            CONDITIONS.ok(f"presence:{vehicle.id}")
+        except HAError as err:
+            CONDITIONS.failed(f"presence:{vehicle.id}", "Learning when %s leaves failed: %s", vehicle.name, err)
             continue
     return result
 
@@ -787,7 +856,9 @@ async def vehicle_departures(
             result[device.id] = await cached(
                 ("departure", role.entity_id), HABITS_TTL, lambda entity=role.entity_id: learn_departure(client, entity, tz)
             )
-        except HAError:
+            CONDITIONS.ok(f"departure:{device.id}")
+        except HAError as err:
+            CONDITIONS.failed(f"departure:{device.id}", "Learning the departures at %s failed: %s", device.name, err)
             continue
     return result
 
@@ -811,9 +882,11 @@ async def weather_forecast(
             "weather", "get_forecasts", {"type": "hourly"}, target={"entity_id": entity_id}, return_response=True
         )
         forecast = response["response"][entity_id]["forecast"]
-    except (HAError, KeyError, TypeError):
+    except (HAError, KeyError, TypeError) as err:
         # Corrections and models then work without weather
+        CONDITIONS.failed("weather", "Weather forecast of %s unavailable, planning without weather: %s", entity_id, err)
         return empty
+    CONDITIONS.ok("weather")
     by_hour = {
         datetime.fromisoformat(item["datetime"]).astimezone(UTC).replace(minute=0, second=0, microsecond=0): item
         for item in forecast
@@ -850,6 +923,8 @@ class BatteryCare:
     full_charge_at: datetime | None = None
     # Overdue: charge full from the grid if PV does not do it in time
     from_grid: bool = False
+    # Slots before the full charge in which the grid must not charge the battery
+    grid_blocked: frozenset[int] = frozenset()
     # A day with less PV than consumption ahead, for which the charge limit is lifted
     poor_day: date | None = None
     notes: list[str] = field(default_factory=list)
@@ -901,6 +976,7 @@ MIN_PRICE_SPREAD = 0.01
 MAX_BUFFER_SHARE = 0.5
 # p10 lies this many standard deviations below p50
 P10_Z = 1.2816
+P10_SHARE = 0.1
 
 
 def cheap_slots(prices: list[float]) -> list[bool]:
@@ -921,13 +997,15 @@ def storage_buffers(
     penalty_share: float,
     max_wh: float,
     premium: float = 0.0,
+    pv_low_ratio: float | None = None,
 ) -> list[Buffer]:
     """A buffer for every expensive period between two cheap ones.
 
     Consumption and PV are not certain: charging only for the expected need runs the battery
     empty on every day above it. A kWh too little costs the expensive price, a kWh too much
     only stays for the next period and saves the next cheap charge, so the battery is charged
-    for a day above the forecast (the share given by z).
+    for a day above the forecast (the share given by z). pv_low_ratio: the poor day's PV as a
+    share of the plan's, learned from the measured days; else the pessimistic forecast (p10).
     """
     n = len(inputs)
     prices = [slot.price for slot in inputs]
@@ -952,7 +1030,10 @@ def storage_buffers(
             continue
         load = sum(slot.load_w for slot in period) * DT_H
         pv = sum(slot.pv_w for slot in period) * DT_H
-        pv_low = sum(slot.pv_low_w if slot.pv_low_w is not None else slot.pv_w for slot in period) * DT_H
+        pv_low = sum(
+            slot.pv_w * pv_low_ratio if pv_low_ratio is not None else slot.pv_low_w if slot.pv_low_w is not None else slot.pv_w
+            for slot in period
+        ) * DT_H
         # Only PV that would cover the house counts; less of a surplus is only less export
         pv_short = max(min(pv, load) - min(pv_low, load), 0.0)
         spread = math.hypot(load_spread * load, pv_short / P10_Z)
@@ -1014,12 +1095,24 @@ def headroom_share(strategy: str, risk: float) -> float:
     return max(risk, PV_ABSORPTION_HEADROOM) if strategy in ("pv_absorption", "storage") else risk
 
 
+def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float) -> float:
+    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it."""
+    prices = [slot.price for slot in inputs]
+    dear = [price for price, cheap in zip(prices, cheap_slots(prices), strict=True) if not cheap]
+    if not dear:
+        return 0.0
+    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip, 0.0)
+
+
 def pv_headrooms(
     inputs: list[SlotInput],
     band: list[tuple[float | None, float | None]],
     share: float,
     limit_wh: float,
     extra_penalty: float = 0.0,
+    spread: PvSpread | None = None,
+    hold: float = 0.0,
+    measured: list[float] | None = None,
 ) -> list[Headroom]:
     """Room to keep free before each sunny period for the PV the optimistic forecast adds.
 
@@ -1027,10 +1120,29 @@ def pv_headrooms(
     a fuller day than planned would then spill PV for the feed-in tariff and buy it back later.
     The room is the share of the extra surplus up to the optimistic forecast; a kWh above it costs
     what that PV would replace (the cheapest price after it, less the feed-in) plus extra_penalty.
+
+    With the learned spread the optimistic day is the one the costs call for: room for as sunny a
+    day as is worth it when a kWh of room left empty costs hold and a kWh of spilled PV the penalty
+    (spill / (spill + hold) of the days fit in). Slots already measured (measured: share) are known.
     """
     n = len(inputs)
-    high = [band[t][1] if t < len(band) and band[t][1] is not None else inputs[t].pv_w for t in range(n)]
+    known = measured or [0.0] * n
+
+    def upper(t: int, ratio: float) -> float:
+        return inputs[t].pv_w * (1 + (ratio - 1) * (1 - known[t]))
+
+    if spread is not None:
+        high = [upper(t, spread.quantile(1.0)) for t in range(n)]
+    else:
+        high = [band[t][1] if t < len(band) and band[t][1] is not None else inputs[t].pv_w for t in range(n)]
     sunny = [max(high[t], inputs[t].pv_w) > inputs[t].load_w for t in range(n)]
+
+    def upside(first: int, end: int, top: list[float]) -> float:
+        return sum(
+            max(max(top[t], inputs[t].pv_w) - inputs[t].load_w, 0.0) - max(inputs[t].pv_w - inputs[t].load_w, 0.0)
+            for t in range(first, end)
+        ) * DT_H
+
     result = []
     end = 0
     while end < n:
@@ -1040,16 +1152,17 @@ def pv_headrooms(
         first = end
         while end < n and sunny[end]:
             end += 1
-        upside = sum(
-            max(max(high[t], inputs[t].pv_w) - inputs[t].load_w, 0.0) - max(inputs[t].pv_w - inputs[t].load_w, 0.0)
-            for t in range(first, end)
-        ) * DT_H
-        room = share * upside
+        replaced = min(slot.price for slot in inputs[end - 1 : end + CHEAP_AROUND * 2]) - inputs[end - 1].feed_in
+        if (penalty := max(replaced, 0.0) + extra_penalty) <= 0:
+            continue
+        if spread is not None:
+            ratio = spread.quantile(penalty / (penalty + hold))
+            room = upside(first, end, [upper(t, ratio) if first <= t < end else 0.0 for t in range(n)])
+        else:
+            room = share * upside(first, end, high)
         if room < MIN_HEADROOM_WH:
             continue
-        replaced = min(slot.price for slot in inputs[end - 1 : end + CHEAP_AROUND * 2]) - inputs[end - 1].feed_in
-        if (penalty := max(replaced, 0.0) + extra_penalty) > 0:
-            result.append(Headroom(slot=end - 1, wh=room, max_wh=max(limit_wh - room, 0.0), penalty=penalty))
+        result.append(Headroom(slot=end - 1, wh=room, max_wh=max(limit_wh - room, 0.0), penalty=penalty))
     return result
 
 
@@ -1172,15 +1285,60 @@ async def battery_care(
     for index, slot in enumerate(inputs):
         if slot.start >= due_day and slot.pv_w > slot.load_w:
             candidates[slot.start.astimezone(tz).date()] = index
-    if not candidates:
-        care.notes.append(t("Vollladung fällig (zuletzt voll: {since}) – im Planungszeitraum ist kein PV-Überschuss in Sicht.", since=since))
+    cheap = cheap_slots([slot.price for slot in inputs])
+    pv_slot = candidates[min(candidates)] if candidates else None
+    if pv_slot is not None and fills_from_pv(inputs, battery, pv_slot):
+        target, text = pv_slot, N_("Vollladung fällig (zuletzt voll: {since}) – geplant bis {time}.")
+    else:
+        first = next((index for index, slot in enumerate(inputs) if slot.start >= due_day), 0)
+        target = cheap_full_slot(inputs, battery, cheap, first) if options.allow_grid_charge else None
+        text = N_("Vollladung fällig (zuletzt voll: {since}) – PV reicht nicht, wird bis {time} im günstigen Tarif nachgeholt.")
+    if target is None:
+        care.notes.append(
+            t("Vollladung fällig (zuletzt voll: {since}) – PV reicht nicht; sie wartet auf einen günstigen Tarif, nach dem am Folgetag nichts eingespeist würde.", since=since)
+        )
         return care
-    care.full_charge_slot = candidates[min(candidates)]
-    care.full_charge_at = inputs[care.full_charge_slot].start + SLOT
-    care.notes.append(
-        t("Vollladung fällig (zuletzt voll: {since}) – geplant bis {time}.", since=since, time=german_time(care.full_charge_at.astimezone(tz)))
-    )
+    care.full_charge_slot = target
+    care.full_charge_at = inputs[target].start + SLOT
+    # Only PV or the cheap tariff fill it, never grid power at the normal price
+    care.grid_blocked = frozenset(index for index in range(target + 1) if not cheap[index])
+    care.notes.append(t(text, since=since, time=german_time(care.full_charge_at.astimezone(tz))))
     return care
+
+
+# Wh above full that still count as no feed-in after a full charge from the grid
+EXPORT_TOLERANCE_WH = 200
+
+
+def _run_battery(inputs: list[SlotInput], battery: BatterySpec, soc: float, slots: range) -> tuple[float, float]:
+    """SoC after the slots on PV and load alone (no grid charging), and the most it would have topped full by."""
+    over = 0.0
+    for index in slots:
+        net = (inputs[index].pv_w - inputs[index].load_w) * SLOT.total_seconds() / 3600
+        soc += net * battery.efficiency_charge if net > 0 else net / battery.efficiency_discharge
+        soc = max(soc, battery.min_soc_wh)
+        if soc > battery.capacity_wh:
+            over = max(over, soc - battery.capacity_wh)
+            soc = battery.capacity_wh
+    return soc, over
+
+
+def fills_from_pv(inputs: list[SlotInput], battery: BatterySpec, target: int) -> bool:
+    """Whether the PV surplus up to the target slot charges the battery full."""
+    soc, over = _run_battery(inputs, battery, battery.soc_wh, range(target + 1))
+    return over > 0 or soc >= battery.capacity_wh * FULL_FRACTION
+
+
+def cheap_full_slot(inputs: list[SlotInput], battery: BatterySpec, cheap: list[bool], first: int) -> int | None:
+    """End of the first cheap window from first on after which a full battery feeds nothing in for a day."""
+    day = int(timedelta(days=1) / SLOT)
+    for end in range(first, len(inputs) - day):
+        if not cheap[end] or cheap[end + 1]:
+            continue
+        _, over = _run_battery(inputs, battery, battery.capacity_wh, range(end + 1, end + 1 + day))
+        if over <= EXPORT_TOLERANCE_WH:
+            return end
+    return None
 
 
 # The problem of a battery whose SoC cannot be read (then the history's last value stands in)
@@ -1271,6 +1429,7 @@ def battery_spec(
             efficiency_charge=battery_way * inverter if ac_coupled else battery_way,
             efficiency_charge_grid=battery_way * inverter,
             efficiency_discharge=battery_way * inverter,
+            standby_w=params.get("standby_w") or 0.0,
         ),
         None,
     )
@@ -1335,9 +1494,14 @@ def optimizer_settings(config: SunflowConfig, battery: BatterySpec, battery_devi
         import_soft_limit_w=options.import_limit_w if options.grid_friendly else None,
         export_penalty_ct_per_kwh=PV_ABSORPTION_PENALTY_CT if strategy == "pv_absorption" else 0.0,
         reserve_wh=battery.capacity_wh * options.backup_reserve_pct / 100 if options.backup_reserve else 0.0,
+        # The SoC comes in whole percent: one step below the reserve waits for a cheap slot
+        reserve_tolerance_wh=battery.capacity_wh * RESERVE_TOLERANCE_SHARE if options.backup_reserve else 0.0,
         high_soc_wh=battery.capacity_wh * options.high_soc_threshold_pct / 100 if options.high_soc_aging else None,
         high_soc_ct_per_kwh_h=options.high_soc_ct_per_kwh_h,
     )
+
+
+RESERVE_TOLERANCE_SHARE = 0.01
 
 
 def with_override(battery: BatterySpec, mode: str | None) -> BatterySpec:
@@ -1385,10 +1549,10 @@ def device_actions(plan: Plan, profile: dict[str, Any], key: str | None = None) 
 
 
 def feed_in_of(config: SunflowConfig, battery_device: DeviceConfig | None) -> FeedIn | None:
-    """Feed-in of the battery inverter's plant first, else the first configured rate."""
+    """Feed-in of the battery inverter's plant first, else the first configured rate (direct marketing needs none)."""
     candidates = ([battery_device] if battery_device else []) + config.devices
     for device in candidates:
-        if (feed_in := config.feed_in.get(device.id)) and feed_in.rate_ct_per_kwh is not None:
+        if (feed_in := config.feed_in.get(device.id)) and (feed_in.rate_ct_per_kwh is not None or feed_in.model == "direct"):
             return feed_in
     return None
 
@@ -1399,14 +1563,67 @@ def feed_in_price(config: SunflowConfig, battery_device: DeviceConfig | None) ->
     return feed_in.rate_ct_per_kwh / 100 if feed_in and feed_in.rate_ct_per_kwh is not None else 0.0
 
 
-def slot_feed_in(inputs: list[SlotInput], feed_in: FeedIn | None) -> list[SlotInput]:
-    """Feed-in per slot: under the solar peak law nothing is paid at negative prices.
+def slot_feed_in(inputs: list[SlotInput], feed_in: FeedIn | None, exchange: list[PricePoint] | None = None) -> list[SlotInput]:
+    """Feed-in per slot by the net exchange price.
 
-    Only the import price is known; when even it is negative the market price is too.
+    Solar peak law: nothing at a negative exchange price; without one known only where even the
+    import price is negative. Direct marketing: the exchange price plus the rate (market premium),
+    at a negative price no premium; without an exchange price the rate as fixed.
     """
-    if feed_in is None or feed_in.model != "solar_peak":
+    if feed_in is None or feed_in.model == "eeg_fixed":
         return inputs
-    return [replace(slot, feed_in=0.0) if slot.price < 0 else slot for slot in inputs]
+    rate = (feed_in.rate_ct_per_kwh or 0.0) / 100
+    result = []
+    market_prices = Timeline(exchange or [])
+    for slot in inputs:
+        market = market_prices.value(slot.start, "price")
+        if feed_in.model == "solar_peak":
+            negative = market < 0 if market is not None else slot.price < 0
+            result.append(replace(slot, feed_in=0.0) if negative else slot)
+        elif market is None:
+            result.append(slot)
+        else:
+            result.append(replace(slot, feed_in=market + rate if market >= 0 else market))
+    return result
+
+
+async def exchange_prices(
+    client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, tz: tzinfo
+) -> list[PricePoint] | None:
+    """The net exchange price per slot for the feed-in: the chosen entity, else an exchange import price.
+
+    Beyond the published prices the usual ones of each hour; None without a source.
+    """
+    tariff = config.tariff
+    entity_id = tariff.exchange_entity_id
+    if entity_id is None and tariff.import_entity_id:
+        state = snapshot.states.get(tariff.import_entity_id)
+        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
+        if state is not None and is_exchange(state, entry):
+            entity_id = tariff.import_entity_id
+    if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
+        return None
+    entry = next((e for e in snapshot.entities if e["entity_id"] == entity_id), None)
+    try:
+        # Without surcharges and VAT: the market price itself
+        points = await fetch_prices(client, state, entry, start, HORIZON_HOURS, tz)
+    except HAError as err:
+        CONDITIONS.failed("exchange", "Exchange price of %s unavailable for the feed-in: %s", entity_id, err)
+        return None
+    CONDITIONS.ok("exchange")
+    horizon_end = start + timedelta(hours=HORIZON_HOURS)
+    if points and max(p.end for p in points) < horizon_end:
+        try:
+            history = await cached(
+                ("hourly", entity_id), HABITS_TTL, lambda: fetch_hourly_means(client, entity_id, start, PRICE_HISTORY_DAYS)
+            )
+        except HAError as err:
+            # Without it the last known day repeats
+            _LOGGER.debug("History of the exchange price unavailable: %s", err)
+            history = []
+        factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
+        points = extend_prices(points, [(moment, price * factor) for moment, price in history], horizon_end, tz)
+    return points or None
 
 
 def curtailable_shares(
@@ -1441,6 +1658,36 @@ def value_at(points: list[Any], moment: datetime, attribute: str) -> float | Non
     return None
 
 
+class Timeline:
+    """Points with start and end, looked up by moment: by bisection where they follow each other without overlap.
+
+    Gives the same point as value_at (the first covering the moment); points out of order or
+    overlapping are searched one by one as there.
+    """
+
+    def __init__(self, points: list[Any]) -> None:
+        """Index the points by their start."""
+        self.points = points
+        self._starts = [point.start for point in points]
+        self._ordered = all(a.end <= b.start for a, b in pairwise(points)) and all(
+            point.start < point.end for point in points
+        )
+
+    def at(self, moment: datetime) -> Any | None:
+        """The point covering moment, None if none does."""
+        if not self._ordered:
+            return next((point for point in self.points if point.start <= moment < point.end), None)
+        index = bisect_right(self._starts, moment) - 1
+        if index >= 0 and moment < self.points[index].end:
+            return self.points[index]
+        return None
+
+    def value(self, moment: datetime, attribute: str) -> Any | None:
+        """The attribute of the point covering moment."""
+        point = self.at(moment)
+        return getattr(point, attribute) if point is not None else None
+
+
 def build_inputs(
     start: datetime,
     prices: list[PricePoint],
@@ -1449,11 +1696,13 @@ def build_inputs(
     feed_in: float,
 ) -> list[SlotInput]:
     """Align all series on 15 minute slots until prices run out (at most the horizon)."""
-    pv_15 = resample(pv, SLOT)
+    pv_15 = Timeline(resample(pv, SLOT))
+    loads = Timeline(load.points)
+    price_points = Timeline(prices)
     inputs = []
     moment = start
     for _ in range(HORIZON_HOURS * 4):
-        point = next((p for p in prices if p.start <= moment < p.end), None)
+        point = price_points.at(moment)
         gap = None
         if prices and point is None:
             later = [p for p in prices if p.start > moment]
@@ -1466,9 +1715,9 @@ def build_inputs(
         inputs.append(
             SlotInput(
                 start=moment,
-                pv_w=value_at(pv_15, moment, "power") or 0.0,
-                pv_low_w=value_at(pv_15, moment, "power10"),
-                load_w=value_at(load.points, moment, "power") or 0.0,
+                pv_w=pv_15.value(moment, "power") or 0.0,
+                pv_low_w=pv_15.value(moment, "power10"),
+                load_w=loads.value(moment, "power") or 0.0,
                 price=price,
                 feed_in=feed_in,
                 price_estimated=gap is not None or (point.estimated if point is not None else False),
@@ -1478,8 +1727,10 @@ def build_inputs(
     return inputs
 
 
-# Weight of the live PV deviation halves over this time ahead
-NOWCAST_HALF_LIFE = timedelta(minutes=60)
+# Weight of the live PV deviation halves over this time ahead: a cloud in a broken sky has mostly
+# passed after half an hour, a clear sky stays longer (measured over 33 days of recorded slots)
+NOWCAST_HALF_LIFE = timedelta(minutes=30)
+NOWCAST_CLEAR_HALF_LIFE = timedelta(minutes=60)
 NOWCAST_RANGE = (0.2, 3.0)
 # From this much measured PV the measurement is clear enough to scale the forecast further
 # (a dull forecast on a bright day); no slot ahead gets more than is measured now
@@ -1500,9 +1751,35 @@ CLEAR_SKY_CLOUD = 20
 CLEAR_SKY_RISK = 0.25
 
 
-def nowcast_weights(count: int) -> list[float]:
-    """How much the measured PV counts per slot ahead: fully now, half after an hour."""
-    return [0.5 ** ((t * SLOT) / NOWCAST_HALF_LIFE) for t in range(count)]
+async def unused_plane_forecasts(
+    client: HAClient, config: SunflowConfig, inputs: list[SlotInput], start: datetime
+) -> dict[str, list[float]]:
+    """Forecast per slot of the planes without an inverter (not planned with); failing ones are left out."""
+    result = {}
+    for plane in config.forecast_planes:
+        if plane.device_id is not None or not inputs:
+            continue
+        try:
+            match plane.source:
+                case "solcast":
+                    points = await solcast_forecast(client, plane.ref, start, HORIZON_HOURS)
+                case "forecast_solar":
+                    points = await forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS)
+                case _:
+                    continue
+        except HACommandError as err:
+            # Only compared with, not planned with
+            _LOGGER.debug("Forecast of plane %s for comparison unavailable: %s", plane.display_name, err)
+            continue
+        slots = Timeline(resample(points, SLOT))
+        result[plane.key] = [slots.value(slot.start, "power") or 0.0 for slot in inputs]
+    return result
+
+
+def nowcast_weights(count: int, cloud: float | None = None) -> list[float]:
+    """How much the measured PV counts per slot ahead: fully now, half after the half-life of the sky now."""
+    half_life = NOWCAST_CLEAR_HALF_LIFE if cloud is not None and cloud < CLEAR_SKY_CLOUD else NOWCAST_HALF_LIFE
+    return [0.5 ** ((t * SLOT) / half_life) for t in range(count)]
 
 
 def day_nowcast(
@@ -1536,11 +1813,12 @@ def day_nowcast(
     return result, weights
 
 
-def nowcast(inputs: list[SlotInput], live_pv_w: float) -> list[SlotInput]:
+def nowcast(inputs: list[SlotInput], live_pv_w: float, cloud: float | None = None) -> list[SlotInput]:
     """Carry the current deviation of the measured PV over to the next hours.
 
     Clouds that are there now (or a sunnier hour than forecast) usually last a while:
-    the forecast is scaled by measured / forecast, fully now and fading out ahead.
+    the forecast is scaled by measured / forecast, fully now and fading out ahead, slower
+    under a clear sky (cloud: coverage now in %).
     """
     forecast = inputs[0].pv_w
     if max(forecast, live_pv_w) < NOWCAST_MIN_W:
@@ -1548,7 +1826,7 @@ def nowcast(inputs: list[SlotInput], live_pv_w: float) -> list[SlotInput]:
     upper = NOWCAST_CLEAR_MAX if live_pv_w >= NOWCAST_CLEAR_W else NOWCAST_RANGE[1]
     ratio = min(max((live_pv_w + 50) / (forecast + 50), NOWCAST_RANGE[0]), upper)
     result = []
-    for slot, weight in zip(inputs, nowcast_weights(len(inputs)), strict=True):
+    for slot, weight in zip(inputs, nowcast_weights(len(inputs), cloud), strict=True):
         factor = 1 + (ratio - 1) * weight
         ceiling = max(live_pv_w, slot.pv_w) if ratio > 1 else math.inf
         pv = min(slot.pv_w * factor, ceiling)
@@ -1634,14 +1912,16 @@ async def compute_plan(
     sun_corrections: dict[str, SunCorrection] | None = None,
     pv_recent: tuple[float, float, float] | None = None,
     house: HouseInput | None = None,
+    pv_spread: PvSpread | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
     consumer_hours: hourly power of all controllable consumers from Sunflow's own samples;
     vehicle_hours: hourly SoC per car from them; sun_corrections: correction by sun position;
     pv_recent: measured, raw forecast and expected PV energy (Wh) of the last hours
-    per plane, used instead of the hourly one when switched on. house: the first heat pump with the house
-    model and the room temperature, planned with the house (14).
+    per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
+    PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
+    heat pump with the house model and the room temperature, planned with the house (14).
     """
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
@@ -1674,7 +1954,7 @@ async def compute_plan(
             warnings.append(t("{name}: Lade- oder Entladeleistung ist 0 – der Speicher kann so nicht genutzt werden.", name=device.name))
         return spec, problem
 
-    battery, problem = await spec_of(battery_device)
+    battery, problem = await timed("battery", spec_of(battery_device))
     if battery is None:
         return PlanResult(plan=Plan(status="no battery data"), warnings=[problem or ""])
     # Further batteries (e.g. a plug-in storage) are planned together with the first one
@@ -1682,7 +1962,7 @@ async def compute_plan(
     for device in config.devices:
         if device is battery_device or not controls_battery(profiles[device.profile]):
             continue
-        spec, problem = await spec_of(device)
+        spec, problem = await timed("battery", spec_of(device))
         if spec is None:
             warnings.append(t("{problem} {name} wird nicht eingeplant.", problem=problem or "", name=device.name))
         else:
@@ -1695,19 +1975,24 @@ async def compute_plan(
         tariff = config.tariff
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
         try:
-            prices = await fetch_prices(
+            prices = await timed("prices", fetch_prices(
                 client, state, entry, start, HORIZON_HOURS, tz, tariff.exchange_surcharge_ct, tariff.exchange_vat_pct
-            )
+            ))
         except HAError as err:
             warnings.append(t("Strompreise nicht abrufbar ({error}) – geplant wird nur auf Eigenverbrauch.", error=err))
-        if prices and max(p.end for p in prices) < start + timedelta(hours=HORIZON_HOURS):
-            # Beyond the published prices: the usual ones of each hour (the sensor's history)
+        adapter = detect_price_adapter(state.get("attributes", {}), (entry or {}).get("platform"))
+        horizon_end = start + timedelta(hours=HORIZON_HOURS)
+        if adapter in NO_SCHEDULE_ADAPTERS or (prices and max(p.end for p in prices) < horizon_end):
+            # Beyond the published prices, or for a source without a schedule: the usual ones of each
+            # hour (the sensor's history)
             try:
-                history = await cached(
+                history = await timed("price_history", cached(
                     ("hourly", tariff.import_entity_id), HABITS_TTL,
                     lambda: fetch_hourly_means(client, tariff.import_entity_id or "", start, PRICE_HISTORY_DAYS),
-                )
-            except HAError:
+                ))
+                CONDITIONS.ok("price_history")
+            except HAError as err:
+                CONDITIONS.failed("price_history", "History of the price %s unavailable, estimating from the known days: %s", tariff.import_entity_id, err)
                 history = []
             factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
             history = [(moment, price * factor) for moment, price in history]
@@ -1716,7 +2001,17 @@ async def compute_plan(
                     [PricePoint(start=m, end=m + SLOT, price=v) for m, v in history],
                     tariff.exchange_surcharge_ct, tariff.exchange_vat_pct,
                 )]
-            prices = extend_prices(prices, history, start + timedelta(hours=HORIZON_HOURS), tz)
+            if adapter in NO_SCHEDULE_ADAPTERS:
+                current = prices[0].price if prices else None
+                prices = from_history(current, history, start, horizon_end, tz)
+            else:
+                prices = extend_prices(prices, history, horizon_end, tz)
+        if adapter == "octopus_unavailable":
+            warnings.append(
+                t("Octopus liefert gerade keine Preise je Viertelstunde für den dynamischen Tarif – geplant wird mit dem üblichen Verlauf der letzten Wochen.")
+                if prices
+                else t("Octopus liefert gerade keine Preise je Viertelstunde für den dynamischen Tarif – geplant wird nur auf Eigenverbrauch.")
+            )
         if is_exchange(state, entry) and tariff.exchange_surcharge_ct is None:
             warnings.append(
                 t(
@@ -1730,6 +2025,7 @@ async def compute_plan(
     else:
         warnings.append(t("Kein Bezugspreis – geplant wird nur auf Eigenverbrauch."))
 
+    lap("prices")
     # PV forecast of all used planes
     series = []
     used_planes = []
@@ -1740,9 +2036,9 @@ async def compute_plan(
         try:
             match plane.source:
                 case "solcast":
-                    points = await solcast_forecast(client, plane.ref, start, HORIZON_HOURS)
+                    points = await timed("pv_forecast", solcast_forecast(client, plane.ref, start, HORIZON_HOURS))
                 case "forecast_solar":
-                    points = await forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS)
+                    points = await timed("pv_forecast", forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS))
                 case _:
                     continue
         except HACommandError as err:
@@ -1761,20 +2057,19 @@ async def compute_plan(
         prices = [p for p in prices if not p.estimated or p.end <= min(pv_ends)]
     warnings.extend(short_forecasts(used_planes, pv_ends, published_end, tz))
     pv = sum_forecasts(series) if series else []
+    lap("pv_forecast")
 
-    # Load forecast from the history of the battery inverter's load sensor
-    roles = preview(
-        profile,
-        snapshot,
-        battery_device.ha_device_id,
-        {k: o.model_dump() for k, o in battery_device.role_overrides.items()},
-    )
+    # Load forecast from the history of the house load: measured, else from the balance of PV, grid and battery
+    load_terms = site_values(config, profiles, snapshot)["load"].terms
     history = []
-    if load_entity := find_load_entity(roles):
-        try:
-            history = await cached(("hourly", load_entity), HOURLY_TTL, lambda: fetch_hourly_means(client, load_entity, start))
-        except HACommandError as err:
-            warnings.append(t("Verlauf des Hausverbrauchs nicht abrufbar ({error}) – Lastprognose mit Standardwerten.", error=err))
+    try:
+        parts = [
+            (await timed("load_history", cached(("hourly", term.entity_id), HOURLY_TTL, lambda e=term.entity_id: fetch_hourly_means(client, e, start))), term.factor)
+            for term in load_terms
+        ]
+        history = combined(parts)
+    except HACommandError as err:
+        warnings.append(t("Verlauf des Hausverbrauchs nicht abrufbar ({error}) – Lastprognose mit Standardwerten.", error=err))
     # Loadpoints (wallbox, heater) are part of the measured household load
     loadpoint_histories = []
     for device in config.devices:
@@ -1792,7 +2087,7 @@ async def compute_plan(
         ):
             try:
                 loadpoint_histories.append(
-                    await cached(("hourly", entity), HOURLY_TTL, lambda: fetch_hourly_means(client, entity, start))
+                    await timed("load_history", cached(("hourly", entity), HOURLY_TTL, lambda: fetch_hourly_means(client, entity, start)))
                 )
             except HACommandError as err:
                 warnings.append(t("Verlauf von {name} nicht abrufbar ({error}) – bleibt im Hausverbrauch.", name=device.name, error=err))
@@ -1818,33 +2113,35 @@ async def compute_plan(
     if notice := large_load_notice(load, config.optimizer.large_load_threshold_w):
         warnings.append(notice)
 
+    lap("load_forecast")
     settings = optimizer_settings(config, battery, battery_device.id)
-    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in_of(config, battery_device))
+    feed_in = feed_in_of(config, battery_device)
+    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if feed_in is not None and feed_in.model != "eeg_fixed" else None
+    if feed_in is not None and feed_in.model == "direct" and exchange is None:
+        warnings.append(
+            t("Direktvermarktung ohne Börsenpreis – geplant wird mit der eingetragenen Vergütung als festem Wert. Börsenpreis unter Einstellungen → Tarif & Prognose wählen.")
+        )
+    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in, exchange)
     if len(inputs) < MIN_HORIZON_HOURS * 4:
         warnings.append(t("Preise reichen nur wenige Stunden in die Zukunft."))
     raw_pv = [slot.pv_w for slot in inputs]
     # Forecast per plane and slot, to learn and correct each plane on its own
-    plane_slots = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power") or 0.0 for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
+    plane_points = {plane.key: Timeline(resample(points, SLOT)) for plane, points in zip(used_planes, series, strict=False)}
+    plane_slots = {key: [points.value(slot.start, "power") or 0.0 for slot in inputs] for key, points in plane_points.items()}
     # The pessimistic case per plane: how uncertain Solcast is itself
-    plane_slots10 = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power10") for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
-    plane_slots90 = {
-        plane.key: [value_at(resample(points, SLOT), slot.start, "power90") for slot in inputs]
-        for plane, points in zip(used_planes, series, strict=False)
-    }
+    plane_slots10 = {key: [points.value(slot.start, "power10") for slot in inputs] for key, points in plane_points.items()}
+    plane_slots90 = {key: [points.value(slot.start, "power90") for slot in inputs] for key, points in plane_points.items()}
     plane_expected = {key: list(powers) for key, powers in plane_slots.items()}
-    pv_15 = resample(pv, SLOT)
+    lap("pv_planes")
+    unused_pv = await timed("unused_planes", unused_plane_forecasts(client, config, inputs, start))
+    pv_15 = Timeline(resample(pv, SLOT))
     # Range of the forecast (p10 to p90) for the chart, corrected like the forecast but without
     # leaning towards p10 for uncertainty
-    band = [(value_at(pv_15, slot.start, "power10"), value_at(pv_15, slot.start, "power90")) for slot in inputs]
-    weather = await weather_forecast(
+    band = [(pv_15.value(slot.start, "power10"), pv_15.value(slot.start, "power90")) for slot in inputs]
+    lap("pv_planes")
+    weather = await timed("weather", weather_forecast(
         client, weather_entity(config, snapshot), [slot.start for slot in inputs], ("cloud_coverage", "temperature")
-    )
+    ))
     clouds = weather["cloud_coverage"]
     if load_model is not None and load_model.useful:
         # Learned from this household with the outside temperature; slots without a
@@ -1861,7 +2158,7 @@ async def compute_plan(
         own, site = {}, None
     sun = {key: c for key, c in (sun_corrections or {}).items() if key in plane_slots} if config.optimizer.pv_sun else {}
     if site or own or sun:
-        location = await client.command("get_config") if sun else {}
+        location = await timed("weather", client.command("get_config")) if sun else {}
         corrected = []
         for index, (slot, cloud) in enumerate(zip(inputs, clouds, strict=True)):
             hour, kind = slot.start.astimezone(tz).hour, cloud_class(cloud)
@@ -1892,8 +2189,9 @@ async def compute_plan(
     if pv_recent is not None:
         inputs, measured = day_nowcast(inputs, raw_pv, pv_recent, tz)
     if live_pv_w is not None and inputs:
-        inputs = nowcast(inputs, live_pv_w)
-        measured = [max(a, b) for a, b in zip(measured, nowcast_weights(len(inputs)), strict=True)]
+        cloud_now = clouds[0] if clouds else None
+        inputs = nowcast(inputs, live_pv_w, cloud_now)
+        measured = [max(a, b) for a, b in zip(measured, nowcast_weights(len(inputs), cloud_now), strict=True)]
     if live_load_w is not None and inputs:
         inputs = load_nowcast(inputs, live_load_w)
     if (risk := PV_RISK[config.optimizer.pv_risk]) > 0:
@@ -1905,11 +2203,12 @@ async def compute_plan(
             else slot
             for slot, share in zip(inputs, risk_shares(risk, clouds, measured), strict=True)
         ]
-    departures = await vehicle_departures(client, config, profiles, snapshot, tz)
-    usages = await consumer_usages(client, config, profiles, snapshot)
-    hot_water = await hot_water_usages(client, config, profiles, snapshot, start, tz)
-    vehicle_usages = await learned_vehicle_usages(client, config, start, tz, vehicle_hours)
-    presences = await vehicle_presences(client, config, tz)
+    lap("pv_correction")
+    departures = await timed("consumers", vehicle_departures(client, config, profiles, snapshot, tz))
+    usages = await timed("consumers", consumer_usages(client, config, profiles, snapshot))
+    hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
+    vehicle_usages = await timed("consumers", learned_vehicle_usages(client, config, start, tz, vehicle_hours))
+    presences = await timed("consumers", vehicle_presences(client, config, tz))
     loads, flex_infos, flex_warnings, battery_gate = flex_loads(
         config,
         profiles,
@@ -1925,9 +2224,12 @@ async def compute_plan(
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
+    lap("consumers")
     warnings += flex_warnings
-    care = await battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv)
-    settings = replace(settings, soc_limit_wh=care.limit_wh, full_charge_slot=care.full_charge_slot)
+    care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
+    settings = replace(
+        settings, soc_limit_wh=care.limit_wh, full_charge_slot=care.full_charge_slot, grid_charge_blocked=care.grid_blocked
+    )
     if care.from_grid:
         # Explicitly wanted by the user: grid charging for the overdue full charge
         settings = replace(settings, allow_grid_charge=True, full_charge_penalty=OVERDUE_FULL_CHARGE_PENALTY)
@@ -1944,6 +2246,8 @@ async def compute_plan(
     worth = median(slot.price for slot in inputs) if inputs else MUST_HAVE_COST
     loads = [replace(load, unmet_cost=worth) if load.expected else load for load in loads]
     buffers = []
+    if not config.optimizer.pv_learning:
+        pv_spread = None
     strategy = config.effective_strategy(now)
     premium = STORAGE_PREMIUM if strategy == "storage" else 0.0
     if premium:
@@ -1961,15 +2265,20 @@ async def compute_plan(
             BUFFER_PENALTY_SHARE,
             MAX_BUFFER_SHARE * sum(b.capacity_wh - max(b.min_soc_wh, settings.reserve_wh if b.reserve_wh is None else b.reserve_wh) for b in batteries),
             premium,
+            pv_spread.quantile(P10_SHARE) if pv_spread is not None else None,
         )
         settings = replace(settings, buffer=tuple((b.slot, b.wh, b.penalty) for b in buffers))
     risk = PV_RISK[config.optimizer.pv_risk]
     share = headroom_share(strategy, risk)
     limit_share = care.limit_wh / battery.capacity_wh if care.limit_wh is not None else 1.0
+    lead = batteries[0]
     headrooms = pv_headrooms(
         inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
-    ) if share > 0 else []
+        pv_spread,
+        hold_cost(inputs, (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge, premium),
+        measured,
+    ) if share > 0 or pv_spread is not None else []
     settings = replace(settings, headroom=tuple((h.slot, h.max_wh, h.penalty) for h in headrooms))
     if inputs and inputs[0].start <= (moment := datetime.now(UTC)) < inputs[0].start + SLOT:
         # Of the running slot only the rest is ahead; at least a minute so it still steers
@@ -1981,8 +2290,11 @@ async def compute_plan(
             settings,
             reserve_dip_wh=tuple(reserve_dips(inputs, batteries[0], settings.reserve_wh, floor, tz)),
         )
-    # The room heating with the house as the mode wants it (14)
-    plan, heating = await optimize_with_house(config, house, inputs, weather["temperature"], batteries, settings, loads)
+    lap("buffers")
+    # The room heating with the house as the mode wants it (14); the solver runs in a thread
+    plan, heating = await timed(
+        "solver", optimize_with_house(config, house, inputs, weather["temperature"], batteries, settings, loads)
+    )
     device_actions(plan, profile, battery_device.id)
     for device, _ in others:
         device_actions(plan, profiles[device.profile], device.id)
@@ -1993,17 +2305,19 @@ async def compute_plan(
                 share.action, share.action_power_w = "auto", None
         if (first := slot.batteries.get(battery_device.id)) is not None:
             slot.action, slot.action_power_w = first.action, first.action_power_w
-    return PlanResult(
+    result = PlanResult(
         raw_pv=raw_pv,
         pv_band=band,
         buffers=buffers,
         headrooms=headrooms,
+        pv_spread=pv_spread,
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}
             for key, powers in plane_slots.items()
         },
         plane_corrections=own if config.optimizer.pv_learning else {},
+        unused_pv=unused_pv,
         clouds=clouds,
         temperatures=weather["temperature"],
         load_model=load_model if load_model is not None and load_model.useful else None,
@@ -2034,3 +2348,5 @@ async def compute_plan(
         reserve_dip_wh=settings.reserve_dip_wh,
         house=heating,
     )
+    lap("result")
+    return result

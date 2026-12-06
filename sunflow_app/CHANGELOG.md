@@ -1,183 +1,284 @@
 # Changelog
 
+## 0.80.66
+
+New flow temperature control for heat pumps (merged from the heat pump branch):
+
+- The former heat pump control is removed. Gone are the device "heat pump" (measuring, SG-Ready, setpoint, PV surplus, boost switch, built-in heating rod), comfort band, night setback, reference room, "Plan preheating", the heating season and the season modes of heating rods. A configured heat pump is removed from the configuration on update, with everything referring to it, and has to be added again; the previous configuration stays as `config.v4.json` (and `config.v5.json`). Heating rods with a relay per phase keep running as normal loads. Devices with a profile this version does not know are skipped and kept in the configuration.
+- A Rotex/Daikin HPSU with the ESPHome component `daikin_rotex_can` is recognized by the manifest its firmware delivers (profile `esphome/rotex_hpsu_can`); Sunflow checks every role against the manifest and marks a device that does not fit as not compatible, with the reason. A UART node (`rotex_hpsu_uart`) can add its flow temperature.
+- Sunflow reads the states of the HPSU every minute, decides whether it heats validly and records means with states and events every 5 minutes in the new table `heat_pump_samples` (database version 11; a copy `shadow.v<n>.db` is kept before every migration, the import merges all tables in one transaction).
+- New thermostat "Haus" in Home Assistant (room setpoint 18–27 °C, room temperature, mode) and new sensors per heat pump ("flow target", "setpoint", "writes today", attribute `mode` `shadow` | `active`).
+- Mode **Aus** / **Nur Lernen** (default: records, learns, shows what it would write) / **Lernen + Regeln** (writes Max T-Vorlauf and the room thermostat block; switched on per heat pump with confirmation, takes over without a jump).
+- Flow target = learned **heating curve** (flow = room setpoint + slope × (room setpoint − outside) + shift; start values read once from the heat pump or set by hand, learned share shown) plus a room correction (integral time per heating surface type, ±3 K). Rooms with a fast change (airing, cooking) leave the room temperature; a room counts while any sensor of its device reports.
+- Writing follows limits per heat pump, minimum spacing, deadband and a write budget (48 per day + 24 for protection steps, 6 per hour); foreign writers and the ESP regulation are reported. The protection against compressor shutdowns restarts after 5 minutes off and lowers 10 minutes after a start, not below a stop margin learned from real compressor stops (learning phase switch). The control chain shows why the set value waits and until when.
+- New **house model** with two heat stores (heating surface and house), learned hourly from `heat_pump_samples`; used by the planning within the margin "Vorheizen bis" / "Absenken bis" around the room setpoint (setting "House model in the planning": off, automatic, always) and for the preview of the heating curve.
+- Settings → Heat pump is rebuilt: status line, mode, room setpoint, and per heat pump control chain, history, plant, writing and protection, learned values (heating curve, compressor stops) and house model.
+
+## 0.80.65
+
+SolarEdge optimizers (solaredgeoptimizers, maintained fork): measuring is verified on hardware – 14 optimizers on the single string of an inverter read over Modbus, their sum matching the PV power, and the correction by sun position learning from them (thanks to gorbi87).
+
+## 0.80.64
+
+SolarEdge StorEdge / Home Hub via solaredge_modbus_multi: control is verified on hardware (charge, hold, auto and limited discharge over 2.5 days, every command accepted; thanks to gorbi87). The devices page notes that the inverter sometimes drops the remote control command by itself (after a Modbus interruption or a status change while charging from the grid); Sunflow sets it again with its next control step.
+
+## 0.80.63
+
+Planning is several seconds faster: the PV forecast of each plane was converted to quarter hours again for every slot of the plan (three times per plane), which took about 4–5 s per plan on a site with three planes. Forecasts, prices and the load are now looked up by bisection with the same result. "Planning time" in the analysis splits the computing into its parts (PV per plane, load forecast, PV correction, buffers, heating, preparing the result).
+
+## 0.80.62
+
+Analysis → "Planning time" shows how long the last plans took, in total and per part: states, electricity prices, PV forecast, weather, histories from Home Assistant, learning, optimization and storing, with what started each plan (quarter hour, a change, a deviation from the plan). A change of the settings waits for the new plan; the longest part shows what it waits for. A plan taking 10 s or more is logged once with its longest part, and once more when plans are fast again. MCP tool `get_plan_timing` returns the same.
+
+## 0.80.61
+
+While a dialog is open (search and jump, confirmations, supported devices, optimizers, battery modules) the page behind it no longer scrolls with the mouse wheel. Lists in dialogs and dropdowns, and the list of areas in the settings, keep the wheel at their ends instead of handing it on to the page.
+
+## 0.80.60
+
+"Search and jump" searches every view, not only the settings: the sections of Live, Control, Planning, Analysis and Statistics are found by their heading or a related word ("log", "costs", "efficiency", "charging sessions"), and a result opens the view at that section and highlights it. The settings' own search box is gone; on a phone a button above the list of areas opens the search. The expert mode moved from below that list to Settings → Display (and stays in the search).
+
+## 0.80.59
+
+Refreshed interface: a new menu bar (translucent while scrolling, on phones a bottom bar with icon and name) shows at a glance what Sunflow is doing: "Controlling", "Paused", "Preview" or "Offline"; a click opens Control. "Search and jump" (Ctrl+K, ⌘K or /) finds views, settings and devices and switches the colour scheme, explanations and expert mode. The open view is part of the address (`#/plan`, `#/setup/devices`): a reload stays on the page, the back button works and pages can be bookmarked. Settings → Display has a colour scheme per browser (like Home Assistant, light, dark). The areas of the settings stay in view while a long page scrolls. Buttons and alerts share one style sheet and answer to hover, press and keyboard focus the same way everywhere.
+
+## 0.80.58
+
+Plan: "Why does Sunflow charge from the grid?" explains every planned grid charge: what a kWh charged costs with losses and wear against grid power later (with the premium of "Battery use"), what the battery covers until the next cheap period, what should be left (reserve and buffer) and what keeps the charge from being larger. The reason is kept when a charge begins. Analysis: new "Review" computes every past day again as it ran, without control and with a perfect forecast (with and without the strategy), at the recorded prices with wear; energy left at the end of a day is valued by the measured next day. It shows what Sunflow saved against a battery without control, what forecast errors cost at most and what the strategy costs on purpose; a day opens the reason of its night charge.
+
+## 0.80.57
+
+SolarEdge battery modules (solaredge_modbus_multi) are verified on hardware for measuring.
+
+## 0.80.56
+
+The planner learns how far the measured PV of whole days lands from the plan made the evening before (last 60 days, from 14 days on). The buffer for a poor day uses the poor day of these days instead of Solcast's p10, and the room for more sun than planned is as large as weighing spilled PV against empty room calls for. A battery no longer fills up at night for a day much worse than the plan usually is, and the plan view says what was learned.
+
+## 0.80.55
+
+Inverters without values per string (e.g. SolarEdge via Modbus) offer their whole PV input as "String 1": optimizers hang on it automatically and can be assigned by hand, a forecast plane can choose it, and the Live view shows its roof view when optimizers hang on it. "Correct by sun position" measures such a string by its PV power, or by the sum of its optimizers when the PV power is made up of several entities (e.g. with the battery's share).
+
+## 0.80.54
+
+SolarEdge optimizers through the maintained fork AndrewTapp/solaredgeoptimizers (SolarEdge One): keys by position, with or without entity prefix and site id; site, inverter and string sums are no optimizers; temperature per optimizer. Strings in the layout name count from 0; a plant with one string takes all its optimizers. An entity gives only one value of a module or optimizer (#6).
+
+## 0.80.53
+
+Costs per day: "without PV and battery" and the savings also without a consumption counter; the house per hour is then calculated from PV, grid and battery counters, as in the energy balance (#5).
+
+## 0.80.52
+
+Battery modules of Huawei LUNA2000 (each pack of a tower, or the tower) and of SolarEdge batteries (solaredge_modbus_multi) in the Live view. Battery module profiles can describe packs: numbered modules that are entities of one device. SolarEdge optimizers through the solaredgeoptimizers integration, placed by their layout name ("1.2.5": string 2, module 5).
+
+## 0.80.51
+
+Releases start with "Highlights since" the last stable release, taken from the tag's message.
+
+## 0.80.50
+
+Battery efficiency in the settings: the conversion value that "take over" sets is shown next to the button; the round trip with the standby draw follows as explanation. The recommendation names the same value and cycles as the settings (one decimal).
+
+## 0.80.49
+
+SolarEdge StorEdge (solaredge_modbus_multi): measuring is verified on hardware (#4).
+
+## 0.80.48
+
+Costs per day and the battery simulation take the price of an hour from the tariff entity's statistics, where they are missing or end from its state history, then from Sunflow's own recording (#5). The last price is carried over gaps of up to 3 hours only; hours without a price are left out and named. Prices in ct/kWh or €/MWh are converted and an exchange price gets surcharges and VAT, as in the plan. The plan's price history continues statistics that ended from the states.
+
+## 0.80.47
+
+Device recognition counts the parts an integration creates below a device: Huawei SUN2000 with LUNA2000 is recognized (its battery values are on the sub-device "Batteries"), and OCPP chargers with several connectors. A second Huawei inverter of a cascade is a device of its own and its values no longer fill roles of the first. Child devices of Home Assistant 2026.11 (ChildDeviceInfo) count for their parent.
+
+## 0.80.46
+
+The stable App's image includes the licence files again (the release build stopped at them); the image is built on every check of main.
+
+## 0.80.45
+
+Statistics: the chart shows energy, solar share and price per day for up to 100 days; the period of 30 days opens per day.
+
+## 0.80.44
+
+Vehicles: commands get the car's device as device_id, so profiles can use the actions of car integrations. Fiat and the other Uconnect brands (hass-uconnect) start charging and are woken through its actions, which also work without its command entities; Audi connect starts and stops charging.
+
+## 0.80.43
+
+Supported devices: every profile names its device, its source (core or HACS integration with repository, direct, by hand) and how far it is tested. A searchable list in the settings shows all supported devices by class with whether the integration is installed and the profile in use, linked from the integrations, devices and vehicles pages. Devices of supported integrations that no profile fits are shown as not recognized, with the reason and a link to a prefilled GitHub form.
+
+## 0.80.42
+
+Vehicles: Fiat, Jeep, Alfa Romeo and the other Uconnect brands, through the hass-uconnect integration (new profile, with the 12 V battery voltage) and through stellantis_vehicles. Only the commands a car has entities for are offered and sent (a Fiat via Uconnect has no charge limit or stop).
+
+## 0.80.41
+
+Vehicle charging: the car's own charge limit caps the plan's target; a minimum SoC charges at once (an unknown SoC counts as empty); phases and smallest current of the car combine with the wallbox; a car that does not start charging is woken (wallbox wake action or the car's wake and start commands, up to six times, then a warning). Commands to the car must be allowed per car and are paced by the vehicle profile; optionally the target is written into the car as its charge limit (off by default).
+
+## 0.80.40
+
+Vehicle standard: cars from integrations with a vehicle profile (Tesla Fleet, Teslemetry, Tessie, Renault, Volvo and 14 HACS integrations) bring SoC, plugged in, range, charge limit, charge power and more by themselves; any entity can be replaced by hand. Commands are described in the profiles but not used yet. Text states of on/off values are matched case-insensitively.
+
+## 0.80.39
+
+- A recognized car without a SoC sensor of its own takes the state of charge its wallbox reports (EEBUS, OCPP with ISO 15118, evcc); before the plan knew none then. The OCPP profile reads the SoC measurand.
+
+## 0.80.38
+
+- The Sunflow EEBUS App answers only Sunflow: Sunflow sends a key of its own, shown when pairing, to be entered in the App's configuration (token). No other App on the Supervisor's network can steer an EEBUS wallbox.
+- EEBUS wallboxes in another network segment can be paired with their SKI and IP.
+
 ## 0.80.37
 
-- Heat pumps: **new house model** for the planning and the preview of the heating curve. It has two heat stores (heating surface such as the screed, and the house) and learns only from the heat pump's 5 minute values of the last 28 days, every hour. Every value counts: while heating the measured heat, with hot water, defrosting (its heat comes from the hot water tank) and standby none – before, whole hours with hot water or defrosting were left out, so in cold weather the model hardly learned. The learning from Home Assistant's hourly statistics and the switch after 7 days are gone, as is the preview's own model.
-- Settings → Heat pump → House model shows **from the start how far learning is**: hours with a room temperature (shown from 24, usable from 48), the learned values with their uncertainty (±), the data they rest on, the checks for the planning (enough data, plausible, test on the last 24 hours against "temperature stays") and the last 7 days measured and modelled. The old "7 of 7 days" counted calendar days, not the data the model could use.
-- New setting **House model in the planning**: off, automatic (default: once usable) or always (once plausible). The plan says why it does not preheat.
-- The planning computes with both stores: heat put into the screed reaches the room only hours later.
+- Connecting a device directly: switching from the EEBUS wallbox to another device clears its prefilled address; an address typed in stays.
 
 ## 0.80.36
 
-- Heat pumps: **preview of the heating curve** in the control chain (block "Heating curve", below the start values): a chart of how the room would develop over 1 to 7 days with the current curve and with the start values entered (before saving), the room setpoint and when it is reached. A house model with two heat stores, fitted hourly to the last 14 days of values, computes it; the last 48 hours show measured and modelled room temperature with the accuracy. "Curve according to the model" shows the curve that keeps the house at the setpoint; one click enters it. Display only. New endpoint `GET /api/v1/heat_pump/<id>/preview?days=1..7&slope=&shift_k=&setpoint_c=`.
+- "Connect a device directly" groups the devices by kind and connection (e.g. "Wallboxes · Modbus TCP", "Wallboxes · EEBUS"); choice lists can show group headings, and the search also finds the group.
 
 ## 0.80.35
 
-- Heat pumps: when the set value differs from the flow target, the block "Protection" of the control chain shows why it waits and until when (after the start, no valid heating with its reasons, hot water/defrost, compressor off, block, minimum spacing, budget, deadband); a click shows the tile "Set value → flow target". The status carries it as `guard.wait`.
+- EEBUS wallboxes (Elli, Porsche, EVBox Livo, Kontron/Steca …) through the new optional App "Sunflow EEBUS": a Go service on eebus-go that runs in the host network (EEBUS finds devices by mDNS), so Sunflow itself stays in the normal App network. Pair the wallbox under Devices → Connect directly. Profile eebus/wallbox with the car's state of charge when the car reports it. Not verified on hardware yet.
+- Direct devices behind a gateway are addressed per device (remote, e.g. an EEBUS SKI); HTTP points name states and treat null as unknown; HTTP steps may DELETE.
 
 ## 0.80.34
 
-- Heat pumps: switching on "Learning + control" no longer starts the correction at 0. It is set so that the flow target equals the Max T-Vorlauf the heat pump runs with (within ±3 K), so the flow does not drop or jump when Sunflow takes over.
-- Heat pumps: a room with a fast change (airing, cooking) only leaves the room temperature; the correction goes on with the other rooms instead of being held as a whole. It is held only when no room counts.
+- THIRD_PARTY_NOTICES.md with the full licence of the bundled Lit library and the sources of device facts (evcc, Home Assistant integrations); the App image ships it.
 
 ## 0.80.33
 
-- The heating curve learns from every 5 minute row (worth 1/12 hour) instead of whole hours with at least 6 valid rows: hours broken by defrost or hot water count with their valid rows. "Learned from" shows hours with one decimal. The curve is computed anew once after the update.
+- 11 wallboxes directly over Modbus TCP, registers as in evcc's drivers: ABB Terra AC, Alfen Eve, Webasto Next, Vestel EVC04 (Webasto/Ampure Unite, E.ON vBox), KEBA P30, Bender CC612/613 (Mennekes AMTRON Professional, Webasto Live, Garo, Ensto …), Mennekes AMTRON Xtra/Premium, Phoenix Contact EV-ETH (Wallbe, ESL Walli, E3/DC Easy Connect), Compleo eBox, cFos Power Brain and Amperfied connect. Heartbeats and setpoints only valid for a while are written while Sunflow controls. Not verified on hardware yet.
 
 ## 0.80.32
 
-- Heat pumps: learning the heating curve no longer requires the compressor to run through every 5 minute row; valid heating decides. Rows with a short pause or the edge of a defrost no longer drop out on their own.
+- 15 new wallbox profiles through Home Assistant integrations, following the wallbox standard: Peblar, NRGkick, OpenEVSE, V2C Trydan, Wallbox (cloud), Lektrico (core); Easee (cloud), KEBA P30/P40 (dannerph), Heidelberg Energy Control, Webasto/Ampure Unite and Vestel EVC04, cFos Power Brain, Mennekes AMTRON 4You/4Business, SMA EV Charger, Fronius Wattpilot and any OCPP 1.6 wallbox (HACS). Cloud and stored currents change at most every few minutes. Not verified on hardware yet.
 
 ## 0.80.31
 
-- Heat pumps: the start values of the heating curve are now set in the **control chain**: click the block "Heating curve"; below the chain the formula with the current numbers, the learned share and the start values follow. Under "Learned" they are only shown. The formula is no longer drawn into the chain.
-- The slope may take the range of the heat pump's own curve (HPSU "Heizkurve": 0–2.55), else 0–3; the learned slope stays within it too.
-- After saving new start values, curve and flow target are shown at once instead of after up to two minutes.
+- Wallbox standard (design/wallbox.md): the roles, parameters and actions every wallbox profile provides, checked by a test, so a new wallbox needs only a profile. Charge steps also get the planned power as power_w, for chargers set by power instead of current.
 
 ## 0.80.30
 
-- Heat pumps: the **start values of the heating curve** (slope and shift) can be set per heat pump under Settings → Heat pump → Learned. While none are set, Sunflow reads the slope once from the heat pump (HPSU "Heizkurve") and keeps it, the shift is 0; afterwards the stored values apply, whatever the heat pump reports. "Read again from the heat pump" and "Take over learned" (the learned curve becomes the start, e.g. for next autumn) set them in one click. A change applies at once; the learned hours stay and are fitted anew towards the new start values.
-- The **learned share** of the curve is shown (bar and in the control chain): 0 % at first, then rising; the start values count like 24 hours and always keep a small share (at most about 94 % learned).
-- Learning the curve no longer uses recorded rows without a stored room setpoint (they were compared with today's setpoint).
-- Control chain: the room setpoint now also leads into the heating curve, the formula is shown with the current numbers, the block "Protection" shows the set value it wants instead of "learning phase". The thermostat "Haus" has `start_shift_k` and `learned_pct` in `heating_curve`.
+- Direct connection (Modbus TCP) for chargers: float32/float64 and 64-bit values, text registers, bit masks and named states (e.g. IEC 61851 A-F), coils, and a keepalive that writes a heartbeat or the last setpoint while Sunflow controls the device and stops when it hands it back.
+- Profile roles can name the entity domain, for integrations that use the same key on several platforms.
 
 ## 0.80.29
 
-- Heat pumps: the flow target now comes from a **heating curve**: flow = room setpoint + slope × (room setpoint − outside) + shift, plus the room correction. Outside is the measured outside temperature (15 minute mean). The start slope is read from the heat pump (HPSU: "Heizkurve"), else it follows the heating surface type (underfloor 0.6, mixed 1.0, radiators 1.4). The curve applies at once, without a waiting time, and is learned every hour from the hours of the last 28 days with valid heating, compressor running and the room within 0.3 K of the setpoint (few hours keep it near the start). When the learned curve changes, the correction is shifted so the flow target does not jump.
-- Removed: the base (last effective flow setpoint), the heat-based characteristic (K, n, spread), the choice between house model, recent heat and base, and the jump protection at a source change. The house model is used only for the planning.
-- Settings → Heat pump: the control chain shows outside, heating curve and flow target; the section "Learned" shows the heating curve over the outside temperature with the start curve and the learned hours. The thermostat "Haus" has the new attributes `flow_curve_temperature`, `flow_outside_temperature` and `heating_curve`.
+- Log lines in the App log start with date and time, as in Home Assistant's own log; uvicorn's lines use the same format.
 
 ## 0.80.28
 
-- Heat pumps: a change of the room setpoint no longer holds the correction until the room has followed (up to 24 h). As long as the heating curve is still learning, nothing else raised the flow, so the room did not follow. The correction now reacts to the new setpoint at once.
+- The App log shows what Sunflow makes do without, once when it fails and once when it works again: weather forecast, learning of consumers, hot water, cars' SoC and departures, price history, exchange price, outdoor temperature for the soiling and snow checks, and directly connected devices that cannot be read.
+- An unreadable state file (e.g. the EEPROM write counter cut off by a crash) is logged instead of silently starting empty.
 
 ## 0.80.27
 
-- Heat pumps: the **protection against compressor shutdowns is rebuilt** and much simpler. Sunflow no longer predicts when the compressor switches (fixed 3 K rules, start jumps, preparing during hot water, holding until the flow is calm); it reacts instead. While the compressor runs, Max T-Vorlauf is the flow target. When the compressor has been **off for 5 minutes** although the rooms need heat (also after hot water or defrosting), Sunflow raises Max T-Vorlauf once to flow + 3 K (**restart**). 10 minutes after a start it lowers to the flow target in one step, not below the **stop margin**. During hot water and defrosting nothing is written.
-- The stop margin is **learned from real stops**: every compressor stop is recorded with flow, flow of the UART node (if present), setpoint and what followed (defrosting, hot water, block – else "shutdown rule"); the table **Compressor stops** in the section "Learned" shows them. In the **learning phase** (switch there, on at first) Sunflow lowers straight to the flow target and lets the compressor stop, so the heat pump shows where it switches off; switch it off once enough stops are recorded.
-- Removed: the plausibility check (±8 K), the block instead of a protection step when the budget is used up, the block for "minimum output above the need", the learned start jumps and the raise after an "unwanted shutdown". The daily table counts compressor stops instead. The history chart marks compressor stops with a cross.
+- The App log shows more: a start line with version and mode, plan warnings (e.g. price or PV forecast unavailable) once when they come and when they are gone, and when no plan can be made.
 
 ## 0.80.26
 
-- Heat pumps, **Lernen + Regeln**: after Sunflow had raised Max T-Vorlauf by more than 8 K for protection (e.g. after defrosting), it did not lower it again to the flow target ("flow target not plausible") and the set value stayed up. With writing switched on, the plausibility check now compares the flow target with the base instead of the effective flow setpoint, which is then Sunflow's own value.
+- Grid and house consumption are handled the same everywhere (live, recording, history, load forecast): measured by the device chosen under the measurement sources, else calculated from PV, grid and battery. Before, the load forecast never learned without a consumption sensor, and the recording left the consumption empty. Live tells whether a value is measured or calculated.
+- New "Load meter by hand" under Devices → Meters: any sensor (an extra meter, a template) as house consumption; it comes first.
+- Hybrid inverters count their PV power, not their AC output, as PV (SolarEdge, Huawei LUNA2000, Kostal): the AC output also holds what the battery gives or takes, so the battery was counted twice in the balance.
+- Grid meters added by hand no longer show up under "Verbraucher".
 
 ## 0.80.25
 
-- Heat pumps: Settings → Heat pump has a **new layout**. At the top one sentence says what is happening now and what Sunflow writes or would write, followed by mode (three buttons), room setpoint (with −/+), room temperature, outside temperature and flow. Per heat pump collapsible sections follow: **Control chain** (a diagram from room setpoint and room temperature through correction, feedforward, flow target, limits, protection and writing to the heat pump, each block with its current value; held blocks dashed, acting ones yellow; a click shows the details), **History** (6 h, 24 h or 3 days: flow, return, flow target, Max T-Vorlauf with every write, what Sunflow would have written, rooms and room setpoint, with bands for hot water, block, fast changes and compressor runs), **Plant** (picture of where the heat flows now), **Writing and protection** and **Learned** (heating curve as a chart). House model and settings are at the end. The explanations are now help texts: the "?" in the menu bar shows or hides them, the "?" after a heading or field shows a single one.
-- The heat pump recording now also stores the flow target and the room setpoint every 5 minutes (database version 11, older rows stay without them).
+- Assigning roles by hand offers every sensor, after the device's own ones (marked "other device"): e.g. a template sensor for the house consumption (#4).
 
 ## 0.80.24
 
-- Heat pumps: the **planning** now uses the room setpoint and the margin. With a learned house model Sunflow treats the house as a heat storage: within "Vorheizen bis" / "Absenken bis" it preheats with PV surplus or cheap electricity and lets the house cool when electricity is dear. Every kelvin away from the room setpoint costs 0.05 € per hour in the plan, so without a saving the plan target stays on the setpoint. What the heat pump needs to hold the setpoint (house model heat / COP, at most 70 % of the load forecast) is taken out of the load forecast and planned anew. Only the first heat pump, only in the heating program, without the sun (on sunny days the room correction catches the difference). With **Lernen + Regeln** the battery and consumer plan includes the heat pump; with **Nur Lernen** the plan stays as before and a second calculation only shows how Sunflow would preheat; with **Aus** there is no preheating plan. New section **Room heating** in the plan (planned room temperature within the margin, heat pump power planned and without planning, or why not). A change of setpoint, margin, mode or "Lernen + Regeln" replans at once. The flow controller still works towards the room setpoint (the plan target follows in a next version).
+- SolarEdge (solaredge_modbus and solaredge_modbus_multi): the house consumption is calculated from the inverter's AC power and the meter, so the load forecast learns (#4).
+- The load forecast learns from a consumption measured as two sensors from their difference, and from the device chosen for the consumption under the measurement sources (before always the battery inverter).
+- Battery modules whose capacity sensor shows kWh are listed in Wh (e.g. 4000 instead of 4).
 
 ## 0.80.23
 
-- Heat pumps: new setting **margin** with the room setpoint in Settings → Heat pump: "Vorheizen bis" (preheat up to, start +1.0 K) and "Absenken bis" (lower down to, start 0 K), each 0–3 K. It tells the planning how far it may heat above the room setpoint with PV surplus or cheap electricity, or let the house fall below it when electricity is dear. Stored only for now; the planning uses it in one of the next versions.
+- Feed-in by exchange price: under the solar peak law nothing is paid in slots with a negative exchange price (before only when even the import price was negative). Direct marketing pays the exchange price plus the entered premium, at negative prices without premium (before it planned with a fixed rate).
+- New optional source "Exchange price" below the feed-in remuneration (e.g. EPEX Spot "Market Price"); an exchange import price is used without surcharges.
 
 ## 0.80.22
 
-- Heat pumps: one **mode** at the top of Settings → Heat pump instead of mode heat/off and the separate switch "Aktives Schreiben": **Aus** (Sunflow neither controls nor learns and records no heat pump measurements – saves space, what was learned is kept), **Nur Lernen** (default, formerly "shadow": records, learns, shows what it would write, writes nothing) and **Lernen + Regeln** (writes to the heat pump; switched on only here, with confirmation). In the thermostat "Haus" in Home Assistant, off is "Aus" and heat returns to the level chosen last. The word "Schatten" is gone from the heat pump pages and the journal.
-- Each start no longer writes the heat pump rows of the last day again (they were read for the budget and stored once more).
+- EPEX Spot: the "Market Price" sensor is recognized as a net exchange price again (by its attribute `price_per_kwh`), so the surcharges and VAT are added. Before, it was taken as the final price.
+- New price sources: Tibber Prices (HACS, action), Green Planet Energy (core, action), Rabot Energy, Ostrom, 1KOMMA5° (both integrations), Energi Data Service and Swiss ElCom tariffs. Prices in CHF/kWh, Rp/kWh, €/MWh and DKK/kWh are accepted.
+- Octopus Germany: a dynamic tariff whose quarter-hour prices are missing (API error) is no longer planned with the fixed part only, but with its usual course of the last weeks and a warning. The sensor with the variable grid fee (module 3) is read with today's prices; the grid fee sensor alone is no longer offered as import price.
+- A price sensor with only its current value is planned with its usual course over the day when it varies, instead of as constant.
 
 ## 0.80.21
 
-- Heat pumps: instead of airing alone Sunflow now detects **fast changes** of a room in both directions – airing (down) and cooking or an oven (up). The thresholds are in kelvin and no longer depend on how finely a sensor reports: a change of at least 0.8 K within 20 minutes starts it (before 0.3 K in 30 minutes, so every single step of a sensor reporting in 0.3 K counted as airing, e.g. the kitchen cooling after cooking). It is over once the room moves by at most 0.5 K in 30 minutes (the fast part of the recovery), at the latest after 2 hours (before: 0.1 K in 30 minutes). Afterwards the room counts again with what it is still below or above – after airing, walls and furniture lack heat for hours, which the heating is to replace. All five values can be set in Settings → Heat pump with the rooms. The display says "fast change" with the direction of the change.
+- Octopus Germany: dynamic tariffs (e.g. DynamicOctopus) are read from the attribute `rates` with the final price per quarter hour. Before, Sunflow took `timeslots`, which for these tariffs holds only the fixed part, and planned with a constant price far too low (#5).
 
 ## 0.80.20
 
-- Rebuild of the Edge App only (0.80.19 had been built before its code was on GitHub); no change of behaviour.
+- The live PV deviation fades out after half an hour (half-life), after an hour only under a clear sky: in a broken sky a cloud has mostly passed by then (measured over 33 days). Before, a 20-minute cloud lowered the next hours far too much.
+- The live PV is the mean of the last ten minutes instead of five, and counts only from five minutes after a start on.
 
 ## 0.80.19
 
-- Heat pumps: a room no longer drops out of the room temperature ("not considered … no report for over 2 h") while its temperature stays the same. Some integrations (MQTT, e.g. Zigbee2MQTT) do not report an unchanged value again; Sunflow now counts the latest report of any sensor of the same device (e.g. the humidity). A room counts as stale only when the whole device has been silent for 2 hours.
+- New profile `solaredge_modbus_multi/storedge` for SolarEdge StorEdge / Home Hub via the HACS integration solaredge_modbus_multi (WillCodeForCats): PV, battery, meter and battery remote control. The command timeout falls back to self consumption; Sunflow renews the command every 10 minutes. Not verified on hardware yet (#4).
 
 ## 0.80.18
 
-- Heat pumps: new switch per heat pump in Settings → Heat pump, **writing to the heat pump** (default off; until then everything stays shadow operation). Switched on, Sunflow takes over without writing anything – the base is frozen, the correction starts at 0, set value and room thermostat block count as the heat pump has them – and from then on writes Max T-Vorlauf (EEPROM, within the budget, counted in the EEPROM counter file) and the room thermostat block when the rules ask for it; every write is in the journal. A failed write is taken back and tried again; about a minute after a write Sunflow checks that the heat pump took the value over and warns when it does not or limits the flow itself. It can be switched on only when the heat pump is compatible, sampled, set to fixed and the ESP regulation is off. Switching off (and mode off) resets nothing: Max T-Vorlauf and a block Sunflow set stay as they are. The sensors and the thermostat "Haus" show `mode: active` while writing. `heat_pump_samples` now notes the set value in force (`written_c`) while writing.
+Battery modules are found with older solax_modbus versions too (module SoC and voltage without the pack prefix)
 
 ## 0.80.17
 
-- Heat pumps (still shadow operation, nothing is written): new sensors per heat pump in Home Assistant at the device "Sunflow" – "<heat pump> flow target" (°C), "<heat pump> setpoint" (Max T-Vorlauf written last, in the shadow the virtual one, with value pending, due at, reasons and why it is held back as attributes) and "<heat pump> writes today" (history only, no long-term statistics; unknown after a restart until counted again). All three carry the attribute `mode` (`shadow` | `active`) and a ghost icon in the shadow; they go when the heat pump is removed in Sunflow. The thermostat "Haus" additionally shows the set value (`setpoint_written`, `setpoint_pending`, … `setpoint_held`) and `mode`. The attribute `shadow` of the thermostat is deprecated and follows `mode` – use `mode` in new cards and automations.
+The battery's standby use is learned once a day from its energy counters; an own value still wins
 
 ## 0.80.16
 
-- Heat pumps (still shadow operation, no effect yet): preparation for active writing – when the source of the flow target changes (house model, heat of the last 3 hours, base) while Sunflow writes for real, Sunflow shifts the room correction so the flow target does not jump (within ±3 K; a rest is noted in the journal). In the shadow the flow target still jumps once, as before. The change of the source is recorded in `heat_pump_samples` with the size of the jump.
+Plan the battery's standby use (new parameter, suggested from the counters) and wait for cheaper slots when the SoC slipped one step below the backup reserve
 
 ## 0.80.15
 
-- Heat pumps (still shadow operation): foreign writers are reported – a change of Max T-Vorlauf not made by Sunflow (automation, script, ESP regulation, by hand) is a warning in the journal once per episode (it ends 24 hours after the last change) and is named in the setup summary meanwhile; Sunflow then assumes the new value and waits for the minimum spacing before writing again. While the ESP regulation of the CAN component is active ("Vorlauf Soll Geregelt" above 0), Sunflow writes nothing and says so in the journal and the summary. Device profile Rotex HPSU CAN version 3 (optional role for the ESP regulation; not configured is not reported as missing).
+Energy balance splits the losses: battery standby use from the SoC change, conversion losses, and the difference between the utility meter and the inverter's meter (not a loss)
 
 ## 0.80.14
 
-- Heat pumps (still shadow operation): the write budget now applies to the set value – 48 writes per day, 24 more only for protection steps (start, tracking), at most 6 in any hour; the day follows Home Assistant's time zone. In the shadow Sunflow counts virtually (from the recorded writes), the EEPROM counter file stays untouched. Once the budget is used up a normal value waits ("pending … waits: daily budget used up"); instead of a protection step beyond the emergency quota or the hourly limit Sunflow would set the room thermostat block and release it once a protection step may be written again. Each exhaustion is noted once a day in the journal. Settings → Heat pump shows the budget of today (virtual) and the table of writes per day now counts with spacing and budget.
+- Forecast quality: the PV and load tiles under Analysis → Shadow mode now rate the forecasts known in advance over the last 14 days – the plan of the evening before (the first plan from 18:00 is kept for the next day) and the plan from 6 hours before – instead of the plan of the quarter hour itself, which follows the measurement. PV counts only in daylight. New: PV forecast services compared – planes not assigned to an inverter (e.g. Forecast.Solar next to Solcast) are fetched for comparison only, and their raw day-ahead forecast is set against the measurement. Nothing changes in planning or control.
 
 ## 0.80.13
 
-- Heat pumps (still shadow operation): writing the set value now follows the write rules – the first change after a calm spell at once, then at least 5 minutes between two writes (2 minutes for protection steps: start and tracking); in between only the latest value is kept and written once the spacing has passed, if it still differs (normal values by more than 0.5 K). Settings → Heat pump shows a waiting value as "pending … would be written at …", and the table of writes per day now counts with the spacing. Nothing is written to the heat pump yet; the budget and the button "Write now" (skips the spacing, not the budget) follow with active writing.
+- Removing devices and integrations: unticking an integration under Settings → Integrations now removes, after a confirmation, the devices and optimizers taken over from it (before it was only hidden and came back on the next load). An integration counts as in use once something is taken over from it. Deactivated devices get a Remove button, and devices taken over that Home Assistant no longer reports are listed under "Other devices taken over" to be removed.
 
 ## 0.80.12
 
-- Heat pumps (still shadow operation): the room correction now integrates as fast as the heating surface type reacts – integral time underfloor 6 h, mixed 4 h, radiators 2 h (before 6 h for every type). Changing the type changes only how the correction moves from then on; it does not jump. The integral time is shown with the correction in Settings → Heat pump.
+- Optimizers and battery modules now have separate profile formats: profiles/optimizers/ (schema optimizer.schema.json) and profiles/battery_modules/ (schema battery_module.schema.json) instead of the shared profiles/units/. No change in behaviour.
 
 ## 0.80.11
 
-- Heat pumps (still shadow operation): a room thermostat block Sunflow did not set – found on start or set later by hand, an automation or another controller – is no longer released. Sunflow shows it in Settings → Heat pump and notes it in the journal, writes nothing while it lasts and controls again once someone else has released it.
-- New setting per heat pump in Settings → Heat pump: **limits of the set value** (at least/at most Max T-Vorlauf). At most is also the highest flow for the screed. Empty, the start value of the heating surface type applies; the heat pump's own range always narrows it further.
-- The room thermostat block no longer counts as a write against the planned budget: the HPSU does not store it in its EEPROM.
+- Battery modules: if a battery reports values per module, the Live view shows the number of modules at the battery and a click opens them – now as a tower with state of charge, voltage, current, temperature, cell spread, SOH, cycles and capacity to choose from, marking a state of charge far from the others and reported alarms, protections and faults; and a daily profile of state of charge, current, temperature and cell spread per module. Described by unit profiles like the optimizers; Sofar BTS (solax_modbus) is the first.
 
 ## 0.80.10
 
-- Heat pumps (sixth part of the new flow temperature control, still shadow operation): Sunflow computes the set value (Max T-Vorlauf) it would write and the writes it would cause, with time, value and reason (normal, start, tracking, block on/off) – nothing is written to the heat pump. Limits: the range of the heating surface type (underfloor 25–40 °C, mixed 25–50 °C, radiators 30–55 °C) within the entity's range; a flow target more than 8 K from the effective setpoint (or the curve) would not be written; at a limit or at the heat pump's maximum/minimum output the correction does not move further beyond it.
-- Protection against the 3 K shutdown: start rule in a pause, preparing the start during hot water, holding after a start, lowering once, tracking a rising flow; wanted off only through the room thermostat block (room 0.5 K above the setpoint or minimum output above the need, each state at least 20 minutes). Swing, jump and settling time per kind of start and the output range are learned from `heat_pump_samples`, with cautious start values.
-- Unwanted compressor shutdowns are noted in the journal and raise the value concerned; block decisions are noted in the journal as well. Planned writes, starts and shutdowns are recorded in `heat_pump_samples` (events).
-- Settings → Heat pump shows set value, protective bound, block, learned values, the latest planned writes and a table of writes and unwanted shutdowns per day for the last 7 days, to judge the planned budget (48 + 24).
-- House model from the heat pump's samples: each hour now takes the sun sensor's value of that hour also when Home Assistant has no other values for it.
+- Optimizers now come from unit profiles (profiles/units/, schema unit.schema.json) instead of being built in: Huawei and Tigo are described there, further integrations need only a profile. The settings page shows each source's hints from its profile. No change in behaviour.
 
 ## 0.80.9
 
-- Heat pumps (fifth part of the new flow temperature control, still shadow operation): Sunflow learns the heating curve of the heating surfaces every hour from `heat_pump_samples` – K and the spread (flow − return) depending on the heat, with the exponent n from the new setting **heating surface type** (underfloor 1.1, mixed 1.2, radiators 1.3; default underfloor). Only intervals of valid heating with the compressor running for 15 minutes, without after-run and airing count. The curve is used once it has enough data, is plausible and predicts the flow on the last two days better than "the flow stays". Settings → Heat pump shows K, n, spread, quality and the amount of data, marked as shadow.
-- With a usable curve the flow target = curve + correction: the flow for the heat needed at the room setpoint, from the house model or, without one, the mean heat of the last 3 hours (at least 2 hours of valid heating). Otherwise base + correction as before. The source in use is shown in the UI and in the attributes of the thermostat "Haus" (with the learned curve); a change of source is noted in `heat_pump_samples` (events), the correction stays.
-- House model: once `heat_pump_samples` holds 7 days of valid heating, it learns from the heat pump's 5 minute values instead of Home Assistant's hourly means (without hours with hot water, defrost, after-run or airing), switching only when the model is not worse. The source is shown under Learned.
-- Changing the heating surface type re-evaluates the curve; the recorded data are kept.
+Optimizers: new Daily profile tab with a heatmap per module (relative to the best module, so shading and weak modules stand out), the string's median with min–max band, daily yield per module and the roof at any time of the day.
 
 ## 0.80.8
 
-- Heat pumps (fourth part of the new flow temperature control, still shadow operation): Sunflow notices airing per room – the room falls by at least 0.3 K within 30 minutes. Until the room is flat again (at most 2 hours) it does not count for the room temperature, and the correction pauses. Settings → Heat pump shows rooms being aired and the airing of the last 24 hours.
-- When a room leaves or rejoins the room temperature (aired, unavailable, no report for 2 hours), the correction no longer jumps.
-- The recording `heat_pump_samples` notes aired rooms per 5 minutes (`flags.ventilation`).
+- Plan: previous caption restored.
 
 ## 0.80.7
 
-- Heat pumps (third part of the new flow temperature control, shadow operation): new thermostat "Haus" in the Sunflow integration with room setpoint (18–27 °C, step 0.5 °C, via automations to 0.1 °C), room temperature and mode heat/off; also under Settings → Heat pump. The setpoint starts at the former comfort minimum (if it lies in the range, else 21 °C); the previous configuration stays as `config.v5.json`.
-- Sunflow computes a flow target for each heat pump: the effective flow setpoint from valid heating plus a slow room correction (at most ± 3 K). Nothing is written to the heat pump yet. The correction pauses while the heat pump does not heat validly, room temperatures are missing or the room still follows a changed setpoint (at most 24 hours). A room counts only while its sensor reported within the last 2 hours.
-- Settings → Heat pump now shows per device connection, program, activity, strategy, bypass valve, flow and return, setpoints, room thermostat block, fault, whether it heats validly or why not, and the flow target with base and correction.
-- The export now contains `heat_pump_state.json`.
+- Plan: clearer caption (measured values up to now, forecast and plan after it).
 
 ## 0.80.6
 
-- Heat pumps (second part of the new flow temperature control): Sunflow reads the states of the Rotex/Daikin HPSU every minute – operating mode, mode of operation, HK function, bypass valve, room thermostat block and error code – and decides whether it heats validly (mode heating, mode of operation heating, bypass valve closed for 10 minutes, no after-run 10 minutes after hot water or defrosting, no block, no fault with an E code, the HPSU not limiting the flow itself, device reachable and compatible). Nothing is written to the heat pump.
-- Every 5 minutes the means with the states are recorded in the new table `heat_pump_samples` (flow, flow peak, return, setpoints, heat, outside, bypass valve, compressor starts and stops, rooms, reasons). Rows older than a year are deleted; the table is part of export and import. The recording is migrated with a copy `shadow.v9.db`.
-- The log notes unknown states, the start and end of a fault, the room thermostat block on and off and when the HPSU limits the flow itself (setback time, T-Vorlauf Nacht). `GET /api/v1/heat_pump/status` shows the current states.
-- House model: the heat output of the HPSU is now found through its manifest. Hours with hot water or defrosting are left out of learning, also with an own heat meter. The outside temperature can be chosen under Settings → Heat pump: automatic, the heat pump's sensor, the outdoor unit's sensor (TA2) or the own sensor.
-- Profile `esphome/rotex_hpsu_can` version 2 (optional role for TA2); devices added before show a note to check the roles.
+- Control: the consumer's duration selection stands alone (no "changed" chip, no line break); "Overrides apply" at the home battery sits left of its selection.
 
 ## 0.80.5
 
-- Heat pumps (first part of the new flow temperature control): a Rotex/Daikin HPSU with the ESPHome component `daikin_rotex_can` is recognized by the manifest its firmware delivers (profile `esphome/rotex_hpsu_can`), not by entity names. Other ESPHome devices do not appear in the device search. Taking it over stores the device under its name in Home Assistant, its MAC address and the component. Nothing is controlled or written yet.
-- Sunflow checks every role of the profile against the manifest (key, type, unit, options, range of Max T-Vorlauf and its step of at most 0.5 K). A device that does not fit is marked not compatible with the reason in the summary, the device preview and the log, and is not used. The manifest is reloaded after flashing, when the node is back after an outage and hourly; changes are logged once.
-- If the ESPHome integration was added again, Sunflow finds the node by its MAC address and assigns it anew.
-- The summary points out devices added with an older version of their profile.
+- Control: a consumer's change has its own small duration selection next to "changed", shown once something was changed. At a wallbox a change lasts until charging ends (the car is unplugged) by default instead of until midnight; also from the live view's quick controls.
 
 ## 0.80.4
 
-- Importing an export now merges the whole recording: besides the time slots also the plan's expectations (state of charge, PV, load six hours ahead), the soiling expectations and the charging sessions imported from evcc. The import runs in one transaction: if it fails, the recording stays as it was.
-- Before an update changes the structure of the recording, Sunflow keeps a copy `shadow.v<n>.db` (like `config.v<n>.json`) for going back. If the copy cannot be written (e.g. disk full), the recording is not changed and the App does not start.
+- Control: "Overrides apply" moved from the page header into the home battery and the consumers frame, where it takes effect; the page text says that control switches, priority and a chosen vehicle stay until changed.
 
+## 0.80.3
 
-- The former heat pump control is removed; a new flow temperature control replaces it. Gone are the device "heat pump" (measuring, SG-Ready, setpoint, PV surplus, boost switch, built-in heating rod), comfort band, night setback, reference room, "Plan preheating", the heating season and the season modes of heating rods.
-- A configured heat pump is removed from the configuration on update, with everything referring to it, and has to be added again later; the previous configuration stays as `config.v4.json`.
-- The rooms and the learned house model stay under Settings → Heat pump. Heating rods with a relay per phase keep running as normal loads.
-- Devices with a profile this version does not know (e.g. after going back to an older version) are skipped and kept in the configuration.
+- The periodic full charge ("full charge every … days") no longer buys grid power at the normal price: if PV is not enough it waits for the next cheap tariff (e.g. night rate) after which a full battery would feed nothing in the next day. The overdue full charge ("from the grid after … days") is unchanged.
 
 ## 0.80.2
 

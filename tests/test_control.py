@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from sunflow.config.models import ControlSettings, DeviceConfig, PriorityCondition, SunflowConfig
+from sunflow.config.models import ChargingProfile, ControlSettings, DeviceConfig, PriorityCondition, SunflowConfig, Vehicle
 from sunflow.control.controller import (
     DeviceAccess,
     PlanController,
@@ -15,8 +15,10 @@ from sunflow.control.controller import (
     device_access,
     evcc_controls_battery,
 )
+from sunflow.control.vehicle_commands import VehicleCommander
+from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard, ExecutorError, PlannedCall
-from sunflow.devices.profiles import load_profiles, load_schema, volatile_action
+from sunflow.devices.profiles import ProfileLibrary, load_profiles, load_schema, volatile_action
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 10, 29, 10, 5, tzinfo=UTC)
@@ -996,3 +998,63 @@ async def test_priority_limits_hold_with_measured_values(tmp_path: Path, soc_pct
     await controller.tick(config, plan, NOW, SNAPSHOT, NOW, _sample(0, 0, soc_pct))
 
     assert charger.option == option
+
+
+GOE_CAR = GOE | {"roles": {"connected": {"key": "car"}, "charge_power": {"key": "power", "unit": "W"}}}
+CAR_SNAPSHOT = Snapshot(
+    entries=[],
+    devices=[{"id": "w"}, {"id": "tesla"}],
+    entities=[
+        {"entity_id": "binary_sensor.wb_car", "unique_id": "wb_car", "device_id": "w"},
+        {"entity_id": "sensor.wb_power", "unique_id": "wb_power", "device_id": "w"},
+        {"entity_id": "number.m3_limit", "unique_id": "vin-charge_state_charge_limit_soc", "device_id": "tesla"},
+        {"entity_id": "button.m3_wake", "unique_id": "vin-wake", "device_id": "tesla"},
+        {"entity_id": "switch.m3_charge", "unique_id": "vin-charge_state_charging_state", "device_id": "tesla"},
+    ],
+    states={
+        "binary_sensor.wb_car": {"state": "on", "attributes": {}},
+        "sensor.wb_power": {"state": "0", "attributes": {"unit_of_measurement": "W"}},
+        "number.m3_limit": {"state": "70", "attributes": {}},
+        "switch.m3_charge": {"state": "off", "attributes": {}},
+    },
+    energy_prefs=None,
+)
+
+
+class RecordingClient:
+    """Records action calls to the car."""
+
+    def __init__(self) -> None:
+        """Initialize."""
+        self.calls: list[tuple[str, str, dict[str, Any], dict[str, Any] | None]] = []
+
+    async def call_service(self, domain: str, service: str, data: dict[str, Any], target: dict[str, Any] | None) -> None:
+        """Record a call."""
+        self.calls.append((domain, service, data, target))
+
+
+async def test_car_gets_its_limit_and_is_woken(tmp_path: Path, library: ProfileLibrary) -> None:
+    """Allowed commands: the planned target goes into the car; a car not charging is woken after a while."""
+    charger, client = FakeCharger(), RecordingClient()
+    commander = VehicleCommander(client, lambda: library.vehicles, tmp_path, EepromGuard(tmp_path, 10))
+    controller = PlanController(TakeoverMarker(tmp_path), lambda d: charger.access(), lambda: {"goe": GOE_CAR}, vehicles=commander)
+    car = Vehicle(
+        id="m3", name="Model 3", capacity_wh=60000, ha_device_id="tesla", profile="tesla_fleet/vehicle",
+        commands=True, sync_charge_limit=True, charge_limit_entity="number.m3_limit",
+    )
+    config = _charger_config("goe").model_copy(update={"vehicles": [car], "charging": [ChargingProfile(vehicle_id="m3", wallbox_id="wb")]})
+    plan = _charge_plan(4100)
+    plan.flex = [SimpleNamespace(
+        device_id="wb", unknown_vehicle=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
+        min_soc_charge=False, reason=None,
+    )]
+
+    await controller.tick(config, plan, NOW, CAR_SNAPSHOT, NOW)
+    assert client.calls == [("number", "set_value", {"value": 80}, {"entity_id": "number.m3_limit"})]
+
+    # Still 0 W after the car's time: woken through its integration, then asked to charge
+    await controller.tick(config, plan, NOW, CAR_SNAPSHOT, NOW + timedelta(seconds=60))
+    assert client.calls[1:] == [
+        ("button", "press", {}, {"entity_id": "button.m3_wake"}),
+        ("switch", "turn_on", {}, {"entity_id": "switch.m3_charge"}),
+    ]

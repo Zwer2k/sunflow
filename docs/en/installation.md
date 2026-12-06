@@ -56,7 +56,9 @@ produce warnings, and Sunflow falls back to substitutes (fixed price, self-consu
 ![Integrations](../images/en/settings-integrations.png)
 
 Sunflow lists the integrations in your Home Assistant that it knows, with the devices found;
-"Show unused" shows the ones not in use. Tick what Sunflow should use. The label tells you what is possible:
+"Show unused" shows the ones not in use. Tick what Sunflow should use. An integration counts as in
+use once a device or its optimizers are taken over. Unticking removes everything taken over from it,
+with its settings, after a confirmation; nothing changes in Home Assistant. The label tells you what is possible:
 
 - **Supported · controllable**: Sunflow can measure and control.
 - **Supported · read only**: Sunflow measures and plans. Control is
@@ -89,7 +91,8 @@ discharging negative. Then:
 </details>
 
 - **Parameters** add what Sunflow cannot measure: usable capacity, minimum state of
-  charge, maximum charge and discharge power, efficiency; for the wallbox phases and currents;
+  charge, maximum charge and discharge power, efficiency, the battery's standby use (BMS and
+  converters while idle; without an own value Sunflow learns it once a day from the energy meters); for the wallbox phases and currents;
   for hot water volume and daily demand. Fields marked "custom value" override the profile's
   suggestion; "reset" goes back to it.
 - **Assign entities** (expert mode) changes entity, unit, factor or sign of
@@ -103,6 +106,11 @@ discharging negative. Then:
 
 - **active** switches a device off without losing its settings, e.g. to switch between
   the evcc loadpoint and the go-e directly.
+- **Remove** (below the parameters, for a deactivated device at the bottom of its frame) takes a device
+  with all its settings out of Sunflow. If it was the integration's last one, the integration then
+  counts as not in use. Devices taken over that Home Assistant no longer reports (deleted, integration
+  no longer supported or profile no longer matching) are listed at the very bottom under "Other
+  devices taken over" and can be removed there.
 - **Custom loads**: devices Sunflow does not detect by itself (switch, power
   levels or target current) are added at the bottom of the page.
 - **Optimizers**: if a chosen integration has module optimizers, a card with "use in Sunflow"
@@ -130,6 +138,9 @@ Pure PV inverters need no test.
 Define how the devices are connected. For example, a second inverter may be measured by the first
 one as "External PV"; then Sunflow does not count its power twice. Under **Measurement sources**
 you choose which device provides grid and house consumption. "Automatic" prefers a separate meter at the electricity meter (e.g. Tibber Pulse) over the inverter.
+If no device measures the house consumption, Sunflow calculates it from PV, grid and battery, the
+same for live, history, recording and load forecast. For a load meter of its own or a template
+sensor there is the "Load meter by hand" under Devices → Meters; it comes first.
 
 The cross-check compares the measurements with each other and reports whether the balance adds up.
 

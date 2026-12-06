@@ -1,0 +1,33 @@
+# Volkswagen via the custom integration volkswagencarnet (HACS, robinostlund; cloud). Unique
+# ids look like "<vin>-<platform>-<attribute>". Keys are facts read from its sources (no code
+# taken over); not verified on a car.
+profile: volkswagencarnet/vehicle
+name: "Volkswagen (We Connect)"
+source: {kind: hacs, repo: robinostlund/homeassistant-volkswagencarnet}
+verified: {measure: none, control: none}
+match:
+  integration: volkswagencarnet
+  requires: [sensor-battery_level]
+
+values:
+  soc: {key: sensor-battery_level, domain: sensor, unit: "%"}
+  range: {key: sensor-electric_range, domain: sensor}
+  plugged: {key: binary_sensor-charging_cable_connected, domain: binary_sensor}
+  charge_limit: {key: number-battery_target_charge_level, domain: number, unit: "%"}
+  charge_power: {key: sensor-charging_power, domain: sensor, unit: kW}
+  odometer: {key: sensor-distance, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: number-battery_target_charge_level, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: switch-charging, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: switch-charging, state: "off", write: if_differs}
+
+limits:
+  command_interval_min: 10
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 10

@@ -3,6 +3,9 @@
 # delivers (action rotex_can_manifest) and roles name the component's keys, not unique_id endings.
 # Design: design/heat_pump_device.md, sections 1 and 2.
 profile: esphome/rotex_hpsu_can
+name: "Rotex/Daikin HPSU (ESPHome, CAN)"
+source: {kind: core}
+verified: {measure: simulated}
 version: 3
 match:
   integration: esphome

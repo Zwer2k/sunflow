@@ -6,6 +6,12 @@ Sunflow arbeitet mit Profilen (`profiles/`): Ein Profil sagt, welche Entitäten 
 Home-Assistant-Integration welche Werte liefern und wie ein Gerät gesteuert wird. Geräte
 ohne Integration bindet Sunflow direkt per Modbus TCP an.
 
+In Sunflow selbst zeigt **Einstellungen → Integrationen → „Welche Geräte unterstützt Sunflow?“**
+diese Liste mit Suche und Filter, dazu, ob die Integration in deinem Home Assistant installiert ist
+und das Profil genutzt wird. Geräte, die Sunflow findet, aber keinem Profil zuordnen kann, stehen
+dort unter **„Nicht erkannt“** mit dem Grund und einem Link **„Gerät melden“**, der auf GitHub ein
+vorausgefülltes Formular öffnet.
+
 ## Legende
 
 **Prüfstand**
@@ -41,7 +47,8 @@ Laden aus dem Netz.
 | Deye-Mikrowechselrichter (z. B. SUN-M80G3) | solarman (HACS, davidrapan) | `solarman/deye_micro` | PV (AC), PV je Eingang, Zähler | – | – | – | ✅ | – |
 | Huawei SUN2000 mit LUNA2000 | huawei_solar | `huawei_solar/sun2000_luna2000` | PV je String, Speicher, Netz (mit Smart Meter), Zähler | Automatik, Halten, Laden, Entladen | ja | Installateur-Zugang in der Integration | 🧪 | 🧪 |
 | Huawei SUN2000 ohne Speicher | huawei_solar | `huawei_solar/pv_only` | PV, PV je String, Zähler | – | ja | Abregeln: Installateur-Zugang | ✅ | 🧪 (Abregeln) |
-| SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, Speicher, Netz (mit Zähler), Zähler | alle | – | Speicher-Fernsteuerung (wird beim Übernehmen gesetzt) | 🧪 | 🧪 |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | Speicher-Fernsteuerung (wird beim Übernehmen gesetzt) | 🧪 | 🧪 |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | In der Integration „Batterien erkennen“ und „Storage Control“ aktivieren (der Zähler wird standardmäßig erkannt); Laden aus dem Netz braucht eine AC-Ladeerlaubnis ≠ „Disabled“ | ✅ | ✅ |
 | Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Halten, Laden begrenzen, Entladen begrenzen | ja | Modbus TCP mit Speichersteuerung im Wechselrichter freigeben | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Laden, Entladen (nur volle Leistung) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV je String, Speicher, Netz, Verbrauch | Automatik, Halten | ja | – | 🧪 | 🧪 |
@@ -56,11 +63,20 @@ Hinweise:
 - **Flash-Werte:** Huawei, GoodWe, Kostal, Victron und der Betriebsmodus des Sofar speichern ihre
   Einstellungen dauerhaft im Flash. Sunflow schreibt sie nur, wenn sie sich ändern, und
   höchstens so oft am Tag, wie das Profil erlaubt.
+- **SolarEdge:** Der Wechselrichter verwirft den Befehl der Speicher-Fernsteuerung manchmal von
+  sich aus: nach einer Modbus-Unterbrechung von etwa 25 s oder mehr (er kommt mit seinen
+  Standardwerten zurück) und beim Wechsel des Status auf MPPT während des Netzladens. Das
+  Steuerprotokoll zeigt das als Änderung von außen; Sunflow setzt den Befehl mit dem nächsten
+  Steuerschritt neu, meist innerhalb einer Minute.
 - **Nur volle Leistung:** GoodWe und Victron laden bzw. entladen auf Befehl immer mit voller
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.
 - **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Steuerung“ freigegeben sind, und
   nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
+- **Untergeräte:** Was eine Integration als Teil eines Geräts anlegt (Speicher, Zähler, Batteriemodule,
+  bei Huawei „Batteries“ und „Power meter“), zählt für das Gerät darüber. Mehrere Huawei-Wechselrichter
+  an einem Dongle (Kaskade) hängen in Home Assistant untereinander; Sunflow zeigt jeden als eigenes Gerät,
+  mit Speicher nur den, an dem er hängt.
 
 ## Zähler
 
@@ -72,6 +88,7 @@ Hinweise:
 | powerfox poweropti | powerfox (Cloud) | `powerfox/poweropti` | Netzbezug und Einspeisung am Stromzähler (etwa minütlich), Zählerstände | 🧪 |
 | inexogy (Discovergy) | discovergy (Cloud) | `discovergy/meter` | Netzbezug und Einspeisung am Stromzähler, Zählerstände | 🧪 |
 | Netzzähler von Hand | beliebige Sensoren | `generic/grid_meter` | Netzleistung mit Vorzeichen oder Bezug und Einspeisung getrennt, Zählerstände | 🧪 |
+| Verbrauchszähler von Hand | beliebige Sensoren (eigener Zähler, Template) | `generic/load_meter` | Hausverbrauch, Zählerstand | 🧪 |
 
 Erkennt Sunflow deinen Zähler nicht (z. B. Tibber über die Cloud, DSMR, P1 Monitor, Shelly 3EM
 oder ein Template-Sensor), legst du ihn unter „Geräte → Zähler → Netzzähler von Hand“ an: entweder
@@ -86,6 +103,26 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 | evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“; evcc folgt dem PV-Überschuss selbst | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
 | go-e Charger mit API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp, höchstens alle 3 min) | 1 ↔ 3 Phasen durch Sunflow (Schwellen, Verzögerungen, Mindestabstand, Tageslimit in den Kenndaten) | Ladekarte des erkannten Fahrzeugs | ✅ | 🧪 (Phasen), sonst – (noch nicht bestätigt) |
 | go-e Charger mit API v1 (HOME, ältere Firmware) | goecharger (HTTP) | `goecharger/charger` | Laden erlauben/sperren, Ladestrom minütlich nach PV-Überschuss (amx, ohne Flash-Schreiben) | – (feste Phasen in den Kenndaten) | – | – (noch nicht bestätigt) | – (noch nicht bestätigt) |
+| Peblar Home / Business | peblar (Core) | `peblar/charger` | Laden/Stopp, Ladestrom minütlich | 1 ↔ 3 Phasen durch Sunflow (falls die Installation es erlaubt) | – | – | – |
+| NRGkick Gen2 | nrgkick (Core) | `nrgkick/charger` | Laden/Pause, Ladestrom minütlich (0,1 A) | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
+| OpenEVSE | openevse (Core) | `openevse/charger` | Laden/Stopp über Override, Ladestrom minütlich | – | – | – | – |
+| V2C Trydan | v2c (Core) | `v2c/charger` | Laden/Pause, Ladestrom minütlich; dynamischen Modus der Wallbox ausschalten | – | – | – | – |
+| Wallbox Pulsar, Commander, Copper | wallbox (Core, Cloud) | `wallbox/charger` | Laden/Pause, Ladestrom höchstens alle 5 min (Cloud) | – | – | – | – |
+| Lektrico | lektrico (Core) | `lektrico/charger` | Ladestrom über die dynamische Grenze minütlich, 0 A stoppt | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
+| Easee Home / Charge | easee (HACS, Cloud) | `easee/charger` | Laden/Pause, dynamische Grenze höchstens alle 5 min (Cloud) | 1 ↔ 3 Phasen durch Sunflow (Cloud-Einstellung, nur bei Änderung) | – | – | – |
+| KEBA KeContact P30 / P40 | keba (HACS, dannerph) | `keba/charger` | Laden/Stopp, temporärer Ladestrom (currtime) minütlich | – | – | – | – |
+| Heidelberg Energy Control, Amperfied connect | heidelberg_energy_control (HACS) | `heidelberg_energy_control/charger` | Laden/Stopp, Ladestrom minütlich (RAM); Standby der Box ausschalten | – | – | – | – |
+| Webasto / Ampure Unite, Vestel EVC04 | unite_ev_charger (HACS) | `unite_ev_charger/charger` | Laden/Stopp, Ladestrom minütlich; Steuermodus der Integration „external“ | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
+| cFos Power Brain Wallbox | cfos_powerbrain (HACS) | `cfos_powerbrain/charger` | Laden/Stopp, Ladestrom minütlich (RAM) | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
+| Mennekes AMTRON 4You / 4Business | mennekes_amtron (HACS) | `mennekes_amtron/charger` | HEMS-Strom minütlich, 0 A stoppt; Kommunikations-Timeout der Box 300 s | – | – | – | – |
+| SMA EV Charger | smaev (HACS) | `smaev/charger` | Laden/Stopp über den Lademodus, Ladestrom höchstens alle 5 min | – | – | – | – |
+| Fronius Wattpilot | wattpilot (HACS) | `wattpilot/charger` | Laden/Stopp (frc), Ladestrom (amp) höchstens alle 3 min | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
+| Jede OCPP-1.6-Wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …) | ocpp (HACS) | `ocpp/chargepoint` | Höchststrom als Ladeprofil minütlich, 0 A pausiert | – | – | – | – |
+
+Ladestand des Autos: Sunflow nimmt ihn aus der Integration des Autos (Einstellungen →
+Fahrzeuge). Hat das Auto keinen solchen Sensor, gilt der Ladestand, den die Wallbox meldet. Das
+können nur Wallboxen, die ihn vom Auto bekommen: evcc, EEBUS und OCPP-Wallboxen mit ISO 15118
+(Messwert „SoC“ in der OCPP-Integration aktivieren). Gewöhnliche AC-Wallboxen kennen ihn nicht.
 
 Phasenumschaltung (go-e, Kenndaten der Wallbox): Bei geplanter fester Leistung (z. B. aus dem
 Netz) wählt Sunflow die Phasen sofort. Beim PV-Überschuss entscheidet das Mittel der letzten
@@ -112,6 +149,86 @@ einphasig; dabei lädt das Auto auch die 12-V-Batterie nach. Danach gilt wieder 
 nach der Pause (Vorgabe 60 min) beginnt es erneut, damit ein selten aktualisierter Sensor nicht
 ständig neu auslöst. Lädt die Wallbox nach Plan ohnehin, bleibt es dabei. Ein evcc-Ladepunkt
 lädt dafür im Modus „Min+PV“. Wirkt nur, solange Sunflow die Wallbox steuert.
+
+### Direkt über Modbus TCP
+
+Für Wallboxen ohne passende Integration spricht Sunflow die Wallbox selbst an (Einstellungen →
+Geräte → Direkt anbinden). Die Register stammen aus den Treibern von evcc. Hält eine Wallbox
+nur mit regelmäßigen Schreibzugriffen den Fernmodus, schreibt Sunflow sie, solange es steuert;
+danach fällt die Wallbox auf ihren sicheren Strom zurück.
+
+| Gerät | Profil | Steuerung | Phasenumschaltung | Voraussetzungen | Messen geprüft | Steuern geprüft |
+|---|---|---|---|---|---|---|
+| ABB Terra AC | `modbus/abb_terra_ac` | Ladestrom minütlich (mA), 0 A pausiert | – | Modbus TCP in der TerraConfig-App freigeben | – | – |
+| Alfen Eve Single / Double | `modbus/alfen_eve` | Ladestrom minütlich, alle 20 s erneuert (Gültigkeitsdauer) | 1 ↔ 3 Phasen durch Sunflow | Lizenz „Active Load Balancing“, Datenquelle „Energy Management System“ | – | – |
+| Webasto Next / Ampure Unite (neu) | `modbus/webasto_next` | Ladestrom minütlich, Lebenszeichen alle 5 s | – | – | – | – |
+| Vestel EVC04, Webasto/Ampure Unite, E.ON vBox | `modbus/vestel_evc04` | Ladestrom minütlich, Lebenszeichen alle 5 s | 1 ↔ 3 Phasen durch Sunflow (Firmware ≥ 3.187) | – | – | – |
+| KEBA KeContact P30 c/x | `modbus/keba_p30` | Laden/Stopp, Ladestrom minütlich (mA), Failsafe alle 20 s | – | Modbus per DIP-Schalter oder Weboberfläche freigeben | – | – |
+| Bender CC612/CC613 (Mennekes AMTRON Professional, Webasto Live, Garo, Ensto …) | `modbus/bender_cc613` | Ladestrom minütlich, 0 A pausiert | – | „Modbus TCP Server for energy management systems“ freigeben | – | – |
+| Mennekes AMTRON Xtra / Premium (HCC3) | `modbus/mennekes_hcc3` | Ladestrom minütlich, 0 A stoppt | – | – | – | – |
+| Phoenix Contact EV-ETH (Wallbe, ESL Walli, E3/DC Easy Connect, Compleo Pro) | `modbus/phoenix_ev_eth` | Laden/Stopp (Coil), Ladestrom minütlich | – | DIP-Schalter 10 an | – | – |
+| Compleo eBox Solo / Duo, SENEC.Wallbox, Neoom | `modbus/compleo_ebox` | Leistungsgrenze in 100-W-Schritten minütlich | – | – | – | – |
+| cFos Power Brain Wallbox (direkt) | `modbus/cfos_powerbrain` | Laden/Stopp, Ladestrom minütlich (0,1 A) | 1 ↔ 3 Phasen durch Sunflow | Port 4701 | – | – |
+| Amperfied connect.home / connect.solar | `modbus/amperfied_connect` | Ladestrom minütlich (0,1 A), Standby aus | – | – | – | – |
+
+### Über EEBUS
+
+EEBUS-Wallboxen (Elli Charger Connect/Pro, Porsche, EVBox Livo, Kontron/Steca und andere) steuert
+Sunflow über die eigene App „Sunflow EEBUS“. Sie läuft als einzige im Host-Netzwerk, weil EEBUS
+Geräte per mDNS findet; Sunflow selbst bleibt im normalen App-Netz. Installieren, die angezeigte
+SKI der App in der App der Wallbox eintragen, dann unter Geräte → Direkt anbinden „EEBUS Wallbox“
+wählen und die gefundene Wallbox koppeln. Beim ersten Mal zeigt Sunflow einen Schlüssel, der in der
+Konfiguration der EEBUS-App unter „token“ eingetragen wird: Ohne ihn antwortet die App niemandem,
+so kann keine andere App die Wallbox steuern. Steht die Wallbox in einem anderen Netzsegment (VLAN),
+in das mDNS nicht reicht, unter „Wallbox in einem anderen Netzsegment“ ihre SKI und IP eintragen.
+
+| Gerät | Profil | Steuerung | Phasenumschaltung | Voraussetzungen | Messen geprüft | Steuern geprüft |
+|---|---|---|---|---|---|---|
+| EEBUS-Wallbox | `eebus/wallbox` | Ladestrom je Phase minütlich (OPEV), 0 A pausiert; Ladestand des Autos, wenn es ihn meldet | – | App „Sunflow EEBUS“ | – | – |
+
+## Fahrzeuge
+
+Ein Auto lässt sich von Hand anlegen (Ladestand-, Angesteckt- und 12-V-Sensor wählen) oder aus
+einer Integration übernehmen (Einstellungen → Fahrzeuge → Quelle). Dann findet ein Fahrzeugprofil
+seine Werte selbst; jede Entität lässt sich durch eine eigene ersetzen, z. B. einen OBD-Dongle.
+Der Standard steht in `design/vehicle.md`.
+
+Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden):
+
+- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz; ein
+  unbekannter Ladestand gilt dann als leer.
+- **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
+  Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+- **Ladegrenze im Auto:** begrenzt das Ziel im Plan, denn das Auto hört dort selbst auf.
+- **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
+  Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf
+  das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
+- **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
+  (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
+  Warnung.
+
+| Auto | Integration | Profil | Werte | Befehle | geprüft |
+|---|---|---|---|---|---|
+| Renault / Dacia | renault | `renault/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| Tesla (Fleet API) | tesla_fleet | `tesla_fleet/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Tesla (Tessie) | tessie | `tessie/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Volvo | volvo | `volvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand, Kapazität, Höchststrom | nur lesen | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, Höchststrom | Ladegrenze, Start, Stopp, Wecken | – |
+| BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladeleistung, km-Stand | Start | – |
+| Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
+| Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | Ladestand, Reichweite, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
+| Stellantis: Peugeot, Opel, Citroën, DS, Vauxhall; Fiat, Abarth, Jeep, Alfa Romeo, Maserati (Uconnect, beta) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, km-Stand | Ladegrenze, Start, Stopp, Wecken; über Uconnect nur Start, Wecken | – |
+| Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect) | uconnect (HACS) | `uconnect/vehicle` | Ladestand, Reichweite, angesteckt, lädt, km-Stand, 12 V | Start, Wecken | – |
+| Polestar | polestar_api (HACS) | `polestar_api/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | nur lesen | – |
+| smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | Ladestand, Reichweite, Ladegrenze, Ladeleistung, km-Stand, 12 V | Ladegrenze, Start, Stopp | – |
+| Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Volkswagen (We Connect) | volkswagencarnet (HACS) | `volkswagencarnet/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp | – |
+| VW-Konzern (VAG Connect) | vag_connect (HACS) | `vag_connect/vehicle` | Ladestand, Reichweite, angesteckt, Ladegrenze, Ladeleistung, km-Stand, 12 V, Höchststrom | Ladegrenze, Start, Stopp, Strom, Wecken | – |
+| Zeekr | zeekr_ev (HACS) | `zeekr_ev/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladeleistung, km-Stand, 12 V | Ladegrenze, Start, Stopp, Wecken | – |
+| Škoda (MySkoda) | myskoda (HACS) | `myskoda/vehicle` | Ladestand, Reichweite, angesteckt, lädt, Ladegrenze, Ladeleistung, km-Stand | Ladegrenze, Start, Stopp, Wecken | – |
 
 ## Wärmepumpen
 
@@ -217,9 +334,24 @@ eines E-Bikes an einer schaltbaren Steckdose. Unter „Eigene Verbraucher“ lä
   ladebereit.
 - Geschaltet wird nur, wenn Sunflow den Verbraucher steuert (Steuerung → Sunflow steuert).
 
+## Speichermodule
+
+Werte je Modul eines Speichers zeigt die Live-Ansicht als Turm (Klick auf den Speicher).
+
+| Gerät | Integration | Profil | Werte je Modul | Messen geprüft |
+|---|---|---|---|---|
+| Sofar BTS 5K | solax_modbus (HACS, mit den erweiterten Batteriedaten) | `solax_modbus/sofar_bts` | Ladestand, Spannung, Strom, Temperatur, Zellspannungen, SOH, Zyklen, Kapazität, Alarme | ✅ |
+| Huawei LUNA2000 | huawei_solar (HACS, wlcrs) | `huawei_solar/luna2000` | je Pack: Ladestand, Leistung, Spannung, Strom, Temperatur; ohne Pack-Werte der Turm als ein Modul. Die Entitäten der Türme und Packs sind in der Integration zunächst deaktiviert: in Home Assistant aktivieren | 🧪 |
+| SolarEdge-Speicher (z. B. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | je Speicher: Ladestand, Leistung, Spannung, Strom, Temperatur, SOH, Störung | ✅ |
+
 ## Ein Gerät fehlt oder ist geprüft?
 
 Wer ein Gerät aus der Tabelle an echter Hardware geprüft hat, meldet das bitte mit
 Integrations-Version und Gerätemodell. Danach wird der Prüfstand hier geändert.
 Ein neues Gerät braucht ein Profil in `profiles/` (Schema: `schema/profile.schema.json`).
 Die vorhandenen Profile zeigen, wie Rollen, Aktionen und Grenzen beschrieben werden.
+Modul-Optimierer haben eigene Profile in `profiles/optimizers/` (Schema:
+`schema/optimizer.schema.json`), Speichermodule in `profiles/battery_modules/` (Schema:
+`schema/battery_module.schema.json`). Sie nennen die Integration, woran ein Gerät als Optimierer bzw.
+Modul erkannt wird und welche Entität welchen Wert liefert. Werte, die eine Integration nicht hat,
+bleiben einfach weg.

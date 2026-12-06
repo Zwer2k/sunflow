@@ -1,6 +1,5 @@
 """Configured devices: discovery preview, entities, parameters, batteries, categories."""
 
-from contextlib import suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 import logging
@@ -29,11 +28,7 @@ from sunflow.config.models import (
 from sunflow.config.store import ConfigStore
 from sunflow.control.controller import PlanController
 from sunflow.devices.discovery import Snapshot, discover, entity_has_key
-from sunflow.devices.executor import (
-    ActionResult,
-    ExecutorError,
-    plan_action,
-)
+from sunflow.devices.executor import ActionResult, ExecutorError, plan_action
 from sunflow.devices.resolver import (
     CANONICAL_SIGNS,
     check_balance,
@@ -41,7 +36,12 @@ from sunflow.devices.resolver import (
     preview,
 )
 from sunflow.devices.profiles import manifest_id
-from sunflow.devices.site import battery_module_ids, device_category, device_parameters
+from sunflow.devices.site import (
+    battery_module_ids,
+    derive_parameter,
+    device_category,
+    device_parameters,
+)
 from sunflow.heat_pump.compat import check_compatibility
 from sunflow.heat_pump.manifest import key_entity
 from sunflow.ha import HAError
@@ -70,23 +70,35 @@ class PreviewRequest(BaseModel):
 
 
 @router.get("/devices/{device_id}/entities")
-async def device_entity_list(request: Request, device_id: str) -> list[dict[str, Any]]:
-    """Return the entities of a device and its sub-devices for manual mapping."""
+async def device_entity_list(request: Request, device_id: str, others: bool = False) -> list[dict[str, Any]]:
+    """Return the entities of a device and its sub-devices for manual mapping.
+
+    others: also every other sensor (e.g. a template sensor of the house load), after the device's own.
+    """
     snapshot = await _snapshot(request)
-    result = []
-    for entity in device_entities(snapshot, device_id):
+    own = device_entities(snapshot, device_id)
+    own_ids = {e["entity_id"] for e in own}
+    rest = [
+        e for e in snapshot.entities
+        if others and e["entity_id"] not in own_ids and e["entity_id"].startswith("sensor.") and not e.get("disabled_by")
+    ]
+
+    def listed(entity: dict[str, Any], is_own: bool) -> dict[str, Any]:
         state = snapshot.states.get(entity["entity_id"], {})
         attributes = state.get("attributes", {})
-        result.append(
-            {
-                "entity_id": entity["entity_id"],
-                "name": attributes.get("friendly_name") or entity["entity_id"],
-                "state": state.get("state"),
-                "unit": attributes.get("unit_of_measurement"),
-                "device_class": attributes.get("device_class"),
-            }
-        )
-    return sorted(result, key=lambda e: e["entity_id"])
+        return {
+            "entity_id": entity["entity_id"],
+            "name": attributes.get("friendly_name") or entity["entity_id"],
+            "state": state.get("state"),
+            "unit": attributes.get("unit_of_measurement"),
+            "device_class": attributes.get("device_class"),
+            "own": is_own,
+        }
+
+    return [
+        *sorted((listed(e, True) for e in own), key=lambda e: e["entity_id"]),
+        *sorted((listed(e, False) for e in rest), key=lambda e: e["entity_id"]),
+    ]
 
 
 @router.get("/devices/{device_id}/preview")
@@ -249,7 +261,7 @@ class ManualDevice(BaseModel):
     """A consumer added by hand: switched (Shelly …), in power steps (select), by current (number) or only measured."""
 
     name: str
-    type: Literal["switch", "stepped", "current", "meter", "relays", "grid_meter"] = "switch"
+    type: Literal["switch", "stepped", "current", "meter", "relays", "grid_meter", "load_meter"] = "switch"
     switch_entity: str | None = None
     level_entity: str | None = None
     current_entity: str | None = None
@@ -280,6 +292,7 @@ MANUAL_PROFILES = {
     "meter": "generic/meter",
     "relays": "generic/relays",
     "grid_meter": "generic/grid_meter",
+    "load_meter": "generic/load_meter",
 }
 MANUAL_PROFILE = MANUAL_PROFILES["switch"]
 SWITCH_DOMAINS = ("switch.", "input_boolean.")
@@ -306,6 +319,16 @@ def power_steps_from_options(options: list[str]) -> dict[str, float]:
     return steps
 
 
+def _load_meter_setup(body: ManualDevice) -> dict[str, RoleOverride]:
+    """A house load meter from any sensors: its power, optionally its energy counter."""
+    if not body.power_entity or not body.power_entity.startswith("sensor."):
+        raise HTTPException(status_code=422, detail=t("Bitte die Leistung des Hausverbrauchs wählen"))
+    overrides = {"load_power": RoleOverride(entity_id=body.power_entity)}
+    if body.energy_entity:
+        overrides["load_energy"] = RoleOverride(entity_id=body.energy_entity)
+    return overrides
+
+
 def _grid_meter_setup(body: ManualDevice) -> dict[str, RoleOverride]:
     """A grid meter from any sensors: one signed power, or import and export apart."""
     if not body.power_entity or not body.power_entity.startswith("sensor."):
@@ -328,6 +351,8 @@ def _manual_setup(body: ManualDevice, snapshot: Snapshot) -> tuple[dict[str, Rol
     """Role bindings, parameters and power steps of a consumer added by hand; 422 on missing or wrong entities."""
     if body.type == "grid_meter":
         return _grid_meter_setup(body), {}, None
+    if body.type == "load_meter":
+        return _load_meter_setup(body), {}, None
     if body.type == "meter":
         # Not switched: the power measurement is what it is about
         if not body.power_entity or not body.power_entity.startswith("sensor."):
@@ -636,15 +661,8 @@ async def _efficiency_estimate(request: Request, device: DeviceConfig, days: int
 
 
 def _module_capacity(spec: dict[str, Any] | None, snapshot: Snapshot, ha_device_id: str) -> float | None:
-    """Capacity of one battery module from the profile's derive key (e.g. full charge Ah x 51.2 V)."""
-    if not spec or "derive" not in spec:
-        return None
-    values = []
-    for entity in snapshot.entities:
-        if entity.get("device_id") == ha_device_id and entity_has_key(entity, spec["derive"]["sum_key"]):
-            with suppress(KeyError, TypeError, ValueError):
-                values.append(float(snapshot.states[entity["entity_id"]]["state"]))
-    return round(sum(values) * spec["derive"].get("factor", 1)) if values else None
+    """Capacity of one battery module from the profile's derive key, in Wh also from kWh sensors."""
+    return derive_parameter(spec, snapshot, ha_device_id) if spec else None
 
 
 @router.get("/config/batteries")

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sunflow/schema/battery_module.schema.json",
+  "title": "Sunflow battery module profile",
+  "description": "Battery modules of an integration that shows each module as a Home Assistant device below the battery (or as numbered entities of one device: packs), and the entities of their values. Files under profiles/battery_modules/.",
+  "type": "object",
+  "required": ["profile", "name", "match", "required", "values"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
+    "name": {"type": "string", "minLength": 1, "description": "Name of the module type in the UI."},
+    "name_en": {"type": "string", "minLength": 1, "description": "English name in the UI when it differs from name."},
+    "source": {
+      "description": "Where the device's connection comes from, for the list of supported devices: a core or HACS integration (with its GitHub repository), Sunflow itself (modbus, http, eebus) or entities chosen by hand.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["core", "hacs", "modbus", "http", "eebus", "manual"]},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repository of a HACS integration (owner/name)."}
+      }
+    },
+    "verified": {
+      "description": "How far measuring and control are tested: on real hardware, against a simulated device with the integration's entity keys, or not yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "measure": {"enum": ["hardware", "simulated", "none"]},
+        "control": {"enum": ["hardware", "simulated", "none"]}
+      }
+    },
+    "match": {
+      "type": "object",
+      "required": ["integration"],
+      "additionalProperties": false,
+      "properties": {
+        "integration": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "sub_device": {"type": "boolean", "description": "Modules are sub-devices (of the inverter or a tower controller below it)."},
+        "exclude_identifier": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+          ],
+          "description": "Devices with this text (or one of these texts) in an identifier are no module."
+        }
+      }
+    },
+    "name_strip": {"type": "string", "minLength": 1, "description": "Prefix removed from the device name."},
+    "required": {
+      "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/value_name"},
+      "description": "Values a device must have to count as module."
+    },
+    "values": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/value_name"},
+      "additionalProperties": {"$ref": "#/$defs/value"}
+    },
+    "packs": {
+      "type": "object",
+      "required": ["count", "name", "required", "values"],
+      "additionalProperties": false,
+      "description": "Modules shown as numbered entities of one device (e.g. the packs of a Huawei LUNA2000 tower): their keys hold {n} for the number. A device with packs shows them instead of itself.",
+      "properties": {
+        "count": {"type": "integer", "minimum": 1, "maximum": 32, "description": "Highest number tried."},
+        "name": {"type": "string", "minLength": 1, "description": "Name of one pack in the UI, followed by its number."},
+        "required": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/value_name"}},
+        "values": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/value_name"},
+          "additionalProperties": {"$ref": "#/$defs/value"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "value_name": {
+      "enum": [
+        "soc", "voltage", "current", "power", "temperature_max", "temperature_min", "cell_voltage_max", "cell_voltage_min",
+        "soh", "cycles", "capacity_full_ah", "capacity_remaining_ah", "balancing", "alarm", "protection", "fault"
+      ]
+    },
+    "value": {
+      "description": "End of the entity's unique_id, matched like role keys ('_' or '-' before it, wildcards allowed). Several matches: the shortest unique_id; with aggregate the max, min or mean of all.",
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {
+          "type": "object",
+          "required": ["key"],
+          "additionalProperties": false,
+          "properties": {
+            "key": {"type": "string", "minLength": 1},
+            "or": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "minLength": 1},
+              "description": "Keys tried in this order when key matches nothing (older versions of the integration)."
+            },
+            "aggregate": {"enum": ["max", "min", "mean"]},
+            "ok": {
+              "type": "array", "minItems": 1, "items": {"type": "string"},
+              "description": "Status values (alarm, protection, fault): states meaning no problem; any other state is shown as problem. Without it 0 means no problem."
+            }
+          }
+        }
+      ]
+    }
+  }
+}

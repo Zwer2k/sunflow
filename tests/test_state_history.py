@@ -59,3 +59,33 @@ async def test_hourly_means_fall_back_to_states() -> None:
 
     assert client.types == ["recorder/statistics_during_period", "history/history_during_period"]
     assert means[-1] == (START, pytest.approx(45))
+
+
+@pytest.mark.parametrize(
+    ("last_statistic", "expected_hours"),
+    [
+        # The statistics end 5 h before now: the states continue them
+        pytest.param(-5, [-6, -5, -4, -3, -2, -1], id="stale-statistics-continued"),
+        pytest.param(-1, [-6, -5, -4, -3, -2, -1], id="current-statistics-alone"),
+    ],
+)
+async def test_hourly_means_continue_ended_statistics(last_statistic: int, expected_hours: list[int]) -> None:
+    """A price sensor whose long-term statistics stopped (unit lost by the recorder) still has its states."""
+    from typing import Any
+
+    from sunflow.planning.load_forecast import fetch_hourly_means
+
+    now = START + 24 * HOUR
+
+    class Client:
+        """Statistics from 6 h ago up to the given hour, states for the whole day."""
+
+        async def command(self, msg_type: str, **data: Any) -> dict[str, Any]:
+            if msg_type == "recorder/statistics_during_period":
+                hours = range(-6, last_statistic + 1)
+                return {"sensor.price": [{"start": (now + h * HOUR).timestamp() * 1000, "mean": 0.3} for h in hours]}
+            return {"sensor.price": [_row(0, "0.3", "€/kWh")]}
+
+    means = await fetch_hourly_means(Client(), "sensor.price", now, days=1)
+
+    assert [round((m - now) / HOUR) for m, _ in means] == expected_hours

@@ -4,12 +4,18 @@ from dataclasses import dataclass, field
 import json
 import logging
 from pathlib import Path
+import re
 from typing import Any
 
 import jsonschema
 import yaml
 
 _LOGGER = logging.getLogger(__name__)
+
+# Folders below the profiles folder that hold no device profiles, with their schema files
+OPTIMIZERS_DIR = "optimizers"
+BATTERY_MODULES_DIR = "battery_modules"
+VEHICLES_DIR = "vehicles"
 
 
 BATTERY_ACTIONS = ("auto", "hold", "force_charge", "force_discharge", "limit_charge", "limit_discharge")
@@ -75,6 +81,14 @@ class ProfileLibrary:
     """All valid profiles plus the files that failed to load."""
 
     profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # PV module optimizers by profile id (profiles/optimizers/)
+    optimizers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Battery modules by profile id (profiles/battery_modules/)
+    battery_modules: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Electric cars by profile id (profiles/vehicles/)
+    vehicles: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Device class of every device profile: the folder below profiles/ (inverters, loadpoints …)
+    classes: dict[str, str] = field(default_factory=dict)
     errors: list[ProfileError] = field(default_factory=list)
 
     @property
@@ -123,11 +137,51 @@ def load_schema(schema_dir: Path) -> dict[str, Any]:
     return json.loads((schema_dir / "profile.schema.json").read_text())
 
 
-def load_profiles(profiles_dir: Path, schema: dict[str, Any]) -> ProfileLibrary:
-    """Load and validate all profiles below profiles_dir."""
+def _schema_problems(validator: jsonschema.Draft202012Validator, data: Any) -> str | None:
+    problems = sorted(validator.iter_errors(data), key=lambda e: e.path)
+    return "; ".join(f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in problems) or None
+
+
+def _load_sub_device_profiles(
+    folder: Path, schema: dict[str, Any], target: dict[str, dict[str, Any]], errors: list[ProfileError]
+) -> None:
+    """Optimizer or battery module profiles: the schema plus checks it cannot express."""
+    validator = jsonschema.Draft202012Validator(schema)
+    for path in sorted(folder.rglob("*.yaml")):
+        try:
+            data = yaml.safe_load(path.read_text())
+        except yaml.YAMLError as err:
+            errors.append(ProfileError(path=path, message=str(err)))
+            continue
+        if message := _schema_problems(validator, data):
+            errors.append(ProfileError(path=path, message=message))
+            continue
+        if "label_position" in data:
+            try:
+                pattern = re.compile(data["label_position"])
+            except re.error as err:
+                errors.append(ProfileError(path=path, message=f"label_position: {err}"))
+                continue
+            if pattern.groups != 2:
+                errors.append(ProfileError(path=path, message="label_position needs two groups (string, module)"))
+                continue
+        if missing := sorted(set(data.get("required", [])) - set(data["values"])):
+            errors.append(ProfileError(path=path, message=f"required names no value: {', '.join(missing)}"))
+            continue
+        if data["profile"] in target:
+            errors.append(ProfileError(path=path, message=f"Duplicate profile {data['profile']}"))
+            continue
+        target[data["profile"]] = data
+
+
+def load_profiles(profiles_dir: Path, schema: dict[str, Any], schema_dir: Path | None = None) -> ProfileLibrary:
+    """Load and validate all device profiles below profiles_dir; with schema_dir also optimizers and battery modules."""
     library = ProfileLibrary()
     validator = jsonschema.Draft202012Validator(schema)
+    other = (profiles_dir / OPTIMIZERS_DIR, profiles_dir / BATTERY_MODULES_DIR, profiles_dir / VEHICLES_DIR)
     for path in sorted(profiles_dir.rglob("*.yaml")):
+        if any(path.is_relative_to(folder) for folder in other):
+            continue
         try:
             data = yaml.safe_load(path.read_text())
         except yaml.YAMLError as err:
@@ -152,6 +206,15 @@ def load_profiles(profiles_dir: Path, schema: dict[str, Any]) -> ProfileLibrary:
             )
             continue
         library.profiles[data["profile"]] = data
+        library.classes[data["profile"]] = path.relative_to(profiles_dir).parts[0]
+    if schema_dir is not None:
+        for folder, schema_file, target in (
+            (OPTIMIZERS_DIR, "optimizer.schema.json", library.optimizers),
+            (BATTERY_MODULES_DIR, "battery_module.schema.json", library.battery_modules),
+            (VEHICLES_DIR, "vehicle.schema.json", library.vehicles),
+        ):
+            sub_schema = json.loads((schema_dir / schema_file).read_text())
+            _load_sub_device_profiles(profiles_dir / folder, sub_schema, target, library.errors)
 
     for error in library.errors:
         _LOGGER.error("Invalid profile %s: %s", error.path, error.message)

@@ -1,0 +1,18 @@
+# Mercedes-Benz via the custom integration mbapi2020 (HACS, ReneNulschDE; cloud with push).
+# Unique ids look like "<vin>_<name>" in lower case. Keys read from its sources; not verified
+# on a car. Read only here: its charge actions take the VIN, which a profile cannot name yet.
+profile: mbapi2020/vehicle
+name: "Mercedes-Benz (mbapi2020)"
+source: {kind: hacs, repo: ReneNulschDE/mbapi2020}
+verified: {measure: none}
+match:
+  integration: mbapi2020
+  requires: [soc]
+
+values:
+  soc: {key: soc, domain: sensor, unit: "%"}
+  range: {key: rangeelectrickm, domain: sensor}
+  charging: {key: chargingactive, domain: binary_sensor}
+  charge_limit: {key: max_soc, domain: sensor, unit: "%"}
+  charge_power: {key: chargingpowerkw, domain: sensor, unit: kW}
+  odometer: {key: odometer, domain: sensor}

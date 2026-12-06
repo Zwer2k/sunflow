@@ -4,6 +4,8 @@
 !profiles/
 !schema/
 !frontend/
+!LICENSE
+!THIRD_PARTY_NOTICES.md
 backend/.venv
 backend/.env
 backend/*.egg-info

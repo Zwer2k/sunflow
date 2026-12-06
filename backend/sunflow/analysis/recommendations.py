@@ -22,6 +22,8 @@ from .efficiency import EfficiencyEstimate
 MIN_SHADOW_DAYS = 3
 # Battery efficiency off by more than this (percentage points) from the counters
 EFFICIENCY_GAP = 3.0
+# Measured standby draw off by more than this (W) from the battery's setting
+STANDBY_GAP_W = 10.0
 # Hot water reheated per day above this temperature drop of the tank looks implausible
 MAX_DAILY_DROP_K = 20
 WATER_WH_PER_LITRE_KELVIN = 1.163
@@ -62,8 +64,8 @@ def battery_efficiency(
         # would alternate with it by several points whenever the split is not possible
         if estimate is None or current is None or not estimate.plausible or estimate.conversion_round_trip is None:
             continue
-        # Half points: the estimate moves a little with every day of data
-        suggested = round(estimate.conversion_round_trip * 200) / 2
+        # As the settings show and offer it; the fingerprint below keeps whole points
+        suggested = round(estimate.conversion_round_trip * 1000) / 10
         if abs(suggested - current) < EFFICIENCY_GAP:
             continue
         standby = (
@@ -85,10 +87,39 @@ def battery_efficiency(
                 ),
                 text=t(
                     "Die Energiezähler zeigen für den Speicher {efficiency} im Zyklus ({cycles} Zyklen ausgewertet).{standby} Ein zu niedriger Wert lässt den Speicher schlechter aussehen, als er ist.",
-                    efficiency=_pct(suggested), cycles=f"{estimate.cycles:.0f}", standby=standby,
+                    efficiency=_pct(suggested), cycles=number(round(estimate.cycles, 1)), standby=standby,
                 ),
                 action={"type": "set_parameter", "device_id": device.id, "name": "efficiency_pct", "value": round(suggested, 1)},
                 fingerprint=_fingerprint(round(suggested), round(current)),
+            )
+        )
+    return result
+
+
+def battery_standby(
+    config: SunflowConfig, estimates: dict[str, EfficiencyEstimate | None]
+) -> list[Recommendation]:
+    """An own value for the battery's standby draw differs from the measured one (else it is learned)."""
+    result = []
+    for device in config.devices:
+        estimate = estimates.get(device.id)
+        current = device.parameters.get("standby_w")
+        if current is None or estimate is None or not estimate.plausible or estimate.standby_w is None:
+            continue
+        suggested = round(estimate.standby_w / 5) * 5
+        if abs(suggested - current) < STANDBY_GAP_W:
+            continue
+        result.append(
+            Recommendation(
+                id=f"battery_standby:{device.id}",
+                severity="info",
+                title=t("{name}: Eigenverbrauch {suggested} W statt {current} W", name=device.name, suggested=f"{suggested:.0f}", current=f"{current:.0f}"),
+                text=t(
+                    "Die Energiezähler zeigen, dass der Speicher auch im Leerlauf etwa {watts} W aus den Zellen zieht (BMS, Wandler). Ohne eigenen Wert lernt Sunflow ihn selbst; der Plan lädt ihn dann in günstigen Stunden vor, statt zum teuren Preis nachzuladen, wenn der Ladestand unter die Notstrom-Reserve rutscht.",
+                    watts=f"{estimate.standby_w:.0f}",
+                ),
+                action={"type": "set_parameter", "device_id": device.id, "name": "standby_w", "value": suggested},
+                fingerprint=_fingerprint(suggested, round(current)),
             )
         )
     return result
@@ -338,6 +369,7 @@ def build(
     """All recommendations that are not dismissed, warnings first."""
     found = [
         *battery_efficiency(config, estimates),
+        *battery_standby(config, estimates),
         *missing_settings(config, latest),
         *limits_cost_pv(config, latest),
         *plan_worse_than_baseline(latest),

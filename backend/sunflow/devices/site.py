@@ -6,7 +6,7 @@ from typing import Any
 from sunflow.config.models import DeviceConfig, MeasuredBy, SunflowConfig
 from sunflow.i18n import t
 
-from .discovery import Snapshot, entity_has_key
+from .discovery import Snapshot, entity_has_key, part_ids
 from .resolver import (
     UNIT_FACTORS,
     Balance,
@@ -24,7 +24,8 @@ def battery_module_ids(snapshot: Snapshot, device: DeviceConfig, chosen: list[st
     """HA devices of the battery modules: chosen in the setup, else the inverter's sub-devices."""
     if chosen is not None:
         return list(chosen)
-    return [d["id"] for d in snapshot.devices if d.get("via_device_id") == device.ha_device_id]
+    # Not a second inverter below it (cascade): its P_max would count for this one
+    return part_ids(snapshot, device.ha_device_id)
 
 
 def _battery_entities(snapshot: Snapshot, device: DeviceConfig, modules: list[str] | None) -> list[dict[str, Any]]:
@@ -87,7 +88,7 @@ def device_category(profile: dict[str, Any], device: DeviceConfig, snapshot: Sna
         return "inverter"
     if "battery" in capabilities:
         return "battery"
-    if "grid_meter" in capabilities:
+    if "grid_meter" in capabilities or "load_meter" in capabilities:
         return "meter"
     return "heat" if "heat_pump" in capabilities or device.kind == "heater" else "load"
 
@@ -101,7 +102,8 @@ def device_parameters(
     for name, spec in profile.get("parameters", {}).items():
         if "kind" in spec and spec["kind"] != kind:
             continue
-        derived = derive_parameter(spec, snapshot, device.ha_device_id, device, modules)
+        learned = "learn" in spec
+        derived = device.learned.get(name) if learned else derive_parameter(spec, snapshot, device.ha_device_id, device, modules)
         stored = device.parameters.get(name)
         default = spec.get("default")
         result.append(
@@ -113,6 +115,7 @@ def device_parameters(
                 "advanced": spec.get("advanced", False),
                 "stored": stored,
                 "derived": derived,
+                "learned": learned,
                 "default": default,
                 "effective": next(
                     (v for v in (stored, derived, default) if v is not None), None
@@ -158,10 +161,15 @@ class SiteStatus:
     hints: list[str] = field(default_factory=list)
 
 
-def pv_output(roles: list[RoleValue]) -> float | None:
-    """Return the AC output of a PV plant from its roles."""
+def pv_output_roles(capabilities: list[str]) -> tuple[str, ...]:
+    """Roles giving a plant's PV, best first: a hybrid's AC output also holds what its battery gives or takes."""
+    return ("pv_power", "ac_power") if "battery" in capabilities else PV_OUTPUT_ROLES
+
+
+def pv_output(roles: list[RoleValue], capabilities: list[str] | None = None) -> float | None:
+    """Return the PV output of a plant from its roles (the AC output of a PV-only inverter)."""
     by_role = {r.role: r.value for r in roles}
-    return next((by_role[r] for r in PV_OUTPUT_ROLES if by_role.get(r) is not None), None)
+    return next((by_role[r] for r in pv_output_roles(capabilities or []) if by_role.get(r) is not None), None)
 
 
 # Measured quantities the user can assign to a device; a device qualifies when its
@@ -217,7 +225,7 @@ def site_status(
             capabilities=profile["capabilities"],
             roles=roles,
             balance=check_balance(roles),
-            pv_output=pv_output(roles) if "pv" in profile["capabilities"] else None,
+            pv_output=pv_output(roles, profile["capabilities"]) if "pv" in profile["capabilities"] else None,
         )
         site.devices.append(status)
         by_id[device.id] = status
@@ -269,8 +277,12 @@ def site_status(
 MAX_STRINGS = 4
 
 
-def pv_strings(roles: dict[str, Any]) -> list[dict[str, Any]]:
-    """DC power per string: measured, or voltage times current; missing values count as 0 W."""
+def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any]]:
+    """DC power per string: measured, or voltage times current; missing values count as 0 W.
+
+    whole: a device without string values has its PV input as one string (marked "whole"),
+    for optimizers and forecast planes to hang on.
+    """
     strings = []
     for index in range(1, MAX_STRINGS + 1):
         # A role without entity means the device has no such string
@@ -291,5 +303,9 @@ def pv_strings(roles: dict[str, Any]) -> list[dict[str, Any]]:
                 "power_w": max(value or 0.0, 0.0),
                 "display": power.display if power is not None else {"unit": "W", "precision": 0},
             }
+        )
+    if whole and not strings and (pv := roles.get("pv_power")) is not None and pv.entity_id:
+        strings.append(
+            {"index": 1, "name": "String 1", "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True}
         )
     return strings

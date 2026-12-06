@@ -72,11 +72,12 @@ async function request(method, path, body) {
 export const api = {
   health: () => request("GET", "/health"),
   discovery: () => request("GET", "/discovery"),
+  catalog: () => request("GET", "/catalog"),
   preview: (haDeviceId, profile, overrides) =>
     overrides
       ? request("POST", `/devices/${encodeURIComponent(haDeviceId)}/preview`, { profile, role_overrides: overrides })
       : request("GET", `/devices/${encodeURIComponent(haDeviceId)}/preview`),
-  entities: (haDeviceId) => request("GET", `/devices/${encodeURIComponent(haDeviceId)}/entities`),
+  entities: (haDeviceId, others = false) => request("GET", `/devices/${encodeURIComponent(haDeviceId)}/entities${others ? "?others=true" : ""}`),
   config: () => request("GET", "/config"),
   addDevice: (haDeviceId, profile, overrides) =>
     request("POST", "/config/devices", { ha_device_id: haDeviceId, profile, role_overrides: overrides ?? {} }),
@@ -143,6 +144,11 @@ export const api = {
   integrationSettings: () => request("GET", "/config/integration"),
   display: () => request("GET", "/config/display"),
   optimizers: () => request("GET", "/optimizers"),
+  batteryModules: () => request("GET", "/battery-modules"),
+  batteryModuleHistory: (device, day = null) =>
+    request("GET", `/battery-modules/history?${new URLSearchParams({ device, ...(day ? { day } : {}) })}`),
+  optimizerHistory: (string, day = null) =>
+    request("GET", `/optimizers/history?${new URLSearchParams({ string, ...(day ? { day } : {}) })}`),
   setOptimizers: (body) => request("PUT", "/config/optimizers", body),
   useOptimizers: (entryId, used) => request("PUT", `/config/optimizers/entries/${encodeURIComponent(entryId)}`, { used }),
   setDisplay: (body) => request("PUT", "/config/display", body),
@@ -173,6 +179,10 @@ export const api = {
   setIntegrationSettings: (body) => request("PUT", "/config/integration", body),
   directStatus: () => request("GET", "/direct/status"),
   addDirect: (body) => request("POST", "/config/devices/direct", body),
+  eebusStatus: (host, port) => request("GET", `/eebus/status?${new URLSearchParams({ host, ...(port ? { port } : {}) })}`),
+  // address: {ip, port} of a wallbox in another network segment (optional)
+  eebusTrust: (ski, host, port, address = null) =>
+    request("POST", `/eebus/trust/${encodeURIComponent(ski)}?${new URLSearchParams({ host, ...(port ? { port } : {}) })}`, address),
   updateManual: (configDeviceId, body) =>
     request("PUT", `/config/devices/manual/${encodeURIComponent(configDeviceId)}`, body),
   measurements: () => request("GET", "/config/measurements"),
@@ -183,6 +193,8 @@ export const api = {
   pvLearning: () => request("GET", "/pv-learning"),
   appliances: () => request("GET", "/appliances/usage"),
   pvPlanes: (days) => request("GET", `/analysis/pv-planes?days=${days}`),
+  review: (days) => request("GET", `/analysis/review?days=${days}`),
+  planTiming: () => request("GET", "/analysis/plan-timing"),
   pvSun: (refresh = false) => request("GET", `/pv-learning/sun${refresh ? "?refresh=true" : ""}`),
   dataInventory: (refresh = false, entities = []) => {
     const query = new URLSearchParams();

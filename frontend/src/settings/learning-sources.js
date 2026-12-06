@@ -3,6 +3,7 @@ import "../components/picker.js";
 import { api } from "../lib/api.js";
 import { locale, t, tn } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 // Below this share of plausible values the source is shown as doubtful
 const QUALITY_WARN_PCT = 80;
@@ -179,7 +180,7 @@ class SunflowLearningSources extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     * { box-sizing: border-box; }
     section { border-top: 1px solid var(--sf-border); padding-top: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -189,8 +190,6 @@ class SunflowLearningSources extends LitElement {
     .muted { color: var(--sf-muted); }
     .small { font-size: 13px; }
     .warn { color: var(--sf-warn-text); }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
     .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
     .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
     .field-label { font-weight: 500; }

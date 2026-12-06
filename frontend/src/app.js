@@ -4,7 +4,10 @@ import { confirmDialog } from "./components/dialog.js";
 import { poll } from "./lib/poll.js";
 import "./components/picker.js";
 import { withSuggestedName } from "./lib/names.js";
-import { findLabel, searchSettings } from "./lib/settings-search.js";
+import { openCatalog } from "./components/catalog.js";
+import { mismatchText, reportUrl } from "./lib/report.js";
+import { findLabel, normalize, searchSettings } from "./lib/settings-search.js";
+import { VIEW_ENTRIES } from "./lib/view-search.js";
 import "./views/live-view.js";
 import "./views/plan-view.js";
 import "./views/control-view.js";
@@ -38,8 +41,13 @@ import {
 } from "./lib/format.js";
 import { decimal, locale, t, tn } from "./lib/i18n.js";
 import { isOpen, setOpen } from "./lib/collapse.js";
-import { shown, toggleSheet } from "./lib/display-toggles.js";
+import { setShown, shown, toggleSheet } from "./lib/display-toggles.js";
+import { uiSheet } from "./lib/ui.js";
 import "./components/display-toggles.js";
+import "./components/command-palette.js";
+import { VIEWS } from "./components/app-header.js";
+import { currentRoute, onRoute, setRoute } from "./lib/router.js";
+import { setThemeChoice, themeChoice } from "./lib/theme.js";
 
 /** What the MCP server may read; matches the areas in the backend. */
 const MCP_AREAS = [
@@ -50,16 +58,6 @@ const MCP_AREAS = [
   ["log", t("Fehler und Warnungen der App")],
 ];
 
-// Main menu: view, label, icon (24 px line icon)
-const VIEWS = [
-  ["live", t("Live"), "M3 12h4l3-8 4 16 3-8h4"],
-  ["control", t("Steuerung"), "M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6zM16 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
-  ["plan", t("Planung"), "M3 3v18h18M7 15l4-4 3 3 5-6"],
-  ["analysis", t("Analyse"), "M5 20V11M11 20V5M17 20v-7M3 20h18"],
-  ["stats", t("Statistik"), "M12 3a9 9 0 1 0 9 9h-9zM15 2.5A9 9 0 0 1 21.5 9H15z"],
-  ["setup", t("Einstellungen"), "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4"],
-];
-
 // Inside Home Assistant (Ingress panel) HA's own toolbar already shows name and icon
 const EMBEDDED = window.self !== window.top || window.location.pathname.includes("/api/hassio_ingress/");
 
@@ -67,6 +65,21 @@ const EMBEDDED = window.self !== window.top || window.location.pathname.includes
 const ADVANCED_KEY = "sunflow.advanced";
 
 const REQUIRED_PARAMS = new Set(["capacity_wh", "tank_l"]);
+
+const DIRECT_CONNECTIONS = { modbus_tcp: "Modbus TCP", http: "HTTP" };
+
+/** Direct profiles grouped by kind of device and connection, e.g. "Wallboxen · Modbus TCP". */
+function directProfileOptions(profiles) {
+  const kind = (p) => (p.capabilities.includes("loadpoint") ? t("Wallboxen") : t("Wechselrichter und Speicher"));
+  const connection = (p) => (p.remote === "eebus" ? "EEBUS" : DIRECT_CONNECTIONS[p.type] ?? p.type);
+  return profiles
+    .map((p) => ({
+      value: p.profile,
+      label: [p.manufacturer, p.model].filter(Boolean).join(" ") || p.profile,
+      group: `${kind(p)} · ${connection(p)}`,
+    }))
+    .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+}
 
 /** Category of a discovered device not taken over yet; a loadpoint measuring a temperature is a heater. */
 function deviceCategory(device, preview) {
@@ -77,7 +90,7 @@ function deviceCategory(device, preview) {
   }
   if (caps.includes("pv")) return "inverter";
   if (caps.includes("battery")) return "battery";
-  if (caps.includes("grid_meter")) return "meter";
+  if (caps.includes("grid_meter") || caps.includes("load_meter")) return "meter";
   return "load";
 }
 
@@ -139,6 +152,10 @@ const STEPS = [
 const stepIndex = (step) => (typeof step === "number" ? step : Math.max(STEPS.findIndex(([key]) => key === step), 0));
 const PREVIEW_INTERVAL_MS = 5000;
 const LOAD_RETRY_MS = 5000;
+const STATUS_INTERVAL_MS = 30 * 1000;
+// Signs in the search: a half-filled circle for the colour scheme, a switch
+const THEME_ICON = "M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18";
+const SWITCH_ICON = "M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7zM16 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z";
 // Sensors are polled at different times, so single readings can disagree.
 const BALANCE_SAMPLES = 6;
 const BALANCE_MIN_SAMPLES = 3;
@@ -162,8 +179,10 @@ const MANUAL_TYPES = {
 };
 const PHASE_NAMES = ["L1", "L2", "L3"];
 
-const MANUAL_CAPABILITIES = { meter: ["appliance"] };
-const EMPTY_DIRECT = { profile: "", name: "", host: "", port: "", unit_id: "" };
+const MANUAL_CAPABILITIES = {
+  meter: ["appliance"], grid_meter: ["grid_meter"], load_meter: ["load_meter"],
+};
+const EMPTY_DIRECT = { profile: "", name: "", host: "", port: "", unit_id: "", remote: "", remote_ip: "", remote_port: "" };
 
 const EMPTY_MANUAL = {
   name: "", type: "switch", kind: "load", switch_entity: "", level_entity: "", current_entity: "", power_entity: "",
@@ -175,6 +194,15 @@ const FORECAST_SOURCES = { solcast: "Solcast", forecast_solar: "Forecast.Solar" 
 
 const PRICE_ADAPTERS = {
   timeslots: t("Zeittarif"),
+  octopus_rates: t("Preis je Viertelstunde (Octopus)"),
+  octopus_combined: t("Preis mit variablem Netzentgelt (Octopus)"),
+  octopus_unavailable: t("dynamischer Tarif ohne aktuelle Preise (Octopus)"),
+  tibber_prices: "Tibber Prices",
+  green_planet_energy: "Green Planet Energy",
+  energidataservice: "Energi Data Service",
+  price_list: t("Preisliste"),
+  price_dict: t("Preisliste"),
+  forecast_list: t("Preisliste"),
   tibber: "Tibber",
   nordpool: t("Börsenpreis (Nord Pool)"),
   nordpool_core: t("Börsenpreis netto (Nord Pool)"),
@@ -220,8 +248,6 @@ class SunflowApp extends LitElement {
     _navMore: { state: true },
     _setupCompleted: { state: true },
     _advanced: { state: true },
-    _searchQuery: { state: true },
-    _searchActive: { state: true },
     _integrations: { state: true },
     _selected: { state: true },
     _previews: { state: true },
@@ -254,6 +280,7 @@ class SunflowApp extends LitElement {
     _manual: { state: true },
     _direct: { state: true },
     _directProfiles: { state: true },
+    _eebus: { state: true },
     _link: { state: true },
     // Integrations not used by Sunflow are hidden until asked for
     _showUnusedIntegrations: { state: true },
@@ -272,14 +299,14 @@ class SunflowApp extends LitElement {
     _chargerEdits: { state: true },
     _error: { state: true },
     _haConnected: { state: true },
+    _takeover: { state: true },
+    _theme: { state: true },
   };
 
   constructor() {
     super();
     this._step = 0;
     this._advanced = readSetting(ADVANCED_KEY) === "1";
-    this._searchQuery = "";
-    this._searchActive = 0;
     this._integrations = null;
     this._selected = new Set();
     this._showUnusedIntegrations = false;
@@ -326,6 +353,9 @@ class SunflowApp extends LitElement {
     this._busy = new Set();
     this._error = null;
     this._haConnected = null;
+    // Whether Sunflow controls devices, for the pill in the menu bar
+    this._takeover = null;
+    this._theme = themeChoice();
     this._timer = null;
     this._balanceHistory = {};
     // Areas hidden left/right of the sideways scrolling row (phones)
@@ -345,10 +375,58 @@ class SunflowApp extends LitElement {
     this._suggestions = shown("suggestions");
     this._onDisplayToggles = (e) => (this._suggestions = e.detail.suggestions);
     window.addEventListener("sf-display-toggles", this._onDisplayToggles);
-    this.addEventListener("sf-navigate", (e) => {
-      this._setView(e.detail.view);
-      if (e.detail.step !== undefined) this._goTo(e.detail.step);
-    });
+    this.addEventListener("sf-navigate", (e) => this._setView(e.detail.view, e.detail.step));
+    this.addEventListener("sf-palette", () => this._palette?.open());
+    this._loadStatus();
+    this._stopStatus = poll(() => this._loadStatus(), STATUS_INTERVAL_MS);
+    this._stopRoute = onRoute((route) => this._followRoute(route));
+    this._onKey = (e) => this._onShortcut(e);
+    window.addEventListener("keydown", this._onKey);
+    this._onTheme = (e) => (this._theme = e.detail.choice);
+    window.addEventListener("sf-theme", this._onTheme);
+  }
+
+  get _palette() {
+    return this.renderRoot?.querySelector("sf-command-palette");
+  }
+
+  /** Ctrl/⌘+K anywhere, "/" outside of input fields: search and jump. */
+  _onShortcut(e) {
+    const typing = e.composedPath().some((el) => ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
+    const combo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
+    const slash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
+    if (!combo && !slash) return;
+    e.preventDefault();
+    if (this._palette?.isOpen) this._palette.close();
+    else this._palette?.open();
+  }
+
+  /** Connection and control state for the menu bar; pages that change them are followed within the interval. */
+  async _loadStatus() {
+    try {
+      this._haConnected = (await api.health()).ha_connected;
+    } catch {
+      // The App itself is restarting: the pages say so
+      return;
+    }
+    try {
+      this._takeover = this._haConnected ? await api.takeover() : null;
+    } catch {
+      this._takeover = null;
+    }
+  }
+
+  /** The address changed (back, forward, a link): open that page, or put the address back when leaving is refused. */
+  async _followRoute({ view, step }) {
+    if (!VIEWS.some(([key]) => key === view)) return;
+    await this._setView(view, STEPS.some(([key]) => key === step) ? step : undefined);
+    await this.updateComplete;
+    this._syncRoute(true);
+  }
+
+  _syncRoute(replace = false) {
+    if (!this._view) return;
+    setRoute({ view: this._view, step: this._view === "setup" ? STEPS[this._step][0] : null }, { replace });
   }
 
   async _loadRecommendationCount() {
@@ -366,6 +444,10 @@ class SunflowApp extends LitElement {
     clearTimeout(this._loadRetry);
     this._stopPreview();
     this._stopRecommendations?.();
+    this._stopStatus?.();
+    this._stopRoute?.();
+    window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("sf-theme", this._onTheme);
   }
 
   async _load() {
@@ -378,15 +460,25 @@ class SunflowApp extends LitElement {
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
       // Completed setups open on Live, new ones in the wizard
       this._setupCompleted = config.setup_completed;
-      this._view ??= config.setup_completed ? "live" : "setup";
+      if (!this._view) {
+        // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
+        const route = currentRoute();
+        const linked = config.setup_completed && VIEWS.some(([key]) => key === route.view);
+        this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
+        if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
+      }
       this._error = null;
     } catch (err) {
-      this._view ??= "live";
+      this._view ??= VIEWS.some(([key]) => key === currentRoute().view) ? currentRoute().view : "live";
       this._error = t("Daten konnten nicht geladen werden: {error}", { error: err.message });
       // The App or Home Assistant restarting: without this the settings stay an empty first-run wizard
       clearTimeout(this._loadRetry);
       this._loadRetry = setTimeout(() => this._load(), LOAD_RETRY_MS);
       return;
+    }
+    if (this._routeStep) {
+      this._goTo(this._routeStep);
+      this._routeStep = null;
     }
     this._loadPendingRestore();
     api.latestPlan().then((plan) => (this._usages = plan.usages ?? {})).catch(() => {});
@@ -453,9 +545,11 @@ class SunflowApp extends LitElement {
     try {
       const integrations = await api.discovery();
       this._integrations = integrations;
+      // In use: an integration with a device taken over or its optimizers; the first setup proposes all with a profile
       this._selected = new Set(
         integrations
-          .filter((i) => i.supported && (i.devices.some((d) => d.profile) || i.optimizers_used))
+          .filter((i) => i.supported && (
+            this._configuredOf(i).length || i.optimizers_used || (!this._setupCompleted && i.devices.some((d) => d.profile))))
           .map((i) => i.entry_id),
       );
     } catch (err) {
@@ -793,16 +887,17 @@ class SunflowApp extends LitElement {
   }
 
   _renderMeasurements(byId) {
-    const entries = Object.entries(this._measurements ?? {}).filter(([, m]) => m.options.length);
+    // The house load also without a measuring device: then from the balance
+    const entries = Object.entries(this._measurements ?? {}).filter(([quantity, m]) => m.options.length || quantity === "load");
     if (!entries.length) return nothing;
     return html`
       <section class="device">
         <div class="device-title">${t("Messquellen")}</div>
-        <p class="small muted help">${t("Welches Gerät liefert Leistung und Zählerstände? Gilt für Live, Verlauf, Energiebilanz und Schattenbetrieb. „Automatisch“ nimmt einen eigenen Zähler (z. B. am Stromzähler) vor dem Wechselrichter.")}</p>
+        <p class="small muted help">${t("Welches Gerät liefert Leistung und Zählerstände? Gilt für Live, Verlauf, Energiebilanz, Schattenbetrieb und Lastprognose. „Automatisch“ nimmt einen eigenen Zähler (z. B. am Stromzähler) vor dem Wechselrichter; misst nichts den Hausverbrauch, berechnet Sunflow ihn aus PV, Netz und Speicher.")}</p>
         ${entries.map(([quantity, m]) => {
           const auto = m.effective && !m.selected
             ? t("Automatisch ({name})", { name: byId[m.effective]?.name ?? m.options.find((o) => o.id === m.effective)?.name })
-            : t("Automatisch");
+            : m.effective ? t("Automatisch") : t("Automatisch (aus PV, Netz und Speicher berechnet)");
           return html`
             <div class="field wide">
               <span class="field-label">${m.label}</span>
@@ -877,6 +972,13 @@ class SunflowApp extends LitElement {
       const remaining = { ...this._configDevices };
       delete remaining[device.ha_device_id];
       this._configDevices = remaining;
+      // An integration with nothing taken over any more is no longer in use
+      const owner = (this._integrations ?? []).find((i) => (i.devices ?? []).some(function has(d) {
+        return d.device_id === device.ha_device_id || (d.components ?? []).some(has);
+      }));
+      if (owner && !this._configuredOf(owner).length && !owner.optimizers_used) {
+        this._selected = new Set([...this._selected].filter((id) => id !== owner.entry_id));
+      }
       this._error = null;
     } catch (err) {
       this._error = t("Gerät konnte nicht entfernt werden: {error}", { error: err.message });
@@ -989,13 +1091,57 @@ class SunflowApp extends LitElement {
     this._previews = Object.fromEntries(results);
   }
 
-  _toggle(integration) {
+  /** The integration's devices (and components) taken over, active or not. */
+  _configuredOf(integration) {
+    const all = (devices) => devices.flatMap((d) => [d, ...all(d.components ?? [])]);
+    return all(integration.devices ?? []).map((d) => this._configDevices[d.device_id]).filter(Boolean);
+  }
+
+  async _toggle(integration) {
     if (!integration.supported) return;
     const selected = new Set(this._selected);
-    if (selected.has(integration.entry_id)) selected.delete(integration.entry_id);
-    else selected.add(integration.entry_id);
+    if (selected.has(integration.entry_id)) {
+      // Not using an integration any more removes what was taken over from it
+      const devices = this._configuredOf(integration);
+      if ((devices.length || integration.optimizers_used) && !(await this._removeIntegration(integration, devices))) return;
+      selected.delete(integration.entry_id);
+    } else {
+      selected.add(integration.entry_id);
+    }
     this._selected = selected;
     this._touchedIntegrations = new Set([...this._touchedIntegrations, integration.entry_id]);
+  }
+
+  async _removeIntegration(integration, devices) {
+    const names = [...devices.map((d) => d.name), ...(integration.optimizers_used ? [t("Optimierer")] : [])];
+    if (!(await confirmDialog({
+      title: t("„{name}“ nicht mehr verwenden?", { name: integration.name ?? integration.title }),
+      text: t("Sunflow entfernt {names} mit allen Einstellungen. In Home Assistant bleibt alles unverändert. Zum vorübergehenden Abschalten genügt „aktiv“ beim Gerät.", { names: names.join(", ") }),
+      confirm: t("Entfernen"),
+      danger: true,
+    }))) {
+      return false;
+    }
+    this._busy = new Set([...this._busy, integration.entry_id]);
+    try {
+      for (const device of devices) {
+        await api.removeDevice(device.id);
+        const remaining = { ...this._configDevices };
+        delete remaining[device.ha_device_id];
+        this._configDevices = remaining;
+      }
+      if (integration.optimizers_used) {
+        await api.useOptimizers(integration.entry_id, false);
+        this._integrations = this._integrations.map((i) => (i.entry_id === integration.entry_id ? { ...i, optimizers_used: false } : i));
+      }
+      this._error = null;
+      return true;
+    } catch (err) {
+      this._error = t("Nicht alles entfernt: {error}", { error: err.message });
+      return false;
+    } finally {
+      this._busy = this._without(this._busy, integration.entry_id);
+    }
   }
 
   async _accept(device) {
@@ -1033,7 +1179,8 @@ class SunflowApp extends LitElement {
     this._editing = new Set([...this._editing, id]);
     if (!this._entities[id]) {
       try {
-        this._entities = { ...this._entities, [id]: await api.entities(id) };
+        // Also sensors of other devices (a template for the house load), after the device's own
+        this._entities = { ...this._entities, [id]: await api.entities(id, true) };
       } catch (err) {
         this._error = t("Entitäten konnten nicht geladen werden: {error}", { error: err.message });
       }
@@ -1068,45 +1215,12 @@ class SunflowApp extends LitElement {
 
   render() {
     return html`
-      <header class=${EMBEDDED ? "bare" : ""}>
-        ${EMBEDDED ? nothing : html`<div class="brand">
-          <svg width="32" height="32" viewBox="0 0 256 256" aria-hidden="true">
-            <!-- Same mark as brand/sunflow.svg: the sun with three energy flows -->
-            <g stroke="#F59E0B" stroke-width="11" stroke-linecap="round">
-              <line x1="80" y1="12" x2="80" y2="26"></line><line x1="12" y1="80" x2="26" y2="80"></line>
-              <line x1="31.9" y1="31.9" x2="41.8" y2="41.8"></line><line x1="128.1" y1="31.9" x2="118.2" y2="41.8"></line>
-              <line x1="31.9" y1="128.1" x2="41.8" y2="118.2"></line>
-            </g>
-            <g fill="none" stroke-width="15" stroke-linecap="round">
-              <path d="M80 80 C 150 80, 150 62, 212 62" stroke="#10B981"></path>
-              <path d="M80 80 C 140 100, 150 136, 212 136" stroke="#0EA5E9"></path>
-              <path d="M80 80 C 110 150, 140 210, 212 210" stroke="#8B5CF6"></path>
-            </g>
-            <circle cx="80" cy="80" r="40" fill="#F59E0B"></circle>
-            <circle cx="224" cy="62" r="18" fill="#10B981"></circle>
-            <circle cx="224" cy="136" r="18" fill="#0EA5E9"></circle>
-            <circle cx="224" cy="210" r="18" fill="#8B5CF6"></circle>
-          </svg>
-          <div>
-            <div class="title">Sunflow</div>
-            <div class="subtitle">${{ live: t("Live"), control: t("Steuerung"), plan: t("Planung"), analysis: t("Analyse"), stats: t("Statistik") }[this._view] ?? t("Einstellungen")}${this._haConnected === false ? ` · ${t("keine Verbindung zu Home Assistant")}` : ""}</div>
-          </div>
-        </div>`}
-        <nav class="tabs" aria-label=${t("Hauptmenü")}>
-          ${VIEWS.map(
-            ([view, label, icon]) => html`<button class="tab ${this._view === view ? "active" : ""}" title=${label}
-              aria-label=${label} aria-current=${this._view === view ? "page" : "false"} @click=${() => this._setView(view)}>
-              <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${icon}></path></svg>
-              <span class="tab-label">${label}</span>
-              ${view === "analysis" && this._recommendationCount && this._suggestions
-                ? html`<span class="badge" aria-label=${t("{count} Empfehlungen", { count: this._recommendationCount })}>${this._recommendationCount}</span>`
-                : nothing}
-            </button>`,
-          )}
-        </nav>
+      <sf-app-header .view=${this._view} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
+        .badge=${this._suggestions ? this._recommendationCount ?? 0 : 0}>
         ${this._displayToggles("header")}
-      </header>
-      ${EMBEDDED && this._haConnected === false
+      </sf-app-header>
+      <sf-command-palette .search=${(query) => this._paletteItems(query)}></sf-command-palette>
+      ${this._haConnected === false
         ? html`<div class="restore-banner" role="alert">${t("Keine Verbindung zu Home Assistant – Werte sind evtl. veraltet.")}</div>`
         : nothing}
       ${this._renderPendingRestore()}
@@ -1120,16 +1234,82 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  async _setView(view) {
-    // Leaving the settings keeps their unsaved edits as well
-    if (this._view === "setup" && view !== "setup" && !(await this._savePending())) return;
-    this._view = view;
-    if (view === "setup") this._goTo(this._step);
-    else this._stopPreview();
+  /** What the search offers: pages and switches at once, settings and devices for what is typed. */
+  _paletteItems(query) {
+    const go = (view, step) => () => this._setView(view, step);
+    const help = shown("help");
+    const fixed = [
+      ...VIEWS.map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
+      ...STEPS.map(([step, label]) => ({
+        label, hint: t("Einstellungen"), icon: VIEWS.at(-1)[2], group: t("Einstellungen"), keywords: `einstellungen settings ${step}`, run: go("setup", step),
+      })),
+      ...[
+        ["auto", t("Farbschema: wie Home Assistant"), "auto system"],
+        ["light", t("Farbschema: hell"), "light tag"],
+        ["dark", t("Farbschema: dunkel"), "dark nacht nachtmodus"],
+      ]
+        .filter(([choice]) => choice !== this._theme)
+        .map(([choice, label, keywords]) => ({
+          label, icon: THEME_ICON, group: t("Schalter"), keywords: `theme farbe ${keywords}`, run: () => setThemeChoice(choice),
+        })),
+      {
+        label: help ? t("Erklärtexte ausblenden") : t("Erklärtexte einblenden"),
+        icon: SWITCH_ICON, group: t("Schalter"), keywords: "hilfe help erklärung", run: () => setShown("help", !help),
+      },
+      {
+        label: this._advanced ? t("Expertenmodus ausschalten") : t("Expertenmodus einschalten"),
+        icon: SWITCH_ICON, group: t("Schalter"), keywords: "experte expert advanced erweitert", run: () => this._setAdvanced(!this._advanced),
+      },
+    ];
+    const words = normalize(query).split(" ").filter(Boolean);
+    if (!words.length) return fixed.filter((item) => item.group !== t("Einstellungen"));
+    const matches = fixed.filter((item) => {
+      const text = normalize(`${item.label} ${item.keywords}`);
+      return words.every((word) => text.includes(word));
+    });
+    const viewName = Object.fromEntries(VIEWS.map(([view, label]) => [view, label]));
+    // What the other pages show: found by heading or a related word, opened at that heading
+    const pages = VIEW_ENTRIES.map(([view, label, keywords]) => ({ view, label: t(label), keywords: `${label} ${keywords}`, hint: viewName[view] }));
+    const found = searchSettings(query, STEPS, [...pages, ...this._deviceEntries()], 12)
+      .filter((r) => !r.area)
+      .map((r) => ({
+        label: r.label,
+        hint: r.view ? r.hint : [STEPS.find(([key]) => key === r.step)?.[1], r.hint].filter(Boolean).join(" · "),
+        icon: r.view ? VIEWS.find(([view]) => view === r.view)[2] : undefined,
+        group: r.view ? t("Auf den Seiten") : t("Einstellungen"),
+        run: async () => {
+          await this._setView(r.view ?? "setup", r.view ? undefined : r.step);
+          if (r.view && this._view === r.view) this._reveal(r.label);
+          else if (!r.view && this._view === "setup") this._openSearchResult(r);
+        },
+      }))
+      // Pages before settings, each kind in the order of its match
+      .sort((x, y) => (x.group === t("Einstellungen")) - (y.group === t("Einstellungen")));
+    return [...matches, ...found];
   }
 
-  updated() {
+  /** Open a page; step: the area of the settings to open with it. */
+  async _setView(view, step) {
+    if (view === this._view) {
+      if (view === "setup" && step !== undefined) await this._goTo(step);
+      return;
+    }
+    // Leaving the settings keeps their unsaved edits as well
+    if (this._view === "setup" && !(await this._savePending())) return;
+    this._view = view;
+    // Coming from another page nothing is unsaved: page and area change in one go (one entry for the back button)
+    if (view === "setup" && step !== undefined) this._step = stepIndex(step);
+    if (view === "setup") this._goTo(this._step);
+    else this._stopPreview();
+    window.scrollTo({ top: 0 });
+    // The control page may just have switched Sunflow on or off
+    this._loadStatus();
+  }
+
+  updated(changed) {
     this._updateNavMore();
+    // The first page replaces the address it was opened with; every further one can be gone back to
+    if (changed.has("_view") || changed.has("_step")) this._syncRoute(changed.has("_view") && !changed.get("_view"));
   }
 
   _updateNavMore() {
@@ -1150,7 +1330,10 @@ class SunflowApp extends LitElement {
     return html`
       <div class="layout">
         <aside class="sidebar">
-        ${this._renderSearch()}
+        <button class="find" @click=${() => this._palette?.open()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+          ${t("Suchen und springen")}
+        </button>
         <div class="nav-wrap">
         ${this._navMore.left
           ? html`<button class="nav-more left" aria-label=${t("Weitere Bereiche links")} @click=${() => this._scrollNav(-1)}>‹</button>`
@@ -1172,10 +1355,6 @@ class SunflowApp extends LitElement {
           ? html`<button class="nav-more right" aria-label=${t("Weitere Bereiche rechts")} @click=${() => this._scrollNav(1)}>›</button>`
           : nothing}
         </div>
-        <button class="switch" aria-pressed=${this._advanced} @click=${() => this._setAdvanced(!this._advanced)}>
-          <span class="track ${this._advanced ? "on" : ""}"><span class="knob"></span></span>
-          ${t("Expertenmodus")}
-        </button>
         </aside>
         <main>
           ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
@@ -1195,76 +1374,47 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  /** Results for the search box: settings by name, synonym or a typo, and devices by name. */
-  _searchResults() {
-    const devices = (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
-    return searchSettings(this._searchQuery, STEPS, devices);
-  }
-
-  _renderSearch() {
-    const results = this._searchQuery.trim() ? this._searchResults() : [];
-    const active = Math.min(this._searchActive, results.length - 1);
-    const area = (step) => STEPS.find(([key]) => key === step)?.[1] ?? "";
-    const onKey = (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const step = e.key === "ArrowDown" ? 1 : -1;
-        this._searchActive = (active + step + results.length) % Math.max(results.length, 1);
-      } else if (e.key === "Enter" && results[active]) {
-        this._openSearchResult(results[active]);
-      } else if (e.key === "Escape") {
-        this._searchQuery = "";
-      }
-    };
-    return html`<div class="settings-search" role="search">
-      <input type="search" .value=${this._searchQuery} placeholder=${t("Einstellung suchen …")} aria-label=${t("Einstellung suchen")}
-        role="combobox" aria-expanded=${results.length > 0} aria-controls="settings-search-results" autocomplete="off"
-        aria-activedescendant=${results.length ? `search-result-${active}` : nothing}
-        @input=${(e) => {
-          this._searchQuery = e.target.value;
-          this._searchActive = 0;
-        }}
-        @keydown=${onKey}>
-      ${this._searchQuery.trim()
-        ? html`<ul class="search-results" id="settings-search-results" role="listbox">
-            ${results.length
-              ? results.map((r, i) => html`<li id="search-result-${i}" role="option" aria-selected=${i === active}
-                  class=${i === active ? "active" : ""} @mousedown=${(e) => e.preventDefault()} @click=${() => this._openSearchResult(r)}>
-                  <span class="search-label">${r.label}</span>
-                  <span class="search-area">${r.area ? t("Bereich") : [area(r.step), r.hint].filter(Boolean).join(" · ")}</span>
-                </li>`)
-              : html`<li class="search-empty">${t("Nichts gefunden – versuch ein anderes Wort.")}</li>`}
-          </ul>`
-        : nothing}
-    </div>`;
+  _deviceEntries() {
+    return (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
   }
 
   /** Opens the area of a result and shows the setting: scrolled into view, opened and highlighted. */
   async _openSearchResult(result) {
-    this._searchQuery = "";
     await this._goTo(result.step);
     if (STEPS[this._step][0] !== result.step) return;
     if (result.area) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    // Areas load their data after opening; some fields only show in expert mode
+    this._reveal(result.label, true);
+  }
+
+  /**
+   * Shows the heading or field with this text on the open page: scrolled into view, opened and
+   * highlighted. expert: switch the expert mode on when the text only shows there.
+   */
+  async _reveal(label, expert = false) {
+    // Pages load their data after opening
     const started = Date.now();
     let element = null;
     while (!element && Date.now() - started < 4000) {
       await this.updateComplete;
       await new Promise((resolve) => setTimeout(resolve, 150));
-      element = findLabel(this.renderRoot, result.label);
-      if (!element && !this._advanced && Date.now() - started > 1500) this._setAdvanced(true);
+      const page = this.renderRoot.querySelector(".layout main");
+      element = page && findLabel(page, label);
+      if (!element && expert && !this._advanced && Date.now() - started > 1500) this._setAdvanced(true);
     }
     if (!element) return;
     for (let node = element; node; node = node.parentNode ?? node.host) {
       if (node.tagName === "DETAILS") node.open = true;
     }
-    const target = element.closest(".field, fieldset, label, .card, details") ?? element;
+    const target = element.closest(".field, fieldset, label, .card, details, section") ?? element;
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
-    target.animate(
+    // A whole section is taller than the window: its heading goes to the top, below the menu bar
+    const tall = target.getBoundingClientRect().height > window.innerHeight * 0.6;
+    element.style.scrollMarginTop = "76px";
+    (tall ? element : target).scrollIntoView({ block: tall ? "start" : "center", behavior: "smooth" });
+    (tall ? element : target).animate(
       [{ boxShadow: "0 0 0 3px var(--sf-primary)", borderRadius: "8px" }, { boxShadow: "0 0 0 3px transparent", borderRadius: "8px" }],
       { duration: 2400, easing: "ease-in" },
     );
@@ -1312,11 +1462,13 @@ class SunflowApp extends LitElement {
     return html`
       <div class="heading">
         <h1>${t("Gefundene Integrationen")}</h1>
-        <p class="muted help">${t("In deinem Home Assistant laufen diese Integrationen. Wähle aus, was Sunflow nutzen soll.")}</p>
+        <p class="muted help">${t("In deinem Home Assistant laufen diese Integrationen. Wähle aus, was Sunflow nutzen soll.")}
+          <button class="link" @click=${() => openCatalog()}>${t("Welche Geräte unterstützt Sunflow?")}</button></p>
       </div>
       ${this._integrations.length === 0
         ? html`<p class="muted">${t("Keine unterstützte Integration gefunden.")}</p>`
         : this._renderIntegrationCards()}
+      ${this._renderUnrecognized()}
       ${this._renderDirectForm()}
       ${this._renderIntegrationLink()}
       ${this._renderMcp()}
@@ -1338,6 +1490,37 @@ class SunflowApp extends LitElement {
           </button></div>`
         : nothing}
     `;
+  }
+
+  /** Devices of supported integrations no profile fits, and unsupported integrations in the energy dashboard: why, and a report link. */
+  _renderUnrecognized() {
+    const integrations = this._integrations ?? [];
+    const devices = integrations.filter((i) => i.supported).flatMap((i) => i.devices.filter((d) => d.mismatch).map((d) => ({ integration: i, device: d })));
+    const unsupported = integrations.filter((i) => !i.supported);
+    if (!devices.length && !unsupported.length) return nothing;
+    return html`<details class="device compact unrecognized">
+      <summary class="device-title">${t("Nicht erkannt ({count})", { count: devices.length + unsupported.length })}</summary>
+      <p class="small muted help">${t("Diese Geräte und Integrationen kann Sunflow noch nicht einbinden. Mit „Gerät melden“ öffnet sich auf GitHub ein vorausgefülltes Formular – prüfe es vor dem Absenden.")}</p>
+      <ul class="summary-list">
+        ${devices.map(({ integration, device }) => html`<li>
+          <div><strong>${[device.manufacturer, device.model].filter(Boolean).join(" ") || device.name}</strong>
+            <span class="small muted">· ${integration.name ?? integration.domain}</span></div>
+          <div class="small">${mismatchText(device)}</div>
+          <a class="small" target="_blank" rel="noopener" href=${reportUrl({
+            integration: integration.domain, manufacturer: device.manufacturer ?? "", model: device.model ?? "",
+            details: `${t("Nächstes Profil")}: ${device.mismatch.profile}\n${mismatchText(device)}`,
+          })}>${t("Gerät melden")}</a>
+        </li>`)}
+        ${unsupported.map((i) => html`<li>
+          <div><strong>${i.name ?? i.domain}</strong> <span class="small muted">· ${t("im Energie-Dashboard, ohne Profil")}</span></div>
+          <a class="small" target="_blank" rel="noopener" href=${reportUrl({
+            integration: i.domain,
+            manufacturer: i.devices[0]?.manufacturer ?? "", model: i.devices[0]?.model ?? "",
+            details: t("Integration ohne Profil in Sunflow"),
+          })}>${t("Gerät melden")}</a>
+        </li>`)}
+      </ul>
+    </details>`;
   }
 
   /** How the Sunflow integration in Home Assistant connects to the App. */
@@ -1388,6 +1571,21 @@ class SunflowApp extends LitElement {
           )}
         </select>
         <p class="small muted help">${t("Gilt für die Oberfläche und für Meldungen wie Planhinweise und Empfehlungen. Die Seite lädt danach neu.")}</p>
+      </section>
+      <section class="device compact">
+        <div class="device-title">${t("Expertenmodus")}</div>
+        <label class="inline">
+          <input type="checkbox" .checked=${this._advanced} @change=${(e) => this._setAdvanced(e.target.checked)}> ${t("Experteneinstellungen zeigen")}</label>
+        <p class="small muted help">${t("Zeigt in den Einstellungen zusätzlich, was selten gebraucht wird, z. B. je Rolle Entität, Einheit, Faktor und Vorzeichen. Gilt nur für diesen Browser; auch über „Suchen und springen“ umschaltbar.")}</p>
+      </section>
+      <section class="device compact">
+        <div class="device-title">${t("Farbschema")}</div>
+        <select aria-label=${t("Farbschema")} @change=${(e) => setThemeChoice(e.target.value)}>
+          ${[["auto", t("Wie Home Assistant")], ["light", t("Hell")], ["dark", t("Dunkel")]].map(
+            ([value, label]) => html`<option value=${value} ?selected=${this._theme === value}>${label}</option>`,
+          )}
+        </select>
+        <p class="small muted help">${t("Gilt nur für diesen Browser. „Wie Home Assistant“ folgt dem Thema von Home Assistant, ohne Home Assistant dem Gerät.")}</p>
       </section>
       <sf-scene-settings></sf-scene-settings>
     `;
@@ -1526,8 +1724,9 @@ class SunflowApp extends LitElement {
     if (form === null) {
       return html`<section class="device compact">
         <div class="device-title">${t("Ohne Home-Assistant-Integration")}</div>
-        <p class="small muted help">${t("Manche Wechselrichter liest und steuert Sunflow selbst über das Netzwerk (Modbus TCP), z. B. Victron über das GX-Gerät.")}</p>
-        <div><button class="secondary" @click=${() => this._openDirect()}>${t("Gerät direkt anbinden …")}</button></div>
+        <p class="small muted help">${t("Geräte ohne passende Integration liest und steuert Sunflow selbst über das Netzwerk: Wechselrichter wie Victron (GX) und viele Wallboxen über Modbus TCP, EEBUS-Wallboxen über die App „Sunflow EEBUS“.")}</p>
+        <div class="actions-row"><button class="secondary" @click=${() => this._openDirect()}>${t("Gerät direkt anbinden …")}</button>
+          <button class="link" @click=${() => openCatalog()}>${t("Welche Geräte gehen direkt?")}</button></div>
       </section>`;
     }
     const set = (field, value) => (this._direct = { ...this._direct, [field]: value });
@@ -1540,8 +1739,8 @@ class SunflowApp extends LitElement {
           <label class="field">
             <span class="field-label">${t("Gerät")}</span>
             <sf-picker label=${t("Gerät")} hide-values empty-label=${t("bitte wählen …")} .value=${form.profile ?? ""}
-              .options=${profiles.map((p) => ({ value: p.profile, label: [p.manufacturer, p.model].filter(Boolean).join(" ") || p.profile }))}
-              @change=${(e) => set("profile", e.detail.value)}></sf-picker>
+              .options=${directProfileOptions(profiles)}
+              @change=${(e) => this._chooseDirectProfile(e.detail.value)}></sf-picker>
           </label>
           <label class="field">
             <span class="field-label">${t("Name")}</span>
@@ -1565,9 +1764,10 @@ class SunflowApp extends LitElement {
               </label>`
             : nothing}
         </div>
+        ${chosen?.remote === "eebus" ? this._renderEebusPairing(form) : nothing}
         <p class="small muted help">${t("Sunflow liest das Gerät sofort einmal; danach erscheint es unter „Geräte“ mit seinen Live-Werten. Gesteuert wird es erst, wenn du es unter „Steuerung“ freigibst.")}</p>
         <div class="actions">
-          <button class="primary" ?disabled=${!form.profile || !form.host.trim() || this._busy.has("direct")}
+          <button class="primary" ?disabled=${!form.profile || !form.host.trim() || (chosen?.remote && !form.remote) || this._busy.has("direct")}
             @click=${() => this._addDirect()}>${t("Anbinden")}</button>
           <button class="secondary" @click=${() => (this._direct = null)}>${t("Abbrechen")}</button>
         </div>
@@ -1586,13 +1786,90 @@ class SunflowApp extends LitElement {
     }
   }
 
+  /** A profile with a fixed gateway (the Sunflow EEBUS App) brings its address along; an address typed in stays. */
+  _chooseDirectProfile(profile) {
+    const profiles = this._directProfiles ?? [];
+    const chosen = profiles.find((p) => p.profile === profile);
+    const previous = profiles.find((p) => p.profile === this._direct.profile);
+    const typed = this._direct.host && this._direct.host !== previous?.host ? this._direct.host : "";
+    this._direct = { ...this._direct, profile, host: chosen?.host ?? typed, remote: "" };
+    this._eebus = null;
+    if (chosen?.remote === "eebus") this._loadEebus();
+  }
+
+  async _loadEebus() {
+    const form = this._direct;
+    try {
+      this._eebus = await api.eebusStatus(form.host.trim(), form.port);
+    } catch (err) {
+      this._eebus = { error: err.message };
+    }
+  }
+
+  /** EEBUS: the App's own SKI (entered at the wallbox) and the wallboxes it found, to pair one. */
+  _renderEebusPairing(form) {
+    const eebus = this._eebus;
+    if (!eebus) return html`<p class="small muted">${t("Suche EEBUS-Geräte …")}</p>`;
+    if (eebus.error) {
+      return html`<div class="alert warn">⚠ ${t("Die App „Sunflow EEBUS“ ist nicht erreichbar: {error}. Sie muss installiert sein und laufen.", { error: eebus.error })}</div>
+        <div><button class="secondary" @click=${() => this._loadEebus()}>${t("Erneut suchen")}</button></div>`;
+    }
+    if (eebus.token_ok === false) {
+      // Only Sunflow may steer the wallbox: the EEBUS App answers nothing without this key
+      return html`
+        <p class="small muted help">${t("Trag diesen Schlüssel in der Konfiguration der App „Sunflow EEBUS“ unter „token“ ein und starte sie neu:")}</p>
+        <p><code>${eebus.token}</code></p>
+        <div><button class="secondary" @click=${() => this._loadEebus()}>${t("Erneut suchen")}</button></div>`;
+    }
+    const setForm = (field, value) => (this._direct = { ...this._direct, [field]: value });
+    const options = eebus.services.map((s) => ({
+      value: s.ski,
+      label: [s.brand, s.model].filter(Boolean).join(" ") || s.name || s.ski,
+      detail: [s.ski, s.trusted ? t("vertraut") : null, s.connected ? t("verbunden") : null].filter(Boolean).join(" · "),
+    }));
+    return html`
+      <p class="small muted help">${t("Trag diese SKI von Sunflow in der App der Wallbox ein (bei manchen heißt das „Energiemanager koppeln“), dann wähle die Wallbox:")}</p>
+      <p><code>${eebus.ski}</code></p>
+      <div class="field wide">
+        <span class="field-label">${t("EEBUS-Wallbox")}</span>
+        <sf-picker label=${t("EEBUS-Wallbox")} hide-values empty-label=${options.length ? t("bitte wählen …") : t("noch keine gefunden")}
+          .value=${form.remote} .options=${options} @change=${(e) => setForm("remote", e.detail.value)}></sf-picker>
+      </div>
+      <details class="small">
+        <summary>${t("Wallbox in einem anderen Netzsegment")}</summary>
+        <p class="small muted help">${t("EEBUS findet Geräte per mDNS, das nicht über Netzsegmente (VLANs) reicht. Dann die SKI der Wallbox von Hand und ihre IP eintragen; der Port ist meist 4712. Alternativ im Router mDNS zwischen den Segmenten weiterleiten.")}</p>
+        <div class="fields">
+          <label class="field">
+            <span class="field-label">${t("SKI der Wallbox")}</span>
+            <span class="input-unit"><input placeholder="0123 4567 89AB …" .value=${form.remote} @input=${(e) => setForm("remote", e.target.value)}></span>
+          </label>
+          <label class="field">
+            <span class="field-label">${t("IP der Wallbox (optional)")}</span>
+            <span class="input-unit"><input placeholder="192.168.20.15" .value=${form.remote_ip} @input=${(e) => setForm("remote_ip", e.target.value)}></span>
+          </label>
+          <label class="field">
+            <span class="field-label">${t("EEBUS-Port der Wallbox")}</span>
+            <span class="input-unit"><input inputmode="numeric" placeholder="4712" .value=${form.remote_port} @input=${(e) => setForm("remote_port", e.target.value)}></span>
+          </label>
+        </div>
+      </details>
+      <div><button class="secondary" @click=${() => this._loadEebus()}>${t("Erneut suchen")}</button></div>
+    `;
+  }
+
   async _addDirect() {
     const form = this._direct;
     const number = (text) => (String(text).trim() === "" ? null : Number(text));
     this._busy = new Set([...this._busy, "direct"]);
     try {
+      // The EEBUS App connects to the wallbox only once it trusts it
+      if (form.remote) {
+        const address = { ip: form.remote_ip.trim() || null, port: number(form.remote_port) };
+        await api.eebusTrust(form.remote, form.host.trim(), form.port, address);
+      }
       const saved = await api.addDirect({
         profile: form.profile, name: form.name, host: form.host.trim(), port: number(form.port), unit_id: number(form.unit_id),
+        remote: form.remote || null,
       });
       this._configDevices = { ...this._configDevices, [saved.ha_device_id]: saved };
       await this._loadDiscovery();
@@ -1617,7 +1894,7 @@ class SunflowApp extends LitElement {
     else chip = html`<span class="chip neutral">${t("Unterstützt · nur lesen")}</span>`;
     return html`
       <button class="card ${selected ? "selected" : ""}" aria-pressed=${selected}
-        ?disabled=${!integration.supported} @click=${() => this._toggle(integration)}>
+        ?disabled=${!integration.supported || this._busy.has(integration.entry_id)} @click=${() => this._toggle(integration)}>
         <div class="card-head">
           <span class="card-title">${integration.name ?? integration.title}</span>
           <span class="check ${selected ? "on" : ""}" aria-hidden="true">${selected ? "✓" : ""}</span>
@@ -1644,7 +1921,8 @@ class SunflowApp extends LitElement {
     return html`
       <div class="heading">
         <h1>${t("Geräte")}</h1>
-        <p class="muted help">${t("Profile wurden automatisch erkannt. Prüfe die Live-Werte – passen sie zu dem, was deine Anlage gerade tut?")}</p>
+        <p class="muted help">${t("Profile wurden automatisch erkannt. Prüfe die Live-Werte – passen sie zu dem, was deine Anlage gerade tut?")}
+          <button class="link" @click=${() => openCatalog()}>${t("Unterstützte Geräte")}</button></p>
       </div>
       ${devices.length === 0 ? html`<p class="muted">${t("Keine Geräte mit passendem Profil ausgewählt.")}</p>` : nothing}
       ${CATEGORIES.map(([key, title]) => {
@@ -1662,12 +1940,34 @@ class SunflowApp extends LitElement {
         }
         return html`<h2 class="category">${title}</h2>${members.map((d) => this._renderDevice(d))}${extra}`;
       })}
+      ${this._renderOrphans(devices)}
     `;
   }
 
-  /** Grid meters from any sensors: added, changed and removed on their own card. */
+  /** Devices taken over that the list above does not show (gone from Home Assistant, integration unsupported): only removing is left. */
+  _renderOrphans(devices) {
+    if (!this._integrations || this._discoveryError) return nothing;
+    const shown = new Set(devices.map((d) => d.device_id));
+    // Own consumers, grid meters and heat pumps have their own places
+    const orphans = Object.values(this._configDevices).filter((d) => !d.profile.startsWith(MANUAL_PREFIX) && !shown.has(d.ha_device_id));
+    if (!orphans.length) return nothing;
+    return html`
+      <h2 class="category">${t("Weitere übernommene Geräte")}</h2>
+      <section class="device">
+        <p class="small muted help">${t("Diese Geräte sind in Sunflow übernommen, Home Assistant meldet sie aber nicht mehr mit passendem Profil, oder ihre Integration ist nicht ausgewählt. Planung und Steuerung finden sie nicht; entferne sie, wenn sie nicht zurückkommen.")}</p>
+        <ul class="summary-list">${orphans.map((d) => html`<li class="manual-item">
+          <div><strong>${d.name}</strong><div class="small muted">${t("Profil {profile}", { profile: d.profile })}${d.disabled ? ` · ${t("deaktiviert")}` : ""}</div></div>
+          <span class="item-actions">
+            <button class="secondary danger" ?disabled=${this._busy.has(d.id)} @click=${() => this._removeDevice(d)}>${t("Entfernen")}</button>
+          </span>
+        </li>`)}</ul>
+      </section>
+    `;
+  }
+
+  /** Grid and house load meters from any sensors: added, changed and removed on their own cards. */
   _renderGridMeters() {
-    const meters = Object.values(this._configDevices).filter((d) => d.profile === "generic/grid_meter");
+    const meters = (profile) => Object.values(this._configDevices).filter((d) => d.profile === profile);
     const changed = ({ detail }) => {
       const devices = { ...this._configDevices };
       if (detail.removed) delete devices[detail.removed.ha_device_id];
@@ -1675,7 +1975,8 @@ class SunflowApp extends LitElement {
       this._configDevices = devices;
       this._loadCategories();
     };
-    return html`<sf-grid-meters .devices=${meters} @changed=${changed}></sf-grid-meters>`;
+    return html`<sf-grid-meters .devices=${meters("generic/grid_meter")} @changed=${changed}></sf-grid-meters>
+      <sf-grid-meters kind="load" .devices=${meters("generic/load_meter")} @changed=${changed}></sf-grid-meters>`;
   }
 
   /** The optimizers of a chosen integration: taken over as a whole, placed under "Optimierer". */
@@ -1710,7 +2011,7 @@ class SunflowApp extends LitElement {
   _renderManualDevices() {
     // Grid meters have their own settings area
     const manual = Object.values(this._configDevices).filter(
-      (d) => d.profile.startsWith(MANUAL_PREFIX) && d.profile !== "generic/grid_meter",
+      (d) => d.profile.startsWith(MANUAL_PREFIX) && !["generic/grid_meter", "generic/load_meter"].includes(d.profile),
     );
     const form = this._manual;
     const set = (field, value) => (this._manual = { ...this._manual, [field]: value });
@@ -2053,6 +2354,9 @@ class SunflowApp extends LitElement {
                 ${editing ? t("Zuordnung schließen") : t("Entitäten zuordnen")}
               </button>`
             : nothing}
+          ${stored && disabled
+            ? html`<button class="secondary danger remove" ?disabled=${this._busy.has(id)} @click=${() => this._removeDevice(stored)}>${t("Entfernen")}</button>`
+            : nothing}
         </div>
         ${stored && !disabled ? this._renderDeviceFacts(stored) : nothing}
         ${stored && !disabled && !stored.connection ? this._renderReload(stored) : nothing}
@@ -2239,7 +2543,10 @@ class SunflowApp extends LitElement {
                       <sf-picker inline label=${t("Entität für {role}", { role: roleLabel(r.role) })}
                         empty-label=${t("Profil: {entity}", { entity: r.profile_entity_id ?? t("nicht gefunden") })}
                         .value=${override.entity_id ?? ""}
-                        .options=${sensors.map((e) => ({ value: e.entity_id, label: e.name, detail: `${e.state ?? "–"} ${e.unit ?? ""}` }))}
+                        .options=${sensors.map((e) => ({
+                          value: e.entity_id, label: e.name,
+                          detail: [`${e.state ?? "–"} ${e.unit ?? ""}`, e.own === false ? t("anderes Gerät") : null].filter(Boolean).join(" · "),
+                        }))}
                         @change=${(e) => this._setOverride(id, r.role, "entity_id", e.detail.value)}></sf-picker>
                     </td>
                     <td>
@@ -2501,6 +2808,7 @@ class SunflowApp extends LitElement {
         <div class="device-title">${t("Einspeisevergütung")}</div>
         ${plants.map((device) => {
           const feedEdit = this._feedEdits[device.id] ?? {};
+          const direct = (feedEdit.model ?? device.feed_in?.model ?? "eeg_fixed") === "direct";
           return html`
             <div class="fields">
               <div class="field">
@@ -2513,9 +2821,9 @@ class SunflowApp extends LitElement {
                 </select>
               </div>
               <label class="field">
-                <span class="field-label">${t("Vergütung")}</span>
+                <span class="field-label">${direct ? t("Aufschlag auf Börsenpreis") : t("Vergütung")}</span>
                 <span class="input-unit">
-                  <input inputmode="decimal" placeholder=${t("z. B. 8,2")}
+                  <input inputmode="decimal" placeholder=${direct ? t("z. B. 1,5") : t("z. B. 8,2")}
                     .value=${feedEdit.rate ?? toDisplay(device.feed_in?.rate_ct_per_kwh, "ct")}
                     @input=${(e) => this._editFeedIn(device.id, "rate", e.target.value)}>
                   <span class="muted">ct/kWh</span>
@@ -2528,7 +2836,36 @@ class SunflowApp extends LitElement {
               </div>
             </div>`;
         })}
+        ${this._renderExchangeSource(plants)}
       </section>
+    `;
+  }
+
+  /** The net exchange price the feed-in follows (direct marketing, solar peak law). */
+  _renderExchangeSource(plants) {
+    const sources = this._sources;
+    const models = plants.map((d) => this._feedEdits[d.id]?.model ?? d.feed_in?.model ?? "eeg_fixed");
+    if (!sources || !models.some((m) => m === "direct" || m === "solar_peak")) return nothing;
+    const importExchange = sources.prices.find((p) => p.entity_id === sources.tariff.import_entity_id)?.exchange;
+    const options = [...sources.prices]
+      .sort((a, b) => Number(b.exchange) - Number(a.exchange))
+      .map((p) => ({
+        value: p.entity_id,
+        label: p.name,
+        detail: [PRICE_ADAPTERS[p.adapter] ?? p.adapter, p.current !== null ? formatCt(p.current) : null].filter(Boolean).join(" · "),
+      }));
+    return html`
+      <p class="small muted help">${t("Direktvermarktung und Solarspitzengesetz richten sich nach dem reinen Börsenpreis: Bei Direktvermarktung ist er die Vergütung (plus Aufschlag, ohne Aufschlag bei negativen Preisen), beim Solarspitzengesetz gibt es bei negativem Börsenpreis nichts.")}</p>
+      <div class="field wide">
+        <span class="field-label">${t("Börsenpreis")}</span>
+        <sf-picker label=${t("Quelle Börsenpreis")}
+          empty-label=${importExchange ? t("– wie Bezugspreis (ohne Aufschläge) –") : t("– keiner –")}
+          .value=${sources.tariff.exchange_entity_id ?? ""} .options=${options}
+          @change=${(e) => this._saveTariff({ ...sources.tariff, exchange_entity_id: e.detail.value || null })}></sf-picker>
+      </div>
+      ${!importExchange && !sources.tariff.exchange_entity_id
+        ? html`<div class="alert warn">⚠ ${t("Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool.")}</div>`
+        : nothing}
     `;
   }
 
@@ -2623,6 +2960,8 @@ class SunflowApp extends LitElement {
     const placeholder = toDisplay(param.derived ?? param.default ?? param.effective, param.unit);
     let source;
     if (param.stored !== null && edited === undefined) source = html`<span class="muted">${t("eigener Wert")}</span>`;
+    else if (param.derived !== null && param.learned)
+      source = html`<span class="ok-text">${t("gelernt: {value}", { value: `${toDisplay(param.derived, param.unit)} ${displayUnit(param.unit)}` })}</span>`;
     else if (param.derived !== null)
       source = html`<span class="ok-text">${t("aus Sensoren: {value}", { value: `${toDisplay(param.derived, param.unit)} ${displayUnit(param.unit)}` })}</span>`;
     else if (param.default !== null)
@@ -2672,32 +3011,35 @@ class SunflowApp extends LitElement {
     // depend on how much is cycled and is left out when the history allows the split
     const split = estimate.conversion_round_trip !== null && estimate.conversion_round_trip !== undefined;
     const value = Math.round((split ? estimate.conversion_round_trip : estimate.round_trip) * 1000) / 10;
+    const from = estimate.source === "counters" ? t("aus Energiezählern") : t("aus Historie");
+    const cycles = { cycles: decimal(estimate.cycles.toFixed(1)), hours: Math.round(estimate.hours) };
+    const offer = estimate.plausible
+      ? html` · <button class="link" @click=${() => this._editParam(device.id, param.name, decimal(value))}>
+          ${estimate.reliable ? t("übernehmen") : t("vorläufig übernehmen")}</button>`
+      : nothing;
     return html`
       ${split
         ? html`<span class="small">
-            ${t("Aufgeteilt: Umwandlung {conversion} Zyklus und Eigenverbrauch der Batterie etwa {standby} (unabhängig vom Laden) – für die Planung zählt die Umwandlung. Die Wandlung im Wechselrichter ist ein eigener Wert.", {
-              conversion: pct(estimate.conversion_round_trip),
-              standby: formatValue(estimate.standby_w, "W"),
-            })}
-          </span>`
-        : nothing}
-      <span class="small">
-        ${estimate.source === "counters" ? t("aus Energiezählern") : t("aus Historie")}: <strong>${pct(estimate.round_trip)}</strong>
-        ${t("Zyklus (je Richtung {efficiency}), {cycles} Zyklen in {hours} h", {
-          efficiency: pct(estimate.efficiency),
-          cycles: decimal(estimate.cycles.toFixed(1)),
-          hours: Math.round(estimate.hours),
-        })}
-        ${estimate.plausible
-          ? html` · <button class="link" @click=${() => this._editParam(device.id, param.name, decimal(value))}>
-              ${estimate.reliable ? t("übernehmen") : t("vorläufig übernehmen")}</button>`
-          : nothing}
-      </span>
+            ${from}: <strong>${pct(estimate.conversion_round_trip)}</strong>
+            ${t("Umwandlung im Zyklus, {cycles} Zyklen in {hours} h", cycles)}${offer}
+          </span>
+          <span class="small muted">${t("Zusammen mit dem Eigenverbrauch der Batterie (etwa {standby}, unabhängig vom Laden) wären es {total} – den Eigenverbrauch rechnet die Planung getrennt. Die Wandlung im Wechselrichter ist ein eigener Wert.", {
+            standby: formatValue(estimate.standby_w, "W"),
+            total: pct(estimate.round_trip),
+          })}</span>`
+        : html`<span class="small">
+            ${from}: <strong>${pct(estimate.round_trip)}</strong>
+            ${t("Zyklus (je Richtung {efficiency}), {cycles} Zyklen in {hours} h", { efficiency: pct(estimate.efficiency), ...cycles })}${offer}
+          </span>`}
       ${!estimate.plausible
         ? html`<span class="small warn-text">${t("Unplausibel – vermutlich Messfehler der Batterieleistung oder falsche Kapazität. Wird nicht angeboten.")}</span>`
         : !estimate.reliable
-          ? html`<span class="small muted">${t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen. Enthält auch den Eigenverbrauch des Speichers.", { cycles: estimate.min_cycles })}</span>`
-          : html`<span class="small muted">${t("Enthält auch den Eigenverbrauch des Speichers (z. B. DC/DC-Wandler der Module).")}</span>`}
+          ? html`<span class="small muted">${split
+              ? t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen.", { cycles: estimate.min_cycles })
+              : t("Vorläufig – belastbar erst ab {cycles} vollen Zyklen. Enthält auch den Eigenverbrauch des Speichers.", { cycles: estimate.min_cycles })}</span>`
+          : split
+            ? nothing
+            : html`<span class="small muted">${t("Enthält auch den Eigenverbrauch des Speichers (z. B. DC/DC-Wandler der Module).")}</span>`}
     `;
   }
 
@@ -2845,8 +3187,8 @@ class SunflowApp extends LitElement {
               ${priceChart(points, t("Bezugspreis-Verlauf"))}
             </figure>`
           : nothing}
-        ${this._priceSeries?.adapter === "fixed" && !fixed
-          ? html`<div class="alert warn">⚠ ${t("Diese Quelle liefert nur den aktuellen Preis, keinen Verlauf. Die Planung nimmt ihn als konstant an.")}</div>`
+        ${["fixed", "octopus_unavailable"].includes(this._priceSeries?.adapter) && !fixed
+          ? html`<div class="alert warn">⚠ ${t("Diese Quelle liefert nur den aktuellen Preis, keinen Verlauf. Schwankt er üblicherweise über den Tag, plant Sunflow mit seinem Verlauf der letzten Wochen, sonst als konstant.")}</div>`
           : nothing}
       </section>
     `;
@@ -3173,7 +3515,7 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     /* The room for the bottom bar on a phone lies within the screen height, not below it */
     :host { display: block; min-height: 100vh; box-sizing: border-box; }
     * { box-sizing: border-box; }
@@ -3184,73 +3526,37 @@ class SunflowApp extends LitElement {
     .small { font-size: 13px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
-    /* The main menu stays in view while scrolling */
-    header {
-      position: sticky; top: 0; z-index: 10;
-      background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
-      /* Menu centred, the brand (outside Home Assistant) on the left */
-      padding: 8px 16px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px 12px; align-items: center;
-    }
-    .brand { grid-column: 1; }
-    .tabs { grid-column: 2; }
-    sf-display-toggles[placement="header"] { grid-column: 3; justify-self: end; }
-    .brand { display: flex; align-items: center; gap: 12px; color: var(--sf-primary); }
-    .brand .title { font-weight: 700; font-size: 17px; color: var(--sf-text); }
-    .brand .subtitle { font-size: 13px; color: var(--sf-muted); }
-
-    .tabs {
-      display: flex; gap: 4px; background: var(--sf-subtle); padding: 4px; border-radius: 10px;
-      max-width: 100%; overflow-x: auto;
-    }
-    .tab {
-      flex: none; display: flex; align-items: center; gap: 6px;
-      min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
-      cursor: pointer; font-size: 14px; color: var(--sf-muted);
-    }
-    .tab { position: relative; }
-    .badge {
-      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px;
-      background: var(--sf-warn-text); color: var(--sf-surface); text-align: center;
-    }
-    .tab-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .tab:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
-    .tab.active { background: var(--sf-surface); color: var(--sf-text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-    .switch {
-      display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; flex: none;
-      border: 0; background: transparent; cursor: pointer; font-size: 13px; color: var(--sf-muted); white-space: nowrap;
-    }
-    .track { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--sf-muted); transition: background .15s; }
-    .track.on { background: var(--sf-primary); }
-    .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left .15s; }
-    .track.on .knob { left: 18px; }
 
     .layout {
       max-width: 1240px; margin: 0 auto; padding: 16px;
       display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
+      animation: enter 0.2s ease-out;
+    }
+    /* A page opened from the menu comes in softly */
+    @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
+    @media (prefers-reduced-motion: reduce) { .layout { animation: none; } }
+    /* Next to the page (wide windows) the areas stay in view while a long page scrolls */
+    @media (min-width: 880px) {
+      .sidebar { position: sticky; top: 68px; }
+      .sidebar nav { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
     }
     /* Fixed width: long step names must not squeeze the switch below */
     .sidebar { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
     .nav-more { display: none; }
-    .settings-search { position: relative; margin-bottom: 4px; }
-    .settings-search input {
-      width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 12px; font: inherit; font-size: 14px;
-      border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
+    /* Phones have no search in the menu bar: it opens from here */
+    .find { display: none; }
+    @media (max-width: 700px) {
+      .find {
+        display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; margin-bottom: 4px; cursor: pointer;
+        border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-muted); font-size: 14px;
+      }
+      .find svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
     }
-    .settings-search input:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 1px; }
-    .search-results {
-      position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
-      background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 10px;
-      box-shadow: 0 6px 18px rgb(0 0 0 / 0.15); max-height: 60vh; overflow-y: auto;
-    }
-    .search-results li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
-    .search-results li.active, .search-results li:hover { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-    .search-results li.search-empty { cursor: default; color: var(--sf-muted); }
-    .search-results li.search-empty:hover { background: none; color: inherit; }
-    .search-area { font-size: 12px; opacity: 0.75; }
     .sidebar nav {
       background: var(--sf-surface);
-      border: 1px solid var(--sf-border); border-radius: 12px; padding: 8px;
+      border: 1px solid var(--sf-border); border-radius: var(--sf-radius); padding: 8px;
     }
+    @media (hover: hover) { .step:hover:not(.active) { background: var(--sf-subtle); } }
     .step {
       display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px;
       border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left; font-size: 14px;
@@ -3269,23 +3575,8 @@ class SunflowApp extends LitElement {
     main > sf-display-toggles[placement="title"] { align-self: flex-end; height: 40px; margin: -8px 0 -48px; position: relative; z-index: 1; }
     @media (max-width: 700px) { main > h1, main > .heading-row h1 { padding-right: 96px; } }
     @media (max-width: 700px) {
-      /* Without the own brand (inside Home Assistant) the header is only the bottom bar */
-      header { position: static; display: flex; padding: 4px 8px; border-bottom: 0; }
-      header.bare { padding: 0; }
-      .brand .subtitle { display: none; }
-      /* Phones: icon bar fixed at the bottom, within thumb reach */
-      .tabs {
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; border-radius: 0; gap: 0;
-        justify-content: space-around; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-        background: var(--sf-surface); border-top: 1px solid var(--sf-border); box-shadow: 0 -2px 8px rgb(0 0 0 / 0.08);
-      }
-      .tab { flex: 1; justify-content: center; min-height: 48px; padding: 0; }
-      .tab-icon { width: 24px; height: 24px; }
-      .tab-label { display: none; }
-      .badge { position: absolute; top: 4px; left: calc(50% + 6px); }
-      .tab.active { box-shadow: none; background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-      /* Room for the bottom bar */
-      :host { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+      /* Room for the menu bar at the bottom (sf-app-header) */
+      :host { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
       .layout { padding: 6px 8px; gap: 8px; }
       .restore-banner { margin: 8px 8px 0; }
       /* Steps as a compact row; during the first setup only the current one shows its name next
@@ -3303,8 +3594,6 @@ class SunflowApp extends LitElement {
       }
       .nav-more.left { left: 1px; border-radius: 12px 0 0 12px; background: linear-gradient(to right, var(--sf-surface) 60%, transparent); }
       .nav-more.right { right: 1px; border-radius: 0 12px 12px 0; background: linear-gradient(to left, var(--sf-surface) 60%, transparent); }
-      /* Own row below the steps, always visible */
-      .switch { align-self: flex-end; padding: 0 4px; }
     }
     .heading { display: flex; flex-direction: column; gap: 6px; }
 
@@ -3357,11 +3646,6 @@ class SunflowApp extends LitElement {
     .tile .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .tile .value.text { font-size: 15px; padding-top: 4px; }
 
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.ok { background: var(--sf-ok-bg); color: var(--sf-ok-text); }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
-    .alert.neutral { background: var(--sf-neutral-bg); color: var(--sf-neutral-text); }
 
     .editor { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--sf-subtle); border-radius: 8px; }
     .editor-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
@@ -3414,6 +3698,9 @@ class SunflowApp extends LitElement {
     .swatch { width: 12px; height: 12px; border-radius: 3px; }
 
     .issues, .summary-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .unrecognized summary { cursor: pointer; }
+    .unrecognized .summary-list li { display: flex; flex-direction: column; gap: 2px; }
     .issues li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
     .issues .link { color: inherit; }
     .summary-list li { padding: 12px 14px; border: 1px solid var(--sf-border); border-radius: 8px; }
@@ -3444,15 +3731,14 @@ class SunflowApp extends LitElement {
     td { padding: 6px 10px; border-top: 1px solid var(--sf-border); vertical-align: top; }
 
     .actions, .footer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    /* Removing sits apart from taking over */
+    .actions .remove { margin-left: auto; }
     .footer { border-top: 1px solid var(--sf-border); padding-top: 18px; }
     .spacer { flex: 1; }
     /* button.ok: chips and alerts have an "ok" state too and must not get the button's size */
     .primary, .secondary, button.ok {
       min-height: 44px; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: 600;
     }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
-    button.ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    .danger { color: var(--sf-error-text); }
     .steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
     .step-power { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
     .plane-strings { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
@@ -3466,9 +3752,6 @@ class SunflowApp extends LitElement {
       background: var(--sf-warn-bg); color: var(--sf-warn-text); font-size: 14px;
     }
     .restore-banner button { min-height: 40px; padding: 0 16px; border-radius: 8px; cursor: pointer; font: inherit; }
-    .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
     /* Fingers need about 40 px; with a mouse the compact size stays */
   `];
 }

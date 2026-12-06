@@ -18,4 +18,4 @@ def schema() -> dict[str, Any]:
 @pytest.fixture
 def library(schema: dict[str, Any]) -> ProfileLibrary:
     """Return the profile library shipped with the repository."""
-    return load_profiles(REPO_ROOT / "profiles", schema)
+    return load_profiles(REPO_ROOT / "profiles", schema, REPO_ROOT / "schema")

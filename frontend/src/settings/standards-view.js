@@ -6,6 +6,7 @@ import { STRATEGIES, strategyDetails } from "../lib/strategies.js";
 import { t } from "../lib/i18n.js";
 import "./learning-sources.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 
 /** Default planning settings (settings area "Planung"). */
@@ -442,7 +443,7 @@ class SunflowStandards extends LitElement {
     `;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -452,9 +453,6 @@ class SunflowStandards extends LitElement {
     .muted { color: var(--sf-muted); }
     .small { font-size: 13px; }
     .heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     .tile { background: var(--sf-subtle); border-radius: 8px; padding: 12px 14px; }
     .tile.now { background: var(--sf-primary-bg); }
@@ -555,8 +553,6 @@ class SunflowStandards extends LitElement {
       text-decoration: none; color: var(--sf-text); cursor: pointer; font-size: 14px;
     }
     .ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
   `];
 }
 

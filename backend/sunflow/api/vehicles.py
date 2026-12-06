@@ -9,6 +9,13 @@ from sunflow.config.models import ChargingProfile, Vehicle, VehicleDetection
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
 from sunflow.devices.site import device_kind
+from sunflow.devices.vehicle_values import (
+    available_commands,
+    bind_vehicle,
+    is_plugged,
+    matching_profiles,
+    vehicle_values,
+)
 from sunflow.i18n import t
 from sunflow.planning.vehicle_soc import estimator, reading as _reported
 
@@ -20,9 +27,16 @@ router = APIRouter()
 @router.get("/config/vehicles")
 async def get_vehicles(request: Request) -> dict[str, Any]:
     """Vehicles, the wallboxes, which vehicle may charge where (charging profiles) and the recognition."""
-    config = request.app.state.store.load()
-    profiles = _library(request).profiles
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    library = _library(request)
+    profiles = library.profiles
     snapshot = await _snapshot(request)
+    # A car from an integration follows its profile: entities found anew (e.g. after a rename)
+    bound = [bind_vehicle(v, library.vehicles, snapshot) for v in config.vehicles]
+    if bound != config.vehicles:
+        config.vehicles = bound
+        store.save(config)
     wallboxes = [
         {
             "id": d.id,
@@ -37,13 +51,24 @@ async def get_vehicles(request: Request) -> dict[str, Any]:
         "vehicles": [v.model_dump() for v in config.vehicles],
         "wallboxes": wallboxes,
         "charging": [c.model_dump() for c in config.charging],
-        "live": {v.id: vehicle_live(v, snapshot.states) for v in config.vehicles},
+        "live": {
+            v.id: vehicle_live(v, snapshot.states)
+            | {"values": _values(v, library.vehicles, snapshot), "commands": available_commands(v, library.vehicles, snapshot)}
+            for v in config.vehicles
+        },
+        # Cars of integrations Sunflow has a vehicle profile for, to take over
+        "devices": matching_profiles(library.vehicles, snapshot),
+        "profiles": {p: {"name": spec["name"], "values": sorted(spec["values"]), "control": sorted(spec.get("control", {}))}
+                     for p, spec in library.vehicles.items()},
     }
 
 
-# States of a presence or plug sensor that mean "plugged in / at home"
-PRESENT_STATES = {"on", "home", "true", "plugged", "connected"}
-ABSENT_STATES = {"off", "not_home", "away", "false", "unplugged", "disconnected"}
+def _values(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], snapshot: Any) -> dict[str, dict[str, Any]]:
+    """Every value of the car now (range, target at the car, charge power …), by standard name."""
+    return {
+        name: {"value": v.value, "on": v.on, "state": v.state, "unit": v.unit, "entity_id": v.entity_id, "updated": v.updated}
+        for name, v in vehicle_values(vehicle, profiles, snapshot).items()
+    }
 
 
 def vehicle_live(vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -52,9 +77,7 @@ def vehicle_live(vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> dict[st
     soc_state = states.get(vehicle.soc_entity or "")
     plugged_state = states.get(vehicle.plugged_entity or "", {}).get("state")
     aux_state = states.get(vehicle.aux_battery.voltage_entity or "")
-    plugged = (
-        True if plugged_state in PRESENT_STATES else False if plugged_state in ABSENT_STATES else None
-    )
+    plugged = is_plugged(vehicle, states)
     return {
         "soc_pct": soc,
         "energy_wh": soc / 100 * vehicle.capacity_wh if soc is not None else None,
@@ -74,7 +97,11 @@ async def set_vehicles(request: Request, vehicles: list[Vehicle]) -> dict[str, A
     """Store all vehicles; charging profiles and choices of removed ones go with them."""
     store: ConfigStore = request.app.state.store
     config = store.load()
-    config.vehicles = vehicles
+    library = _library(request)
+    if unknown := [v.profile for v in vehicles if v.profile and v.profile not in library.vehicles]:
+        raise HTTPException(status_code=422, detail=f"Unknown vehicle profile: {', '.join(unknown)}")
+    snapshot = await _snapshot(request)
+    config.vehicles = [bind_vehicle(v, library.vehicles, snapshot) for v in vehicles]
     ids = {v.id for v in vehicles}
     config.charging = [c for c in config.charging if c.vehicle_id in ids]
     config.selected_vehicles = {w: v for w, v in config.selected_vehicles.items() if v in ids}

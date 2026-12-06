@@ -1,0 +1,32 @@
+# Cupra and SEAT via the custom integration cupra_we_connect (HACS, daernsinstantfortress;
+# cloud). Unique ids look like "<vin>-<key>". Keys read from its sources; not verified on a car.
+profile: cupra_we_connect/vehicle
+name: "Cupra / SEAT (We Connect)"
+source: {kind: hacs, repo: daernsinstantfortress/cupra_we_connect}
+verified: {measure: none, control: none}
+match:
+  integration: cupra_we_connect
+  requires: [currentSOC_pct]
+
+values:
+  soc: {key: currentSOC_pct, domain: sensor, unit: "%"}
+  range: {key: cruisingRangeElectric_km, domain: sensor, unit: km}
+  plugged: {key: plugConnectionState, domain: binary_sensor}
+  charge_limit: {key: targetSOC_pct, domain: sensor, unit: "%"}
+  charge_power: {key: chargePower_kW, domain: sensor, unit: kW}
+  odometer: {key: odometer_km, domain: sensor, unit: km}
+
+control:
+  set_charge_limit:
+    - number: {key: target_state_of_charge, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - press: {key: start_charging}
+  stop_charging:
+    - press: {key: stop_charging}
+
+limits:
+  command_interval_min: 10
+  commands_wake: true
+  charge_limit_min: 10
+  charge_limit_max: 100
+  charge_limit_step: 10

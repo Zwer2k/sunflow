@@ -4,6 +4,7 @@ import { poll } from "../lib/poll.js";
 import { dailyRatios, splitFlows } from "../components/flows.js";
 import { formatPower, formatValue } from "../lib/format.js";
 import "../components/optimizer-view.js";
+import "../components/battery-modules-view.js";
 import "../components/quick-controls.js";
 import "../components/house-scene.js";
 import "../components/iso-scene.js";
@@ -12,6 +13,7 @@ import { MOTION, animate } from "../lib/motion.js";
 import { decimal, locale, t, tc } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const REFRESH_MS = 5000;
 const TODAY_REFRESH_MS = 5 * 60 * 1000;
@@ -138,6 +140,8 @@ class SunflowLive extends LitElement {
     _weatherDays: { state: true },
     // String whose optimizers are shown: {key, name}
     _optimizers: { state: true },
+    // Whether the battery modules are shown
+    _modules: { state: true },
     _todayError: { state: true },
     _scroll: { state: true },
     _flowView: { state: true },
@@ -222,6 +226,9 @@ class SunflowLive extends LitElement {
           autarky: energy.autarky,
           selfConsumption: energy.self_consumption,
           losses: energy.losses === null || energy.losses === undefined ? null : kwh(energy.losses),
+          conversion: energy.loss_split?.conversion == null ? null : kwh(energy.loss_split.conversion),
+          batteryDraw: energy.loss_split?.battery == null ? null : kwh(energy.loss_split.battery),
+          meterDifference: energy.loss_split?.meter_difference == null ? null : kwh(energy.loss_split.meter_difference),
           source: t("Energiezähler"),
         };
         this._todayError = null;
@@ -276,6 +283,7 @@ class SunflowLive extends LitElement {
         ? html`<sf-optimizer-view .string=${this._optimizers.key} .heading=${t("Optimierer · {name}", { name: this._optimizers.name })}
             @close=${() => (this._optimizers = null)}></sf-optimizer-view>`
         : nothing}
+      ${this._modules ? html`<sf-battery-modules-view @close=${() => (this._modules = false)}></sf-battery-modules-view>` : nothing}
     `;
   }
 
@@ -748,7 +756,13 @@ class SunflowLive extends LitElement {
     const circumference = 2 * Math.PI * (R + 6);
     const power = battery.power_w ?? 0;
     const state = power > ACTIVE_W ? t("lädt") : power < -ACTIVE_W ? t("entlädt") : t("ruht");
+    // With modules the battery opens them
+    const open = battery.modules > 0;
     return svg`
+      <g class=${open ? "battery-open" : ""} role=${open ? "button" : "img"} tabindex=${open ? "0" : "-1"}
+        aria-label=${open ? t("Batterie: {count} Module anzeigen", { count: battery.modules }) : t("Batterie")}
+        @click=${() => open && (this._modules = true)}
+        @keydown=${(e) => open && (e.key === "Enter" || e.key === " ") && (this._modules = true)}>
       <circle cx=${x} cy=${y} r=${R + 6} class="soc-track"></circle>
       <circle cx=${x} cy=${y} r=${R + 6} class="soc-ring" style="stroke: ${COLOR.battery}"
         stroke-dasharray="${circumference * soc} ${circumference}" transform="rotate(-90 ${x} ${y})"></circle>
@@ -760,6 +774,11 @@ class SunflowLive extends LitElement {
         formatPower(Math.abs(power), battery.display),
         state,
       )}
+      ${open
+        ? svg`<circle cx=${x + (R + 6) * 0.72} cy=${y - (R + 6) * 0.72} r="9" class="badge"></circle>
+            <text x=${x + (R + 6) * 0.72} y=${y - (R + 6) * 0.72 + 4} class="badge-text" text-anchor="middle">${battery.modules}</text>`
+        : nothing}
+      </g>
     `;
   }
 
@@ -804,8 +823,12 @@ class SunflowLive extends LitElement {
             [t("Netzbezug"), t("Bezug"), kwh(today.imported)],
             [t("Eingespeist"), t("Einspeisung"), kwh(today.exported)],
             today.losses !== null && today.losses !== undefined
-              ? [t("Verluste WR/Speicher"), t("Verluste"), kwh(today.losses), false,
-                t("Bilanz minus gemessener Hausverbrauch: Wandlungsverluste und Eigenverbrauch von Wechselrichter und Speicher")]
+              ? [t("Verluste WR/Speicher"), t("Verluste"), kwh(today.losses), false, this._lossesTitle(today, kwh)]
+              : null,
+            // Below 0.1 kWh it is the counters' resolution
+            today.meterDifference !== null && today.meterDifference !== undefined && Math.abs(today.meterDifference) >= 0.1
+              ? [t("Zählerabweichung"), t("Zählerdiff."), kwh(today.meterDifference), false,
+                t("Netzbezug laut Hauszähler (Energie-Dashboard) minus laut Zähler des Wechselrichters: kein Verlust, sondern eine Messabweichung")]
               : null,
             [t("Autarkie"), t("Autarkie"), pct(today.autarky), true, t("Anteil des Verbrauchs ohne Netzbezug")],
             [t("Eigenverbrauch"), t("Eigenverbr."), pct(today.selfConsumption), true, t("Anteil der PV-Erzeugung, der selbst genutzt wird")],
@@ -817,6 +840,18 @@ class SunflowLive extends LitElement {
         </div>
       </section>
     `;
+  }
+
+  /** Tooltip of the losses: what they consist of, as far as measured. */
+  _lossesTitle(today, kwh) {
+    const parts = [t("Bilanz minus gemessener Hausverbrauch")];
+    if (today.conversion !== null && today.conversion !== undefined) {
+      parts.push(t("Wandlung und Leerlauf der Wechselrichter: {value}", { value: kwh(today.conversion) }));
+    }
+    if (today.batteryDraw !== null && today.batteryDraw !== undefined) {
+      parts.push(t("Eigenverbrauch der Speicher (geladen, aber weder entladen noch gespeichert): {value}", { value: kwh(today.batteryDraw) }));
+    }
+    return parts.join("\n");
   }
 
   /** Each battery of the combined node as a small battery beside it: short name, level, power; the plan's action as tooltip. */
@@ -844,7 +879,7 @@ class SunflowLive extends LitElement {
     });
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     .part-shell { fill: none; stroke-width: 1.5; }
     .part-cap { fill: var(--sf-muted); }
     .part-label { font-size: 11px; font-weight: 600; fill: var(--sf-text); }
@@ -886,7 +921,6 @@ class SunflowLive extends LitElement {
     .muted { color: var(--sf-muted); }
     .warn-text { color: var(--sf-warn-text); }
     .small { font-size: 13px; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
     /* Weather on the right of the title line; on narrow screens it wraps below */
     /* Breaks only between its two parts: at most two lines next to the weather */
@@ -914,6 +948,9 @@ class SunflowLive extends LitElement {
     .node.clickable { cursor: pointer; }
     .node.clickable:hover .disc, .node.clickable:focus-visible .disc { stroke-width: 4; }
     .node.clickable:focus { outline: none; }
+    .battery-open { cursor: pointer; }
+    .battery-open:hover .disc, .battery-open:focus-visible .disc { stroke-width: 4; }
+    .battery-open:focus { outline: none; }
     .badge { fill: var(--sf-series-2); }
     .badge-text { fill: var(--sf-surface); font-size: 11px; font-weight: 700; }
     .string-value { fill: var(--sf-text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }

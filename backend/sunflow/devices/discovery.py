@@ -33,6 +33,8 @@ class DiscoveredDevice:
     # Devices recognized by their manifest: MAC address and component (e.g. "can")
     mac: str | None = None
     component: str | None = None
+    # A device of a supported integration no profile fits: the closest profile and what it lacks
+    mismatch: dict[str, Any] | None = None
 
 
 @dataclass(kw_only=True)
@@ -63,6 +65,23 @@ class Snapshot:
     manifests: dict[str, dict[str, DeviceManifest]] = field(default_factory=dict)
 
 
+def as_sub_device(device: dict[str, Any], parents: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """A child device (ChildDeviceInfo, HA 2026.11+) in the form of a sub-device with via_device_id.
+
+    Children name one config entry and their parent, and no manufacturer or model of their own.
+    """
+    if "parent_device_id" not in device or "config_entries" in device:
+        return device
+    parent = parents.get(device["parent_device_id"], {})
+    return device | {
+        "config_entries": [device["config_entry_id"]] if device.get("config_entry_id") else [],
+        "via_device_id": device["parent_device_id"],
+        "manufacturer": parent.get("manufacturer"),
+        "model": None,
+        "child": True,
+    }
+
+
 async def _fetch_registries(client: HAClient) -> Snapshot:
     entries, devices, entities, energy_prefs = await asyncio.gather(
         client.get_config_entries(),
@@ -73,9 +92,10 @@ async def _fetch_registries(client: HAClient) -> Snapshot:
     manifests = await client.command(
         "manifest/list", integrations=sorted({e["domain"] for e in entries})
     )
+    parents = {d["id"]: d for d in devices}
     return Snapshot(
         entries=entries,
-        devices=devices,
+        devices=[as_sub_device(d, parents) for d in devices],
         entities=entities,
         states={},
         energy_prefs=energy_prefs,
@@ -266,6 +286,49 @@ def _is_battery(state: dict[str, Any]) -> bool:
         return True
 
 
+# Share of entity keys two devices have in common from which a sub-device is a peer of its parent
+PEER_OVERLAP = 0.5
+PEER_MIN_SHARED = 3
+
+
+def _keys(entities: list[dict[str, Any]]) -> set[str]:
+    """Entity keys of a device: the unique_ids without the prefix they all share (serial, hub name)."""
+    ids = [e.get("unique_id") or "" for e in entities]
+    if len(ids) < 2:
+        return set(ids)
+    shortest, longest = min(ids), max(ids)
+    prefix = shortest[: next((i for i, (a, b) in enumerate(zip(shortest, longest, strict=False)) if a != b), len(shortest))]
+    cut = max(prefix.rfind("_"), prefix.rfind("-")) + 1
+    return {i[cut:] for i in ids}
+
+
+def is_peer(sub: list[dict[str, Any]], parent: list[dict[str, Any]]) -> bool:
+    """A sub-device of the same kind as its parent (a second inverter of a cascade), not a part of it.
+
+    Parts (battery, meter, a battery module) have keys of their own; a peer has mostly the same.
+    """
+    own, theirs = _keys(sub), _keys(parent)
+    shared = len(own & theirs)
+    return shared >= PEER_MIN_SHARED and shared >= PEER_OVERLAP * len(own | theirs)
+
+
+def part_ids(snapshot: Snapshot, device_id: str, by_device: dict[str, list[dict[str, Any]]] | None = None) -> list[str]:
+    """Sub-devices that are parts of a device (battery, meter, modules), without peers of its own kind."""
+    if by_device is None:
+        ids = {device_id} | {d["id"] for d in snapshot.devices if d.get("via_device_id") == device_id}
+        by_device = {}
+        for entity in snapshot.entities:
+            if entity.get("device_id") in ids:
+                by_device.setdefault(entity["device_id"], []).append(entity)
+    parent = by_device.get(device_id, [])
+    return [
+        d["id"]
+        for d in snapshot.devices
+        # A child device is a part by definition of Home Assistant
+        if d.get("via_device_id") == device_id and (d.get("child") or not is_peer(by_device.get(d["id"], []), parent))
+    ]
+
+
 def entity_has_key(entity: dict[str, Any], key: str) -> bool:
     """Return True if the entity's unique_id ends with the given key.
 
@@ -311,6 +374,34 @@ def match_profile(
     return None
 
 
+def match_problems(
+    library: ProfileLibrary,
+    domain: str,
+    device: dict[str, Any],
+    device_entities: list[dict[str, Any]],
+    entry_has_battery: bool,
+) -> dict[str, Any] | None:
+    """Why no profile of the integration fits the device: the closest one, its unmet conditions and missing keys."""
+    best: tuple[int, dict[str, Any]] | None = None
+    for profile in library.for_integration(domain):
+        match = profile["match"]
+        conditions = []
+        if "has_battery" in match and match["has_battery"] != entry_has_battery:
+            conditions.append("battery" if match["has_battery"] else "no_battery")
+        if "manufacturer" in match and match["manufacturer"] != device.get("manufacturer"):
+            conditions.append("manufacturer")
+        if "model" in match:
+            patterns = match["model"] if isinstance(match["model"], list) else [match["model"]]
+            if not any(fnmatch(device.get("model") or "", pattern) for pattern in patterns):
+                conditions.append("model")
+        missing = [k for k in match.get("requires", []) if not any(entity_has_key(e, k) for e in device_entities)]
+        # A wrong model or battery weighs more than a missing entity, which may only be disabled
+        score = 10 * len(conditions) + len(missing)
+        if best is None or score < best[0]:
+            best = (score, {"profile": profile["profile"], "name": profile.get("name"), "conditions": conditions, "missing_keys": missing})
+    return best[1] if best else None
+
+
 # Profile sections whose steps write entities
 WRITING_SECTIONS = ("primitive", "battery_control", "pv_limit", "charge_control", "phase_switch", "control_mode")
 
@@ -347,16 +438,22 @@ def _discovered_device(
     device: dict[str, Any],
     device_entities: list[dict[str, Any]],
     entity_count: int,
-    entry_has_battery: bool,
+    has_battery: bool,
     is_component: bool,
+    sub: bool,
+    explain: bool,
 ) -> DiscoveredDevice:
+    """One device with its profile; sub is set for a device below another of the entry, explain names why
+    no profile fits (supported integrations)."""
     manifests = snapshot.manifests.get(device["id"], {})
     if domain == DIRECT_DOMAIN:
         profile_id = device.get("model") if device.get("model") in library.profiles else None
     elif is_component:
         profile_id = None
     else:
-        profile_id = match_profile(library, domain, device, device_entities, entry_has_battery, manifests)
+        profile_id = match_profile(library, domain, device, device_entities, has_battery, manifests)
+    if sub and profile_id is None:
+        is_component = True
     profile = library.profiles[profile_id] if profile_id else None
     needed = needed_keys(profile) if profile else set()
     found = manifests.get(manifest_id(profile)) if profile and manifest_id(profile) else None
@@ -365,6 +462,11 @@ def _discovered_device(
         disabled = {e["entity_id"] for key in needed if (e := key_entity(found.manifest, key, device_entities)) and e.get("disabled_by")}
     else:
         disabled = {e["entity_id"] for e in device_entities if e.get("disabled_by") and any(entity_has_key(e, key) for key in needed)}
+    mismatch = (
+        match_problems(library, domain, device, device_entities, has_battery)
+        if profile_id is None and not is_component and explain
+        else None
+    )
     # A node describing itself has no useful model ("esp32-s3-devkitc-1"): without a registry name its manifest names it
     fallback = found.manifest.get("name") if found is not None else None
     return DiscoveredDevice(
@@ -378,6 +480,7 @@ def _discovered_device(
         capabilities=profile["capabilities"] if profile else [],
         mac=found.mac if found else None,
         component=found.component if found else None,
+        mismatch=mismatch,
     )
 
 
@@ -412,7 +515,6 @@ def discover(
         if not supported and not in_energy:
             continue
 
-        entry_has_battery = any(_is_battery(snapshot.states.get(e["entity_id"], {})) for e in entry_entities)
         entry_devices = [
             d
             for d in snapshot.devices
@@ -420,13 +522,24 @@ def discover(
             and all_by_device.get(d["id"])
         ]
         entry_device_ids = {d["id"] for d in entry_devices}
+        parts = {d["id"]: part_ids(snapshot, d["id"], all_by_device) for d in entry_devices}
+        part_of = {part for owned in parts.values() for part in owned}
         by_id: dict[str, DiscoveredDevice] = {}
         for device in entry_devices:
+            # A device is matched with its parts: huawei_solar has the battery's entities on "Batteries"
+            group = [device["id"], *parts[device["id"]]]
+            has_battery = any(
+                _is_battery(snapshot.states.get(e["entity_id"], {})) for d in group for e in entities_by_device.get(d, [])
+            )
+            sub = device.get("via_device_id") in entry_device_ids
             by_id[device["id"]] = _discovered_device(
-                library, snapshot, domain, device, all_by_device[device["id"]],
-                len(entities_by_device.get(device["id"], [])), entry_has_battery,
-                # Sub-devices such as battery modules are matched as part of their parent
-                is_component=device.get("via_device_id") in entry_device_ids,
+                library, snapshot, domain, device, [e for d in group for e in all_by_device.get(d, [])],
+                len(entities_by_device.get(device["id"], [])), has_battery,
+                # Parts and peers without a profile of their own (battery modules) are shown with their parent
+                is_component=sub and device["id"] in part_of,
+                sub=sub,
+                # Nodes known only by manifests (ESPHome) are no candidates of a profile
+                explain=domain in supported_domains and not library.manifest_only(domain),
             )
         # Nodes of an integration known only by manifests (ESPHome) count when one of them matches
         if library.manifest_only(domain) and entry_id not in optimizer_entries and not any(d.profile for d in by_id.values()):
@@ -444,7 +557,8 @@ def discover(
         )
         for device in entry_devices:
             discovered = by_id[device["id"]]
-            if (parent_id := device.get("via_device_id")) in by_id:
+            # A peer with its own profile (second inverter of a cascade) is a device of its own
+            if discovered.profile is None and (parent_id := device.get("via_device_id")) in by_id:
                 by_id[parent_id].components.append(discovered)
             else:
                 integration.devices.append(discovered)

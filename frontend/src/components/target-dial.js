@@ -1,6 +1,7 @@
 import { LitElement, html, css, svg, nothing } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 const R = 46;
 const START = 135;
@@ -176,7 +177,7 @@ class SunflowTargetDial extends LitElement {
     </div>`;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { position: relative; display: inline-block; }
     button { font: inherit; color: inherit; cursor: pointer; }
     button:disabled { cursor: default; opacity: 0.6; }

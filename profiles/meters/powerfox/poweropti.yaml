@@ -1,6 +1,9 @@
 # powerfox poweropti on the electricity meter's optical interface (core powerfox integration, cloud).
 # The utility meter is the reference for grid import and export; values arrive about every minute.
 profile: powerfox/poweropti
+name: "powerfox poweropti"
+source: {kind: core}
+verified: {measure: simulated}
 version: 1
 match:
   integration: powerfox

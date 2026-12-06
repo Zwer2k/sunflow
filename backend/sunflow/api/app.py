@@ -25,6 +25,7 @@ from sunflow.control.controller import (
 )
 from sunflow.control.journal import ControlJournal
 from sunflow.control.reload import ReloadWatchdog
+from sunflow.control.vehicle_commands import VehicleCommander
 from sunflow.devices.device_test import RestoreMarker
 from sunflow.devices.discovery import Contributors, SnapshotCache
 from sunflow.devices.executor import EepromGuard
@@ -37,7 +38,7 @@ from sunflow.heat_pump.samples import HeatPumpRecorder
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.i18n import t
-from sunflow.integration_link import announce, integration_token, running_peer
+from sunflow.integration_link import announce, eebus_token, integration_token, running_peer
 from sunflow.mcp_key import McpKey
 from sunflow.planning.one_time import OneTimeLoads
 from sunflow.planning.vehicle_soc import estimator
@@ -65,7 +66,10 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
         access = device_access(app.state.ha, profile, device, EepromGuard(settings.data_dir, limit), app.state.direct)
         return replace(access, journal=journal)
 
-    return PlanController(TakeoverMarker(settings.data_dir), access_for, lambda: app.state.profiles.profiles, journal)
+    vehicles = VehicleCommander(
+        app.state.ha, lambda: app.state.profiles.vehicles, settings.data_dir, EepromGuard(settings.data_dir, DEFAULT_MAX_EEPROM_WRITES)
+    )
+    return PlanController(TakeoverMarker(settings.data_dir), access_for, lambda: app.state.profiles.profiles, journal, vehicles)
 
 
 async def _keep_connected(client: HAClient) -> None:
@@ -155,14 +159,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return
         app.state.settings = settings
         app.state.integration_token = integration_token(settings.data_dir)
+        app.state.eebus_token = eebus_token(settings.data_dir)
         app.state.mcp_key = McpKey(settings.data_dir)
         app.state.store = ConfigStore(settings.data_dir, lambda: app.state.profiles.profiles)
         estimator.load(settings.data_dir)
         app.state.profiles = load_profiles(
-            settings.profiles_dir, load_schema(settings.schema_dir)
+            settings.profiles_dir, load_schema(settings.schema_dir), settings.schema_dir
         )
         app.state.ha = HAClient(settings.ha_websocket_url, settings.ha_token)
         app.state.direct = DirectHub()
+        app.state.direct.tokens["eebus"] = app.state.eebus_token
         app.state.direct.start(lambda: (app.state.store.load(), app.state.profiles))
         app.state.manifests = ManifestManager(app.state.ha, ManifestStore(settings.data_dir), lambda: app.state.profiles)
         app.state.snapshots = SnapshotCache(
@@ -183,6 +189,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.snapshots.add_state_listener(app.state.runner.heat_pump.on_state_changed)
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
+        config = app.state.store.load()
+        _LOGGER.info(
+            "Sunflow %s started: %d devices, %s, %d profiles",
+            __version__, len(config.devices), "controlling" if config.control.enabled else "planning only (shadow mode)",
+            len(app.state.profiles.profiles),
+        )
         runner_task = asyncio.create_task(app.state.runner.run())
         app.state.reload_watchdog = ReloadWatchdog(
             app.state.ha, lambda: app.state.profiles.profiles, app.state.controller.journal

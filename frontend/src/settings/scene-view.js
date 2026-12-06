@@ -2,6 +2,7 @@ import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
 import { t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { FIGURE_LABELS, guessFigure, ROOF_FACES, ROOF_LABELS, roofKey } from "../lib/scene.js";
 
 /** Settings "Anzeige": what goes where in the live view's house pictures. */
@@ -119,7 +120,7 @@ class SunflowSceneSettings extends LitElement {
       </div>`;
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     * { box-sizing: border-box; }
     select { font: inherit; color: inherit; }
@@ -127,7 +128,6 @@ class SunflowSceneSettings extends LitElement {
     p { margin: 0; }
     .muted { color: var(--sf-muted); }
     .small { font-size: 13px; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
     .device { border: 1px solid var(--sf-border); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
     .device-title { font-weight: 600; font-size: 16px; display: block; }
     .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }

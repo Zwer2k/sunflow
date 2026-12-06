@@ -6,13 +6,16 @@ from typing import Any
 
 from sunflow.heat_pump.manifest import DeviceManifest, bind_manifest
 
-from .discovery import Snapshot, entity_has_key
+from .discovery import Snapshot, entity_has_key, part_ids
 from .profiles import manifest_id
 
 UNAVAILABLE_STATES = {"unavailable", "unknown", ""}
 
-# Factor to the canonical unit (W, Wh, %)
+# Factor to the canonical unit (W, Wh, %, km)
 UNIT_FACTORS: dict[str, tuple[str, float]] = {
+    # Car integrations report range and odometer in miles in some regions
+    "km": ("km", 1),
+    "mi": ("km", 1.609344),
     "W": ("W", 1),
     "kW": ("W", 1_000),
     "MW": ("W", 1_000_000),
@@ -58,15 +61,16 @@ class RoleValue:
 
 
 def device_entities(snapshot: Snapshot, device_id: str) -> list[dict[str, Any]]:
-    """Return enabled entities of a device and of its sub-devices."""
-    device_ids = {device_id} | {
-        d["id"] for d in snapshot.devices if d.get("via_device_id") == device_id
-    }
-    return [
-        e
-        for e in snapshot.entities
-        if e.get("device_id") in device_ids and not e.get("disabled_by")
-    ]
+    """Return enabled entities of a device and of its parts, the device's own first.
+
+    A peer below it (second inverter of a cascade) is a device of its own: its entities
+    must not fill roles or receive writes of this one.
+    """
+    parts = part_ids(snapshot, device_id)
+    order = {device_id: 0} | dict.fromkeys(parts, 1)
+    found = [e for e in snapshot.entities if e.get("device_id") in order and not e.get("disabled_by")]
+    # Stable: equal unique_id lengths (the same key on parent and part) resolve to the parent
+    return sorted(found, key=lambda e: order[e["device_id"]])
 
 
 def bind_roles(
@@ -83,6 +87,9 @@ def bind_roles(
     bindings: dict[str, str | None] = {}
     for role, spec in profile["roles"].items():
         matches = [e for e in entities if entity_has_key(e, spec["key"])]
+        # The same key as sensor and switch (e.g. Zaptec's operation mode): the role names its domain
+        if domain := spec.get("domain"):
+            matches = [e for e in matches if e["entity_id"].startswith(f"{domain}.")]
         # Prefer the shortest unique_id: "sofar_battery_power_total" over "sofar_battery_1_battery_power_total"
         matches.sort(key=lambda e: len(e.get("unique_id") or ""))
         bindings[role] = matches[0]["entity_id"] if matches else None
@@ -212,9 +219,12 @@ def preview(
         sign = override.get("sign", spec.get("sign"))
         state = snapshot.states.get(entity_id) if entity_id else None
         raw_state = state["state"] if state else None
-        if spec.get("on_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
+        if spec.get("off_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
+            # Known by its one "off" state (e.g. a car's charging state "connect_cable": not plugged in)
+            raw_state = "off" if raw_state.lower() in {s.lower() for s in spec["off_states"]} else "on"
+        elif spec.get("on_states") and raw_state is not None and raw_state not in UNAVAILABLE_STATES:
             # A text status read as on/off (e.g. the car status of an older wallbox)
-            raw_state = "on" if raw_state in spec["on_states"] else "off"
+            raw_state = "on" if raw_state.lower() in {s.lower() for s in spec["on_states"]} else "off"
         raw_unit = override.get("unit") or (
             state["attributes"].get("unit_of_measurement") if state else None
         ) or spec.get("unit")

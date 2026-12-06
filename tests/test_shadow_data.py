@@ -166,6 +166,10 @@ def test_import_of_an_older_export(tmp_path: Path, own: ShadowStore) -> None:
         path,
         "DROP TABLE imported_sessions",
         "DROP TABLE heat_pump_samples",
+        "DROP TABLE plan_dayahead",
+        "DROP TABLE charge_reasons",
+        "DROP TABLE day_reviews",
+        "ALTER TABLE slots DROP COLUMN unused_plane_forecasts",
         "ALTER TABLE plan_ahead DROP COLUMN pv_w",
         "ALTER TABLE plan_ahead DROP COLUMN load_w",
         "ALTER TABLE slots DROP COLUMN actual_vehicles",
@@ -174,7 +178,10 @@ def test_import_of_an_older_export(tmp_path: Path, own: ShadowStore) -> None:
 
     counts = own.merge_from(path)
 
-    assert counts == {"heat_pump_samples": 0, "imported_sessions": 0, "plan_ahead": 1, "slots": 1, "soiling_ahead": 1}
+    assert counts == {
+        "charge_reasons": 0, "day_reviews": 0, "heat_pump_samples": 0, "imported_sessions": 0, "plan_ahead": 1,
+        "plan_dayahead": 0, "slots": 1, "soiling_ahead": 1,
+    }
     start, before = START.isoformat(), (START - timedelta(hours=1)).isoformat()
     assert _rows(own) == {
         "slots": [(start, "auto")],
@@ -200,7 +207,10 @@ def test_import_of_a_newer_export(tmp_path: Path, own: ShadowStore) -> None:
 
     counts = own.merge_from(path)
 
-    assert counts == {"heat_pump_samples": 1, "imported_sessions": 1, "plan_ahead": 1, "slots": 1}
+    assert counts == {
+        "charge_reasons": 0, "day_reviews": 0, "heat_pump_samples": 1, "imported_sessions": 1, "plan_ahead": 1,
+        "plan_dayahead": 0, "slots": 1,
+    }
     rows = _rows(own)
     assert rows["soiling_ahead"] == [("2026-10-01", "west")]
     assert rows["imported_sessions"] == [("1",), ("own",)]
@@ -244,15 +254,15 @@ def test_excluded_table_is_not_imported(tmp_path: Path, own: ShadowStore, monkey
 
 
 def test_migration_adds_heat_pump_samples(tmp_path: Path) -> None:
-    """A database of version 9 gets the table and its index; a second run changes nothing."""
+    """A database of version 11 gets the table and its index; a second run changes nothing."""
     path = _filled(tmp_path)
-    _sql(path, "DROP TABLE heat_pump_samples", "PRAGMA user_version = 9")
+    _sql(path, "DROP TABLE heat_pump_samples", "PRAGMA user_version = 11")
 
     ShadowStore(tmp_path).close()
     schema = _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name")
     ShadowStore(tmp_path).close()
 
-    assert _version(path) == SCHEMA_VERSION == 11
+    assert _version(path) == SCHEMA_VERSION == 13
     assert ("table", "heat_pump_samples") in schema
     assert ("index", "heat_pump_samples_start") in schema
     assert _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name") == schema
@@ -262,7 +272,7 @@ def test_migration_adds_heat_pump_samples(tmp_path: Path) -> None:
 def test_interrupted_heat_pump_step_runs_again(tmp_path: Path) -> None:
     """The table was created but the index not (interrupted): the step runs again without an error."""
     path = _filled(tmp_path)
-    _sql(path, "DROP INDEX heat_pump_samples_start", "PRAGMA user_version = 9")
+    _sql(path, "DROP INDEX heat_pump_samples_start", "PRAGMA user_version = 11")
 
     ShadowStore(tmp_path).close()
 
@@ -271,7 +281,7 @@ def test_interrupted_heat_pump_step_runs_again(tmp_path: Path) -> None:
 
 
 def test_migration_adds_flow_target_columns(tmp_path: Path) -> None:
-    """A database of version 10 (heat pump rows without flow target and room setpoint) gets both columns;
+    """A database of version 12 (heat pump rows without flow target and room setpoint) gets both columns;
     its rows stay, a second run changes nothing and new rows keep the values."""
     path = _filled(tmp_path)
     columns = "device_id, start, samples, tv_c, program, flags"
@@ -286,7 +296,7 @@ def test_migration_adds_flow_target_columns(tmp_path: Path) -> None:
         " PRIMARY KEY (device_id, start))",
         f"INSERT INTO heat_pump_samples ({columns}) SELECT {columns} FROM old",
         "DROP TABLE old",
-        "PRAGMA user_version = 10",
+        "PRAGMA user_version = 12",
     )
 
     ShadowStore(tmp_path).close()
@@ -299,6 +309,27 @@ def test_migration_adds_flow_target_columns(tmp_path: Path) -> None:
 
     assert _version(path) == SCHEMA_VERSION
     assert [(r["tv_c"], r["target_c"], r["room_setpoint_c"]) for r in rows] == [(30.5, None, None), (30.5, 29.4, 21.5)]
+
+
+@pytest.mark.parametrize("version", [10, 11])
+def test_heat_pump_development_database_gets_the_steps_9_and_10(tmp_path: Path, version: int) -> None:
+    """A database of a heat pump development release (heat pump steps as 9 and 10) gets the tables and the
+    column of steps 9 and 10; its heat pump rows stay."""
+    path = _filled(tmp_path)
+    _sql(
+        path,
+        "DROP TABLE plan_dayahead",
+        "DROP TABLE charge_reasons",
+        "DROP TABLE day_reviews",
+        f"PRAGMA user_version = {version}",
+    )
+
+    ShadowStore(tmp_path).close()
+
+    assert _version(path) == SCHEMA_VERSION
+    tables = {row[0] for row in _query(path, "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"plan_dayahead", "charge_reasons", "day_reviews", "heat_pump_samples"} <= tables
+    assert _query(path, "SELECT device_id, tv_c FROM heat_pump_samples") == [("hp", 30.5)]
 
 
 def test_heat_pump_samples_stored_and_read(tmp_path: Path) -> None:

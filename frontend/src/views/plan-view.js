@@ -1,10 +1,12 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
 import { lineChart, priceChart, SERIES_COLORS, UNASSIGNED_COLOR } from "../components/charts.js";
 import { formatValue, toDisplay } from "../lib/format.js";
 import { plugInHints } from "../lib/plug-in.js";
+import { chargeReason } from "../lib/charge-reason.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import { ACTIONS } from "../lib/actions.js";
@@ -735,6 +737,14 @@ class SunflowPlan extends LitElement {
                     : nothing}
                   ${f.daily_wh > 0 ? html` · ${t("danach täglich {energy}", { energy: formatValue(f.daily_wh, "Wh") })}` : nothing}
                 </div>
+                ${f.min_soc_charge
+                  ? html`<div class="small">${f.soc_assumed
+                      ? t("Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand")
+                      : t("Unter dem Mindestladestand: lädt sofort bis dahin, danach nach Strategie")}</div>`
+                  : nothing}
+                ${f.car_limit != null
+                  ? html`<div class="small muted">${t("Ladegrenze im Auto {limit} – mehr nimmt das Auto nicht", { limit: fmt(f.car_limit, "%") })}</div>`
+                  : nothing}
                 ${f.reason
                   ? html`<div class="small muted">${t("Nicht eingeplant: {reason}", { reason: f.reason })}</div>`
                   : html`
@@ -1066,6 +1076,18 @@ class SunflowPlan extends LitElement {
           </div>`
         : nothing}
       ${lineChart(series, { label: t("Ladestand gemessen und erwartet"), now, range: this._range, ...options })}
+      ${(plan.charges ?? []).length
+        ? html`<div class="charge-reasons">
+            <h3>${t("Warum lädt Sunflow aus dem Netz?")}</h3>
+            ${plan.charges.slice(0, 2).map((reason) => chargeReason(reason, plan.strategy))}
+          </div>`
+        : nothing}
+      ${plan.pv_spread
+        ? html`<p class="small muted">${t(
+            "Gelernt aus {days} Tagen: Die PV lag meist zwischen {low} und {high} der Planung vom Vorabend. Danach richten sich Puffer und Platz für mehr Sonne.",
+            { days: plan.pv_spread.days, low: formatValue(plan.pv_spread.p10 * 100, "%"), high: formatValue(plan.pv_spread.p90 * 100, "%") },
+          )}</p>`
+        : nothing}
       ${(plan.buffers ?? []).slice(0, 2).map((b) => html`<p class="small muted">${t(
         "Puffer: Um {time} sollen noch {energy} über der Entladegrenze übrig sein – für einen Tag mit mehr Verbrauch oder weniger Sonne als erwartet (Tagesverbrauch schwankt um etwa {spread}).",
         {
@@ -1213,7 +1235,10 @@ class SunflowPlan extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
+    .charge-reasons { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+    .charge-reasons h3 { margin: 0; font-size: 15px; }
+    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border, #ccc); }
     .band-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; opacity: 0.25; margin: 0 4px 0 8px; vertical-align: middle; }
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
@@ -1227,13 +1252,9 @@ class SunflowPlan extends LitElement {
     .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .heading > div:first-child { flex: 1 1 260px; min-width: 0; }
     .heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
     .warnings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
     .warnings li { padding-left: 22px; position: relative; }
     .warnings li::before { content: "⚠"; position: absolute; left: 0; }
-    .alert.info { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     .tile { background: var(--sf-subtle); border-radius: 8px; padding: 12px 14px; }
     .tile.now { background: var(--sf-primary-bg); }
@@ -1334,8 +1355,6 @@ class SunflowPlan extends LitElement {
       text-decoration: none; color: var(--sf-text); cursor: pointer; font-size: 14px;
     }
     .ok { border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    button:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 2px; }
     /* Fingers need about 40 px; with a mouse the compact size stays */
     @media (pointer: coarse) { .legend-button { min-height: 36px; padding: 0 10px; } }
   `];

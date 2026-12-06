@@ -1,6 +1,9 @@
 # Smart meter read through inexogy (formerly Discovergy), core discovergy integration (cloud).
 # The utility meter is the reference for grid import and export.
 profile: discovergy/meter
+name: "inexogy (Discovergy)"
+source: {kind: core}
+verified: {measure: simulated}
 version: 1
 match:
   integration: discovergy

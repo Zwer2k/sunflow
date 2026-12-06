@@ -440,6 +440,11 @@ def test_pv_strings() -> None:
     ]
     # Computed from voltage x current: whole watts
     assert pv_strings(huawei) == [{"index": 1, "name": "String 1", "power_w": 1000.0, "display": {"unit": "W", "precision": 0}}]
+    # Without string values the whole PV input is one string, only when asked for
+    inverter = {"pv_power": role(2500.0)}
+    assert pv_strings(inverter) == []
+    assert pv_strings(inverter, whole=True) == [{"index": 1, "name": "String 1", "power_w": 2500.0, "display": kw, "whole": True}]
+    assert pv_strings(sofar, whole=True) == pv_strings(sofar)
 
 
 def test_display_precision_from_registry() -> None:
@@ -576,7 +581,7 @@ def test_vehicles_cards_and_manual_choice(tmp_path: Path) -> None:
     app.state.runner = type("Runner", (), {"request_replan": lambda self: None})()
 
     async def snapshot(fresh: bool = False) -> SimpleNamespace:
-        return SimpleNamespace(states={}, entities=[], devices=[])
+        return SimpleNamespace(states={}, entities=[], devices=[], entries=[])
 
     app.state.snapshots = SimpleNamespace(get=snapshot)
     client = TestClient(app)
@@ -736,7 +741,9 @@ def test_add_direct_device(tmp_path: Path) -> None:
     client = TestClient(app)
 
     profiles = client.get("/api/v1/direct/profiles").json()
-    assert {p["profile"]: p["unit_id"] for p in profiles} == {"modbus/victron_gx": 100}
+    units = {p["profile"]: p["unit_id"] for p in profiles}
+    # The profile's default unit id is offered with it, e.g. Victron's 100, the wallboxes' 255
+    assert (units["modbus/victron_gx"], units["modbus/webasto_next"]) == (100, 255)
     assert client.post("/api/v1/config/devices/direct", json={"profile": "generic/switch", "host": "x"}).status_code == 422
 
     response = client.post(
@@ -746,7 +753,7 @@ def test_add_direct_device(tmp_path: Path) -> None:
     device = response.json()
     assert device["ha_device_id"] == f"direct_{device['id']}"
     assert device["name"] == "GX (ESS)"
-    assert device["connection"] == {"host": "127.0.0.1", "port": 1, "unit_id": None}
+    assert device["connection"] == {"host": "127.0.0.1", "port": 1, "unit_id": None, "remote": None}
     status = client.get("/api/v1/direct/status").json()
     assert "battery_soc" in status[device["id"]]["error"]
 

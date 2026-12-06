@@ -3,8 +3,24 @@
 [Deutsch](../bedienung.md) · **English**
 
 The top bar switches between the six views: **Live**, **Control**, **Planning**, **Analysis**,
-**Statistics** and **Settings**. On phones they are icons at the bottom. A number on "Analysis" shows open
+**Statistics** and **Settings**. On phones they sit at the bottom with icon and name. A number on "Analysis" shows open
 recommendations.
+
+The open view is part of the address (e.g. `#/plan`, `#/setup/devices`): a reload stays on the page,
+the browser's back button leads to the previous view, and a page can be bookmarked.
+
+At the right of the menu bar (on a PC):
+
+- **What Sunflow is doing**: "Controlling" (green – Sunflow controls devices), "Paused" (amber, the
+  reason is in the tooltip), "Preview" (Sunflow controls nothing, the plan only shows what it would
+  do) or "Offline" (no connection to Home Assistant). A click opens "Control". On a phone a coloured
+  dot at the "Control" icon shows the same.
+- **Search and jump** (magnifier, **Ctrl+K** or **⌘K**, or **/** outside of input fields): finds
+  views, the sections of every view (e.g. "Log" in Control, "Cost over time" in Planning, "Efficiencies"
+  in Analysis, "Sessions" in Statistics), areas of the settings, single settings and
+  devices – also with typos and related words – and jumps there; the section is highlighted
+  briefly. The colour scheme, the explanations and the expert mode can be switched from here
+  too. Arrow keys choose, Enter opens, Esc closes.
 
 Two switches hide in every view what you no longer need; each browser remembers its choice, both
 start switched on. They only appear where there is something to hide (explanations everywhere
@@ -58,7 +74,19 @@ as they take at most 60 % of the screen:
   the big window.
 
 - **House** shows consumption without the controllable loads; "total" below includes them.
-- **Battery** shows power, direction and state of charge; the ring is the state of charge.
+- **Battery** shows power, direction and state of charge; the ring is the state of charge. If the
+  battery reports values per module, the number of modules is shown at the circle and a click opens them:
+  - **Now**: the modules as a tower, each filled by its state of charge. Which values appear (state
+    of charge, voltage, current, temperature, cell spread, SOH, cycles, capacity) can be toggled.
+    A state of charge 10 percentage points or more away from the modules' mean is marked, as are
+    reported alarms, protections and faults.
+  - **Daily profile**: state of charge, current, temperature (warmest sensor) and cell spread per
+    module over a day. Drifting states of charge show an imbalance, a growing cell spread a weak
+    cell or missing balancing.
+
+  Which batteries report values per module is described by the battery module profiles (see
+  [Devices](devices.md)); today Sofar BTS, Huawei LUNA2000 (per pack) and SolarEdge batteries. Values an integration does not have
+  are simply left out.
 - **Wallbox** shows charging power and the state of charge of the detected car.
 - **PV strings**: the number at the circle is the number of optimizers. A click opens the module
   optimizers of the string with their current values (see [Optimizers](optimizers.md)).
@@ -84,7 +112,8 @@ as they take at most 60 % of the screen:
   inverter/battery losses, self-sufficiency and self-consumption.
 - **Inverter/battery losses** (below the energy flow, average of the last minutes): the balance
   of PV, grid and battery minus the measured house consumption, i.e. conversion losses and the
-  devices' own consumption. Home Assistant's energy dashboard counts them as house consumption,
+  devices' own consumption. Under **Today** the value also contains the battery's standby use
+  (from the SoC) and no meter difference; that has a tile of its own beside it. Home Assistant's energy dashboard counts them as house consumption,
   so it shows more consumption and more self-sufficiency than Sunflow. Only with a consumption
   counter or measurement.
 
@@ -94,9 +123,13 @@ as they take at most 60 % of the screen:
 
 ![Control](../images/en/control.png)
 
-Temporary overrides of the plan; afterwards the defaults from the settings apply again.
-**Overrides apply** sets for how long: until midnight, 4 hours or until
-further notice. Sunflow replans immediately after every change.
+Changes to the plan. Strategy, target and battery mode are temporary; afterwards the defaults
+from the settings apply again. For the home battery, **Overrides apply** sets for how long: until
+midnight, 4 hours or until further notice. A consumer shows a small selection of its own at the top of
+its frame once something was changed. At a wallbox a change first lasts **until charging ends**,
+i.e. until the car is unplugged, otherwise until midnight. The switches under "Sunflow
+controls", the priority and a chosen vehicle (until it is unplugged) stay until you change them.
+Sunflow replans immediately after every change.
 
 - **Sunflow controls**: main switch and one switch per device, with each
   device's state. Collapsed, it shows how many devices are controlled and whether one has a
@@ -145,6 +178,14 @@ Left of "now" are measured values, right of it forecast and plan.
 - **Room heating** (with a heat pump): the planned room temperature within the margin around the room
   setpoint and the heat pump's power draw, planned and without planning; with "Nur Lernen" (learning only)
   marked "would preheat", otherwise why it is not planned (see [Planning](planning.md#room-heating)).
+- **Why does Sunflow charge from the grid?** Below the state of charge chart, for each planned grid
+  charge:
+  - what a kWh charged this way costs with losses and wear, and what grid power costs until the next
+    cheap period (with "Battery use" including its premium);
+  - what the battery covers in the house until then and what the sun recharges;
+  - what should be left at the end: discharge limit or backup reserve, and the buffer;
+  - what keeps the charge from being larger: charging power, a full battery, room for more sun –
+    or that charging more would cost more than it saves.
 - **History and forecast**: charts for state of charge, PV production and
   house consumption, grid import and export, cost over time and import price.
   - Period 24 h, 48 h or 7 days; page with ‹ ›, **Now** jumps back.
@@ -167,9 +208,39 @@ How well do forecasts and decisions match reality?
   a hot water demand set too high, or a measured battery efficiency. **Open** goes to the
   setting, **Hide** hides the hint.
 - **Energy balance**: self-sufficiency, self-consumption, PV, consumption, grid,
-  battery and efficiency for today, 7 or 30 days, from the devices' energy meters.
+  battery and efficiency for today, 7 or 30 days, from the devices' energy meters. With the
+  split of the losses:
+  - **Left in the battery**: content at the end minus at the start, from the SoC.
+  - **Battery standby use**: charged but neither discharged nor stored, i.e. what the modules'
+    BMS and converters draw themselves. While Sunflow holds a reserve, this is recharged from the
+    grid again and again.
+  - **Conversion losses**: conversion and idle use of the inverters.
+  - **Meter difference**: when the grid comes from the energy dashboard (usually the utility
+    meter) and the consumption from the inverter, whose grid meter measures something else, the
+    difference is not a loss. Positive means the utility meter counts more import.
+
+  The SoC comes in 1 % steps, the meters often in 0.1 kWh; over a day or longer the split is
+  reliable, over a few hours it is not.
 - **Cost per day**: net cost (import minus export) compared to "without PV and
   battery", and the savings, over 30 or 90 days.
+  The price of each hour comes from the tariff entity's statistics; where they are missing or end,
+  from its state history and then from Sunflow's own recording. Hours without a price are left out
+  of the costs and named below them.
+- **Review**: every past day computed again with what was measured – as it ran, **without control**
+  (the battery only follows surplus and demand, above the same backup reserve) and **with a perfect
+  forecast** (the optimizer knows the day's PV and consumption). Costs are grid import minus feed-in
+  plus the battery's wear, as the plan weighs them. What is left in the battery at the end of the day
+  counts what it saves on the measured next day; so a day is computed only once its next day is
+  recorded too (a few every hour, the last 30 days).
+  - **Without control**: what Sunflow saved or cost against a battery without control.
+  - **Forecast and deviations**: actual minus the perfect forecast with your strategy – at most this
+    much a perfect forecast would have saved.
+  - **Strategy**: the perfect forecast with your strategy minus the perfect forecast by cost alone –
+    what the strategy costs on purpose (e.g. the premium of "Battery use").
+
+  A click on a day shows the reason for its grid charge as planned when the charge began, and what
+  the perfect forecast would have charged. The losses are the configured efficiencies; if the real
+  battery loses more or less, that is part of the difference too.
 - **Plan a battery**: works out with your measured grid and battery values and the price history
   of the last 30 days, 90 days or a year what a battery would have saved. Per scenario you enter
   capacity, usable share, charge and discharge power, battery and inverter efficiency, purchase
@@ -236,15 +307,28 @@ How well do forecasts and decisions match reality?
   full resolution (the recorder's retention), long-term statistics, weather with or without cloud
   coverage, and Solcast's past forecasts. Below, per measurement, since when it is there and how
   often it changes, also per optimizer (power and temperature per module). Checked at most hourly; **Check again** asks right away.
+- **Planning time**: how long the last plans took (up to 200 plans, since the last start), in total
+  and per part: states, electricity prices, PV forecast, weather, histories from Home Assistant,
+  learning, optimization. After a change of the settings the view waits up to 20 s for the new
+  plan; the longest part shows what for. A plan taking 10 s or more is logged once with its longest
+  part, and once more when plans are fast again.
 - **Shadow mode**: every 15 minutes Sunflow records what it would do and what
-  actually happened. The tiles compare PV and load forecast with the measurement, the chart the
-  actual state of charge with the one the plan expected **6 hours before** (every new plan starts
-  from the measured state of charge, so the latest one would almost always match the
-  measurement). Values exist from 0.78.33 on. For the same reason the PV and load forecast tiles
-  also show how far the plan from 6 hours before was off (mean deviation per quarter hour and
-  whether it was too high or too low on average; from 0.78.62 on): the plan of the quarter hour
-  itself already follows the day so far and is therefore almost always right. The table lists the sections where the decision
-  differed. **Export data** and **Import export** are here.
+  actually happened. The chart compares the actual state of charge with the one the plan expected
+  **6 hours before** (every new plan starts from the measured state of charge, so the latest one
+  would almost always match the measurement). Values exist from 0.78.33 on. The table lists the
+  sections where the decision differed. **Export data** and **Import export** are here.
+- **PV and load forecast** (tiles, last 14 days): rated is what was known in advance, not the plan
+  of the quarter hour itself, which already follows the day so far and would almost always be right.
+  The large value is the forecast of the **evening before**: Sunflow keeps the first plan from 18:00
+  on for the whole next day, as decisions like charging from the grid at the cheap tariff rest on it.
+  Below are the mean deviation per quarter hour (and whether the forecast was too high or too low on
+  average) for the evening before and for the plan from **6 hours before**. PV counts only in
+  daylight so nights do not shrink the error; the load forecast is compared without controllable
+  loads. Values of the evening before exist from 0.80.14 on.
+- **PV forecast services compared**: each service's raw forecast (before learning) of the evening
+  before against the measured PV of all planes. Planes of a service not assigned to an inverter
+  (e.g. Forecast.Solar next to Solcast) are fetched for this but not planned with. This shows which
+  service hits better for you.
 
 ## Statistics
 
@@ -261,7 +345,7 @@ plugging in to unplugging, pauses included; the recognized vehicle and card are 
   is the grid import plus the battery's grid part, **saved** the difference to all
   from the grid; both only from Sunflow's own recording. **Ø power** counts only the time power
   flowed, not waiting while plugged in.
-- **Chart as in evcc**: energy, solar share or price per month or year; the energy stacked by
+- **Chart as in evcc**: energy, solar share or price per day (up to 100 days, by itself for "30 days"), month or year; the energy stacked by
   origin (sun, home battery from sun, home battery from grid, grid), by load or by vehicle (the five largest, the rest as "Other").
 - **Share of the energy** as rings per load and per vehicle, tables per load and per vehicle, and
   the list of sessions with vehicle, card and state of charge before/after.

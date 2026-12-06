@@ -4,6 +4,7 @@ import { formatSigned, formatValue, fromDisplay, toDisplay } from "../lib/format
 import { t, tn } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 
 /** Batteries of the inverters with their modules (setup step "Geräte", category "Speicher"). */
 class SunflowBatteries extends LitElement {
@@ -271,7 +272,7 @@ class SunflowBatteries extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 12px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -312,8 +313,6 @@ class SunflowBatteries extends LitElement {
     }
     .actions { display: flex; gap: 10px; }
     .ok { min-height: 44px; padding: 0 18px; border-radius: 8px; cursor: pointer; font-weight: 600; border: 0; background: var(--sf-ok); color: var(--sf-on-ok); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
-    .alert.error { padding: 10px 14px; border-radius: 8px; background: var(--sf-error-bg); color: var(--sf-error-text); }
   `];
 }
 

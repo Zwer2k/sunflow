@@ -1,0 +1,36 @@
+# Audi via the custom integration audiconnect (HACS; cloud). Unique ids look like
+# "<vin>_<platform>_<key>" in lower case. Keys read from its sources; not verified on a car.
+# Start, stop and refresh are actions with the car's device.
+profile: audiconnect/vehicle
+name: "Audi (Audi connect)"
+source: {kind: hacs, repo: audiconnect/audi_connect_ha}
+verified: {measure: none, control: none}
+match:
+  integration: audiconnect
+  requires: [sensor_state_of_charge]
+
+values:
+  soc: {key: sensor_state_of_charge, domain: sensor, unit: "%"}
+  range: {key: sensor_range, domain: sensor}
+  plugged: {key: binary_sensor_plug_state, domain: binary_sensor}
+  charge_limit: {key: sensor_target_state_of_charge, domain: sensor, unit: "%"}
+  charge_power: {key: sensor_charging_power, domain: sensor, unit: kW}
+  odometer: {key: sensor_mileage, domain: sensor}
+  max_current: {key: sensor_max_charge_current, domain: sensor, unit: A}
+
+control:
+  set_charge_limit:
+    - number: {key: target_state_of_charge, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - service: {action: audiconnect.execute_vehicle_action, data: {device_id: "{{ device_id }}", action: start_charger}}
+  stop_charging:
+    - service: {action: audiconnect.execute_vehicle_action, data: {device_id: "{{ device_id }}", action: stop_charger}}
+  wake:
+    - service: {action: audiconnect.refresh_vehicle_data, data: {device_id: "{{ device_id }}"}}
+
+limits:
+  command_interval_min: 15
+  commands_wake: true
+  charge_limit_min: 20
+  charge_limit_max: 100
+  charge_limit_step: 5

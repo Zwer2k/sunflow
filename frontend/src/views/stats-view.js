@@ -1,5 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { confirmDialog } from "../components/dialog.js";
 import { formatValue } from "../lib/format.js";
@@ -24,6 +25,10 @@ const SESSIONS_SHOWN = 30;
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const monthName = new Intl.DateTimeFormat(locale(), { month: "short" });
 const monthYear = new Intl.DateTimeFormat(locale(), { month: "short", year: "2-digit" });
+const dayOfMonth = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "numeric" });
+const dayLong = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "2-digit", month: "2-digit", year: "2-digit" });
+// More days than this are too thin as bars: the chart offers months instead
+const MAX_DAYS = 100;
 
 // From 100 kWh on whole kWh: "1.761 kWh" fits a tile, "1.761,0 kWh" does not
 const whole = new Intl.NumberFormat(locale(), { maximumFractionDigits: 0 });
@@ -55,7 +60,7 @@ class SunflowStats extends LitElement {
     this._device = "";
     this._vehicle = "";
     this._shown = SESSIONS_SHOWN;
-    // The chart as evcc's: what, grouped by what, per month or year
+    // The chart as evcc's: what, grouped by what, per day, month or year
     this._chart = { metric: "energy", group: "origin", step: "month" };
     // The import's steps: source given, preview with matching, busy, result
     this._import = { url: "", content: null, file: null, preview: null, loadpoints: {}, vehicles: {}, busy: false, error: null, result: null };
@@ -84,6 +89,11 @@ class SunflowStats extends LitElement {
   }
 
   _set(changes) {
+    // 30 days are read per day; a longer period falls back from days to months
+    if (changes._period) {
+      const step = changes._period === "30d" ? "day" : this._chart.step === "day" ? "month" : this._chart.step;
+      this._chart = { ...this._chart, step };
+    }
     Object.assign(this, changes);
     this._shown = SESSIONS_SHOWN;
     this._load();
@@ -164,8 +174,11 @@ class SunflowStats extends LitElement {
 
   /** evcc's chart of the sessions page: energy, solar share or price per month or year, energy grouped as chosen. */
   _renderChart(sessions) {
-    const { metric, group, step } = this._chart;
-    const periods = periodKeys(sessions, step);
+    const { metric, group } = this._chart;
+    const days = periodKeys(sessions, "day", this._period);
+    const daily = days.length <= MAX_DAYS;
+    const step = this._chart.step === "day" && !daily ? "month" : this._chart.step;
+    const periods = step === "day" ? days : periodKeys(sessions, step, this._period);
     if (!periods.length) return nothing;
     const set = (changes) => (this._chart = { ...this._chart, ...changes });
     const seg = (key, options, value) => html`<div class="range" role="group">
@@ -186,11 +199,11 @@ class SunflowStats extends LitElement {
     }
     return html`<section>
       <div class="section-head">
-        <h2>${step === "year" ? t("Je Jahr") : t("Je Monat")}</h2>
+        <h2>${{ day: t("Je Tag"), month: t("Je Monat"), year: t("Je Jahr") }[step]}</h2>
         <div class="chart-controls">
           ${seg("metric", [["energy", t("Energie")], ["solar", t("Sonnenanteil")], ["price", t("Preis")]], metric)}
           ${metric === "energy" ? seg("group", [["origin", t("Herkunft")], ["consumer", t("Verbraucher")], ["vehicle", t("Fahrzeug")]], group) : nothing}
-          ${seg("step", [["month", t("Monat")], ["year", t("Jahr")]], step)}
+          ${seg("step", [...(daily ? [["day", t("Tag")]] : []), ["month", t("Monat")], ["year", t("Jahr")]], step)}
         </div>
       </div>
       ${this._barChart(periods.map((p) => periodLabel(p, step, periods)), stacks, format)}
@@ -398,7 +411,7 @@ class SunflowStats extends LitElement {
     }
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
@@ -456,13 +469,8 @@ class SunflowStats extends LitElement {
     .preview { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--sf-border); border-radius: 10px; padding: 12px 14px; }
     .mapping { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 14px; }
     .primary, .secondary { min-height: 40px; padding: 0 18px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .primary { border: 0; background: var(--sf-primary); color: var(--sf-on-primary); }
     .secondary { border: 1px solid var(--sf-border-strong); background: var(--sf-surface); font-weight: 500; }
     .link { border: 0; background: none; padding: 0; color: var(--sf-primary-text); text-decoration: underline; cursor: pointer; font-size: 13px; }
-    .alert { padding: 10px 14px; border-radius: 8px; font-size: 14px; }
-    .alert.error { background: var(--sf-error-bg); color: var(--sf-error-text); }
-    .alert.ok { background: var(--sf-ok-bg); color: var(--sf-ok-text); }
-    button:disabled { cursor: not-allowed; opacity: .6; }
     @media (pointer: coarse) { .range button { min-height: 40px; } }
   `];
 }
@@ -478,17 +486,33 @@ function niceStep(raw) {
 const MAX_SERIES = 5;
 const OTHER_COLOR = "var(--sf-series-neutral)";
 
+const two = (n) => String(n).padStart(2, "0");
+// Local day, as the user lives it
+const dayKey = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+
 function periodOf(session, step) {
   const start = new Date(session.start);
-  return step === "year" ? `${start.getFullYear()}` : `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+  if (step === "day") return dayKey(start);
+  return step === "year" ? `${start.getFullYear()}` : `${start.getFullYear()}-${two(start.getMonth() + 1)}`;
 }
 
-/** Every month (or year) from the first to the last session, empty ones too. */
-function periodKeys(sessions, step) {
+/** Every day, month or year from the first to the last session, empty ones too; 30 days always end today. */
+function periodKeys(sessions, step, period) {
   if (!sessions.length) return [];
   const keys = sessions.map((s) => periodOf(s, step)).sort();
   const [first, last] = [keys[0], keys.at(-1)];
   const result = [];
+  if (step === "day") {
+    // The window starts 30 × 24 h ago, a session may begin on the day before the 30 days
+    const window = dayKey(new Date(Date.now() - 29 * 86_400_000));
+    const day = new Date(`${period === "30d" && window < first ? window : first}T12:00:00`);
+    const end = period === "30d" ? dayKey(new Date()) : last;
+    for (let key = dayKey(day); key <= end && result.length <= MAX_DAYS; key = dayKey(day)) {
+      result.push(key);
+      day.setDate(day.getDate() + 1);
+    }
+    return result;
+  }
   if (step === "year") {
     for (let y = Number(first); y <= Number(last); y += 1) result.push(`${y}`);
     return result;
@@ -505,6 +529,12 @@ function periodKeys(sessions, step) {
 
 function periodLabel(key, step, all) {
   if (step === "year") return { text: key, show: true, title: key };
+  if (step === "day") {
+    const date = new Date(`${key}T12:00:00`);
+    // About eight labels, the newest day always among them
+    const every = Math.max(1, Math.ceil(all.length / 8));
+    return { text: dayOfMonth.format(date), show: (all.length - 1 - all.indexOf(key)) % every === 0, title: dayLong.format(date) };
+  }
   const date = new Date(`${key}-01T12:00:00`);
   const many = all.length > 14;
   const show = !many || date.getMonth() % 3 === 0;

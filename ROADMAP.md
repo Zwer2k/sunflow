@@ -46,6 +46,8 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 4. **Unsicherheit lernen**: Statt nur Solcast p10 die eigene Fehlerverteilung je Wetterlage, Fläche
    und Vorlauf lernen. Die Planung kann damit gezielt vorsichtig sein, wenn die Prognose bei dieser
    Wetterlage oft danebenliegt.
+   *Erster Schritt umgesetzt (0.80.56): Abweichung ganzer Tage vom Plan des Vorabends, für Puffer und
+   Platz für mehr Sonne. Offen: je Wetterlage.*
 5. **Langzeitverlauf je String**: Leistung über Monate bei klarem Himmel vergleichen und
    Verschmutzung oder Alterung erkennen, z. B. die Empfehlung „String 2 liefert 8 % weniger als im
    Vorjahr – Module reinigen?“.
@@ -120,12 +122,16 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Rückblick**: Was haben Prognosefehler gekostet, und wie viel hätte ein besseres Modell
    gespart? Rechnet den Plan mit den tatsächlichen Werten nach.
+   *Umgesetzt (0.80.58): Unter Analyse jeder Tag tatsächlich, ohne Steuerung und mit perfekter
+   Vorhersage (mit und ohne Strategie); Restenergie bewertet mit dem gemessenen Folgetag.*
 2. **Modellvergleich als Grundgerüst**: Mehrere Prognosemodelle parallel im Schattenbetrieb, mit
    Fehler je Modell unter Analyse; Grundlage für alle Punkte oben.
 3. **Verschattungskarte**: Je Dachfläche eine Grafik über Sonnenhöhe und -richtung, wo die Anlage
    weniger liefert als prognostiziert.
 4. **Entscheidungen erklären**: „Warum lädt Sunflow jetzt aus dem Netz?“ mit den Gründen aus dem
    Plan (Preisunterschied, erwarteter Bedarf, fehlende PV).
+   *Umgesetzt für Netzladung (0.80.58): in der Planung je geplanter Ladung, aufgezeichnet beim Start
+   der Ladung für den Rückblick. Offen: Halten und begrenztes Entladen erklären.*
 
 ## 7. Betrieb und Pflege
 

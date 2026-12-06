@@ -6,6 +6,11 @@ Sunflow works with profiles (`profiles/`): a profile says which entities of a Ho
 integration provide which values and how a device is controlled. Devices without an integration
 are connected directly via Modbus TCP.
 
+In Sunflow itself, **Settings → Integrations → “Which devices does Sunflow support?”** shows this list
+with search and filters, and whether the integration is installed in your Home Assistant and the
+profile in use. Devices Sunflow finds but cannot match to a profile are listed under **“Not
+recognized”** with the reason and a **“Report device”** link that opens a prefilled form on GitHub.
+
 ## Legend
 
 **Test status**
@@ -40,7 +45,8 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | Deye micro inverters (e.g. SUN-M80G3) | solarman (HACS, davidrapan) | `solarman/deye_micro` | PV (AC), PV per input, meters | – | – | – | ✅ | – |
 | Huawei SUN2000 with LUNA2000 | huawei_solar | `huawei_solar/sun2000_luna2000` | PV per string, battery, grid (with smart meter), meters | Auto, Hold, Charge, Discharge | yes | Installer login in the integration | 🧪 | 🧪 |
 | Huawei SUN2000 without battery | huawei_solar | `huawei_solar/pv_only` | PV, PV per string, meters | – | yes | Curtailment: installer login | ✅ | 🧪 (curtailment) |
-| SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, battery, grid (with meter), meters | all | – | Battery remote control (set on takeover) | 🧪 | 🧪 |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Battery remote control (set on takeover) | 🧪 | 🧪 |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Enable "Detect batteries" and "Storage Control" in the integration (meters are detected by default); charging from the grid needs an AC charge policy other than "Disabled" | ✅ | ✅ |
 | Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV per string, battery, grid, consumption | Auto, Hold | yes | – | 🧪 | 🧪 |
@@ -55,10 +61,18 @@ Notes:
 - **Flash values:** Huawei, GoodWe, Kostal, Victron and the operating mode of the Sofar store
   their settings permanently in flash. Sunflow only writes them when they change, and at most as
   often per day as the profile allows.
+- **SolarEdge:** The inverter sometimes drops the storage remote control command by itself: after a
+  Modbus interruption of about 25 s or more (it comes back with its defaults) and when its status
+  changes to MPPT while charging from the grid. The control log shows this as an outside change;
+  Sunflow sets the command again with its next control step, usually within a minute.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Control", and only
   when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
+- **Sub-devices:** What an integration creates as part of a device (battery, meter, battery modules,
+  for Huawei "Batteries" and "Power meter") counts for the device above it. Several Huawei inverters
+  on one dongle (cascade) hang below each other in Home Assistant; Sunflow shows each as a device of
+  its own, with the battery only on the one it is attached to.
 
 ## Meters
 
@@ -70,6 +84,7 @@ Notes:
 | powerfox poweropti | powerfox (cloud) | `powerfox/poweropti` | grid import and export at the electricity meter (about every minute), meter readings | 🧪 |
 | inexogy (Discovergy) | discovergy (cloud) | `discovergy/meter` | grid import and export at the electricity meter, meter readings | 🧪 |
 | Grid meter by hand | any sensors | `generic/grid_meter` | signed grid power or import and export apart, meter readings | 🧪 |
+| Load meter by hand | any sensors (an extra meter, a template) | `generic/load_meter` | house consumption, meter reading | 🧪 |
 
 If Sunflow does not recognize your meter (e.g. Tibber via the cloud, DSMR, P1 Monitor, Shelly 3EM
 or a template sensor), add it under "Devices → Meters → Grid meter by hand": either one signed grid
@@ -84,6 +99,26 @@ source can be changed under "Balance check".
 | evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off"; evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
 | go-e Charger with API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | charge/stop, charging current following PV surplus (amp, at most every 3 min) | 1 ↔ 3 phases by Sunflow (thresholds, delays, minimum interval, daily limit in the parameters) | charging card of the detected vehicle | ✅ | 🧪 (phases), otherwise – (not confirmed yet) |
 | go-e Charger with API v1 (HOME, older firmware) | goecharger (HTTP) | `goecharger/charger` | allow/lock charging, charging current every minute following PV surplus (amx, no flash writes) | – (fixed phases in the parameters) | – | – (not confirmed yet) | – (not confirmed yet) |
+| Peblar Home / Business | peblar (Core) | `peblar/charger` | Charge/stop, current every minute | 1 ↔ 3 phases by Sunflow (if the installation allows) | – | – | – |
+| NRGkick Gen2 | nrgkick (Core) | `nrgkick/charger` | Charge/pause, current every minute (0.1 A) | 1 ↔ 3 phases by Sunflow | – | – | – |
+| OpenEVSE | openevse (Core) | `openevse/charger` | Charge/stop by override, current every minute | – | – | – | – |
+| V2C Trydan | v2c (Core) | `v2c/charger` | Charge/pause, current every minute; switch off the wallbox's dynamic mode | – | – | – | – |
+| Wallbox Pulsar, Commander, Copper | wallbox (Core, cloud) | `wallbox/charger` | Charge/pause, current at most every 5 min (cloud) | – | – | – | – |
+| Lektrico | lektrico (Core) | `lektrico/charger` | Current by the dynamic limit every minute, 0 A stops | 1 ↔ 3 phases by Sunflow | – | – | – |
+| Easee Home / Charge | easee (HACS, cloud) | `easee/charger` | Charge/pause, dynamic limit at most every 5 min (cloud) | 1 ↔ 3 phases by Sunflow (cloud setting, only on change) | – | – | – |
+| KEBA KeContact P30 / P40 | keba (HACS, dannerph) | `keba/charger` | Charge/stop, temporary current (currtime) every minute | – | – | – | – |
+| Heidelberg Energy Control, Amperfied connect | heidelberg_energy_control (HACS) | `heidelberg_energy_control/charger` | Charge/stop, current every minute (RAM); switch off the box's standby | – | – | – | – |
+| Webasto / Ampure Unite, Vestel EVC04 | unite_ev_charger (HACS) | `unite_ev_charger/charger` | Charge/stop, current every minute; integration control mode "external" | 1 ↔ 3 phases by Sunflow | – | – | – |
+| cFos Power Brain Wallbox | cfos_powerbrain (HACS) | `cfos_powerbrain/charger` | Charge/stop, current every minute (RAM) | 1 ↔ 3 phases by Sunflow | – | – | – |
+| Mennekes AMTRON 4You / 4Business | mennekes_amtron (HACS) | `mennekes_amtron/charger` | HEMS current every minute, 0 A stops; box communication timeout 300 s | – | – | – | – |
+| SMA EV Charger | smaev (HACS) | `smaev/charger` | Charge/stop by the session mode, current at most every 5 min | – | – | – | – |
+| Fronius Wattpilot | wattpilot (HACS) | `wattpilot/charger` | Charge/stop (frc), current (amp) at most every 3 min | 1 ↔ 3 phases by Sunflow | – | – | – |
+| Any OCPP 1.6 wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …) | ocpp (HACS) | `ocpp/chargepoint` | Maximum current as charging profile every minute, 0 A pauses | – | – | – | – |
+
+The car's state of charge: Sunflow takes it from the car's integration (Settings → Vehicles). If
+the car has no such sensor, the state of charge the wallbox reports counts. Only wallboxes that get
+it from the car can do that: evcc, EEBUS and OCPP wallboxes with ISO 15118 (enable the measurand
+"SoC" in the OCPP integration). Ordinary AC wallboxes do not know it.
 
 Phase switching (go-e, wallbox parameters): for a planned fixed power (e.g. from the grid)
 Sunflow chooses the phases immediately. For PV surplus the average of the last minutes decides:
@@ -110,6 +145,84 @@ Below the configured limit (default 12.2 V) the wallbox charges for the configur
 (default 60 min), so that a rarely updated sensor does not trigger constantly. If the wallbox is
 charging according to plan anyway, that continues. An evcc loadpoint charges in "Min+PV" mode for
 this. Only effective while Sunflow controls the wallbox.
+
+### Directly over Modbus TCP
+
+For wallboxes without a suitable integration Sunflow talks to the wallbox itself (Settings →
+Devices → Connect directly). The registers come from evcc's drivers. If a wallbox keeps remote
+mode only with regular writes, Sunflow writes them while it controls; afterwards the wallbox
+falls back to its safe current.
+
+| Device | Profile | Control | Phase switching | Requirements | Measuring verified | Control verified |
+|---|---|---|---|---|---|---|
+| ABB Terra AC | `modbus/abb_terra_ac` | Charging current every minute (mA), 0 A pauses | – | Enable Modbus TCP in the TerraConfig app | – | – |
+| Alfen Eve Single / Double | `modbus/alfen_eve` | Current every minute, renewed every 20 s (validity time) | 1 ↔ 3 phases by Sunflow | Licence "Active Load Balancing", data source "Energy Management System" | – | – |
+| Webasto Next / Ampure Unite (new) | `modbus/webasto_next` | Current every minute, life bit every 5 s | – | – | – | – |
+| Vestel EVC04, Webasto/Ampure Unite, E.ON vBox | `modbus/vestel_evc04` | Current every minute, alive register every 5 s | 1 ↔ 3 phases by Sunflow (firmware ≥ 3.187) | – | – | – |
+| KEBA KeContact P30 c/x | `modbus/keba_p30` | Charge/stop, current every minute (mA), failsafe every 20 s | – | Enable Modbus with the DIP switches or the web interface | – | – |
+| Bender CC612/CC613 (Mennekes AMTRON Professional, Webasto Live, Garo, Ensto …) | `modbus/bender_cc613` | Current every minute, 0 A pauses | – | Enable "Modbus TCP Server for energy management systems" | – | – |
+| Mennekes AMTRON Xtra / Premium (HCC3) | `modbus/mennekes_hcc3` | Current every minute, 0 A stops | – | – | – | – |
+| Phoenix Contact EV-ETH (Wallbe, ESL Walli, E3/DC Easy Connect, Compleo Pro) | `modbus/phoenix_ev_eth` | Charge/stop (coil), current every minute | – | DIP switch 10 on | – | – |
+| Compleo eBox Solo / Duo, SENEC.Wallbox, Neoom | `modbus/compleo_ebox` | Power limit in 100 W steps every minute | – | – | – | – |
+| cFos Power Brain Wallbox (direct) | `modbus/cfos_powerbrain` | Charge/stop, current every minute (0.1 A) | 1 ↔ 3 phases by Sunflow | Port 4701 | – | – |
+| Amperfied connect.home / connect.solar | `modbus/amperfied_connect` | Current every minute (0.1 A), standby off | – | – | – | – |
+
+### Over EEBUS
+
+EEBUS wallboxes (Elli Charger Connect/Pro, Porsche, EVBox Livo, Kontron/Steca and others) are
+controlled through the separate App "Sunflow EEBUS". Only that App runs in the host network,
+because EEBUS finds devices by mDNS; Sunflow itself stays in the normal App network. Install it,
+enter its SKI in the wallbox's app, then choose "EEBUS Wallbox" under Devices → Connect directly
+and pair the wallbox found. The first time Sunflow shows a key to enter in the EEBUS App's
+configuration under "token": without it the App answers nobody, so no other App can steer the
+wallbox. If the wallbox is in another network segment (VLAN) mDNS does not reach, enter its SKI and
+IP under "Wallbox in another network segment".
+
+| Device | Profile | Control | Phase switching | Requirements | Measuring verified | Control verified |
+|---|---|---|---|---|---|---|
+| EEBUS wallbox | `eebus/wallbox` | Current per phase every minute (OPEV), 0 A pauses; the car's state of charge when it reports it | – | App "Sunflow EEBUS" | – | – |
+
+## Vehicles
+
+A car can be set up by hand (choose its SoC, plugged-in and 12 V sensors) or taken over from an
+integration (Settings → Vehicles → Source). A vehicle profile then finds its values itself; any
+entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/vehicle.md`.
+
+Per car you can also set (Settings → Vehicles → Charging):
+
+- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be; an unknown
+  SoC then counts as empty.
+- **Phases of the on-board charger and smallest charge current:** together with the wallbox the
+  larger minimum, the smaller maximum and the fewer phases apply.
+- **Charge limit in the car:** caps the target in the plan, as the car stops there itself.
+- **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
+  allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to
+  the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
+- **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
+  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
+
+| Car | Integration | Profile | Values | Commands | Verified |
+|---|---|---|---|---|---|
+| Renault / Dacia | renault | `renault/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop | – |
+| Tesla (Fleet API) | tesla_fleet | `tesla_fleet/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Tesla (Teslemetry) | teslemetry | `teslemetry/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Tesla (Tessie) | tessie | `tessie/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, max. current | charge limit, start, stop, current, wake | – |
+| Volvo | volvo | `volvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer, capacity, max. current | read only | – |
+| Audi (Audi connect) | audiconnect (HACS) | `audiconnect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, max. current | charge limit, start, stop, wake | – |
+| BYD | byd_vehicle (HACS) | `byd_vehicle/vehicle` | SoC, range, plugged in, charging, charge power, odometer | start | – |
+| Cupra / SEAT (We Connect) | cupra_we_connect (HACS) | `cupra_we_connect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer | charge limit, start, stop | – |
+| Ford (FordPass) | fordpass (HACS) | `fordpass/vehicle` | SoC, range, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |
+| Kia / Hyundai (Kia Uvo) | kia_uvo (HACS) | `kia_uvo/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, wake | – |
+| Mercedes-Benz (mbapi2020) | mbapi2020 (HACS) | `mbapi2020/vehicle` | SoC, range, charging, charge limit, charge power, odometer | read only | – |
+| Stellantis: Peugeot, Opel, Citroën, DS, Vauxhall; Fiat, Abarth, Jeep, Alfa Romeo, Maserati (Uconnect, beta) | stellantis_vehicles (HACS) | `stellantis_vehicles/vehicle` | SoC, range, plugged in, charging, charge limit, odometer | charge limit, start, stop, wake; via Uconnect only start, wake | – |
+| Fiat, Abarth, Jeep, Alfa Romeo, Maserati … (Uconnect) | uconnect (HACS) | `uconnect/vehicle` | SoC, range, plugged in, charging, odometer, 12 V | start, wake | – |
+| Polestar | polestar_api (HACS) | `polestar_api/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | read only | – |
+| smart #1/#3/#5 | smarthashtag (HACS) | `smarthashtag/vehicle` | SoC, range, charge limit, charge power, odometer, 12 V | charge limit, start, stop | – |
+| Tesla (Tesla Custom) | tesla_custom (HACS) | `tesla_custom/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, current, wake | – |
+| Volkswagen (We Connect) | volkswagencarnet (HACS) | `volkswagencarnet/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer | charge limit, start, stop | – |
+| VW-Konzern (VAG Connect) | vag_connect (HACS) | `vag_connect/vehicle` | SoC, range, plugged in, charge limit, charge power, odometer, 12 V, max. current | charge limit, start, stop, current, wake | – |
+| Zeekr | zeekr_ev (HACS) | `zeekr_ev/vehicle` | SoC, range, plugged in, charging, charge power, odometer, 12 V | charge limit, start, stop, wake | – |
+| Škoda (MySkoda) | myskoda (HACS) | `myskoda/vehicle` | SoC, range, plugged in, charging, charge limit, charge power, odometer | charge limit, start, stop, wake | – |
 
 ## Heat pumps
 
@@ -209,9 +322,24 @@ needs a power measurement.
   Sunflow switches off. Only the next trigger or plugging in makes it ready again.
 - Switching only happens while Sunflow controls the load (Control → Sunflow controls).
 
+## Battery modules
+
+The Live view shows the values per module of a battery as a tower (click on the battery).
+
+| Device | Integration | Profile | Values per module | Measuring tested |
+|---|---|---|---|---|
+| Sofar BTS 5K | solax_modbus (HACS, with the extended battery data) | `solax_modbus/sofar_bts` | state of charge, voltage, current, temperature, cell voltages, SOH, cycles, capacity, alarms | ✅ |
+| Huawei LUNA2000 | huawei_solar (HACS, wlcrs) | `huawei_solar/luna2000` | per pack: state of charge, power, voltage, current, temperature; without pack values the tower as one module. The integration creates the tower and pack entities disabled: enable them in Home Assistant | 🧪 |
+| SolarEdge battery (e.g. BYD Battery-Box, SolarEdge Home Battery) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/battery` | per battery: state of charge, power, voltage, current, temperature, SOH, fault | ✅ |
+
 ## A device is missing or has been tested?
 
 If you have tested a device from the table on real hardware, please report it with integration
 version and device model; the test status here will then be updated. A new device needs a
 profile in `profiles/` (schema: `schema/profile.schema.json`). The existing profiles show how
 roles, actions and limits are described.
+Module optimizers have profiles of their own in `profiles/optimizers/` (schema:
+`schema/optimizer.schema.json`), battery modules in `profiles/battery_modules/` (schema:
+`schema/battery_module.schema.json`). They name the integration, how a device is recognised as
+optimizer or module and which entity delivers which value. Values an integration does not have are
+simply left out.

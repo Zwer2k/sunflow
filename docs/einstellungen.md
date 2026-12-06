@@ -6,12 +6,13 @@ Die Einstellungen sind in Bereiche gegliedert; beim ersten Start führt Sunflow 
 durch sie (siehe [Installation und Einrichtung](installation.md)). Ungespeicherte Änderungen
 eines Bereichs bleiben erhalten, wenn du zu einem anderen wechselst.
 
-**Suche** (Feld über der Liste) findet eine Einstellung nach ihrem Namen, nach anderen Wörtern
-dafür („Akku“, „Notstrom“, „Tibber“, „Einspeisegrenze“) und trotz Tippfehlern, außerdem deine
-Geräte nach Namen. Ein Treffer öffnet den Bereich, scrollt zur Einstellung und hebt sie kurz
-hervor. Pfeiltasten und Enter wählen, Esc leert das Feld.
+**Suchen und springen** (Lupe in der Menüleiste, **Strg+K**; auf dem Handy der Knopf über der
+Liste) findet eine Einstellung nach ihrem Namen, nach anderen Wörtern dafür („Akku“, „Notstrom“,
+„Tibber“, „Einspeisegrenze“) und trotz Tippfehlern, außerdem deine Geräte nach Namen. Ein Treffer
+öffnet den Bereich, scrollt zur Einstellung und hebt sie kurz hervor. Mehr dazu unter
+[Bedienung](bedienung.md).
 
-**Expertenmodus** (Schalter unter der Liste) zeigt zusätzlich je Rolle Entität, Einheit, Faktor,
+**Expertenmodus** (unter „Anzeige“ oder über „Suchen und springen“) zeigt zusätzlich je Rolle Entität, Einheit, Faktor,
 Vorzeichen, Nachkommastellen, Abfrageintervall und RAM/Flash. Diese Werte werden als
 Abweichung vom Profil gespeichert. Der Browser merkt sich den Schalter.
 
@@ -357,10 +358,10 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 | Strategie | Ausgewogen, Möglichst viel PV aufnehmen, Möglichst autark oder Speichernutzung. „Was macht …?“ klappt die Erklärung auf. |
 | Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. |
 | Ladegrenze gilt | „immer“ oder „außer vor Schlechtwetter-Tagen“: Ist in der Vorschau (morgen bis 5 Tage) ein Tag mit weniger PV als Verbrauch, darf der Speicher voll werden, um die PV davor aufzunehmen. |
-| Voll laden alle … Tage | Zum Ausgleichen und Kalibrieren der Zellen, bevorzugt mit PV. Leer = nie gezielt. |
+| Voll laden alle … Tage | Zum Ausgleichen und Kalibrieren der Zellen, bevorzugt mit PV; reicht sie nicht, im nächsten günstigen Tarif, nach dem am Folgetag nichts eingespeist würde. Leer = nie gezielt. |
 | Spätestens nach … aus dem Netz | War der Speicher so lange nicht voll (z. B. im Winter), lädt Sunflow ihn zur günstigsten Zeit aus dem Netz voll. |
 | Alterung bei hohem Ladestand | Jede kWh über der Schwelle (Vorgabe 80 %) kostet je Stunde einen kleinen Betrag (Vorgabe 0,1 ct). Sunflow lädt dann möglichst kurz vor dem Bedarf. Abschaltbar. |
-| Notstrom-Reserve | Gilt in jeder Strategie: Im Alltag plant Sunflow den Speicher nie unter diesen Stand. Liegt er darunter, lädt Sunflow ihn vorrangig wieder auf, aus dem Netz, wenn das erlaubt ist, unabhängig vom Preis. **Bei sicherer Prognose unterschreiten**: tagsüber in der PV-Phase bis zum tiefsten Stand, soweit die pessimistische PV-Prognose (P10) den Speicher am selben Tag sicher wieder auf die Reserve bringt (z. B. große Verbraucher am Morgen ohne sofortigen Netzbezug). Für den Verbrauch rechnet Sunflow dabei 25 % mehr als erwartet; der tiefste Stand ist anfangs 10 %. |
+| Notstrom-Reserve | Gilt in jeder Strategie: Im Alltag plant Sunflow den Speicher nie unter diesen Stand. Liegt er darunter, lädt Sunflow ihn vorrangig wieder auf, aus dem Netz, wenn das erlaubt ist, unabhängig vom Preis; nur einen Prozentpunkt darunter (z. B. durch den Eigenverbrauch des Speichers) wartet er auf günstigere Stunden. **Bei sicherer Prognose unterschreiten**: tagsüber in der PV-Phase bis zum tiefsten Stand, soweit die pessimistische PV-Prognose (P10) den Speicher am selben Tag sicher wieder auf die Reserve bringt (z. B. große Verbraucher am Morgen ohne sofortigen Netzbezug). Für den Verbrauch rechnet Sunflow dabei 25 % mehr als erwartet; der tiefste Stand ist anfangs 10 %. |
 | Hausverbrauch pro Tag | Startwert, solange weniger als 7 Tage Verlauf vorliegen. |
 | Großverbraucher ausklammern ab | Stunden mit mehr Hausverbrauch (z. B. Backofen, Sauna) zählen nicht zur Lastprognose. Steuerbare Verbraucher rechnet Sunflow ohnehin heraus. |
 | Kurzbezeichnung Speicher | Je Speicher unter Geräte → Speicher, bis 8 Zeichen; erscheint bei mehreren Speichern in Live und Plan. Ohne: das erste Wort des Namens. |
@@ -405,6 +406,8 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.
+- **Farbschema**: „Wie Home Assistant“ (Standard: hell oder dunkel wie das Thema von Home Assistant,
+  ohne Home Assistant wie das Gerät), „Hell“ oder „Dunkel“. Gilt nur für diesen Browser.
 - **Hausbilder in der Live-Ansicht**: wo die Ansichten „Haus“ und „3D“ Strings, Wechselrichter und
   Verbraucher zeigen. Standard ist überall „Automatisch“: Strings verteilen sich nach den Namen
   ihrer Prognose-Flächen („Nord“, „Carport“ …) auf die Dachflächen, Verbraucher werden nach Art und

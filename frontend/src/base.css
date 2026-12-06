@@ -36,6 +36,14 @@
   --hp-hot: #d9480f;
   --hp-cold: #1c7ed6;
   --hp-dhw: #ae3ec9;
+  /* Shape and depth, the same on every page */
+  --sf-radius-sm: 8px;
+  --sf-radius: 12px;
+  --sf-radius-lg: 16px;
+  --sf-fast: 0.15s ease;
+  --sf-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.08);
+  --sf-shadow-md: 0 4px 14px rgb(16 24 40 / 0.1);
+  --sf-shadow-lg: 0 18px 48px rgb(16 24 40 / 0.22);
   color-scheme: light;
 }
 
@@ -76,6 +84,9 @@
     --hp-hot: #ff8a4c;
     --hp-cold: #4dabf7;
     --hp-dhw: #da77f2;
+    --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --sf-shadow-md: 0 4px 14px rgb(0 0 0 / 0.45);
+    --sf-shadow-lg: 0 18px 48px rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
 }
@@ -115,6 +126,9 @@
   --hp-hot: #ff8a4c;
   --hp-cold: #4dabf7;
   --hp-dhw: #da77f2;
+  --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --sf-shadow-md: 0 4px 14px rgb(0 0 0 / 0.45);
+  --sf-shadow-lg: 0 18px 48px rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
 
@@ -126,4 +140,9 @@ html, body {
   font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: var(--sf-border-strong) transparent;
 }
+
+::selection { background: var(--sf-primary-bg); color: var(--sf-primary-text); }

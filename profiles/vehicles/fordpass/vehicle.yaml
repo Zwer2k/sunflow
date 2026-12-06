@@ -1,0 +1,36 @@
+# Ford via the custom integration fordpass (HACS, marq24; cloud). Unique ids look like
+# "fordpass_uid_<vin>_<key>" in lower case. Keys read from its sources; not verified on a car.
+# The target is a select of 50, 60, 70, 80, 85, 90, 95 and 100 %.
+profile: fordpass/vehicle
+name: "Ford (FordPass)"
+source: {kind: hacs, repo: marq24/ha-fordpass}
+verified: {measure: none, control: none}
+match:
+  integration: fordpass
+  requires: [elveh]
+
+values:
+  soc: {key: soc, domain: sensor, unit: "%"}
+  range: {key: elveh, domain: sensor}
+  charge_limit: {key: globaltargetsoc, domain: select, unit: "%"}
+  charge_power: {key: elvehchargingpower, domain: sensor, unit: kW}
+  odometer: {key: odometer, domain: sensor}
+
+control:
+  set_charge_limit:
+    - select: {key: globaltargetsoc, option: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - switch: {key: elvehcharge, state: "on", write: if_differs}
+  stop_charging:
+    - switch: {key: elvehcharge, state: "off", write: if_differs}
+  set_charge_current:
+    - number: {key: globalaccurrentlimit, value: "{{ current_a }}", write: if_differs}
+  wake:
+    - press: {key: request_refresh}
+
+limits:
+  command_interval_min: 5
+  commands_wake: true
+  charge_limit_min: 50
+  charge_limit_max: 100
+  charge_limit_step: 10

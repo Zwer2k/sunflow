@@ -12,11 +12,12 @@ import re
 from typing import Any
 
 from sunflow.config.models import ChargingCard, DeviceConfig, SunflowConfig, Vehicle
+from sunflow.devices.vehicle_values import PRESENT_STATES, is_plugged
 from sunflow.i18n import N_, t
 from sunflow.planning.vehicle_soc import estimator
 
 # States of a car's sensor that mean it is plugged in or at home
-PLUGGED = {"on", "true", "home", "connected", "plugged", "plugged_in", "charging"}
+PLUGGED = set(PRESENT_STATES)
 # go-e transaction options: "card_0" is card 1
 CARD_OPTION = re.compile(r"^card_(\d+)$")
 
@@ -64,11 +65,7 @@ def recognize(
         if (vehicle := next((v for v in assigned if v.id == chosen), None)) is not None:
             return Recognized(vehicle=vehicle, method="manual")
     if detection.sensor:
-        plugged = [
-            v
-            for v in assigned
-            if v.plugged_entity and str(states.get(v.plugged_entity, {}).get("state", "")).lower() in PLUGGED
-        ]
+        plugged = [v for v in assigned if is_plugged(v, states)]
         if len(plugged) == 1:
             return Recognized(vehicle=plugged[0], method="sensor")
     if detection.single and len(assigned) == 1:
@@ -87,10 +84,35 @@ def vehicle_max_current(vehicle: Vehicle | None, phases: int) -> int | None:
     return round(limit / (PHASE_VOLTS * phases)) if limit else None
 
 
+def vehicle_current_limits(params: dict[str, Any], vehicle: Vehicle) -> dict[str, Any]:
+    """Current limits and phases of wallbox and car together: the larger minimum, the smaller maximum, the fewer phases."""
+    phases = min(int(params.get("phases") or 3), vehicle.phases or 3)
+    low = max(params.get("min_current_a") or 6, vehicle.min_current_a or 0)
+    high = params.get("max_current_a") or 16
+    if (car_max := vehicle_max_current(vehicle, phases)) is not None:
+        high = min(high, car_max)
+    # A car needing more than the wallbox gives charges with what there is
+    return params | {"phases": phases, "min_current_a": min(low, high), "max_current_a": max(high, min(low, high))}
+
+
 def vehicle_max_power(vehicle: Vehicle) -> float | None:
     """Most the car takes on any phases, None without a limit."""
     limits = [w for w in (vehicle.max_power_1p_w, vehicle.max_power_3p_w) if w]
     return max(limits) if limits else None
+
+
+def car_limit(vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> float | None:
+    """The charge limit set in the car (%), None while unknown."""
+    try:
+        limit = float(states.get(vehicle.charge_limit_entity or "", {}).get("state"))
+    except TypeError, ValueError:
+        return None
+    return limit if 0 < limit <= 100 else None
+
+
+def syncs_limit(vehicle: Vehicle) -> bool:
+    """Sunflow writes the planned target into the car instead of keeping to the car's limit."""
+    return vehicle.commands and vehicle.sync_charge_limit and vehicle.profile is not None
 
 
 def soc_of(vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> float | None:

@@ -3,6 +3,7 @@ import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { MOTION, animate } from "../lib/motion.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { uiSheet } from "../lib/ui.js";
 import { figureOf, placedPlants, placeRoofs } from "../lib/scene.js";
 
 const ACTIVE_W = 20;
@@ -424,7 +425,7 @@ class SunflowIsoScene extends LitElement {
     this._unwatch();
   }
 
-  static styles = [toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, css`
     :host { display: block; }
     * { ${unsafeCSS(MOTION)} }
     .scene { width: 100%; max-width: 980px; height: auto; max-height: max(160px, var(--flow-room, calc(100dvh - 300px))); display: block; margin: 0 auto; }

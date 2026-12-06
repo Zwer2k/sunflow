@@ -92,6 +92,22 @@ PV bis zur optimistischen Prognose (p90):
 
 Im Plan steht unter „Ladestand“, wie viel der Speicher dann höchstens halten soll.
 
+### Aus den eigenen Tagen gelernt
+
+Sunflow hebt jeden Abend den Plan für den nächsten Tag auf. Mit „PV-Prognose: an die Anlage anpassen“ vergleicht
+es ihn mit der gemessenen PV ganzer Tage (die letzten 60 Tage). Ab 14 Tagen ersetzt das die
+Spanne von Solcast, die die gelernten Korrekturen nicht kennt und oft unten zu weit und oben zu
+eng ist:
+
+- **Puffer**: Statt p10 zählt der schlechte Tag aus den eigenen Tagen (der zehntschlechteste von
+  100). Lag die PV kaum je weit unter dem Plan, wird der Puffer kleiner und nachts weniger geladen.
+- **Platz für mehr Sonne**: Platz für so viel mehr PV, wie es sich lohnt. Eine kWh zu wenig Platz
+  kostet, was die eingespeiste PV ersetzen würde; eine kWh Platz, die leer bleibt, fehlt im Puffer
+  (so viel, wie der Puffer sie bewertet). Je billiger leerer Platz ist, desto sonnigere Tage passen
+  hinein. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
+
+Unter „Ladestand“ steht dann, aus wie vielen Tagen gelernt wurde und wo die PV meist lag.
+
 Die Strategie stellst du unter Einstellungen → Planung ein, vorübergehend unter Steuerung oder
 mit der Aktion `sunflow_ems.set_strategy`.
 
@@ -105,7 +121,9 @@ Preisunterschieden nicht aus dem Netz. Das ist Absicht und kein Fehler.
 ## Speicher schonen
 
 - **Ladegrenze im Alltag**: Höher als die Grenze lädt Sunflow nur für eine fällige Vollladung.
-- **Voll laden alle … Tage**: zum Ausgleichen der Zellen, bevorzugt mit PV.
+- **Voll laden alle … Tage**: zum Ausgleichen der Zellen, bevorzugt mit PV. Reicht die PV nicht,
+  wartet die Vollladung auf den nächsten günstigen Tarif (z. B. Nachtstrom), nach dem am Folgetag
+  nichts eingespeist würde. Zum normalen Preis lädt Sunflow dafür nie aus dem Netz.
 - **Spätestens nach … aus dem Netz**: Hat PV den Speicher so lange nicht gefüllt, lädt Sunflow
   ihn zur günstigsten Zeit aus dem Netz voll.
 - **Alterung bei hohem Ladestand** (kalendarische Alterung): Zellen altern schneller, je länger
@@ -114,6 +132,10 @@ Preisunterschieden nicht aus dem Netz. Das ist Absicht und kein Fehler.
   Mitternacht. Beispiel: 4 kWh über 80 % für 10 Stunden kosten bei 0,1 ct rund 4 ct.
 - **Notstrom-Reserve**: In jeder Strategie bleibt dieser Ladestand für Stromausfälle frei. Liegt
   der Speicher darunter, lädt Sunflow ihn vorrangig wieder auf, aus dem Netz, wenn erlaubt.
+  Ausnahme: Rutscht er nur um einen Prozentpunkt darunter, etwa durch den Eigenverbrauch im
+  Haltemodus, wartet Sunflow auf günstigere Stunden. Den **Eigenverbrauch** des Speichers lernt
+  Sunflow aus den Energiezählern (oder du trägst ihn in den Kenndaten ein); der Plan rechnet ihn
+  ein und lädt ihn schon vorher günstig nach.
   Mit **„Bei sicherer Prognose unterschreiten“** darf der Plan tagsüber in der PV-Phase unter die
   Reserve gehen, bis zu einem tiefsten Stand (Standard 10 %). Gedacht für Morgen, an denen der
   Speicher an der Reserve steht und große Verbraucher laufen: kein sofortiger Netzbezug. Erlaubt ist
@@ -224,7 +246,9 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
   der Rohprognose: Sonst hebt eine klare Woche im Herbst ein Süddach, aber kein Norddach, und das
   Norddach sähe verschmutzt aus. Verglichen wird immer nur mit den Flächen, die an allen
   betrachteten Tagen gemessen wurden: Eine Fläche, die später dazukommt, ist kein Sprung der anderen.
-- **Der Tag bisher**: Die gemessene PV der letzten Minuten setzt die nächste Stunde fort. Wie die
+- **Der Tag bisher**: Die gemessene PV der letzten zehn Minuten setzt sich in die nächsten Stunden
+  fort, nach einer halben Stunde noch halb, bei klarem Himmel nach einer Stunde: Eine Wolke bei
+  durchbrochenem Himmel ist meist schnell vorbei. Wie die
   letzten drei Stunden gegenüber dem ausfielen, was Sunflow für genau diese Stunden erwartet hat,
   trägt den Rest des Tages, nach drei Stunden noch halb: Ein klarer Tag, der über dem Gelernten
   liegt, hebt auch den Nachmittag, ein trüber senkt ihn. Ein Dach, das morgens wie gelernt im

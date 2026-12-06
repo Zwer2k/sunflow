@@ -1,0 +1,34 @@
+# Renault and Dacia electric cars via the core integration renault. Unique ids look like
+# "<vin>_<key>" in lower case. Keys from homeassistant/components/renault. The cloud is slow:
+# a command may take minutes to reach the car.
+profile: renault/vehicle
+name: "Renault / Dacia"
+source: {kind: core}
+verified: {measure: none, control: none}
+match:
+  integration: renault
+  requires: [battery_level]
+
+values:
+  soc: {key: battery_level, domain: sensor, unit: "%"}
+  range: {key: battery_autonomy, domain: sensor}
+  plugged: {key: plugged_in, domain: binary_sensor}
+  charging: {key: charging, domain: binary_sensor}
+  charge_limit: {key: charge_limit_target, domain: number, unit: "%"}
+  charge_power: {key: charging_power, domain: sensor, unit: kW}
+  odometer: {key: mileage, domain: sensor}
+
+control:
+  set_charge_limit:
+    - number: {key: charge_limit_target, value: "{{ limit_pct }}", write: if_differs}
+  start_charging:
+    - press: {key: start_charge}
+  stop_charging:
+    - press: {key: stop_charge}
+
+limits:
+  command_interval_min: 15
+  commands_wake: true
+  charge_limit_min: 55
+  charge_limit_max: 100
+  charge_limit_step: 5
