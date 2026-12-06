@@ -224,6 +224,7 @@ export function devicePurpose(capabilities) {
   if (has("pv")) return t("PV-Wechselrichter");
   if (has("load")) return t("Verbraucher");
   if (has("grid_meter")) return t("Netzzähler");
+  if (has("heat_pump")) return t("Wärmepumpe");
   return t("Gerät");
 }
 

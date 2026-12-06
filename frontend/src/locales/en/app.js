@@ -248,6 +248,7 @@ export default {
   "Kein passendes Profil": "No matching profile",
   "Unterstützt · steuerbar": "Supported · controllable",
   "Unterstützt · nur lesen": "Supported · read only",
+  "Zusatzwerte": "Additional values",
   "{count} Module": "{count} modules",
   "Eintrag „{title}“": "Entry \"{title}\"",
   "im Energie-Dashboard": "in the Energy dashboard",

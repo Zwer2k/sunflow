@@ -1886,11 +1886,14 @@ class SunflowApp extends LitElement {
     const selected = this._selected.has(integration.entry_id);
     const matched = integration.devices.filter((d) => d.profile);
     const capabilities = matched.flatMap((d) => d.capabilities ?? []);
+    // Devices only adding values to a recognized one (the UART device of a heat pump), wherever they hang
+    const all = integration.devices.flatMap((d) => [d, ...(d.components ?? [])]);
+    const companions = all.filter((d) => d.companion_of && matched.some((m) => m.profile === d.companion_of));
     let chip;
     if (!integration.supported) chip = html`<span class="chip warn">${t("Nicht unterstützt – Schalter oder Steckdosen unten als eigene Verbraucher hinzufügen")}</span>`;
     else if (matched.length === 0 && integration.optimizers) chip = html`<span class="chip ok">${t("Unterstützt · Optimierer")}</span>`;
     else if (matched.length === 0) chip = html`<span class="chip warn">${t("Kein passendes Profil")}</span>`;
-    else if (isControllable(capabilities)) chip = html`<span class="chip ok">${t("Unterstützt · steuerbar")}</span>`;
+    else if (isControllable(capabilities) || matched.some((d) => d.writes)) chip = html`<span class="chip ok">${t("Unterstützt · steuerbar")}</span>`;
     else chip = html`<span class="chip neutral">${t("Unterstützt · nur lesen")}</span>`;
     return html`
       <button class="card ${selected ? "selected" : ""}" aria-pressed=${selected}
@@ -1902,6 +1905,11 @@ class SunflowApp extends LitElement {
         ${matched.map(
           (d) => html`<span class="model">
             <strong>${devicePurpose(d.capabilities ?? [])}</strong> · ${[d.manufacturer, d.model].filter(Boolean).join(" ") || d.name}
+          </span>`,
+        )}
+        ${companions.map(
+          (d) => html`<span class="model">
+            <strong>${t("Zusatzwerte")}</strong> · ${[d.manufacturer, d.model].filter(Boolean).join(" ") || d.name}
           </span>`,
         )}
         ${integration.optimizers

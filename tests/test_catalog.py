@@ -113,3 +113,10 @@ def test_why_a_device_is_not_recognized(library: ProfileLibrary, model: str, key
     assert problems is not None
     assert problems["conditions"] == expected["conditions"]
     assert problems["missing_keys"]
+
+
+def test_heat_pump_features(library: ProfileLibrary) -> None:
+    """The heat pump is measured and its flow is controlled."""
+    from sunflow.devices.catalog import features  # noqa: PLC0415
+
+    assert features(library.profiles["daikin_heat_pump_control/rocon"]) == ["measure", "heat_pump_control"]

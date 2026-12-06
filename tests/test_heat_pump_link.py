@@ -39,9 +39,11 @@ def test_the_can_device_is_recognized_below_its_bridge(library: ProfileLibrary, 
     assert integration.supported
     assert devices[node.device_id].profile == PROFILE
     assert devices[node.device_id].capabilities == ["heat_pump"]
+    # Sunflow writes the set value: controllable, though no battery or switch capability says so
+    assert devices[node.device_id].writes
     bridge = devices[node.bridge_id]
     assert (bridge.profile, bridge.mismatch) == (None, None)
-    assert [c.device_id for c in bridge.components] == ([node.uart_id] if uart else [])
+    assert [(c.device_id, c.companion_of) for c in bridge.components] == ([(node.uart_id, PROFILE)] if uart else [])
 
 
 def test_a_bridge_of_its_own_for_the_uart_device_is_no_unrecognized_device(library: ProfileLibrary) -> None:

@@ -31,6 +31,11 @@ class DiscoveredDevice:
     disabled_entities: list[str] = field(default_factory=list)
     # A device of a supported integration no profile fits: the closest profile and what it lacks
     mismatch: dict[str, Any] | None = None
+    # Sunflow writes to the device beyond the capabilities' control (the flow control of a heat pump)
+    writes: bool = False
+    # A device only adding values to another one (the UART device next to a heat pump's CAN device): that
+    # device's profile
+    companion_of: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -411,10 +416,11 @@ def needed_keys(profile: dict[str, Any]) -> set[str]:
 DIRECT_DOMAIN = "sunflow_direct"
 
 
-def companion_models(library: ProfileLibrary, domain: str) -> list[str]:
-    """Model patterns of the companion devices the integration's profiles name (e.g. the UART device of a heat pump)."""
+def companion_models(library: ProfileLibrary, domain: str) -> list[tuple[str, str]]:
+    """(profile, model pattern) of the companion devices the integration's profiles name (e.g. the UART device
+    of a heat pump)."""
     return [
-        model
+        (profile["profile"], model)
         for profile in library.for_integration(domain)
         if (model := ((profile.get("companion") or {}).get("match") or {}).get("model"))
     ]
@@ -460,6 +466,7 @@ def _discovered_device(
         profile=profile_id,
         capabilities=profile["capabilities"] if profile else [],
         mismatch=mismatch,
+        writes=bool(profile and "flow_control" in profile),
     )
 
 
@@ -524,7 +531,11 @@ def discover(
         companions = companion_models(library, domain)
         for device in entry_devices:
             discovered = by_id[device["id"]]
-            recognized = discovered.profile is not None or any(fnmatch(device.get("model") or "", m) for m in companions)
+            if discovered.profile is None:
+                discovered.companion_of = next(
+                    (p for p, m in companions if fnmatch(device.get("model") or "", m)), None
+                )
+            recognized = discovered.profile is not None or discovered.companion_of is not None
             if recognized and (parent := by_id.get(device.get("via_device_id"))) is not None:
                 # A device carrying a recognized part or a profile's companion (a bridge with its bus device)
                 # is no candidate itself
