@@ -44,6 +44,23 @@ def test_the_can_device_is_recognized_below_its_bridge(library: ProfileLibrary, 
     assert [c.device_id for c in bridge.components] == ([node.uart_id] if uart else [])
 
 
+def test_a_bridge_of_its_own_for_the_uart_device_is_no_unrecognized_device(library: ProfileLibrary) -> None:
+    """CAN and UART on two ESPs: each bus device below its own bridge; neither bridge counts as not recognized."""
+    node = Node(uart=True)
+    snap = snapshot(node)
+    uart_bridge = {**next(d for d in snap.devices if d["id"] == node.bridge_id), "id": "uart_bridge", "model": "UART bridge"}
+    devices = [d | {"via_device_id": "uart_bridge"} if d["id"] == node.uart_id else d for d in snap.devices]
+    entities = [*snap.entities, {**snap.entities[0], "entity_id": "sensor.daikin_bridge_uart_wifi", "device_id": "uart_bridge",
+                                 "unique_id": f"{node.entry_id}_aabbcc_wifi_signal"}]
+
+    [integration] = discover(replace(snap, devices=[*devices, uart_bridge], entities=entities), library)
+
+    by_id = {d.device_id: d for d in integration.devices}
+    assert by_id[node.device_id].profile == PROFILE
+    assert (by_id["uart_bridge"].mismatch, [c.device_id for c in by_id["uart_bridge"].components]) == (None, [node.uart_id])
+    assert by_id[node.bridge_id].mismatch is None
+
+
 def test_a_disabled_entity_is_enabled_on_adding(library: ProfileLibrary) -> None:
     node = Node()
     node.disabled.add(node.entity_id("tv_max"))

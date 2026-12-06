@@ -411,6 +411,15 @@ def needed_keys(profile: dict[str, Any]) -> set[str]:
 DIRECT_DOMAIN = "sunflow_direct"
 
 
+def companion_models(library: ProfileLibrary, domain: str) -> list[str]:
+    """Model patterns of the companion devices the integration's profiles name (e.g. the UART device of a heat pump)."""
+    return [
+        model
+        for profile in library.for_integration(domain)
+        if (model := ((profile.get("companion") or {}).get("match") or {}).get("model"))
+    ]
+
+
 def _discovered_device(
     library: ProfileLibrary,
     domain: str,
@@ -512,10 +521,13 @@ def discover(
                 sub=sub,
                 explain=domain in supported_domains,
             )
+        companions = companion_models(library, domain)
         for device in entry_devices:
             discovered = by_id[device["id"]]
-            if discovered.profile is not None and (parent := by_id.get(device.get("via_device_id"))) is not None:
-                # A device carrying a recognized part (a bridge with its bus devices) is no candidate itself
+            recognized = discovered.profile is not None or any(fnmatch(device.get("model") or "", m) for m in companions)
+            if recognized and (parent := by_id.get(device.get("via_device_id"))) is not None:
+                # A device carrying a recognized part or a profile's companion (a bridge with its bus device)
+                # is no candidate itself
                 parent.mismatch = None
         integration = DiscoveredIntegration(
             entry_id=entry_id,

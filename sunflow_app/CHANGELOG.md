@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.68
+
+- Daikin Heat Pump Control: with CAN and UART on two ESPs, the bridge of the UART device no longer shows under "Not recognized"; it carries the heat pump's companion device.
+
 ## 0.80.67
 
 - Heat pumps: Sunflow now uses the integration **Daikin Heat Pump Control** (HACS) instead of the ESPHome components `daikin_rotex_can` and `daikin_rotex_uart`. It recognizes the device "Daikin CAN" (profile `daikin_heat_pump_control/rocon`) and uses the device "Daikin UART" of the same entry automatically for the indoor unit's flow, compressor current and speed – no manifest, no pairing, no MAC address any more.
