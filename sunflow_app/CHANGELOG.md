@@ -1,9 +1,12 @@
 # Changelog
 
+## 0.80.69
+
+- Settings → Integrations: the card of Daikin Heat Pump Control names the heat pump ("Wärmepumpe" instead of "Gerät") and the UART device as "additional values", and says "controllable" instead of "read only" – with "Lernen + Regeln" Sunflow writes Max T-Vorlauf and the room thermostat block. The list of supported devices names "control heat pump" for it again.
+
 ## 0.80.68
 
 - Daikin Heat Pump Control: with CAN and UART on two ESPs, the bridge of the UART device no longer shows under "Not recognized"; it carries the heat pump's companion device.
-- Settings → Integrations: the card of Daikin Heat Pump Control names the heat pump ("Wärmepumpe" instead of "Gerät") and the UART device as "additional values", and says "controllable" instead of "read only" – with "Lernen + Regeln" Sunflow writes Max T-Vorlauf and the room thermostat block. The list of supported devices names "control heat pump" for it again.
 
 ## 0.80.67
 
