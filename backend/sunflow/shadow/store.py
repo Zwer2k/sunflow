@@ -543,6 +543,25 @@ class ShadowStore:
                     row[column] = None
         return rows
 
+    def heat_pump_sample_devices(self) -> list[dict[str, Any]]:
+        """Per device id in heat_pump_samples: rows, first and last start."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT device_id, COUNT(*), MIN(start), MAX(start) FROM heat_pump_samples GROUP BY device_id ORDER BY MIN(start)"
+            ).fetchall()
+        return [{"device_id": d, "rows": n, "first": first, "last": last} for d, n, first, last in rows]
+
+    def adopt_heat_pump_samples(self, source: str, target: str) -> int:
+        """Move the rows of source to target; where target has a row of the same start, the target's stays.
+        Returns how many rows moved (the rest of source is deleted)."""
+        with self._lock:
+            moved = self._db.execute(
+                "UPDATE OR IGNORE heat_pump_samples SET device_id = ? WHERE device_id = ?", (target, source)
+            ).rowcount
+            self._db.execute("DELETE FROM heat_pump_samples WHERE device_id = ?", (source,))
+            self._db.commit()
+        return moved
+
     def prune_heat_pump_samples(self, before: datetime, block: int = PRUNE_BLOCK) -> int:
         """Delete heat pump rows starting before before, a block at a time; returns how many."""
         removed = 0

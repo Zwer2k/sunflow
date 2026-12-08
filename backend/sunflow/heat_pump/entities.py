@@ -4,16 +4,17 @@ The integration names its entities by stable keys (end of the unique_id) and sho
 states: a select's options and an enum sensor's states are keys (e.g. heating, hot_water), switches and
 binary sensors on/off. What a role's entity offers - domain, unit, options, range and step of a number -
 comes from Home Assistant's registry and state attributes; the compatibility check (compat.py), the
-states (states.py), the limits (limits.py) and the write targets (active.py) read it from here.
+states (states.py), the limits (limits.py) and the write targets (active.py) read it from here. Roles may
+live on further devices of the same config entry (profile devices, e.g. the water side and the UART device;
+devices/resolver.py, bind_device_roles).
 """
 
 from dataclasses import dataclass
-from fnmatch import fnmatch
 import math
 from typing import Any
 
 from sunflow.devices.discovery import Snapshot, entity_has_key
-from sunflow.devices.resolver import UNAVAILABLE_STATES, bind_roles, device_entities, role_domains
+from sunflow.devices.resolver import UNAVAILABLE_STATES, bind_device_roles, role_domains
 
 # Domains whose state is on/off
 ON_OFF_DOMAINS = {"switch", "binary_sensor"}
@@ -76,64 +77,43 @@ def entity_info(entity: dict[str, Any], snapshot: Snapshot) -> EntityInfo:
     )
 
 
-def companion_device(profile: dict[str, Any], snapshot: Snapshot, ha_device_id: str) -> str | None:
-    """The companion device of a heat pump (e.g. the UART device next to the CAN device): the one other
-    device of the same config entry whose model matches the profile's companion; None without or with
-    several."""
-    match = (profile.get("companion") or {}).get("match") or {}
-    pattern = match.get("model")
-    own = next((d for d in snapshot.devices if d["id"] == ha_device_id), None)
-    if not pattern or own is None:
+def _disabled_entity(spec: dict[str, Any], device_id: str | None, snapshot: Snapshot) -> dict[str, Any] | None:
+    """A disabled entity of the device with the role's key, if there is one."""
+    if device_id is None:
         return None
-    entries = set(own.get("config_entries") or [])
-    found = [
-        d["id"]
-        for d in snapshot.devices
-        if d["id"] != ha_device_id and entries & set(d.get("config_entries") or []) and fnmatch(d.get("model") or "", pattern)
-    ]
-    return found[0] if len(found) == 1 else None
+    domains = role_domains(spec)
+    disabled = [e for e in snapshot.entities if e.get("device_id") == device_id and e.get("disabled_by")]
+    return next(
+        (
+            e for e in sorted(disabled, key=lambda e: len(e.get("unique_id") or ""))
+            if entity_has_key(e, spec["key"]) and (not domains or e["entity_id"].split(".", 1)[0] in domains)
+        ),
+        None,
+    )
 
 
-def companion_entities(profile: dict[str, Any], snapshot: Snapshot, ha_device_id: str) -> dict[str, str | None]:
-    """Role -> entity of the companion device's roles; nothing without a companion device."""
-    roles = (profile.get("companion") or {}).get("roles") or {}
-    device_id = companion_device(profile, snapshot, ha_device_id)
-    if not roles or device_id is None:
-        return {}
-    return bind_roles({"roles": roles}, device_entities(snapshot, device_id))
-
-
-def _bound(
-    roles: dict[str, dict[str, Any]], bindings: dict[str, str | None], device_id: str | None, snapshot: Snapshot
-) -> dict[str, EntityInfo | None]:
-    """Info per role; a role bound to no enabled entity names a disabled one with its key, if there is one."""
-    registry = {e["entity_id"]: e for e in snapshot.entities}
-    disabled = [e for e in snapshot.entities if e.get("device_id") == device_id and e.get("disabled_by")] if device_id else []
-    result: dict[str, EntityInfo | None] = {}
-    for role, spec in roles.items():
-        entity_id = bindings.get(role)
-        if entity_id is not None:
-            result[role] = entity_info(registry.get(entity_id) or {"entity_id": entity_id}, snapshot)
-            continue
-        domains = role_domains(spec)
-        found = next(
-            (
-                e for e in sorted(disabled, key=lambda e: len(e.get("unique_id") or ""))
-                if entity_has_key(e, spec["key"]) and (not domains or e["entity_id"].split(".", 1)[0] in domains)
-            ),
-            None,
-        )
-        result[role] = entity_info(found, snapshot) if found is not None else None
-    return result
+def optional_device(profile: dict[str, Any], role: str) -> bool:
+    """The role is read from a further device the profile allows to be missing (e.g. the UART device)."""
+    where = profile["roles"][role].get("device")
+    return bool(where and (profile.get("devices") or {}).get(where, {}).get("optional"))
 
 
 def role_infos(
     profile: dict[str, Any], snapshot: Snapshot, ha_device_id: str, entities: dict[str, str | None]
 ) -> dict[str, EntityInfo | None]:
-    """What the entity of every role offers: the device's roles (entities: role -> bound entity, overrides
-    applied) and, when the companion device is found, its roles; None for a role without an entity."""
-    result = _bound(profile["roles"], entities, ha_device_id, snapshot)
-    companion = (profile.get("companion") or {}).get("roles") or {}
-    if companion and (device_id := companion_device(profile, snapshot, ha_device_id)) is not None:
-        result |= _bound(companion, bind_roles({"roles": companion}, device_entities(snapshot, device_id)), device_id, snapshot)
+    """What the entity of every role offers (entities: role -> bound entity, overrides applied); None for a
+    role without an entity. A role with no enabled entity names a disabled one with its key, if there is one.
+    Roles of a further device the profile allows to be missing are left out while that device is."""
+    devices = bind_device_roles(profile, snapshot, ha_device_id)[1] if profile.get("devices") else {}
+    registry = {e["entity_id"]: e for e in snapshot.entities}
+    result: dict[str, EntityInfo | None] = {}
+    for role, spec in profile["roles"].items():
+        device_id = devices.get(role, ha_device_id)
+        if device_id is None and optional_device(profile, role):
+            continue
+        if (entity_id := entities.get(role)) is not None:
+            result[role] = entity_info(registry.get(entity_id) or {"entity_id": entity_id}, snapshot)
+            continue
+        found = _disabled_entity(spec, device_id, snapshot)
+        result[role] = entity_info(found, snapshot) if found is not None else None
     return result

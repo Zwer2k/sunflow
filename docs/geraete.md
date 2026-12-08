@@ -238,8 +238,10 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 
 Die Integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control) legt je
 Bus ein Gerät an: „Daikin CAN“ (RoCon, lesen und schreiben) und „Daikin UART“ (Innengerät, nur lesen),
-beide unter ihrer Bridge. Sunflow erkennt das CAN-Gerät und übernimmt es; das UART-Gerät desselben
-Eintrags nutzt es automatisch als Begleiter für die zusätzlichen Werte. Die Schlüssel der Entities
+beide unter ihrer Bridge, dazu „Daikin Heat Pump“ mit den Werten der Wasserseite (Wärmeleistung,
+Vorlauf-Spitze). Sunflow erkennt das CAN-Gerät und übernimmt es; die Wasserseite und das UART-Gerät
+desselben Eintrags liest es automatisch mit. Vorlauf, Rücklauf und TVBH nimmt Sunflow von dem Bus, den
+du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. Die Schlüssel der Entities
 (Ende der `unique_id`) und die Zustände (`heating`, `hot_water`, `e9001` …) sind sprachunabhängig.
 
 - **Kompatibilität:** Jede Minute prüft Sunflow jede Rolle des Profils: Entity vorhanden und

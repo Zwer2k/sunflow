@@ -2,6 +2,7 @@
 room setpoint (climate entity "Haus") and the shadow flow control."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -25,6 +26,7 @@ from sunflow.heat_pump.house import PAST_HOURS, SHOW_HOURS, USABLE_HOURS, HouseM
 from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
 from sunflow.heat_pump.link import links_heat_pump
 from sunflow.heat_pump.shadow import climate_status
+from sunflow.i18n import t
 from sunflow.planning.house_plan import heat_pump_device, uses_model
 
 from .common import _library, _local_tz, _replan
@@ -305,6 +307,58 @@ async def set_learn_stops(request: Request, device_id: str, body: Writing) -> di
         device.flow_learn_stops = body.active
         store.save(config)
     return {"active": device.flow_learn_stops}
+
+
+@router.get("/heat_pump/samples/devices")
+async def sample_devices(request: Request) -> list[dict[str, Any]]:
+    """Every device id in heat_pump_samples with rows, first and last start, and whether it is configured
+    (design/datenhaltung.md): rows of a heat pump that was removed stay under its former id."""
+    runner = getattr(request.app.state, "runner", None)
+    if runner is None or runner.shadow is None:
+        raise HTTPException(status_code=503, detail="No recording")
+    configured = {d.id: d.name for d in request.app.state.store.load().devices}
+    found = await asyncio.to_thread(runner.shadow.heat_pump_sample_devices)
+    return [row | {"configured": row["device_id"] in configured, "name": configured.get(row["device_id"])} for row in found]
+
+
+class AdoptSamples(BaseModel):
+    """The former device id whose heat pump rows a configured heat pump takes over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: str = Field(alias="from", min_length=1)
+
+
+@router.post("/heat_pump/{device_id}/samples/adopt")
+async def adopt_samples(request: Request, device_id: str, body: AdoptSamples) -> dict[str, Any]:
+    """Take over the heat_pump_samples of a former device id (e.g. the same heat pump added again through
+    another integration), so what is learned does not start anew. The former id must not belong to a
+    configured device; where both have a row of the same time, the heat pump's own row stays. What is
+    learned from the table is computed anew with the next tick; the journal notes it."""
+    config = request.app.state.store.load()
+    device = next((d for d in config.devices if d.id == device_id), None)
+    profile = _library(request).profiles.get(device.profile) if device else None
+    if device is None or profile is None or not links_heat_pump(profile):
+        raise HTTPException(status_code=404, detail="No heat pump with this id")
+    if body.source == device_id or any(d.id == body.source for d in [*config.devices, *config.disabled_devices]):
+        raise HTTPException(status_code=409, detail={"reason": "configured"})
+    runner = request.app.state.runner
+    moved = await asyncio.to_thread(runner.shadow.adopt_heat_pump_samples, body.source, device_id)
+    now = datetime.now(UTC)
+    flow = getattr(_recorder(request), "flow", None)
+    if moved and flow is not None:
+        # Due with the next tick: the cached curve and learned values no longer cover the table
+        if (curve := flow.curves.get(device_id)) is not None:
+            flow.curves[device_id] = replace(curve, key="")
+        if (learned := flow.learned.get(device_id)) is not None:
+            flow.learned[device_id] = replace(learned, computed_at=now - timedelta(days=1))
+    if moved and hasattr(runner, "relearn_house"):
+        runner.relearn_house()
+    if moved and (controller := getattr(runner, "controller", None)) is not None:
+        controller.journal.note(
+            device_id, device.name, "heat_pump", t("{count} Aufzeichnungen der früheren Geräte-ID {source} übernommen", count=moved, source=body.source), now
+        )
+    return {"moved": moved}
 
 
 class CurveStart(BaseModel):

@@ -119,7 +119,18 @@ def _reference_errors(data: dict[str, Any]) -> list[str]:
             named.append((f"flow_control/strategies/{name}/write", strategy["write"]["role"]))
     if "heating_block" in flow:
         named.append(("flow_control/heating_block", "heating_block"))
-    return [f"{where}: no role {role}" for where, role in named if role not in roles]
+    devices = data.get("devices") or {}
+    named_devices = []
+    for role, spec in roles.items():
+        named_devices += [(f"roles/{role}/device", spec["device"])] if "device" in spec else []
+        if source := spec.get("source"):
+            named_devices.append((f"roles/{role}/source/device", source["device"]))
+            named_devices += [
+                (f"roles/{role}/source/buses/{bus}/device", alt["device"]) for bus, alt in source["buses"].items() if "device" in alt
+            ]
+    return [f"{where}: no role {role}" for where, role in named if role not in roles] + [
+        f"{where}: no device {device}" for where, device in named_devices if device not in devices
+    ]
 
 
 def load_schema(schema_dir: Path) -> dict[str, Any]:

@@ -33,7 +33,7 @@ from .defaults import CURVE_HISTORY_DAYS, CURVE_REFRESH_S, POWER_LEARN_DAYS, STO
 from .learned import Learned, learn as learn_guard
 from .limits import ControlSettings
 from .shadow import FlowShadow
-from .entities import EntityInfo, companion_entities, role_infos
+from .entities import EntityInfo, role_infos
 from .link import HeatPumpLinks, links_heat_pump
 from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, read
 
@@ -53,7 +53,7 @@ NUMERIC = {
     "bypass_pct": "bypass_valve",
 }
 PEAK_ROLE = "flow_temperature_max"
-# Tv of the companion device (UART; profile companion), kept with each compressor stop (11)
+# Tv of the UART device (profile devices), kept with each compressor stop (11)
 UART_ROLE = "flow_temperature_uart"
 # Roles whose changes are followed between the samples
 EVENT_ROLES = (
@@ -387,10 +387,6 @@ class HeatPumpRecorder:
         values = preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         entities = {v.role: v.entity_id for v in values}
         recording.infos = role_infos(profile, snapshot, device.ha_device_id, entities)
-        for role, entity_id in companion_entities(profile, snapshot, device.ha_device_id).items():
-            entities[role] = entity_id
-            if (value := _number(snapshot.states.get(entity_id) if entity_id else None, "°C")) is not None:
-                recording.current[role] = value
         if all(v.raw_state is None or v.raw_state in UNAVAILABLE_STATES for v in values):
             # Nothing to read (bridge away): no sample
             return None, entities

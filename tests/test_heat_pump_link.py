@@ -1,5 +1,5 @@
-"""The heat pump of the integration Daikin Heat Pump Control: recognized, its companion, compatibility and
-link status (design/heat_pump_device.md, 1)."""
+"""The heat pump of the integration Daikin Heat Pump Control: recognized, its further devices (water side,
+UART) and the chosen sources, compatibility and link status (design/heat_pump_device.md, 1)."""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -15,7 +15,7 @@ from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import discover
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.heat_pump.compat import check_compatibility
-from sunflow.heat_pump.entities import companion_device, companion_entities
+from sunflow.devices.resolver import bind_device_roles, named_devices
 from sunflow.heat_pump.link import HeatPumpLinks
 
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
@@ -44,6 +44,9 @@ def test_the_can_device_is_recognized_below_its_bridge(library: ProfileLibrary, 
     bridge = devices[node.bridge_id]
     assert (bridge.profile, bridge.mismatch) == (None, None)
     assert [(c.device_id, c.companion_of) for c in bridge.components] == ([(node.uart_id, PROFILE)] if uart else [])
+    # The water side is read with the heat pump: no device of its own, not "not recognized"
+    water = devices[node.water_id]
+    assert (water.profile, water.companion_of, water.mismatch) == (None, PROFILE, None)
 
 
 def test_a_bridge_of_its_own_for_the_uart_device_is_no_unrecognized_device(library: ProfileLibrary) -> None:
@@ -65,45 +68,89 @@ def test_a_bridge_of_its_own_for_the_uart_device_is_no_unrecognized_device(libra
 
 def test_a_disabled_entity_is_enabled_on_adding(library: ProfileLibrary) -> None:
     node = Node()
-    node.disabled.add(node.entity_id("tv_max"))
+    node.disabled.add(node.entity_id("bypass_valve"))
 
     [integration] = discover(snapshot(node), library)
 
     device = next(d for d in integration.devices if d.device_id == node.device_id)
-    assert device.disabled_entities == [node.entity_id("tv_max")]
+    assert device.disabled_entities == [node.entity_id("bypass_valve")]
 
 
-# Companion
+# Further devices and sources
 
 
-def test_companion_is_the_uart_device_of_the_same_entry(library: ProfileLibrary) -> None:
+def test_further_devices_of_the_same_entry(library: ProfileLibrary) -> None:
     node = Node(uart=True)
     other = Node(entry_id="other", device_id="other_can", uart=True)
     snap = snapshot(node, other)
 
-    assert companion_device(_profile(library), snap, node.device_id) == node.uart_id
-    assert companion_entities(_profile(library), snap, node.device_id) == {
-        "flow_temperature_uart": node.entity_id("tv", "uart"),
-        "compressor_current": node.entity_id("inv_prim_current", "uart"),
-        "compressor_speed": node.entity_id("inv_freq", "uart"),
-    }
-    assert companion_device(_profile(library), snapshot(Node()), "dev_can") is None
+    assert named_devices(_profile(library), snap, node.device_id) == {"water": node.water_id, "uart": node.uart_id}
+    bindings, devices = bind_device_roles(_profile(library), snap, node.device_id)
+    assert (bindings["heat_power"], devices["heat_power"]) == (node.entity_id("thermal_power"), node.water_id)
+    assert bindings["flow_temperature_max"] == node.entity_id("tv_max")
+    assert (bindings["flow_temperature_uart"], bindings["compressor_speed"]) == (node.entity_id("tv", "uart"), node.entity_id("inv_freq", "uart"))
+    assert named_devices(_profile(library), snapshot(Node()), "dev_can") == {"water": "dev_can_water", "uart": None}
 
 
-def test_two_uart_devices_in_one_entry_are_no_companion(library: ProfileLibrary) -> None:
+def test_two_uart_devices_in_one_entry_are_none(library: ProfileLibrary) -> None:
     node = Node(uart=True)
     snap = snapshot(node)
     second = {**next(d for d in snap.devices if d["id"] == node.uart_id), "id": "second_uart"}
 
-    assert companion_device(_profile(library), replace(snap, devices=[*snap.devices, second]), node.device_id) is None
+    assert named_devices(_profile(library), replace(snap, devices=[*snap.devices, second]), node.device_id)["uart"] is None
+
+
+@pytest.mark.parametrize(
+    ("sources", "bound"),
+    [
+        pytest.param({}, {"flow_temperature": ("tv", "can"), "return_temperature": ("tr", "can"), "flow_temperature_bh": ("tvbh", "can")}, id="can"),
+        pytest.param(
+            {"return": "uart", "tvbh": "uart"},
+            {"flow_temperature": ("tv", "can"), "return_temperature": ("tr", "uart"), "flow_temperature_bh": ("tv_bh", "uart")},
+            id="return-and-tvbh-from-uart",
+        ),
+        pytest.param({"flow": "uart"}, {"flow_temperature": ("tv", "uart")}, id="flow-from-uart"),
+    ],
+)
+def test_tv_tr_tvbh_follow_the_sources_chosen_in_the_integration(
+    library: ProfileLibrary, sources: dict[str, str], bound: dict[str, tuple[str, str]]
+) -> None:
+    node = Node(uart=True)
+    node.sources |= sources
+
+    bindings, _ = bind_device_roles(_profile(library), snapshot(node), node.device_id)
+
+    assert {role: bindings[role] for role in bound} == {role: node.entity_id(key, bus) for role, (key, bus) in bound.items()}
+
+
+def test_a_source_on_a_missing_uart_device_binds_nothing(library: ProfileLibrary) -> None:
+    node = Node()
+    node.sources["return"] = "uart"
+
+    bindings, _ = bind_device_roles(_profile(library), snapshot(node), node.device_id)
+
+    assert bindings["return_temperature"] is None
 
 
 # Compatibility
 
 
 def test_compatible_as_the_integration_reports_it(library: ProfileLibrary) -> None:
+    # Without the UART device its roles are left out, not reported
     assert check_compatibility(_profile(library), infos(_profile(library))).problems == ()
     assert check_compatibility(_profile(library), infos(_profile(library), Node(uart=True))).problems == ()
+
+
+def test_without_the_water_side_its_roles_are_missing(library: ProfileLibrary) -> None:
+    node = Node()
+    snap = snapshot(node)
+    snap = replace(snap, devices=[d for d in snap.devices if d["id"] != node.water_id])
+    from sunflow.heat_pump.entities import role_infos  # noqa: PLC0415
+
+    found = role_infos(_profile(library), snap, node.device_id, bind_device_roles(_profile(library), snap, node.device_id)[0])
+    problems = {p.role: p.reason for p in check_compatibility(_profile(library), found).problems}
+
+    assert problems == {"heat_power": "Schlüssel thermal_power fehlt", "flow_temperature_max": "Schlüssel tv_max fehlt"}
 
 
 @pytest.mark.parametrize(
@@ -154,7 +201,7 @@ class Links:
         self.journal = ControlJournal(tmp_path)
         self.links = HeatPumpLinks(self.journal)
         self.config = SunflowConfig(
-            devices=[DeviceConfig(id="hp", ha_device_id=node.device_id, profile=PROFILE, profile_version=1, name="Daikin CAN")]
+            devices=[DeviceConfig(id="hp", ha_device_id=node.device_id, profile=PROFILE, profile_version=2, name="Daikin CAN")]
         )
 
     def check(self, state: str = "1", **changes: Any) -> dict[str, Any]:

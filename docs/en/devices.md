@@ -232,8 +232,10 @@ Per car you can also set (Settings → Vehicles → Charging):
 
 The integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control) creates one
 device per bus: "Daikin CAN" (RoCon, read and write) and "Daikin UART" (indoor unit, read only), both
-below their bridge. Sunflow recognizes the CAN device and adds it; the UART device of the same entry is
-used automatically as a companion for the additional values. The entities' keys (end of the
+below their bridge, plus "Daikin Heat Pump" with the values of the water side (heat output, flow peak).
+Sunflow recognizes the CAN device and adds it; it reads the water side and the UART device of the same
+entry along with it. Flow, return and TVBH come from the bus chosen in the integration under "Flow and
+return (CAN/UART)". The entities' keys (end of the
 `unique_id`) and the states (`heating`, `hot_water`, `e9001` …) do not depend on the language.
 
 - **Compatibility:** Every minute Sunflow checks each role of the profile: entity present and enabled,

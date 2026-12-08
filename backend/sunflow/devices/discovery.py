@@ -417,12 +417,12 @@ DIRECT_DOMAIN = "sunflow_direct"
 
 
 def companion_models(library: ProfileLibrary, domain: str) -> list[tuple[str, str]]:
-    """(profile, model pattern) of the companion devices the integration's profiles name (e.g. the UART device
-    of a heat pump)."""
+    """(profile, model pattern) of the further devices the integration's profiles read roles from (e.g. the
+    water side and the UART device of a heat pump)."""
     return [
-        (profile["profile"], model)
+        (profile["profile"], spec["model"])
         for profile in library.for_integration(domain)
-        if (model := ((profile.get("companion") or {}).get("match") or {}).get("model"))
+        for spec in (profile.get("devices") or {}).values()
     ]
 
 
@@ -535,6 +535,9 @@ def discover(
                 discovered.companion_of = next(
                     (p for p, m in companions if fnmatch(device.get("model") or "", m)), None
                 )
+                if discovered.companion_of is not None:
+                    # Read with the device of its profile, no candidate of its own
+                    discovered.mismatch = None
             recognized = discovered.profile is not None or discovered.companion_of is not None
             if recognized and (parent := by_id.get(device.get("via_device_id"))) is not None:
                 # A device carrying a recognized part or a profile's companion (a bridge with its bus device)

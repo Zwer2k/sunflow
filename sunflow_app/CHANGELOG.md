@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.80.71
+
+- Heat pumps (Daikin Heat Pump Control): newer versions of the integration keep thermal power, Tv maximum and the other values of the water side on a device of their own, "Daikin Heat Pump"; Sunflow no longer found them there and marked the heat pump "not compatible" ("key thermal_power missing"), so "Lernen + Regeln" could not be switched on. Sunflow now reads them there, and takes Tv, TvBH and Tr from the bus chosen in the integration (options "flow and return": CAN or UART), since the sensor of the other bus can be off. The water side no longer shows under "Not recognized". Profile version 2: the summary asks to check the roles of a heat pump added before.
+- Heat pumps: a heat pump added again (e.g. through Daikin Heat Pump Control instead of the ESPHome components) can take over the recorded 5 minute values of its former device, so heating curve, stop margin and house model do not start anew: `GET /api/v1/heat_pump/samples/devices` lists the device ids in the recording, `POST /api/v1/heat_pump/<id>/samples/adopt` with `{"from": "<former id>"}` takes them over.
+
 ## 0.80.69
 
 - Settings → Integrations: the card of Daikin Heat Pump Control names the heat pump ("Wärmepumpe" instead of "Gerät") and the UART device as "additional values", and says "controllable" instead of "read only" – with "Lernen + Regeln" Sunflow writes Max T-Vorlauf and the room thermostat block. The list of supported devices names "control heat pump" for it again.

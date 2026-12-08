@@ -245,25 +245,17 @@
         "max_writes_per_day": {"type": "integer", "minimum": 1}
       }
     },
-    "companion": {
-      "description": "A second device of the same config entry that only adds optional roles (e.g. the UART device of a heat pump next to its CAN device); its roles are bound against that device's entities.",
+    "devices": {
+      "description": "Further devices of the same config entry the profile reads roles from (e.g. the water side and the UART device of a heat pump next to its CAN device): name -> the one other device of the entry whose model matches. Roles name one with device.",
       "type": "object",
-      "required": ["profile", "match", "roles"],
-      "additionalProperties": false,
-      "properties": {
-        "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
-        "match": {
-          "description": "The companion device: the one other device of the config entry whose model matches.",
-          "type": "object",
-          "required": ["model"],
-          "additionalProperties": false,
-          "properties": {"model": {"type": "string"}}
-        },
-        "roles": {
-          "type": "object",
-          "minProperties": 1,
-          "propertyNames": {"$ref": "#/$defs/identifier"},
-          "additionalProperties": {"$ref": "#/$defs/role"}
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["model"],
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string", "description": "Glob pattern of the device model."},
+          "optional": {"type": "boolean", "default": false, "description": "The device may be missing; its roles are then left out."}
         }
       }
     },
@@ -464,6 +456,29 @@
         "includes_pv_ext": {
           "description": "pv_energy: the counter also counts the external PV the device measures (pv_ext_power); a plant measured by it then does not count its own counter again.",
           "type": "boolean"
+        },
+        "device": {
+          "description": "Further device of the profile (devices) the role is read from; else the device itself.",
+          "$ref": "#/$defs/identifier"
+        },
+        "source": {
+          "description": "The device chooses where the role is measured: the attribute of an entity of the further device source.device names a bus (e.g. flow_source = uart); a bus in buses gives the device and key to read instead, any other the role's own.",
+          "type": "object",
+          "required": ["device", "attribute", "buses"],
+          "additionalProperties": false,
+          "properties": {
+            "device": {"$ref": "#/$defs/identifier"},
+            "attribute": {"type": "string"},
+            "buses": {
+              "type": "object",
+              "propertyNames": {"$ref": "#/$defs/identifier"},
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {"device": {"$ref": "#/$defs/identifier"}, "key": {"type": "string"}}
+              }
+            }
+          }
         }
       }
     },

@@ -1,6 +1,6 @@
 """Compatibility of a heat pump's entities with its profile (design/heat_pump_device.md, 1.3).
 
-Sunflow checks exactly what it uses: per role of the profile (companion included) that an entity
+Sunflow checks exactly what it uses: per role of the profile (on further devices too) that an entity
 exists and is enabled, its domain, unit and state keys, and for written roles the range and step.
 What a role needs is derived from the profile in one place, role_requirements; what an entity offers
 comes from Home Assistant (entities.py).
@@ -33,7 +33,8 @@ class RoleRequirement:
     # Coarsest step Sunflow can write with (roles Sunflow writes)
     max_step: float | None
     optional: bool
-    companion: bool = False
+    # Read from a further device the profile allows to be missing: skipped while that device is
+    optional_device: bool = False
     # Sunflow writes this role: domain number, range and step are checked
     written: bool = False
 
@@ -85,22 +86,22 @@ def role_requirements(profile: dict[str, Any]) -> dict[str, RoleRequirement]:
     limits = flow.get("limits")
 
     result: dict[str, RoleRequirement] = {}
-    for companion, roles in ((False, profile["roles"]), (True, profile.get("companion", {}).get("roles", {}))):
-        for role, spec in roles.items():
-            is_written = not companion and role in written
-            result[role] = RoleRequirement(
-                role=role,
-                key=spec["key"],
-                # A written role is a number, whatever else the profile allows
-                domains=(WRITABLE_DOMAIN,) if is_written else _domains(spec),
-                unit=spec.get("unit"),
-                values=frozenset(values.get(role, set())),
-                cover=(limits["min"], limits["max"]) if is_written and limits else None,
-                max_step=MAX_SETPOINT_STEP_K if is_written else None,
-                optional=spec.get("optional", False),
-                companion=companion,
-                written=is_written,
-            )
+    devices = profile.get("devices") or {}
+    for role, spec in profile["roles"].items():
+        is_written = role in written
+        result[role] = RoleRequirement(
+            role=role,
+            key=spec["key"],
+            # A written role is a number, whatever else the profile allows
+            domains=(WRITABLE_DOMAIN,) if is_written else _domains(spec),
+            unit=spec.get("unit"),
+            values=frozenset(values.get(role, set())),
+            cover=(limits["min"], limits["max"]) if is_written and limits else None,
+            max_step=MAX_SETPOINT_STEP_K if is_written else None,
+            optional=spec.get("optional", False),
+            optional_device=bool(spec.get("device") and devices.get(spec["device"], {}).get("optional")),
+            written=is_written,
+        )
     return result
 
 
@@ -166,11 +167,11 @@ def role_problems(requirement: RoleRequirement, entity: EntityInfo | None) -> li
 
 
 def check_compatibility(profile: dict[str, Any], entities: dict[str, EntityInfo | None]) -> Compatibility:
-    """Check every role of the profile against its entity (role -> what it offers); companion roles only
-    count when the companion device was found (some role of it is in entities)."""
+    """Check every role of the profile against its entity (role -> what it offers); roles of a further
+    device the profile allows to be missing only count while that device is there (entities holds them)."""
     problems = []
     for requirement in role_requirements(profile).values():
-        if requirement.companion and requirement.role not in entities:
+        if requirement.optional_device and requirement.role not in entities:
             continue
         if reasons := role_problems(requirement, entities.get(requirement.role)):
             problems.append(

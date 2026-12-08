@@ -566,3 +566,28 @@ def test_api_switches_on_and_off(tmp_path: Path, library: Any) -> None:
     assert off.json() == {"active": False} and store.load().devices[0].flow_active is False
     assert client.put("/api/v1/heat_pump/nope/writing", json={"active": True}).status_code == 404
     assert client.put("/api/v1/heat_pump/hp/writing", json={"active": "yes"}).status_code == 422
+
+
+def test_api_takes_over_the_rows_of_a_former_device(tmp_path: Path, library: Any) -> None:
+    from sunflow.shadow.store import ShadowStore  # noqa: PLC0415
+
+    flow = FlowShadow(HeatPumpStateStore(tmp_path))
+    client = _api(tmp_path, library, flow)
+    shadow = ShadowStore(tmp_path / "shadow")
+    shadow.store_heat_pump_samples([{"device_id": "old", "start": NOW, "samples": 5, "tv_c": 30.0}])
+    runner = client.app.state.runner
+    runner.shadow = shadow
+    runner.relearned = 0
+    runner.relearn_house = lambda: setattr(runner, "relearned", runner.relearned + 1)
+    try:
+        listed = client.get("/api/v1/heat_pump/samples/devices").json()
+        refused = client.post("/api/v1/heat_pump/hp/samples/adopt", json={"from": "hp"})
+        taken = client.post("/api/v1/heat_pump/hp/samples/adopt", json={"from": "old"}).json()
+        rows = shadow.heat_pump_samples("hp", NOW - timedelta(hours=1))
+    finally:
+        shadow.close()
+
+    assert [(d["device_id"], d["configured"]) for d in listed] == [("old", False)]
+    assert refused.status_code == 409
+    assert taken == {"moved": 1} and [r["tv_c"] for r in rows] == [30.0]
+    assert runner.relearned == 1

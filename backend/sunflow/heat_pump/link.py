@@ -67,7 +67,10 @@ class HeatPumpLinks:
             profile = profiles[device.profile]
             values = preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
             infos = role_infos(profile, snapshot, device.ha_device_id, {v.role: v.entity_id for v in values})
-            required = [info for role, info in infos.items() if info is not None and not info.disabled and role in profile["roles"]]
+            # The device's own entities tell whether it is reachable (not those of the water side or UART)
+            required = [
+                info for role, info in infos.items() if info is not None and not info.disabled and not profile["roles"][role].get("device")
+            ]
             if required and all((snapshot.states.get(info.entity_id) or {}).get("state") in UNAVAILABLE_STATES for info in required):
                 # Not reported: a bridge restarting is normal; checked again with the next minute
                 link.status = "unavailable"

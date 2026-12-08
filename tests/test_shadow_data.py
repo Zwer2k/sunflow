@@ -367,3 +367,26 @@ def test_heat_pump_samples_older_than_a_year_are_pruned_in_blocks(tmp_path: Path
 
     assert (removed, again) == (5, 0)
     assert [r["start"] for r in left] == [START.isoformat()]
+
+
+def test_heat_pump_samples_taken_over_by_another_device(tmp_path: Path) -> None:
+    """Rows of a former device id move to the new one; at the same time the new one's row stays."""
+    store = ShadowStore(tmp_path)
+    try:
+        store.store_heat_pump_samples([
+            HEAT_PUMP | {"device_id": "old", "tv_c": 28.0},
+            HEAT_PUMP | {"device_id": "old", "start": START + timedelta(minutes=5), "tv_c": 29.0},
+            HEAT_PUMP | {"device_id": "new", "start": START + timedelta(minutes=5), "tv_c": 31.0},
+        ])
+        assert [(d["device_id"], d["rows"]) for d in store.heat_pump_sample_devices()] == [("old", 2), ("new", 1)]
+
+        moved = store.adopt_heat_pump_samples("old", "new")
+
+        rows = store.heat_pump_samples("new", START)
+        devices = store.heat_pump_sample_devices()
+    finally:
+        store.close()
+
+    assert moved == 1
+    assert [r["tv_c"] for r in rows] == [28.0, 31.0]
+    assert [d["device_id"] for d in devices] == ["new"]
