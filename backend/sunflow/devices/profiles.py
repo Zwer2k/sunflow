@@ -108,6 +108,31 @@ class ProfileLibrary:
         return [p for p in self.profiles.values() if "connection" in p]
 
 
+def _reference_errors(data: dict[str, Any]) -> list[str]:
+    """Roles named in states and flow_control that the profile does not have."""
+    roles = data["roles"]
+    flow = data.get("flow_control", {})
+    named = [(f"states/{role}", role) for role in data.get("states", {})]
+    for name, strategy in flow.get("strategies", {}).items():
+        named += [(f"flow_control/strategies/{name}/when", role) for role in strategy["when"]]
+        if "write" in strategy:
+            named.append((f"flow_control/strategies/{name}/write", strategy["write"]["role"]))
+    if "heating_block" in flow:
+        named.append(("flow_control/heating_block", "heating_block"))
+    devices = data.get("devices") or {}
+    named_devices = []
+    for role, spec in roles.items():
+        named_devices += [(f"roles/{role}/device", spec["device"])] if "device" in spec else []
+        if source := spec.get("source"):
+            named_devices.append((f"roles/{role}/source/device", source["device"]))
+            named_devices += [
+                (f"roles/{role}/source/buses/{bus}/device", alt["device"]) for bus, alt in source["buses"].items() if "device" in alt
+            ]
+    return [f"{where}: no role {role}" for where, role in named if role not in roles] + [
+        f"{where}: no device {device}" for where, device in named_devices if device not in devices
+    ]
+
+
 def load_schema(schema_dir: Path) -> dict[str, Any]:
     """Load the profile JSON schema."""
     return json.loads((schema_dir / "profile.schema.json").read_text())
@@ -172,6 +197,9 @@ def load_profiles(profiles_dir: Path, schema: dict[str, Any], schema_dir: Path |
             continue
         if wrong := sorted(r for r, spec in data["roles"].items() if spec.get("minus") not in (None, *data["roles"]) or spec.get("minus") == r):
             library.errors.append(ProfileError(path=path, message=f"minus names no other role: {', '.join(wrong)}"))
+            continue
+        if references := _reference_errors(data):
+            library.errors.append(ProfileError(path=path, message="; ".join(references)))
             continue
         if data["profile"] in library.profiles:
             library.errors.append(

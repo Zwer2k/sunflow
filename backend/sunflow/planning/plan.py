@@ -44,8 +44,7 @@ from .habits import (
     learn_usage_from_energy,
 )
 from .hot_water import HotWaterUsage, learn_hot_water
-from .house_model import HouseModel
-from .house_plan import thermal_loads
+from .house_plan import ACTIVE as HOUSE_ACTIVE, HouseInput, HousePlan, house_plan, house_setup
 from .load_forecast import (
     LoadForecast,
     build_load_forecast,
@@ -98,6 +97,8 @@ from .vehicles import (
 _LOGGER = logging.getLogger(__name__)
 # Sources the plan makes do without: logged when they fail and when they work again
 CONDITIONS = Conditions(_LOGGER)
+
+_LOGGER = logging.getLogger(__name__)
 
 # The plan looks this far ahead; beyond the published prices with estimated ones
 HORIZON_HOURS = 96
@@ -544,12 +545,7 @@ def flex_loads(
             info.reason = t("Ziel bereits erreicht")
             continue
         if paused:
-            override = config.overrides.get(device.id)
-            by_hand = override is not None and override.active(slot_starts[0]) and override.paused
-            # Off for the season (heating rod next to a heat pump) is no pause by hand
-            info.reason = t("pausiert") if by_hand or config.season_mode(config.flex_of(device.id)) != "off" else (
-                t("aus in der Heizperiode") if config.heating_season.active else t("aus im Sommer")
-            )
+            info.reason = t("pausiert")
             continue
         rank = flex_ids.index(device.id) if device.id in flex_ids else len(flex_ids)
         end = slot_starts[later_needs[-1][1] - 1] + SLOT if later_needs else info.deadline
@@ -721,6 +717,9 @@ class PlanResult:
     vehicle_usages: dict[str, VehicleUsage] = field(default_factory=dict)
     plug_in_hints: list[dict[str, Any]] = field(default_factory=list)
     pv_correction: PvCorrection | None = None
+    # The room heating planned with the house (design/heat_pump.md, 14): in the plan ("Lernen + Regeln"),
+    # from a second run only shown ("Nur Lernen"), or why not
+    house: HousePlan | None = None
 
 
 async def consumer_usages(
@@ -1861,6 +1860,40 @@ def risk_shares(risk: float, clouds: list[float | None], measured: list[float]) 
     ]
 
 
+async def optimize_with_house(
+    config: SunflowConfig,
+    house: HouseInput | None,
+    inputs: list[SlotInput],
+    temperatures: list[float | None],
+    batteries: list[BatterySpec],
+    settings: Settings,
+    loads: list[FlexLoad],
+) -> tuple[Plan, HousePlan | None]:
+    """Optimize, with the room heating as the mode wants it (design/heat_pump.md, 14).
+
+    "Lernen + Regeln": the heat pump planned with the house in the plan, its usual draw out of the house
+    load. "Nur Lernen": the plan as without room heating, a second run only shows what Sunflow would
+    preheat. Off, without a usable house model, outside the heating program ...: no room heating plan.
+    The solver is CPU bound and runs in a thread, keeping the event loop (HA connection, API) responsive.
+    Without a heat pump there is no room heating to show (None).
+    """
+    if house is None:
+        return await asyncio.to_thread(optimize, inputs, batteries, settings, loads), None
+    setup = house_setup(config, house, inputs, temperatures)
+    if setup.load is not None and setup.mode == HOUSE_ACTIVE:
+        plan = await asyncio.to_thread(optimize, setup.adjusted, batteries, settings, loads, [setup.load])
+        return plan, house_plan(config, house, setup, plan)
+    plan = await asyncio.to_thread(optimize, inputs, batteries, settings, loads)
+    shown = None
+    if setup.load is not None:
+        try:
+            shown = await asyncio.to_thread(optimize, setup.adjusted, batteries, settings, loads, [setup.load])
+        except Exception:
+            # Only shown: the plan itself goes on without it
+            _LOGGER.exception("Planning the room heating (shown only) failed")
+    return plan, house_plan(config, house, setup, shown)
+
+
 async def compute_plan(
     client: HAClient,
     config: SunflowConfig,
@@ -1878,7 +1911,7 @@ async def compute_plan(
     chargers: ChargerWatch | None = None,
     sun_corrections: dict[str, SunCorrection] | None = None,
     pv_recent: tuple[float, float, float] | None = None,
-    house_model: HouseModel | None = None,
+    house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
@@ -1887,7 +1920,8 @@ async def compute_plan(
     vehicle_hours: hourly SoC per car from them; sun_corrections: correction by sun position;
     pv_recent: measured, raw forecast and expected PV energy (Wh) of the last hours
     per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
-    PV of whole days lands from the plan's, for the buffer and the room for more sun.
+    PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
+    heat pump with the house model and the room temperature, planned with the house (14).
     """
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
@@ -2257,11 +2291,10 @@ async def compute_plan(
             reserve_dip_wh=tuple(reserve_dips(inputs, batteries[0], settings.reserve_wh, floor, tz)),
         )
     lap("buffers")
-    thermal, inputs, thermal_warnings = thermal_loads(config, snapshot, inputs, weather["temperature"], house_model, tz)
-    warnings += thermal_warnings
-    lap("thermal")
-    # The solver is CPU bound; keep the event loop (HA connection, API) responsive
-    plan = await timed("solver", asyncio.to_thread(optimize, inputs, batteries, settings, loads, thermal))
+    # The room heating with the house as the mode wants it (14); the solver runs in a thread
+    plan, heating = await timed(
+        "solver", optimize_with_house(config, house, inputs, weather["temperature"], batteries, settings, loads)
+    )
     device_actions(plan, profile, battery_device.id)
     for device, _ in others:
         device_actions(plan, profiles[device.profile], device.id)
@@ -2313,6 +2346,7 @@ async def compute_plan(
         + [(device.id, device.name, spec) for (device, _), spec in zip(others, batteries[1:], strict=True)],
         reserve_wh=settings.reserve_wh,
         reserve_dip_wh=settings.reserve_dip_wh,
+        house=heating,
     )
     lap("result")
     return result

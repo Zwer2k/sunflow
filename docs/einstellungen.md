@@ -76,48 +76,243 @@ Je Wallbox:
 
 ## Wärmepumpe
 
-Messung und Ansteuerung der Wärmepumpe (SG-Ready über zwei Relais, nur Kontakt 2 oder eine
-Auswahl, Sollwert, gemeldeter PV-Überschuss, Boost-Schalter) mit den Regeln, wann sie verstärkt
-oder gesperrt wird; dazu der Heizstab der Wärmepumpe mit seinem Modus je Jahreszeit und die Erkennung der Heizperiode.
-Live-Werte zeigen Strom, Wärme, COP und den Zustand, den Sunflow setzt oder (im Schattenmodus)
-setzen würde. Einzelheiten unter [Unterstützte Geräte](geraete.md#wärmepumpe).
+**Aufbau der Seite:** Oben steht in einem Satz, was gerade passiert (z. B. „Warmwasser läuft – die
+Raumregelung pausiert.“) und was Sunflow geschrieben hat oder schreiben würde, darunter Modus, Raum-Soll,
+Raum-Ist, Außentemperatur und Vorlauf. Danach je Wärmepumpe aufklappbare Abschnitte (offen oder zu merkt sich
+der Browser):
 
-**Haus:** Raumtemperaturen (einer oder mehrere Sensoren, wahlweise gewichtet, z. B. nach Fläche,
-einer als Referenzraum), optional die Wärme ins Haus (z. B. ein Wärmemengenzähler der Heizung,
-sonst die Wärme der Wärmepumpe) und das Komfortband mit optionaler Nachtabsenkung. Sunflow lernt
-daraus ein einfaches Wärmemodell des Hauses aus den Stundenwerten der letzten vier Wochen:
+- **Regelkette:** ein Schaubild, wie der Stellwert entsteht – Raum-Soll und Raum-Ist in die Korrektur, der
+  Wärmebedarf in die Vorsteuerung, beides zum Vorlauf-Ziel, dann Grenzen, Schutz, Schreiben und die
+  Wärmepumpe. Jeder Block zeigt seinen Wert; angehaltene Blöcke sind gestrichelt, eingreifende gelb. Ein Klick
+  auf einen Block zeigt darunter seine Einzelheiten.
+- **Verlauf:** die letzten 6 Stunden, 24 Stunden oder 3 Tage als 5-Minuten-Mittel: Vorlauf, Rücklauf,
+  Vorlauf-Ziel, Max T-Vorlauf in der Wärmepumpe (ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
+  was Sunflow geschrieben hätte), darunter Raum-Ist, die einzelnen Räume und der Raum-Soll; Warmwasser,
+  Sperre, schnelle Änderungen und Kompressorlauf als Bänder. Vorlauf-Ziel und Raum-Soll gibt es erst ab dieser
+  Version in der Aufzeichnung.
+- **Anlage:** Außengerät, Innengerät, Speicher und Räume als Bild, wohin die Wärme gerade fließt, mit den
+  Zuständen der Wärmepumpe.
+- **Schreiben und Schutz:** Budget, ausstehender Wert, letzte Schreibvorgänge und die Zählung je Tag.
+- **Gelernt:** Heizkurve als Diagramm (Vorlauf über Außen, Startkurve gestrichelt, mit den gelernten Stunden), Anteil des Gelernten, Startwerte (eingestellt werden sie in der Regelkette), das gelernte
+  Verhalten der Wärmepumpe (Abschaltgrenze, Einschaltabstand, Schwankung, Leistung), der Schalter der
+  Lernphase und die Abschaltungen des Kompressors.
+
+Am Ende **Hausmodell** und **Einstellungen** (Spielraum, Grenzen des Stellwerts, Räume, schnelle Änderung,
+Haus). Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle ein, das „?“ hinter einer
+Überschrift oder einem Feld nur diesen.
+
+**Modus** (oben beim Raum-Soll), drei Stufen:
+
+- **Aus:** Sunflow regelt nicht, lernt nicht und zeichnet keine Messwerte der Wärmepumpe auf (spart Platz,
+  z. B. im Sommer). Das Gelernte (Heizkurve, Hausmodell, Abschaltgrenze, Korrektur) bleibt erhalten; danach
+  lernt Sunflow mit den älteren Daten weiter.
+- **Nur Lernen** (Standard): Sunflow zeichnet auf, lernt und zeigt an, was es schreiben würde, schreibt aber
+  nichts an die Wärmepumpe.
+- **Lernen + Regeln:** Sunflow schreibt den Stellwert (Max T-Vorlauf, im EEPROM der Wärmepumpe, im Budget)
+  und die Raumthermostat-Sperre an die Wärmepumpe.
+
+Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
+zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in
+Sunflow eingeschaltet, mit Bestätigung, und geht nur, wenn die Wärmepumpe kompatibel und erreichbar ist,
+Messwerte da sind und die HK-Funktion auf Fest steht; vorher andere Regler
+abschalten, die diese Werte schreiben. Beim Einschalten übernimmt Sunflow, ohne etwas zu schreiben: Die
+Korrektur wird so gesetzt, dass das Vorlauf-Ziel dem Max T-Vorlauf der Wärmepumpe entspricht (höchstens
+±3 K, kein Sprung), Stellwert und Sperre gelten so, wie die Wärmepumpe sie
+gerade hat (eine fremde Sperre bleibt fremd). Geschrieben wird erst, wenn die Regeln es verlangen; jeder
+Schreibvorgang steht mit Grund im Journal. Schlägt ein Schreibvorgang fehl, nimmt Sunflow ihn zurück
+(Journal) und versucht es wieder, wenn die Regeln es verlangen. Etwa eine Minute nach dem Schreiben prüft
+Sunflow, ob die Wärmepumpe den Wert übernommen hat: zeigt sie ihn nicht, geht Sunflow vom angezeigten Wert
+aus; bleibt der wirksame Vorlauf-Soll im Heizbetrieb darunter, begrenzt die Wärmepumpe selbst (z. B.
+T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert stellen (beides Warnung im
+Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
+zurück: Max T-Vorlauf bleibt, wie zuletzt geschrieben, eine von Sunflow gesetzte Sperre bleibt gesetzt (die
+Wärmepumpe heizt dann nicht, bis sie aufgehoben wird).
+
+**Raum-Soll:** die Raumtemperatur, die Sunflow halten soll (18–27 °C), und der Modus; dasselbe
+wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
+zählt nicht, wenn sein Sensor nicht verfügbar ist oder sein Gerät seit über 2 Stunden nichts gemeldet hat – es
+zählt auch eine andere Messung desselben Geräts, z. B. die Luftfeuchte, weil manche Integrationen eine
+unveränderte Temperatur nicht neu melden).
+
+**Spielraum (Vorheizen bis / Absenken bis):** wie weit die Planung vom Raum-Soll abweichen darf, je 0–3 K
+(Start: Vorheizen bis +1,0 K, Absenken bis 0 K). Bei PV-Überschuss oder günstigem Strom darf Sunflow das Haus
+bis Raum-Soll + Vorheizen heizen und es bei teurem Strom bis Raum-Soll − Absenken fallen lassen; jede
+Abweichung kostet in der Planung etwas (0,05 € je Kelvin und Stunde), ohne Ersparnis bleibt es beim
+Raum-Soll. Gespeichert mit dem Raum-Soll; eine Änderung plant sofort neu. Bei **Lernen + Regeln** plant der
+Speicher- und Verbrauchsplan mit der Wärmepumpe, bei **Nur Lernen** zeigt die Planung nur, wie Sunflow
+vorheizen würde (siehe [Planung](planung.md#raumheizung)). Der Regler arbeitet noch gegen den Raum-Soll,
+nicht gegen das Planziel. Nur in Sunflow einstellbar, nicht im Thermostat „Haus“.
+
+**Schnelle Änderung (Lüften, Kochen …):** Ändert sich ein Raum innerhalb von 20 Minuten um mindestens
+0,8 K – nach unten wie beim Lüften oder nach oben wie beim Kochen –, zählt er vorerst nicht für das
+Raum-Ist, und die Korrektur hält an. Die Schwellen gelten in Kelvin, unabhängig davon, ob ein Sensor in
+Schritten von 0,1, 0,3 oder 0,5 K meldet; ein einzelner Schritt oder langsames Abkühlen löst nichts aus.
+Vorbei ist die Änderung, sobald sich der Raum 30 Minuten lang um höchstens 0,5 K bewegt (der schnelle Teil
+der Erholung ist vorbei), spätestens nach 2 Stunden. Danach zählt der Raum wieder, mit seinem Rückstand
+oder Überschuss: Nach dem Lüften fehlt Wänden und Möbeln oft noch über Stunden Wärme, die die Heizung
+ersetzen soll. Alle fünf Werte sind bei den Räumen einstellbar. Angezeigt werden Räume mit einer
+schnellen Änderung und die Änderungen der letzten 24 Stunden.
+
+**Wärmepumpe:** je Gerät Verbindung und Kompatibilität, Programm, Aktivität, Strategie (HK-Funktion),
+Bypass-Ventil, Vorlauf, Rücklauf, wirksamer Vorlauf-Soll und Max T-Vorlauf, eine aktive
+Raumthermostat-Sperre oder Störung deutlich hervorgehoben, und ob die Wärmepumpe gültig heizt – sonst
+der Grund (z. B. Warmwasser, Nachlauf, Bypass-Ventil). Darunter das **Vorlauf-Ziel** = Heizkurve +
+Korrektur.
+
+**Heizkurve:** Vorlauf = Raum-Soll + Steilheit × (Raum-Soll − Außen) + Verschiebung. Ein Klick auf den Block
+„Heizkurve“ der Regelkette zeigt darunter die Formel mit den aktuellen Zahlen, den Anteil des Gelernten und
+die **Startwerte** (Steilheit und Verschiebung) zum Einstellen; die Steilheit im Bereich der Wärmepumpe (HPSU
+0–2,55). Außen ist die gemessene Außentemperatur, gemittelt über 15 Minuten. Solange keine
+Startwerte gesetzt sind, liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU: „Heizkurve“) und merkt sie sich;
+die Verschiebung ist dann 0 (die HPSU kennt keine). Ohne Wert der Wärmepumpe gilt der Startwert des
+**Heizflächentyps** (Fußboden 0,6, gemischt 1,0, Heizkörper 1,4). „Aus der Wärmepumpe neu einlesen“ holt die
+Steilheit erneut, „Gelerntes übernehmen“ macht die gelernte Kurve zum Start (z. B. vor dem Sommer für den
+nächsten Herbst). Die Kurve gilt sofort, ohne Wartezeit. Stündlich lernt Sunflow Steilheit und Verschiebung
+aus allen 5-Minuten-Werten der letzten 28 Tage, in denen die Wärmepumpe gültig heizte und der Raum höchstens
+0,3 K vom Raum-Soll entfernt war: Der wirksame Vorlauf-Soll hat dann gereicht. Jeder Wert zählt 1/12 Stunde,
+auch in Stunden mit Abtauen oder Warmwasser. Die Startwerte zählen dabei wie 24 Stunden; angezeigt wird der **Anteil des Gelernten**: anfangs
+0 %, dann steigend, höchstens etwa 94 % – die Startwerte wirken immer ein wenig mit. Ändert sich die gelernte
+Kurve, verschiebt Sunflow die Korrektur um den Unterschied, damit das Vorlauf-Ziel nicht springt; änderst du
+die Startwerte, gilt die neue Kurve sofort. Ein höherer Raum-Soll hebt den Vorlauf sofort um 1 + Steilheit
+Kelvin je Kelvin.
+
+**Vorschau:** Unter den Startwerten zeigt ein Diagramm, wie sich der Raum mit der Heizkurve entwickeln würde
+– für 1 bis 7 Tage, mit der aktuellen Kurve und mit den gerade eingegebenen Startwerten (noch nicht
+gespeichert), dazu der Raum-Soll und wann der Raum ihn erreicht. Gerechnet wird mit dem **Hausmodell** (siehe
+unten); links stehen gemessenes Raum-Ist und Modell der letzten 48 Stunden zum Vergleich, dazu die Genauigkeit
+(auch als Test: die letzten 24 Stunden vorhergesagt). Die Wärme kommt dabei aus der Vorlauftemperatur (wie viel
+Wärme bei welcher Wassertemperatur in die Heizfläche geht, lernt das Hausmodell mit). Außen kommt aus der
+Wetterprognose. Nur die Heizkurve wird gerechnet, ohne Korrektur, Sonne und Lüften; Warmwasser und Abtauen wie
+im Mittel der letzten 7 Tage. „Kurve laut Modell“ ist die Heizkurve, die das Haus nach dem Modell auf dem Soll
+hält; „Werte des Modells eintragen“ übernimmt sie in die Eingabe. Die Vorschau ändert nichts; erst „Speichern“
+setzt die Startwerte. Ohne Hausmodell gibt es keine Vorschau.
+
+**Hausmodell:** Aus der Wärme der Wärmepumpe, der Außen- und der Raumtemperatur lernt Sunflow, wie viel Wärme
+die Heizfläche (Estrich bzw. Heizkörper) und das Haus speichern, wie schnell die Heizfläche sie an den Raum
+weitergibt, wie viel das Haus nach außen verliert und wie viel innere Gewinne (Personen, Geräte) dazukommen.
+Es nutzt die 5-Minuten-Werte der ersten Wärmepumpe aus den letzten 28 Tagen (neuere zählen mehr) und lernt
+stündlich neu. Jeder Wert zählt: beim Heizen (auch Nachlauf) die gemessene Wärme, bei Warmwasser, Abtauen
+(die Wärme dafür kommt aus dem Warmwasserspeicher) und Bereitschaft keine. Das Modell rechnet den Raum frei
+voraus und wird so angepasst, dass seine Stundenmittel zur Messung passen; Zeiten mit schneller Änderung eines
+Raums (Lüften, Kochen) zählen dabei nicht als Vergleich. Nach einer Lücke in der Aufzeichnung von mehr als
+15 Minuten (z. B. Modus Aus) beginnt es wieder bei der gemessenen Raumtemperatur. Ohne Wärmemessung (Wärme der
+Wärmepumpe oder eigener Wärmemengenzähler) gibt es kein Hausmodell.
+
+Angezeigt wird von Anfang an, wie weit es ist: Stunden mit Raumtemperatur (sichtbar ab 24, nutzbar ab 48), ab
+24 Stunden die Kennwerte mit ihrer **Unsicherheit** (± – sie wird mit jedem Tag kleiner, vor allem bei
+wechselndem Wetter), die Daten, auf denen sie beruhen, und die letzten 7 Tage gemessen und Modell. Fertig ist
+das Lernen nie; die Planung nutzt das Modell je nach Einstellung **Hausmodell in der Planung**:
+
+- **Automatisch** (Standard): sobald 48 Stunden da sind, kein Kennwert an seiner Grenze klebt (plausibel) und
+  das Modell im **Test** besser ist als „Temperatur bleibt“: angepasst ohne die letzten 24 Stunden, sagt es
+  diese voraus.
+- **Immer:** sobald das Modell plausibel ist.
+- **Aus:** nie.
+
+Nutzt die Planung das Modell nicht, heizt sie nicht vor; das Planziel ist der Raum-Soll.
+
+**Korrektur:** gleicht die Abweichung des Raum-Ist vom Raum-Soll langsam aus (höchstens ± 3 K; unter
+± 0,2 K Abweichung wächst sie nicht); wie langsam, hängt vom Heizflächentyp ab (Nachstellzeit: Fußboden
+6 h, gemischt 4 h, Heizkörper 2 h). Sie hält an, solange die Wärmepumpe nicht gültig heizt,
+Raumtemperaturen fehlen oder ein Raum sich schnell ändert (Lüften, Kochen). Im Modus „Nur Lernen“ wirkt
+sie nicht zurück und kann bis an ihre Grenze laufen; im Modus Aus lernt sie nicht.
+
+**Stellwert und Schutz (bei „Nur Lernen“: würde schreiben):** Aus dem Vorlauf-Ziel rechnet Sunflow den Stellwert (Max T-Vorlauf),
+den es schreiben würde, und die Raumthermostat-Sperre – angezeigt mit „würde schreiben“, nichts davon
+geht an die Wärmepumpe. Der Stellwert bleibt in den **Grenzen des Stellwerts**, die je Wärmepumpe
+einstellbar sind (Mindestens/Höchstens; Höchstens ist zugleich der höchste Vorlauf für Estrich bzw.
+Heizflächen). Leer gilt der Startwert des Heizflächentyps (Fußboden 25–40 °C, gemischt 25–50 °C,
+Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein.
+Erreicht das Vorlauf-Ziel eine Grenze oder die Wärmepumpe ihre Höchst- bzw. Mindestleistung, läuft die
+Korrektur nicht weiter darüber hinaus.
+
+**Schutz vor Abschaltungen (seit 0.80.27):** Sunflow sagt nicht voraus, wann der Kompressor schaltet,
+sondern reagiert darauf. Läuft der Kompressor im Heizbetrieb, ist der Stellwert das Vorlauf-Ziel. Ist der
+Kompressor **5 Minuten aus**, obwohl die Räume Wärme brauchen (Raum-Ist unter Raum-Soll + 0,5 K, keine
+Sperre, kein Warmwasser und kein Abtauen gerade) – egal warum, auch nach Warmwasser oder Abtauen –, hebt
+Sunflow den Stellwert in einem Schritt auf Vorlauf + Einschaltabstand (Profil, bei der HPSU 3 K):
+**Wiederanlauf**. Nach einem Start wartet es 10 Minuten und senkt dann in einem Schritt auf das
+Vorlauf-Ziel – nicht tiefer als die **Abschaltgrenze** erlaubt (höchster Vorlauf der letzten 5 Minuten −
+Abschaltgrenze + Schwankung); steigt der Vorlauf darüber, führt es den Stellwert nach. Während Warmwasser
+und Abtauen schreibt Sunflow nichts; das Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im
+Nachlauf nach Warmwasser/Abtauen und nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist). Weicht
+der Stellwert vom Vorlauf-Ziel ab, zeigt der Block **Schutz** in der Regelkette, warum er wartet und bis wann
+(z. B. „wartet bis 09:05 (kein gültiger Heizbetrieb: Nachlauf nach Abtauen)“); ein Klick zeigt die Kachel
+„Stellwert → Vorlauf-Ziel“ mit allen Gründen.
+
+Die Abschaltgrenze lernt Sunflow aus echten Abschaltungen: Jeder Stopp des Kompressors wird mit Vorlauf
+(auch dem des UART-Geräts, falls vorhanden), Vorlauf-Soll und Umfeld aufgezeichnet und eingeordnet –
+Abtauen oder Warmwasser folgt, Sperre, andere Aktivität, sonst „Abschaltregel“. Aus den Abständen
+Vorlauf − Soll der Abschaltregel-Stopps (ab 5, aus den letzten 14 Tagen) ergibt sich die Grenze; eine
+größere als die des Profils (3 K) erst ab 10. Bis dahin gilt der Profilwert. In der **Lernphase**
+(Schalter im Abschnitt „Gelernt“, zu Beginn an) senkt Sunflow bis aufs Vorlauf-Ziel und lässt den
+Kompressor abschalten, damit die Wärmepumpe zeigt, wann sie abschaltet; der Wiederanlauf holt ihn zurück.
+Du schaltest sie aus, wenn genug Abschaltungen aufgezeichnet sind. Die Tabelle **Abschaltungen des
+Kompressors** zeigt die letzten Stopps mit Art und Abstand.
+
+Wärme, die Sunflow nicht will (Raum 0,5 K über dem Raum-Soll), schaltet es über die
+Raumthermostat-Sperre ab – jeder Zustand mindestens 20 Minuten. Eine Raumthermostat-Sperre, die nicht
+Sunflow gesetzt hat (von Hand, eine Automation, ein anderer Regler), hebt Sunflow nicht auf: Sie wird im
+Bereich Wärmepumpe deutlich angezeigt und im Journal vermerkt, und Sunflow regelt erst wieder, wenn sie
+aufgehoben ist. Die Schwankung des Vorlaufs im Betrieb und der Leistungsbereich der Wärmepumpe werden
+ebenfalls aus der Aufzeichnung gelernt. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7
+Tage die Schreibvorgänge (normal, Wiederanlauf, Nachführen, Sperre an/aus) und die Kompressor-Stopps im
+Heizbetrieb – zum Vergleich mit dem Budget von 48 normalen und 24 Schreibvorgängen für Wiederanlauf und
+Nachführen je
+Tag. Schon bei „Nur Lernen“ gilt dabei der **Mindestabstand** zwischen zwei Schreibvorgängen auf den Stellwert
+(aus dem Geräteprofil, bei der HPSU 5 Minuten, für Schutzschritte – Wiederanlauf und Nachführen – 2 Minuten): Die
+erste Änderung nach einer Ruhepause geht sofort hinaus, weitere Änderungen in dieser Zeit merkt Sunflow
+nur, und nach Ablauf schreibt es den letzten Wert, falls er noch abweicht (ein normaler Wert um mehr als
+0,5 K, ein Schutzschritt bei jeder Anhebung). Ein wartender Wert wird als „ausstehend … würde um …
+geschrieben“ angezeigt. Ebenso gilt schon bei „Nur Lernen“ das **Budget** (aus dem Geräteprofil, bei der HPSU
+48 Schreibvorgänge je Tag, dazu 24 nur für Schutzschritte, höchstens 6 in jeder Stunde; der Tag folgt der
+Zeitzone von Home Assistant): Sunflow zählt dafür virtuell aus den aufgezeichneten Schreibvorgängen, der
+Zähler für echte EEPROM-Schreibvorgänge bleibt unberührt; bei aktivem Schreiben zählen die echten
+Schreibvorgänge aus diesem Zähler. Ist das Tagesbudget erschöpft, wartet ein
+normaler Wert („ausstehend … wartet: Tagesbudget erschöpft“) bis zum nächsten Tag; Schutzschritte gehen
+über das Notkontingent weiter. Ist auch dieses erschöpft oder die Höchstzahl je Stunde erreicht, wartet
+auch ein Schutzschritt (Warnung im Journal). Das Journal vermerkt jede Art
+der Erschöpfung einmal am Tag. Die Kachel **Budget heute** (bei „Nur Lernen“ gezählt, was Sunflow schreiben würde) zeigt den Verbrauch des Tages, das
+übrige Notkontingent und die letzte Stunde. Die Taste **Jetzt schreiben** überspringt den Mindestabstand
+für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nicht angeboten. Die
+Raumthermostat-Sperre zählt nicht ins Budget und nicht zum Mindestabstand: Die HPSU legt diesen Eingang
+nicht im EEPROM ab; gegen Takten gilt ihre Mindestdauer.
+
+**Fremde Schreiber:** Ändert sich Max T-Vorlauf an der Wärmepumpe, ohne dass Sunflow geschrieben hat
+(Automation, Skript, Dashboard der Integration, von Hand), meldet Sunflow das als Warnung im Journal – einmal, solange
+solche Änderungen aufeinander folgen; weitere zählt es nur. Erst 24 Stunden nach der letzten Änderung gilt
+das als beendet (Eintrag im Journal); bis dahin nennt auch die Zusammenfassung der Einrichtung die
+Wärmepumpe. Sunflow geht danach vom neuen Wert aus (bei „Nur Lernen“ auch für die gedachten Schreibvorgänge)
+und wartet den Mindestabstand ab, bevor es selbst wieder schreibt; fremde Änderungen zählen nicht in sein
+Budget.
+
+**Haus:** Raumtemperaturen (einer oder mehrere Sensoren, wahlweise gewichtet, z. B. nach Fläche)
+und optional die Wärme ins Haus (z. B. ein Wärmemengenzähler der Heizung, sonst die Wärme der
+Wärmepumpe). Der **Heizflächentyp** (Fußbodenheizung, gemischt, Heizkörper; Standard Fußboden) gibt den
+Startwert der Heizkurve (solange keine Startwerte gesetzt sind und die Wärmepumpe keinen liefert) und die
+Nachstellzeit der Korrektur vor; die gemessenen Daten bleiben erhalten. Die **Außentemperatur** ist wählbar: automatisch (eigener Sensor unter Lernquellen, sonst
+der Sensor der Wärmepumpe), der Außentemperatur-Sensor der Wärmepumpe, der Fühler ihres Außengeräts
+(HPSU: TA2) oder nur der eigene Sensor. Sunflow lernt daraus ein einfaches Wärmemodell des Hauses aus den
+Stundenwerten der letzten vier Wochen. Stunden, in denen die Wärmepumpe Warmwasser bereitet oder
+abgetaut hat, lässt es aus – deren Wärme ging nicht ins Haus. Die Stundenwerte kommen zuerst aus den
+Stundenmitteln von Home Assistant; sobald die Aufzeichnung der Wärmepumpe mindestens 7 Tage mit
+gültigem Heizbetrieb enthält (je Tag mindestens 1 Stunde), aus deren 5-Minuten-Werten – dann ohne
+Stunden mit Warmwasser, Abtauen, Nachlauf oder schnellen Änderungen. Umgestellt wird erst, wenn das Modell daraus
+nicht schlechter ist; danach bleibt es dabei. Welche Quelle gilt, steht unter „Gelernt“:
 
 | Gelernt | Bedeutung |
 |---|---|
 | Zeitkonstante | Stunden, bis zwei Drittel des Unterschieds nach außen weg sind |
-| Abkühlung bei 0 °C außen | wie viel Kelvin pro Stunde es ohne Heizung und Sonne verliert |
+| Abkühlung bei 0 °C außen | wie viel Kelvin pro Stunde es bei 20 °C innen ohne Heizung und Sonne verliert |
 | Wärmeverlust | Heizleistung je Kelvin Unterschied (nur mit Wärmemessung) |
 | Wärmespeicher | Wärme für 1 K wärmer im ganzen Haus (nur mit Wärmemessung) |
 | Sonne | Erwärmung bei voller Sonne (mit Helligkeit unter Lernquellen) |
 
-Die letzten zwei Tage hält Sunflow zurück und rechnet sie jeden Tag neu vom Messwert aus; genutzt
-wird das Modell erst, wenn es dabei besser ist als „die Temperatur bleibt gleich“ und die Werte
-plausibel sind (ab 7 Tagen). Ein Diagramm zeigt die letzte Woche gemessen und vom Modell erwartet.
-Räume, deren Temperatur viel stärker springt als die der anderen (Sonne, Heizkörper, Fenster am
-Sensor), werden genannt.
-
-Ist das Modell zuverlässig, sichert es die Regeln der Wärmepumpe ab: In der Heizperiode **sperrt**
-Sunflow sie nur, wenn die vorhergesagte Temperatur des Referenzraums ohne Heizen bis zum Ende der
-Sperre über der Untergrenze bleibt (nachts gilt die Absenkung); kühlt das Haus schneller, endet eine
-laufende Sperre sofort. **Verstärken** endet in der Heizperiode an der Obergrenze; im Sommer
-heizt die Wärmepumpe Warmwasser, dort zählen die Räume nicht.
-
-**Vorheizen planen (Test):** An der Wärmepumpe unter Ansteuerung einschaltbar, mit der höchsten
-elektrischen Leistung. Sunflow plant die Wärmepumpe dann im Optimierer zusammen mit Speicher und
-Verbrauchern; die Raumtemperatur ist dort ein Wärmespeicher. Es heizt in sonnigen oder günstigen
-Stunden vor und lässt das Haus in teuren auskühlen, immer im Komfortband (darunter ist sehr
-teuer, darüber leicht). Der COP folgt der Außentemperatur der Wetterprognose. Was die Wärmepumpe
-ohne Planung ziehen würde, nimmt Sunflow aus der Verbrauchsprognose heraus und rechnet es beim
-Vergleich „ohne Sunflow“ wieder ein. Liegt die geplante Leistung deutlich über diesem Bedarf, wird
-verstärkt („Vorheizen nach Plan“), deutlich darunter gesperrt („Pause nach Plan“), mit allen
-Grenzen der Sperre und der Prüfung oben; das ersetzt die günstigsten und teuersten Stunden. Gilt
-nur in der Heizperiode und sobald das Hausmodell zuverlässig ist und die Wärme der Heizung kennt.
-Der Abschnitt „Haus“ zeigt die geplante Raumtemperatur der nächsten 48 Stunden.
+Die letzten zwei Tage hält Sunflow zurück und rechnet sie jeden Tag neu vom Messwert aus; als
+zuverlässig gilt das Modell erst, wenn es dabei besser ist als „die Temperatur bleibt gleich“ und
+die Werte plausibel sind (ab 7 Tagen). Ein Diagramm zeigt die letzte Woche gemessen und vom Modell
+erwartet. Räume, deren Temperatur viel stärker springt als die der anderen (Sonne, Heizkörper,
+Fenster am Sensor), werden genannt.
 
 ## Verbraucher
 

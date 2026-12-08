@@ -32,6 +32,10 @@ from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import load_profiles, load_schema
 from sunflow.direct.hub import DirectHub
 from sunflow.ha import HAClient, HAError
+from sunflow.heat_pump.link import HeatPumpLinks
+from sunflow.heat_pump.samples import HeatPumpRecorder
+from sunflow.heat_pump.shadow import FlowShadow
+from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.i18n import t
 from sunflow.integration_link import announce, eebus_token, integration_token, running_peer
 from sunflow.mcp_key import McpKey
@@ -142,7 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.integration_token = integration_token(settings.data_dir)
         app.state.eebus_token = eebus_token(settings.data_dir)
         app.state.mcp_key = McpKey(settings.data_dir)
-        app.state.store = ConfigStore(settings.data_dir)
+        app.state.store = ConfigStore(settings.data_dir, lambda: app.state.profiles.profiles)
         estimator.load(settings.data_dir)
         app.state.profiles = load_profiles(
             settings.profiles_dir, load_schema(settings.schema_dir), settings.schema_dir
@@ -158,6 +162,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         shadow = ShadowStore(settings.data_dir)
         app.state.runner = ShadowRunner(app.state.ha, app.state.store, app.state.profiles, shadow, app.state.snapshots)
         app.state.controller = app.state.runner.controller = _plan_controller(app, settings)
+        app.state.runner.heat_pump = HeatPumpRecorder(
+            shadow, lambda: app.state.profiles.profiles, HeatPumpLinks(app.state.controller.journal), app.state.controller.journal
+        )
+        app.state.runner.heat_pump.flow = FlowShadow(HeatPumpStateStore(settings.data_dir), app.state.ha, settings.data_dir)
+        app.state.snapshots.add_state_listener(app.state.runner.heat_pump.on_state_changed)
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
         config = app.state.store.load()

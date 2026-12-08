@@ -26,7 +26,7 @@ const ORIENTATION_WARN_DEG = 15;
 // Parts of a plan (backend: planning/timing.py)
 const TIMING_PARTS = {
   states: t("Zustände aus Home Assistant"),
-  setup: t("Vorbereitung (Sprache, Heizperiode, Eigenverbrauch des Speichers)"),
+  setup: t("Vorbereitung (Sprache, Eigenverbrauch des Speichers)"),
   learning: t("Lernen (PV-Korrektur, Verbrauch)"),
   own_data: t("Eigene Aufzeichnung lesen"),
   battery: t("Ladestand"),

@@ -181,10 +181,6 @@
         "refresh": {"$ref": "#/$defs/duration"}
       }
     },
-    "heat_pump_control": {
-      "description": "Steps that put a heat pump into a state; Sunflow sets sg_contact1, sg_contact2, sg_option, setpoint, surplus_w and boost_switch for the state and method. Roles of other methods are not bound and left out.",
-      "$ref": "#/$defs/steps"
-    },
     "relays": {
       "description": "One relay per phase (roles switch_l1..switch_l3): the power steps are the number of relays on; Sunflow picks which (rotating) and sets relay_l1..relay_l3 to on/off for the charge steps.",
       "type": "boolean"
@@ -248,6 +244,114 @@
       "properties": {
         "max_writes_per_day": {"type": "integer", "minimum": 1}
       }
+    },
+    "devices": {
+      "description": "Further devices of the same config entry the profile reads roles from (e.g. the water side and the UART device of a heat pump next to its CAN device): name -> the one other device of the entry whose model matches. Roles name one with device.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["model"],
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string", "description": "Glob pattern of the device model."},
+          "optional": {"type": "boolean", "default": false, "description": "The device may be missing; its roles are then left out."}
+        }
+      }
+    },
+    "states": {
+      "description": "Device states mapped to canonical states: role -> canonical state -> the role's value keys (the states or options of its entity). The compatibility check requires every key listed here.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {"$ref": "#/$defs/identifier"},
+        "additionalProperties": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+      }
+    },
+    "flow_control": {
+      "description": "Flow temperature control of a heat pump (design/heat_pump.md).",
+      "type": "object",
+      "required": ["strategies"],
+      "additionalProperties": false,
+      "properties": {
+        "strategies": {
+          "description": "Strategy per value of a select role (e.g. the heating circuit function).",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["when", "setpoint_kind"],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "description": "Role -> value key that selects this strategy.",
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {"$ref": "#/$defs/identifier"},
+                "additionalProperties": {"type": "string"}
+              },
+              "setpoint_kind": {"description": "direct: a real flow setpoint; curve: heating curve parameters.", "enum": ["direct", "curve"]},
+              "write": {
+                "description": "Role Sunflow writes the set value to; it must be a role of the profile and is checked as a number entity (unit, range covering limits, step).",
+                "type": "object",
+                "required": ["role"],
+                "additionalProperties": false,
+                "properties": {"role": {"$ref": "#/$defs/identifier"}, "storage": {"$ref": "#/$defs/storage"}}
+              },
+              "enabled": {"type": "boolean", "default": true}
+            }
+          }
+        },
+        "compressor_rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"start_margin": {"type": "number", "minimum": 0}, "stop_margin": {"type": "number", "minimum": 0}}
+        },
+        "learned_defaults": {
+          "description": "Start values until Sunflow has learned its own.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "steady_swing": {"type": "number", "minimum": 0},
+            "start_jump": {"type": "number", "minimum": 0},
+            "start_settle": {"$ref": "#/$defs/duration"}
+          }
+        },
+        "adopt_delay": {"$ref": "#/$defs/duration"},
+        "limits": {
+          "description": "Start values of the set value range in the role's unit; the written role's min/max must cover them.",
+          "$ref": "#/$defs/range"
+        },
+        "heat_power": {"description": "Heat output range in kW (start values).", "$ref": "#/$defs/range"},
+        "settle_after_bypass": {"$ref": "#/$defs/duration"},
+        "heating_block": {
+          "description": "Role heating_block: value keys for blocked (on) and released (off).",
+          "type": "object",
+          "required": ["on", "off"],
+          "additionalProperties": false,
+          "properties": {"on": {"type": "string"}, "off": {"type": "string"}, "min_duration": {"$ref": "#/$defs/duration"}}
+        },
+        "writes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min_interval": {"$ref": "#/$defs/duration"},
+            "protect_interval": {"$ref": "#/$defs/duration"},
+            "deadband": {"description": "Overrides Sunflow's default deadband (DEADBAND_K).", "type": "number", "minimum": 0},
+            "per_day": {"type": "integer", "minimum": 1},
+            "emergency_per_day": {"type": "integer", "minimum": 0},
+            "per_hour": {"type": "integer", "minimum": 1}
+          }
+        },
+        "frozen_after": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/duration"}
+        }
+      }
     }
   },
   "$defs": {
@@ -304,6 +408,12 @@
         "manufacturer": {"type": "string"}
       }
     },
+    "range": {
+      "type": "object",
+      "required": ["min", "max"],
+      "additionalProperties": false,
+      "properties": {"min": {"type": "number"}, "max": {"type": "number"}}
+    },
     "role": {
       "type": "object",
       "required": ["key"],
@@ -314,9 +424,16 @@
           "type": "string"
         },
         "domain": {
-          "description": "Only entities of this domain (e.g. sensor), when an integration uses the same key on several platforms.",
-          "type": "string",
-          "pattern": "^[a-z_]+$"
+          "description": "Integrations: only entities of this domain (e.g. sensor), when an integration uses the same key on several platforms. A list: the entity domains the role accepts (checked for compatibility).",
+          "oneOf": [
+            {"type": "string", "pattern": "^[a-z_]+$"},
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["sensor", "binary_sensor", "number", "select", "switch"]}
+            }
+          ]
         },
         "unit": {"type": "string"},
         "sign": {"enum": ["charge_positive", "discharge_positive", "import_positive", "export_positive"]},
@@ -339,6 +456,29 @@
         "includes_pv_ext": {
           "description": "pv_energy: the counter also counts the external PV the device measures (pv_ext_power); a plant measured by it then does not count its own counter again.",
           "type": "boolean"
+        },
+        "device": {
+          "description": "Further device of the profile (devices) the role is read from; else the device itself.",
+          "$ref": "#/$defs/identifier"
+        },
+        "source": {
+          "description": "The device chooses where the role is measured: the attribute of an entity of the further device source.device names a bus (e.g. flow_source = uart); a bus in buses gives the device and key to read instead, any other the role's own.",
+          "type": "object",
+          "required": ["device", "attribute", "buses"],
+          "additionalProperties": false,
+          "properties": {
+            "device": {"$ref": "#/$defs/identifier"},
+            "attribute": {"type": "string"},
+            "buses": {
+              "type": "object",
+              "propertyNames": {"$ref": "#/$defs/identifier"},
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {"device": {"$ref": "#/$defs/identifier"}, "key": {"type": "string"}}
+              }
+            }
+          }
         }
       }
     },

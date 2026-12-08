@@ -1,6 +1,7 @@
 """Resolve profile roles to entities and normalize their values."""
 
 from dataclasses import dataclass, replace
+from fnmatch import fnmatch
 from typing import Any
 
 from .discovery import Snapshot, entity_has_key, part_ids
@@ -69,20 +70,79 @@ def device_entities(snapshot: Snapshot, device_id: str) -> list[dict[str, Any]]:
     return sorted(found, key=lambda e: order[e["device_id"]])
 
 
-def bind_roles(
-    profile: dict[str, Any], entities: list[dict[str, Any]]
-) -> dict[str, str | None]:
+def role_domains(spec: dict[str, Any]) -> tuple[str, ...]:
+    """The entity domains a role accepts (its field domain, one or a list); empty: any."""
+    domain = spec.get("domain")
+    if isinstance(domain, str):
+        return (domain,)
+    return tuple(domain or ())
+
+
+def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[str, str | None]:
     """Return role -> entity_id; parent device entities win over sub-devices."""
     bindings: dict[str, str | None] = {}
     for role, spec in profile["roles"].items():
         matches = [e for e in entities if entity_has_key(e, spec["key"])]
         # The same key as sensor and switch (e.g. Zaptec's operation mode): the role names its domain
-        if domain := spec.get("domain"):
-            matches = [e for e in matches if e["entity_id"].startswith(f"{domain}.")]
+        if domains := role_domains(spec):
+            matches = [e for e in matches if e["entity_id"].split(".", 1)[0] in domains]
         # Prefer the shortest unique_id: "sofar_battery_power_total" over "sofar_battery_1_battery_power_total"
         matches.sort(key=lambda e: len(e.get("unique_id") or ""))
         bindings[role] = matches[0]["entity_id"] if matches else None
     return bindings
+
+
+def named_devices(profile: dict[str, Any], snapshot: Snapshot, device_id: str) -> dict[str, str | None]:
+    """The further devices a profile names (devices: name -> {model}) -> Home Assistant device id: the one
+    other device of the same config entry whose model matches; None without or with several."""
+    own = next((d for d in snapshot.devices if d["id"] == device_id), None)
+    entries = set((own or {}).get("config_entries") or [])
+    result: dict[str, str | None] = {}
+    for name, spec in (profile.get("devices") or {}).items():
+        found = [
+            d["id"]
+            for d in snapshot.devices
+            if d["id"] != device_id and entries & set(d.get("config_entries") or []) and fnmatch(d.get("model") or "", spec["model"])
+        ]
+        result[name] = found[0] if len(found) == 1 else None
+    return result
+
+
+def _source_bus(spec: dict[str, Any], snapshot: Snapshot, entities: list[dict[str, Any]]) -> str | None:
+    """The bus a role's source attribute names (e.g. flow_source of the values of the water side)."""
+    attribute = spec["attribute"]
+    for entity in entities:
+        value = ((snapshot.states.get(entity["entity_id"]) or {}).get("attributes") or {}).get(attribute)
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def bind_device_roles(
+    profile: dict[str, Any], snapshot: Snapshot, device_id: str
+) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """Role -> entity_id and role -> the device it is read from.
+
+    A role names one of the profile's further devices with device, else it is the device's own. With
+    source the device chooses where the role is measured: the attribute of an entity of source.device names
+    a bus; a bus listed in source.buses gives the device and key to read instead.
+    """
+    named = named_devices(profile, snapshot, device_id)
+    groups: dict[str | None, list[dict[str, Any]]] = {None: device_entities(snapshot, device_id)}
+    for name, other in named.items():
+        groups[name] = device_entities(snapshot, other) if other else []
+    bindings: dict[str, str | None] = {}
+    devices: dict[str, str | None] = {}
+    for role, spec in profile["roles"].items():
+        where, key = spec.get("device"), spec["key"]
+        if source := spec.get("source"):
+            bus = _source_bus(source, snapshot, groups.get(source["device"], []))
+            if (alternative := (source.get("buses") or {}).get(bus or "")) is not None:
+                where, key = alternative.get("device", where), alternative.get("key", key)
+        bound = bind_roles({"roles": {role: {**spec, "key": key}}}, groups.get(where, []))
+        bindings[role] = bound[role]
+        devices[role] = device_id if where is None else named.get(where)
+    return bindings, devices
 
 
 def normalize(
@@ -198,8 +258,8 @@ def preview(
     """
     overrides = overrides or {}
     entities = device_entities(snapshot, device_id)
-    bindings = bind_roles(profile, entities)
-    registry = {e["entity_id"]: e for e in entities}
+    bindings = bind_device_roles(profile, snapshot, device_id)[0] if profile.get("devices") else bind_roles(profile, entities)
+    registry = {e["entity_id"]: e for e in snapshot.entities}
     result: list[RoleValue] = []
     for role, spec in profile["roles"].items():
         override = {k: v for k, v in overrides.get(role, {}).items() if v is not None}

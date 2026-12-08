@@ -32,15 +32,10 @@ from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
 from sunflow.devices.site import device_parameters, pv_strings, site_status
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
+from sunflow.heat_pump.house import FIT_DAYS as HOUSE_FIT_DAYS, Learning, learn as learn_house_model
 from sunflow.planning import battery_standby
 from sunflow.planning.explain import plan_charge_reasons
-from sunflow.planning.heating_season import (
-    current_season,
-    season_source,
-    uses_seasons,
-    with_season,
-)
-from sunflow.planning.house_model import HouseModel, fit as fit_house, house_data
+from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.load_forecast import HISTORY_DAYS
 from sunflow.planning.load_model import LoadModel, fit as fit_load_model
 from sunflow.planning.plan import (
@@ -113,8 +108,8 @@ SUN_LEVEL_REFRESH = timedelta(hours=3)
 REVIEW_REFRESH = timedelta(hours=1)
 REVIEWS_PER_RUN = 10
 REVIEW_GIVE_UP = timedelta(days=3)
-# The house model learns from four weeks of hourly values: a few times a day is enough
-HOUSE_REFRESH = timedelta(hours=6)
+# The house model is learned anew every hour (design/heat_pump.md, 13)
+HOUSE_REFRESH = timedelta(hours=1)
 # A failed replan runs every query again; not every minute while Home Assistant has a
 # problem. The pause doubles with each failure up to the maximum
 REPLAN_RETRY = timedelta(minutes=5)
@@ -198,7 +193,7 @@ async def current_plan(
     chargers: ChargerWatch | None = None,
     sun_corrections: dict[str, SunCorrection] | None = None,
     pv_recent: tuple[float, float, float] | None = None,
-    house_model: HouseModel | None = None,
+    house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
@@ -222,7 +217,7 @@ async def current_plan(
         chargers,
         sun_corrections,
         pv_recent,
-        house_model,
+        house,
         pv_spread,
     )
 
@@ -431,7 +426,8 @@ class ShadowRunner:
         self.snow_ahead: dict[str, Any] | None = None
         self._location: tuple[float, float] | None = None
         self.sun_learned_at: datetime | None = None
-        self.house_model: HouseModel | None = None
+        # The house model (design/heat_pump.md, 14.1), learned hourly from the first heat pump's samples
+        self.house: Learning | None = None
         # Per wallbox: plugged in and the running transaction (card), to replan when they change
         self._plugs: dict[str, tuple[str | None, str | None]] | None = None
         self._house_at: datetime | None = None
@@ -444,6 +440,8 @@ class ShadowRunner:
         self._review_task: asyncio.Task[None] | None = None
         # Energy per PV string for Home Assistant (set by the app)
         self.counters: EnergyCounters | None = None
+        # Records the heat pumps every minute (set by the app; HeatPumpRecorder)
+        self.heat_pump: Any = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
@@ -522,6 +520,12 @@ class ShadowRunner:
                 await self._replan(start, "deviation")
             except Exception as err:
                 _LOGGER.warning("Early replan failed: %s", err, exc_info=not isinstance(err, (HAError, KeyError, ValueError)))
+        if self.snapshots is not None and self.heat_pump is not None:
+            try:
+                await self.heat_pump.tick(self._store.load(), await self.snapshots.get(), now)
+                self.keep_curve_starts()
+            except Exception as err:
+                _LOGGER.warning("Recording the heat pump failed: %s", err, exc_info=not isinstance(err, HAError))
         if self.snapshots is not None:
             try:
                 snapshot = await self.snapshots.get()
@@ -638,7 +642,8 @@ class ShadowRunner:
         pv_limit = max(EARLY_REPLAN_PV_W, EARLY_REPLAN_PV_SHARE * slot.pv_w)
         if (d := lasting(lambda s: None if s.pv_w is None else s.pv_w - slot.pv_w, pv_limit)) is not None:
             return f"PV {d:+.0f} W gegenüber Plan"
-        planned_load = slot.load_w + sum((slot.flex_w or {}).values())
+        # The heat pump planned with the house is part of the load ("Lernen + Regeln")
+        planned_load = slot.load_w + sum((slot.flex_w or {}).values()) + sum((getattr(slot, "heat_w", None) or {}).values())
         if (d := lasting(lambda s: None if s.load_w is None else s.load_w - planned_load, EARLY_REPLAN_LOAD_W)) is not None:
             return f"Verbrauch {d:+.0f} W gegenüber Plan"
         capacity = self.latest.battery.capacity_wh if self.latest.battery else None
@@ -992,53 +997,72 @@ class ShadowRunner:
     def relearn_house(self) -> None:
         """The rooms changed: the old model no longer applies, learn anew with the next plan."""
         self._house_at = None
-        self.house_model = None
-        if self.controller is not None:
-            self.controller.house_model = None
+        self.house = None
+
+    @property
+    def house_model(self) -> Any:
+        """The learned house model (HouseModel), None before one is learned."""
+        return self.house.model if self.house is not None else None
 
     def learn_house(self) -> None:
-        """Learn the house in the background when rooms are set and the model is old."""
+        """Learn the house in the background (14.1): hourly, when rooms are set; in mode off ("Aus") nothing is
+        learned, a model learned before stays (learned once after a restart)."""
         now = datetime.now(UTC)
-        if not self._store.load().house.rooms:
-            self.relearn_house()
+        config = self._store.load()
+        if not config.house.rooms:
+            self._house_at = now
+            self.house = Learning(state="no_rooms", computed_at=now)
             return
         if self._house_task is not None and not self._house_task.done():
+            return
+        if self.house_model is not None and config.house.climate.mode == "off":
             return
         if self._house_at is None or now - self._house_at > HOUSE_REFRESH:
             self._house_task = asyncio.create_task(self._learn_house())
 
     async def _learn_house(self) -> None:
         now = datetime.now(UTC)
-        try:
-            data = await house_data(self._client, self._store.load(), now)
-            model = fit_house(data.rows, now)
-        except Exception as err:
-            # Tried again with the next refresh, not with every plan
-            _LOGGER.warning("Learning the house failed: %s", err, exc_info=not isinstance(err, HAError))
-            model = None
-        self._house_at = now
-        # The rules use it only while it predicts better than "the temperature stays"
-        self.house_model = model if model is not None and model.useful else None
-        if self.controller is not None:
-            self.controller.house_model = self.house_model
-
-    async def _update_heating_season(self) -> None:
-        """Heating rods follow the season: checked before each plan, stored when it changes."""
         config = self._store.load()
-        if not uses_seasons(config):
-            return
-        now = datetime.now(UTC)
+        device = heat_pump_device(config, self._library.profiles)
         try:
-            snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
-            active = await current_season(
-                self._client, season_source(config), snapshot.states, now, await local_timezone(self._client)
-            )
-        except HAError as err:
-            _LOGGER.warning("Checking the heating season failed: %s", err)
+            if device is None or self.shadow is None:
+                learning = Learning(state="no_heat_pump", computed_at=now)
+            else:
+                rows = await asyncio.to_thread(self.shadow.heat_pump_samples, device.id, now - timedelta(days=HOUSE_FIT_DAYS))
+                weights = {room.entity_id: room.weight for room in config.house.rooms}
+                learning = await asyncio.to_thread(learn_house_model, rows, weights, now)
+        except Exception:
+            # Tried again with the next refresh, not with every plan
+            _LOGGER.exception("Learning the house failed")
+            learning = None
+        self._house_at = now
+        if learning is not None:
+            self.house = learning
+
+    def house_input(self) -> HouseInput | None:
+        """The first heat pump with the house model and room temperature for the planning (14)."""
+        return house_input(self._store.load(), self._library.profiles, self.flow_shadow, self.house_model, datetime.now(UTC))
+
+    def keep_curve_starts(self) -> None:
+        """A heat pump without start values of its heating curve takes the slope its own curve reports, once
+        (design/heat_pump.md, 8); afterwards the stored value applies, whatever the heat pump reports."""
+        flow = self.flow_shadow
+        if flow is None:
             return
-        if with_season(config, active, now):
-            _LOGGER.info("Heating season %s", "started" if active else "ended")
+        config = self._store.load()
+        changed = False
+        for device in config.devices:
+            if device.curve_slope_start is None and (slope := flow.heat_pump_slope(device.id)) is not None:
+                device.curve_slope_start, device.curve_start_source = slope, "heat_pump"
+                device.curve_shift_start = device.curve_shift_start or 0.0
+                changed = True
+        if changed:
             self._store.save(config)
+
+    @property
+    def flow_shadow(self) -> Any:
+        """The shadow flow control of the heat pump recording (FlowShadow), if there is one."""
+        return getattr(self.heat_pump, "flow", None)
 
     async def _update_learned_standby(self) -> None:
         """Learn each battery's own draw from its energy counters, once a day."""
@@ -1095,11 +1119,7 @@ class ShadowRunner:
     async def _replan_steps(self, start: datetime) -> None:
         with phase("setup"):
             await i18n.update_language(self._client, self._store.load().display.language)
-            await self._update_heating_season()
             await self._update_learned_standby()
-            if self.controller is not None:
-                # "A day" of the heat pump's block limits and price ranks is Home Assistant's
-                self.controller.tz = await local_timezone(self._client)
         with phase("learning"):
             self.learn_house()
             correction = await self.pv_correction()
@@ -1121,7 +1141,7 @@ class ShadowRunner:
             chargers=self.controller.chargers if self.controller is not None else None,
             sun_corrections=self.sun_corrections(),
             pv_recent=recent,
-            house_model=self.house_model,
+            house=self.house_input(),
             pv_spread=self.pv_spread,
         )
         self.latest = result
@@ -1136,7 +1156,9 @@ class ShadowRunner:
             "power": first.action_power_w,
             "soc": first.soc_wh,
             "pv": first.pv_w,
-            "load": first.load_w,
+            # The house load forecast as learned, with what the heat pump would draw unplanned (taken out
+            # while it is planned with the house)
+            "load": first.load_w + sum(first.heat_base_w.values()),
             "price": first.price,
             # Learning compares the uncorrected forecast with the measurement
             "forecast_pv": result.raw_pv[0] if result.raw_pv else None,

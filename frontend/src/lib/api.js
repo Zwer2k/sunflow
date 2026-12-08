@@ -153,12 +153,29 @@ export const api = {
   useOptimizers: (entryId, used) => request("PUT", `/config/optimizers/entries/${encodeURIComponent(entryId)}`, { used }),
   setDisplay: (body) => request("PUT", "/config/display", body),
   setScene: (body) => request("PUT", "/config/display/scene", body),
-  heatingSeason: () => request("GET", "/config/heating-season"),
-  setHeatingSeason: (body) => request("PUT", "/config/heating-season", body),
   house: () => request("GET", "/config/house"),
   setHouse: (body) => request("PUT", "/config/house", body),
-  houseModel: () => request("GET", "/house/model"),
-  releaseHeatPumpRod: (id, hours) => request("PUT", `/control/heat-pumps/${encodeURIComponent(id)}/rod`, { hours }),
+  houseModel: (deviceId) => request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/house_model`),
+  setClimate: (body) => request("PUT", "/house/climate", body),
+  heatPumpStatus: () => request("GET", "/heat_pump/status"),
+  setHeatPumpFlowLimits: (deviceId, body) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/flow_limits`, body),
+  heatPumpWriteNow: (deviceId) => request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/write_now`),
+  setHeatPumpWriting: (deviceId, active) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/writing`, { active }),
+  setHeatPumpLearnStops: (deviceId, active) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/learn_stops`, { active }),
+  setHeatPumpCurveStart: (deviceId, slope, shiftK) =>
+    request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/curve_start`, { slope, shift_k: shiftK }),
+  takeHeatPumpCurveStart: (deviceId, origin) =>
+    request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/curve_start/${origin}`),
+  heatPumpShadowWrites: (deviceId, days = 7) =>
+    request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/shadow_writes?days=${days}`),
+  heatPumpHistory: (deviceId, hours = 24) =>
+    request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/history?hours=${hours}`),
+  heatPumpPreview: (deviceId, { days = 2, slope = null, shiftK = null } = {}) => {
+    const params = new URLSearchParams({ days: String(days) });
+    if (slope != null) params.set("slope", String(slope));
+    if (shiftK != null) params.set("shift_k", String(shiftK));
+    return request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/preview?${params}`);
+  },
   setIntegrationSettings: (body) => request("PUT", "/config/integration", body),
   directStatus: () => request("GET", "/direct/status"),
   addDirect: (body) => request("POST", "/config/devices/direct", body),

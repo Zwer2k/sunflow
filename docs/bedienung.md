@@ -183,6 +183,9 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   Laden aus dem Netz, Entladen begrenzt …) und Ladestand von → bis.
 - **Steuerbare Verbraucher**: je Verbraucher Ziel, Zeitpunkt und was eingeplant ist, oder
   warum nicht.
+- **Raumheizung** (mit Wärmepumpe): Planziel der Raumtemperatur im Spielraum um den Raum-Soll und die
+  Stromaufnahme der Wärmepumpe, geplant und ohne Planung; bei „Nur Lernen“ als „würde vorheizen“
+  gekennzeichnet, sonst der Grund, warum nicht geplant wird (siehe [Planung](planung.md#raumheizung)).
 - **Warum lädt Sunflow aus dem Netz?** Unter dem Ladestand-Diagramm steht zu jeder geplanten
   Netzladung:
   - was eine so geladene kWh mit Verlusten und Verschleiß kostet und was Netzstrom bis zur nächsten

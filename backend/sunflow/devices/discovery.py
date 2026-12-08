@@ -1,6 +1,7 @@
 """Discovery of integrations and devices in Home Assistant."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
@@ -30,6 +31,11 @@ class DiscoveredDevice:
     disabled_entities: list[str] = field(default_factory=list)
     # A device of a supported integration no profile fits: the closest profile and what it lacks
     mismatch: dict[str, Any] | None = None
+    # Sunflow writes to the device beyond the capabilities' control (the flow control of a heat pump)
+    writes: bool = False
+    # A device only adding values to another one (the UART device next to a heat pump's CAN device): that
+    # device's profile
+    companion_of: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -162,6 +168,12 @@ class SnapshotCache:
         self._generation = -1
         # Last valid state per entity, to bridge short "unknown" phases (e.g. Modbus read errors)
         self._last_good: dict[str, tuple[dict[str, Any], datetime]] = {}
+        # Called with every state_changed event, unbridged (e.g. to see a node going unavailable)
+        self._listeners: list[Callable[[dict[str, Any]], None]] = []
+
+    def add_state_listener(self, listener: Callable[[dict[str, Any]], None]) -> None:
+        """Call listener with every state_changed event while states are followed live."""
+        self._listeners.append(listener)
 
     async def get(self, fresh: bool = False) -> Snapshot:
         """Return a snapshot; fresh refetches registries and states."""
@@ -208,6 +220,11 @@ class SnapshotCache:
         return list(self._live_states.values())
 
     def _on_state_changed(self, event: dict[str, Any]) -> None:
+        for listener in self._listeners:
+            try:
+                listener(event)
+            except Exception:  # noqa: BLE001 - one listener must not stop the states
+                _LOGGER.exception("State listener failed")
         if self._live_states is not None:
             _apply_state_change(self._live_states, event)
         elif self._live_buffer is not None:
@@ -316,10 +333,13 @@ def match_profile(
     device: dict[str, Any],
     device_entities: list[dict[str, Any]],
     entry_has_battery: bool,
+    by_model: bool = False,
 ) -> str | None:
-    """Return the id of the first profile matching the device."""
+    """Return the id of the first profile matching the device; by_model: only profiles naming a model."""
     for profile in library.for_integration(domain):
         match = profile["match"]
+        if by_model and "model" not in match:
+            continue
         if "has_battery" in match and match["has_battery"] != entry_has_battery:
             continue
         if "manufacturer" in match and match["manufacturer"] != device.get(
@@ -396,6 +416,60 @@ def needed_keys(profile: dict[str, Any]) -> set[str]:
 DIRECT_DOMAIN = "sunflow_direct"
 
 
+def companion_models(library: ProfileLibrary, domain: str) -> list[tuple[str, str]]:
+    """(profile, model pattern) of the further devices the integration's profiles read roles from (e.g. the
+    water side and the UART device of a heat pump)."""
+    return [
+        (profile["profile"], spec["model"])
+        for profile in library.for_integration(domain)
+        for spec in (profile.get("devices") or {}).values()
+    ]
+
+
+def _discovered_device(
+    library: ProfileLibrary,
+    domain: str,
+    device: dict[str, Any],
+    device_entities: list[dict[str, Any]],
+    entity_count: int,
+    has_battery: bool,
+    is_component: bool,
+    sub: bool,
+    explain: bool,
+) -> DiscoveredDevice:
+    """One device with its profile; sub is set for a device below another of the entry, explain names why
+    no profile fits (supported integrations)."""
+    if domain == DIRECT_DOMAIN:
+        profile_id = device.get("model") if device.get("model") in library.profiles else None
+    elif is_component:
+        # A part with a model a profile names is a device of its own (the bus devices below a bridge)
+        profile_id = match_profile(library, domain, device, device_entities, has_battery, by_model=True)
+    else:
+        profile_id = match_profile(library, domain, device, device_entities, has_battery)
+    if sub and profile_id is None:
+        is_component = True
+    profile = library.profiles[profile_id] if profile_id else None
+    needed = needed_keys(profile) if profile else set()
+    disabled = {e["entity_id"] for e in device_entities if e.get("disabled_by") and any(entity_has_key(e, key) for key in needed)}
+    mismatch = (
+        match_problems(library, domain, device, device_entities, has_battery)
+        if profile_id is None and not is_component and explain
+        else None
+    )
+    return DiscoveredDevice(
+        device_id=device["id"],
+        name=device.get("name_by_user") or device.get("name") or device["id"],
+        manufacturer=device.get("manufacturer"),
+        model=device.get("model"),
+        entity_count=entity_count,
+        disabled_entities=sorted(disabled),
+        profile=profile_id,
+        capabilities=profile["capabilities"] if profile else [],
+        mismatch=mismatch,
+        writes=bool(profile and "flow_control" in profile),
+    )
+
+
 def discover(
     snapshot: Snapshot, library: ProfileLibrary, optimizer_entries: frozenset[str] = frozenset()
 ) -> list[DiscoveredIntegration]:
@@ -427,15 +501,6 @@ def discover(
         if not supported and not in_energy:
             continue
 
-        integration = DiscoveredIntegration(
-            entry_id=entry_id,
-            domain=domain,
-            name=snapshot.integration_names.get(domain, domain),
-            title=entry["title"],
-            state=entry["state"],
-            supported=supported,
-            in_energy_dashboard=in_energy,
-        )
         entry_devices = [
             d
             for d in snapshot.devices
@@ -449,48 +514,44 @@ def discover(
         for device in entry_devices:
             # A device is matched with its parts: huawei_solar has the battery's entities on "Batteries"
             group = [device["id"], *parts[device["id"]]]
-            device_entities = [e for d in group for e in all_by_device.get(d, [])]
             has_battery = any(
                 _is_battery(snapshot.states.get(e["entity_id"], {})) for d in group for e in entities_by_device.get(d, [])
             )
             sub = device.get("via_device_id") in entry_device_ids
-            # Parts and peers without a profile of their own (battery modules) are shown with their parent
-            is_component = sub and device["id"] in part_of
-            if domain == DIRECT_DOMAIN:
-                profile_id = device.get("model") if device.get("model") in library.profiles else None
-            else:
-                profile_id = (
-                    None
-                    if is_component
-                    else match_profile(
-                        library, domain, device, device_entities, has_battery
-                    )
+            # A part with its own profile is matched on its own entities
+            own = all_by_device.get(device["id"], []) if sub and device["id"] in part_of else None
+            by_id[device["id"]] = _discovered_device(
+                library, domain, device, own if own is not None else [e for d in group for e in all_by_device.get(d, [])],
+                len(entities_by_device.get(device["id"], [])), has_battery,
+                # Parts and peers without a profile of their own (battery modules) are shown with their parent
+                is_component=sub and device["id"] in part_of,
+                sub=sub,
+                explain=domain in supported_domains,
+            )
+        companions = companion_models(library, domain)
+        for device in entry_devices:
+            discovered = by_id[device["id"]]
+            if discovered.profile is None:
+                discovered.companion_of = next(
+                    (p for p, m in companions if fnmatch(device.get("model") or "", m)), None
                 )
-            if sub and profile_id is None:
-                is_component = True
-            needed = needed_keys(library.profiles[profile_id]) if profile_id else set()
-            mismatch = (
-                match_problems(library, domain, device, device_entities, has_battery)
-                if profile_id is None and not is_component and domain in supported_domains
-                else None
-            )
-            by_id[device["id"]] = DiscoveredDevice(
-                device_id=device["id"],
-                name=device.get("name_by_user") or device.get("name") or device["id"],
-                manufacturer=device.get("manufacturer"),
-                model=device.get("model"),
-                entity_count=len(entities_by_device.get(device["id"], [])),
-                disabled_entities=sorted(
-                    e["entity_id"]
-                    for e in device_entities
-                    if e.get("disabled_by") and any(entity_has_key(e, key) for key in needed)
-                ),
-                profile=profile_id,
-                capabilities=library.profiles[profile_id]["capabilities"]
-                if profile_id
-                else [],
-                mismatch=mismatch,
-            )
+                if discovered.companion_of is not None:
+                    # Read with the device of its profile, no candidate of its own
+                    discovered.mismatch = None
+            recognized = discovered.profile is not None or discovered.companion_of is not None
+            if recognized and (parent := by_id.get(device.get("via_device_id"))) is not None:
+                # A device carrying a recognized part or a profile's companion (a bridge with its bus device)
+                # is no candidate itself
+                parent.mismatch = None
+        integration = DiscoveredIntegration(
+            entry_id=entry_id,
+            domain=domain,
+            name=snapshot.integration_names.get(domain, domain),
+            title=entry["title"],
+            state=entry["state"],
+            supported=supported,
+            in_energy_dashboard=in_energy,
+        )
         for device in entry_devices:
             discovered = by_id[device["id"]]
             # A peer with its own profile (second inverter of a cascade) is a device of its own
