@@ -1,1 +1,0 @@
-Versions are set by workflows through pull requests: every change brings a changelog fragment in `changelog.d/`, the workflow Edge keeps the pull request "Edge X.Y.Z" up to date, and a stable release is prepared as the pull request "Sunflow X.Y.Z" (the next minor when a feature came since the last stable release).
