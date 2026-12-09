@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.80.66
+
+### New
+
+Snow on the modules is planned with. Sunflow follows it per plane and hour: it falls when the weather reports snow in frost (in its recent history or forecast) or when the planes deliver next to nothing in frost, and it goes with thaw, rain above freezing or when a plane delivers again. Meanwhile planning expects little PV from the covered planes until the expected thaw, and Planning and Analysis show "Snow on … since …" or "Snowfall expected from …". Days with frost in daylight no longer lower the planes' current state, so a few snowy days no longer make Sunflow plan the sunny days after them too low.
+
+### Documentation
+
+Contributor rules: the workflows' branches `bot/version` and `bot/release` are theirs alone, and only the maintainer merges the pull requests "Edge …" and "Sunflow …".
+
+Versions are set by workflows through pull requests: every change brings a changelog fragment in `changelog.d/`, the workflow Edge keeps the pull request "Edge X.Y.Z" up to date, and a stable release is prepared as the pull request "Sunflow X.Y.Z" (the next minor when a feature came since the last stable release).
+
 ## 0.80.65
 
 SolarEdge optimizers (solaredgeoptimizers, maintained fork): measuring is verified on hardware – 14 optimizers on the single string of an inverter read over Modbus, their sum matching the PV power, and the correction by sun position learning from them (thanks to gorbi87).
