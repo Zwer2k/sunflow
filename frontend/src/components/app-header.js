@@ -5,6 +5,7 @@ import { uiSheet } from "../lib/ui.js";
 // Main menu: view, label, icon (24 px line icon)
 export const VIEWS = [
   ["live", t("Live"), "M3 12h4l3-8 4 16 3-8h4"],
+  ["site", t("Grundstück"), "M3 11l9-6 9 6-9 6zM3 11v5l9 6 9-6v-5M12 17v5"],
   ["control", t("Steuerung"), "M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6zM16 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
   ["plan", t("Planung"), "M3 3v18h18M7 15l4-4 3 3 5-6"],
   ["analysis", t("Analyse"), "M5 20V11M11 20V5M17 20v-7M3 20h18"],

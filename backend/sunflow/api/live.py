@@ -8,7 +8,12 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from sunflow import i18n
-from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
+from sunflow.config.models import (
+    DisplaySettings,
+    SceneSettings,
+    SiteScene,
+    SunflowConfig,
+)
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.heat_pump import DEFAULT_VOLTAGE, reading as heat_pump_reading
@@ -24,6 +29,7 @@ from sunflow.devices.site import (
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAError
 from sunflow.planning.plan import weather_entity
+from sunflow.planning.pv_sun import site_orientation
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import vehicle_at
 
@@ -237,6 +243,9 @@ async def set_display(request: Request, body: DisplaySettings) -> dict[str, Any]
     # Set on its own card (PUT /config/display/scene)
     if "scene" not in body.model_fields_set:
         body.scene = config.display.scene
+    # Set in the property scene's editor (PUT /scene)
+    if "site" not in body.model_fields_set:
+        body.site = config.display.site
     config.display = body
     store.save(config)
     if language_changed:
@@ -253,6 +262,45 @@ async def set_scene(request: Request, body: SceneSettings) -> dict[str, Any]:
     store = request.app.state.store
     config = store.load()
     config.display.scene = body
+    store.save(config)
+    return body.model_dump()
+
+
+@router.get("/scene")
+async def get_site_scene(request: Request) -> dict[str, Any]:
+    """The property scene with what it needs: the location (sun), the roof planes with direction and tilt."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    try:
+        ha_config = await request.app.state.ha.command("get_config")
+        location = {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"]}
+    except (HAError, KeyError, TypeError) as err:
+        _LOGGER.debug("Location unavailable for the property scene: %s", err)
+        location = None
+    planes = [
+        {
+            "key": plane.key,
+            "name": plane.display_name,
+            "device_id": plane.device_id,
+            "strings": plane.strings,
+            **(site_orientation(snapshot, plane.ref) or {}),
+        }
+        for plane in config.forecast_planes
+        if plane.device_id
+    ]
+    return {
+        "location": location,
+        "planes": planes,
+        "site": config.display.site.model_dump() if config.display.site else None,
+    }
+
+
+@router.put("/scene")
+async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
+    """Keep the property scene as edited."""
+    store = request.app.state.store
+    config = store.load()
+    config.display.site = body
     store.save(config)
     return body.model_dump()
 

@@ -13,6 +13,7 @@ import "./views/plan-view.js";
 import "./views/control-view.js";
 import "./views/analysis-view.js";
 import "./views/stats-view.js";
+import "./views/site-view.js";
 import "./settings/standards-view.js";
 import "./settings/vehicles-view.js";
 import "./settings/heat-pump-view.js";
@@ -1230,6 +1231,7 @@ class SunflowApp extends LitElement {
         plan: html`<div class="layout"><main><sunflow-plan></sunflow-plan></main></div>`,
         analysis: html`<div class="layout"><main><sunflow-analysis></sunflow-analysis></main></div>`,
         stats: html`<div class="layout"><main><sunflow-stats></sunflow-stats></main></div>`,
+        site: html`<div class="layout"><main><sunflow-site></sunflow-site></main></div>`,
       }[this._view] ?? this._renderWizard()}
     `;
   }

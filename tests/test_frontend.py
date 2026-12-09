@@ -807,7 +807,7 @@ async def test_display_settings_are_stored(tmp_path: Path) -> None:
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=store)))
     assert await api.get_display(request) == {
         "weather_mobile": True, "weather_desktop": True, "language": "auto", "live_controls": [],
-        "scene": {"roofs": {}, "inverters": [], "consumers": {}},
+        "scene": {"roofs": {}, "inverters": [], "consumers": {}}, "site": None,
     }
     config = store.load()
     config.display.live_controls = ["ev"]
