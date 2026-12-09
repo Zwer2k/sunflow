@@ -248,13 +248,26 @@ def notes(repo: Path, version: str, previous: str) -> str:
     return f"## Highlights since {previous}\n\n{highlights_of(repo, version)}\n\n{body}\n"
 
 
+def _version_at(repo: Path, ref: str, path: str, pattern: str) -> str | None:
+    """The version in a file as it was at a commit; None if the file was not there."""
+    shown = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=repo, capture_output=True, text=True, check=False)
+    match = re.search(pattern, shown.stdout, re.MULTILINE) if shown.returncode == 0 else None
+    return match[2] if match else None
+
+
 def check_pr(repo: Path, base: str) -> None:
     """A pull request leaves the versions alone and brings at least one valid fragment."""
     changed = subprocess.run(
         ["git", "diff", "--name-status", f"{base}...HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.splitlines()
     paths = {line.split("\t")[-1]: line.split("\t")[0] for line in changed if line}
-    edited = sorted(path for path in [*(p for p, _ in VERSION_FILES), STABLE_CONFIG] if path in paths)
+    fork = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    # Other lines of these files (a manifest key, a comment) may change, the version may not
+    edited = sorted(
+        path
+        for path, pattern in [*VERSION_FILES, (STABLE_CONFIG, STABLE_PATTERN)]
+        if path in paths and _version_at(repo, fork, path, pattern) != read_version(repo, path, pattern)
+    )
     if edited:
         raise VersionError(f"versions are set by the workflows, not by hand: {', '.join(edited)}")
     fragments(repo)

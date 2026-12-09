@@ -198,9 +198,22 @@ def _commit(branch: Path, change: dict[str, str]) -> None:
     _git(branch, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "change")
 
 
-def test_pull_request_with_a_fragment_passes(branch: Path) -> None:
-    """A change with its fragment and no version edit is fine."""
-    _commit(branch, {"changelog.d/snow.feature.md": "Snow.", "README.md": "Text."})
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"changelog.d/snow.feature.md": "Snow.", "README.md": "Text."}, id="code-and-fragment"),
+        pytest.param(
+            {
+                "changelog.d/categories.fix.md": "Categories.",
+                "custom_components/sunflow_ems/manifest.json": '{\n  "domain": "sunflow_ems",\n  "categories": ["energy"],\n  "version": "0.80.65"\n}\n',
+            },
+            id="other-key-of-a-version-file",
+        ),
+    ],
+)
+def test_pull_request_with_a_fragment_passes(branch: Path, change: dict[str, str]) -> None:
+    """A change with its fragment and no version edit is fine, also in a file that holds a version."""
+    _commit(branch, change)
 
     version.check_pr(branch, "main")
 
