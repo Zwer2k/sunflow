@@ -83,16 +83,18 @@ Sunflow is Apache-2.0. Taking over the work of others must not break its licence
 
 ## Versions and commits
 
-- Every change bumps the version in `sunflow_app_edge/config.yaml`, `backend/pyproject.toml`,
-  `backend/sunflow/__init__.py` and `custom_components/sunflow_ems/manifest.json`, read from
-  those files right before bumping, and adds a section to `sunflow_app/CHANGELOG.md` in
-  English. Never edit the version in `sunflow_app/config.yaml`; tag releases only on request.
-- A release tag is annotated: first line `Sunflow X.Y.Z`, a blank line, then the highlights since
-  the last stable release in English (a short list of what users notice). The release workflow
-  puts them first under "Highlights since …" and refuses a tag without them.
-- Commit only on `main` (check `git branch --show-current` first), never on someone
-  else's branch without being asked. Push with `git push origin HEAD:main`.
+- `main` is changed by pull requests only. Work on a branch, push it and open a pull request;
+  never push to `main`. Commit only on your own branch, never on someone else's without being asked.
+- Never edit a version (`sunflow_app_edge/config.yaml`, `sunflow_app/config.yaml`,
+  `backend/pyproject.toml`, `backend/sunflow/__init__.py`, `custom_components/sunflow_ems/manifest.json`)
+  and never write a section into `sunflow_app/CHANGELOG.md`: the workflows Edge and Release do that.
+  Every change brings a changelog fragment `changelog.d/<name>.<kind>.md` in English (kind `feature`,
+  `fix`, `breaking`, `docs`; see `changelog.d/README.md`); the check "changelog" enforces it.
+- A stable release: the highlights since the last stable release (a short list of what users notice,
+  English) go to `changelog.d/release-highlights.md` by a pull request; then the workflow Release.
+  Release only on request.
 - Stage changed files by explicit path. Never `git add -A`/`-u`, never `git stash`: other
   work may be in the same tree.
 - Never commit `sunflow log/`, `sunflow export/`, `sunflow-export/` or
   `tests/homeassistant-core.code-workspace`.
+
