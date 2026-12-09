@@ -93,6 +93,8 @@ Sunflow is Apache-2.0. Taking over the work of others must not break its licence
 - A stable release: the highlights since the last stable release (a short list of what users notice,
   English) go to `changelog.d/release-highlights.md` by a pull request; then the workflow Release.
   Release only on request.
+- Never commit to `bot/version` or `bot/release`: the workflows force-push them and overwrite what is there.
+- Only the maintainer merges the pull requests "Edge …" and "Sunflow …": they decide when a version ships.
 - Stage changed files by explicit path. Never `git add -A`/`-u`, never `git stash`: other
   work may be in the same tree.
 - Never commit `sunflow log/`, `sunflow export/`, `sunflow-export/` or
