@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from sunflow.planning.pv_episodes import soiling_history
-from sunflow.planning.pv_season import Month, PlaneSeason, compare, day_levels, season_profile, snow_ahead, snow_on_all
+from sunflow.planning.pv_season import Month, PlaneSeason, compare, day_levels, season_profile, snow_ahead
 from sunflow.planning.pv_steps import plane_state
 from sunflow.shadow.store import ShadowStore
 from test_pv_steps import CLEAR, LEAVES, SLIDE, clean, energy
@@ -76,32 +76,6 @@ def test_store_soiling_ahead(tmp_path: Path) -> None:
     store.store_soiling_ahead(date(2026, 11, 12), "carport", 0.7, 1.0)
     store.store_soiling_ahead(date(2026, 11, 12), "carport", 0.5, 0.9)
     assert store.soiling_ahead(date(2026, 11, 1)) == {"carport": {date(2026, 11, 12): (0.7, 1.0)}}
-
-
-@pytest.mark.parametrize(
-    ("levels", "low", "bright", "unit", "expected"),
-    [
-        pytest.param(
-            {"roof": 0.1, "west": 0.2}, -3.0, 40_000.0, "lx",
-            {"levels": {"roof": 0.1, "west": 0.2}, "min_temp": -3.0, "bright": 40000, "unit": "lx"},
-            id="bright frost, nothing delivered",
-        ),
-        pytest.param(
-            {"roof": 0.1, "west": 0.2}, -3.0, None, None,
-            {"levels": {"roof": 0.1, "west": 0.2}, "min_temp": -3.0, "bright": None, "unit": None},
-            id="no brightness source",
-        ),
-        pytest.param({"roof": 0.1, "west": 0.2}, -3.0, 4_000.0, "lx", None, id="dark grey day"),
-        pytest.param({"roof": 0.1, "west": 0.7}, -3.0, 40_000.0, "lx", None, id="one plane delivers"),
-        pytest.param({"roof": 0.1, "west": 0.2}, 6.0, 40_000.0, "lx", None, id="no frost"),
-        pytest.param({"roof": 0.1}, None, 40_000.0, "lx", None, id="no temperature"),
-    ],
-)
-def test_snow_on_all(
-    levels: dict[str, float], low: float | None, bright: float | None, unit: str | None, expected: dict[str, object] | None
-) -> None:
-    """Snow on all planes needs every plane far below, frost and, where measured, light."""
-    assert snow_on_all(levels, low, bright, unit) == expected
 
 
 def _hour(hour: int, temperature: float, precipitation: float, condition: str = "cloudy") -> dict[str, object]:

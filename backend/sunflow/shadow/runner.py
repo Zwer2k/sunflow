@@ -32,6 +32,7 @@ from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
 from sunflow.devices.site import device_parameters, pv_strings, site_status
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
+from sunflow.log_state import Conditions
 from sunflow.planning import battery_standby
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.heating_season import (
@@ -48,6 +49,7 @@ from sunflow.planning.plan import (
     SLOT_HOURS,
     STORAGE_PREMIUM,
     PlanResult,
+    cached,
     compute_plan,
     feed_in_price,
     optimizer_settings,
@@ -70,7 +72,12 @@ from sunflow.planning.pv_sun import (
     learn_planes as learn_sun_planes,
     learned_expectation,
     refresh_levels,
-    snow_now,
+)
+from sunflow.planning.snow import (
+    Hour as SnowHour,
+    frost_days,
+    recorded_conditions,
+    recorded_hours,
 )
 from sunflow.planning.timing import PlanTiming, measure, phase
 from sunflow.planning.vehicle_soc import estimator
@@ -88,6 +95,8 @@ from .store import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+# Sources the runner makes do without: logged when they fail and when they work again
+CONDITIONS = Conditions(_LOGGER)
 
 SAMPLE_SECONDS = 60
 
@@ -121,6 +130,11 @@ REPLAN_RETRY = timedelta(minutes=5)
 REPLAN_RETRY_MAX = timedelta(minutes=30)
 # Seconds a plan request waits for a replan that is running after a change
 FRESH_PLAN_WAIT = 20.0
+# Snow on the modules: followed over this many past hours; the weather's recorded states refreshed this often
+SNOW_PAST = timedelta(hours=36)
+SNOW_CONDITIONS_TTL = timedelta(minutes=15)
+# Recorded days looked at for frost (the planes' state uses the last three)
+FROST_DAYS_BACK = timedelta(days=4)
 # A plan taking longer is logged with its slowest part (once when it starts, once when it ends)
 SLOW_PLAN_S = 10.0
 # Kept for the analysis: about two days of quarter-hour plans and the requested ones in between
@@ -200,6 +214,7 @@ async def current_plan(
     pv_recent: tuple[float, float, float] | None = None,
     house_model: HouseModel | None = None,
     pv_spread: PvSpread | None = None,
+    snow_past: list[SnowHour] | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -224,6 +239,7 @@ async def current_plan(
         pv_recent,
         house_model,
         pv_spread,
+        snow_past,
     )
 
 
@@ -426,7 +442,8 @@ class ShadowRunner:
         # Soiling to expect by season per plane, compared in shadow mode
         self.seasons: dict[str, PlaneSeason] = {}
         # Snow on all planes over the last days (shadow mode: shown, not planned with)
-        self.snow: dict[str, Any] | None = None
+        # Planes covered with snow as last logged
+        self._snow_logged: frozenset[str] = frozenset()
         # Snow the weather forecast expects in the next days
         self.snow_ahead: dict[str, Any] | None = None
         self._location: tuple[float, float] | None = None
@@ -783,9 +800,8 @@ class ShadowRunner:
             tz = await local_timezone(self._client)
             await refresh_levels(
                 self._client, config, self._library.profiles, snapshot, self.sun_planes, tz,
-                power_by_string(config, self._library, snapshot),
+                power_by_string(config, self._library, snapshot), await self._frost_days(tz),
             )
-            self.snow = await snow_now(self._client, config, snapshot, self.sun_planes, tz)
             self.snow_ahead = await self._snow_ahead(config, snapshot)
         except (HAError, KeyError, TypeError, ValueError) as err:
             _LOGGER.warning("Updating the state of the PV planes failed: %s", err)
@@ -798,14 +814,13 @@ class ShadowRunner:
             tz = await local_timezone(self._client)
             self.sun_planes, self.soiling = await learn_sun_planes(
                 self._client, config, self._library.profiles, snapshot, tz, self.plane_states,
-                power_by_string(config, self._library, snapshot),
+                power_by_string(config, self._library, snapshot), await self._frost_days(tz),
             )
             self.seasons = season_profile(self.soiling, datetime.now(tz).date())
             location = await self._client.command("get_config")
             self._location = (location["latitude"], location["longitude"])
             # The planes' states then compare with what each plane has learned to deliver
             self.relearn()
-            self.snow = await snow_now(self._client, config, snapshot, self.sun_planes, tz)
             self.snow_ahead = await self._snow_ahead(config, snapshot)
             self.sun_error = None
             self._sun_level_at = datetime.now(UTC)
@@ -831,6 +846,42 @@ class ShadowRunner:
             # The weather forecast's failure is logged by the plan
             _LOGGER.debug("Snow forecast of %s unavailable: %s", entity_id, err)
             return None
+
+    async def _frost_days(self, tz: tzinfo) -> set[date]:
+        """Days of the recent ones with frost while the sun was up: left out of the planes' state."""
+        rows = await asyncio.to_thread(self.shadow.rows, datetime.now(UTC) - FROST_DAYS_BACK)
+        return frost_days(rows, tz)
+
+    async def _snow_past(self) -> list[SnowHour]:
+        """The last hours to follow snow on the modules from: recorded slots and the weather entity's state."""
+        config = self._store.load()
+        now = datetime.now(UTC)
+        rows = await asyncio.to_thread(self.shadow.rows, now - SNOW_PAST)
+        strings = {plane.key: plane.strings for plane in config.forecast_planes if plane.device_id and plane.strings}
+        conditions: dict[datetime, str] = {}
+        snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
+        if (entity_id := weather_entity(config, snapshot)) is not None:
+            try:
+                conditions = await cached(
+                    ("conditions", entity_id), SNOW_CONDITIONS_TTL,
+                    lambda: recorded_conditions(self._client, entity_id, now - SNOW_PAST, now),
+                )
+                CONDITIONS.ok("snow_conditions")
+            except HAError as err:
+                CONDITIONS.failed("snow_conditions", "Recorded weather of %s unavailable for the snow on the modules: %s", entity_id, err)
+        return recorded_hours(rows, strings, conditions)
+
+    def _log_snow(self, snow: dict[str, Any] | None) -> None:
+        """Snow on the modules as it starts and ends (a lasting condition, not every plan)."""
+        planes = frozenset((snow or {}).get("planes") or [])
+        if planes and planes != self._snow_logged:
+            _LOGGER.info(
+                "Snow on the modules (%s): planning with little PV until %s", ", ".join(sorted(planes)),
+                (snow or {}).get("until") or "beyond the forecast",
+            )
+        elif self._snow_logged and not planes:
+            _LOGGER.info("No more snow on the modules: planning with the full PV again")
+        self._snow_logged = planes
 
     def pv_recent(self, tz: tzinfo) -> tuple[float, float, float] | None:
         """Measured, raw forecast and expected PV energy (Wh) of the last hours, for how the day goes."""
@@ -1107,6 +1158,8 @@ class ShadowRunner:
         with phase("own_data"):
             own = await asyncio.to_thread(self.own_hours)
             recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
+        with phase("snow_history"):
+            snow_past = await self._snow_past()
         result = await current_plan(
             self._client,
             self._store,
@@ -1123,8 +1176,10 @@ class ShadowRunner:
             pv_recent=recent,
             house_model=self.house_model,
             pv_spread=self.pv_spread,
+            snow_past=snow_past,
         )
         self.latest = result
+        self._log_snow(result.snow)
         self.status.last_plan = datetime.now(UTC)
         self._planned_slot = start
         self._log_plan(result.warnings, None if result.plan.slots else result.plan.status or "empty")

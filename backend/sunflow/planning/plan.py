@@ -69,6 +69,7 @@ from .price_estimate import extend_prices, from_history
 from .pv_learning import PvCorrection, cloud_class
 from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
+from .snow import SNOW_SHARE, Hour as SnowHour, Snow, follow, forecast_hours
 from .sources import (
     NO_SCHEDULE_ADAPTERS,
     ForecastPoint,
@@ -707,6 +708,8 @@ class PlanResult:
     headrooms: list[Headroom] = field(default_factory=list)
     # Measured / planned PV of the recent days, when enough are recorded
     pv_spread: PvSpread | None = None
+    # Snow on the modules now or ahead (planes, since/from, until, cause), None without
+    snow: dict[str, Any] | None = None
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -1689,6 +1692,34 @@ class Timeline:
         return getattr(point, attribute) if point is not None else None
 
 
+# The last hours that, under snow, keep the day's measurement from moving the rest of the day
+SNOW_RECENT_HOURS = 3
+SNOW_HOUR = timedelta(hours=1)
+
+
+def with_snow(
+    inputs: list[SlotInput],
+    band: list[tuple[float | None, float | None]],
+    plane_expected: dict[str, list[float]],
+    snow: Snow,
+) -> tuple[list[SlotInput], list[tuple[float | None, float | None]]]:
+    """Covered planes deliver SNOW_SHARE of their PV; the slot's PV and its range shrink by their part of it."""
+    slots, ranges = [], []
+    for index, (slot, (low, high)) in enumerate(zip(inputs, band, strict=True)):
+        covered = snow.at(slot.start) & plane_expected.keys()
+        total = sum(powers[index] for powers in plane_expected.values())
+        if not covered or total <= 0:
+            slots.append(slot)
+            ranges.append((low, high))
+            continue
+        for key in covered:
+            plane_expected[key][index] *= SNOW_SHARE
+        factor = sum(powers[index] for powers in plane_expected.values()) / total
+        slots.append(replace(slot, pv_w=slot.pv_w * factor, pv_low_w=slot.pv_low_w * factor if slot.pv_low_w is not None else None))
+        ranges.append((low * factor if low is not None else None, high * factor if high is not None else None))
+    return slots, ranges
+
+
 def build_inputs(
     start: datetime,
     prices: list[PricePoint],
@@ -1880,6 +1911,7 @@ async def compute_plan(
     pv_recent: tuple[float, float, float] | None = None,
     house_model: HouseModel | None = None,
     pv_spread: PvSpread | None = None,
+    snow_past: list[SnowHour] | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -1887,8 +1919,10 @@ async def compute_plan(
     vehicle_hours: hourly SoC per car from them; sun_corrections: correction by sun position;
     pv_recent: measured, raw forecast and expected PV energy (Wh) of the last hours
     per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
-    PV of whole days lands from the plan's, for the buffer and the room for more sun.
+    PV of whole days lands from the plan's, for the buffer and the room for more sun; snow_past:
+    the last hours (weather, measured planes) to follow snow on the modules from.
     """
+    snow_past = snow_past or []
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
     if battery_device is None:
@@ -2106,7 +2140,8 @@ async def compute_plan(
     band = [(pv_15.value(slot.start, "power10"), pv_15.value(slot.start, "power90")) for slot in inputs]
     lap("pv_planes")
     weather = await timed("weather", weather_forecast(
-        client, weather_entity(config, snapshot), [slot.start for slot in inputs], ("cloud_coverage", "temperature")
+        client, weather_entity(config, snapshot), [slot.start for slot in inputs],
+        ("cloud_coverage", "temperature", "condition", "precipitation"),
     ))
     clouds = weather["cloud_coverage"]
     if load_model is not None and load_model.useful:
@@ -2151,8 +2186,17 @@ async def compute_plan(
             low = slot.pv_low_w * factor if slot.pv_low_w is not None else None
             corrected.append(replace(slot, pv_w=slot.pv_w * factor, pv_low_w=low))
         inputs = corrected
+    lap("pv_correction")
+    snow = follow(
+        [*snow_past, *[h for h in forecast_hours([slot.start for slot in inputs], weather) if h.start not in {p.start for p in snow_past}]],
+        plane_slots,
+    )
+    inputs, band = with_snow(inputs, band, plane_expected, snow)
+    # The last hours under snow say nothing about the rest of the day: snow is planned with already
+    recent_snow = any(snow.at(start - k * SNOW_HOUR) for k in range(SNOW_RECENT_HOURS + 1))
+    lap("snow")
     measured = [0.0] * len(inputs)
-    if pv_recent is not None:
+    if pv_recent is not None and not recent_snow:
         inputs, measured = day_nowcast(inputs, raw_pv, pv_recent, tz)
     if live_pv_w is not None and inputs:
         cloud_now = clouds[0] if clouds else None
@@ -2169,7 +2213,7 @@ async def compute_plan(
             else slot
             for slot, share in zip(inputs, risk_shares(risk, clouds, measured), strict=True)
         ]
-    lap("pv_correction")
+    lap("nowcast")
     departures = await timed("consumers", vehicle_departures(client, config, profiles, snapshot, tz))
     usages = await timed("consumers", consumer_usages(client, config, profiles, snapshot))
     hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
@@ -2278,6 +2322,7 @@ async def compute_plan(
         buffers=buffers,
         headrooms=headrooms,
         pv_spread=pv_spread,
+        snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}
