@@ -4,6 +4,11 @@
   "after_dependencies": [
     "hassio"
   ],
+  "categories": [
+    "energy.solar_batteries",
+    "energy.ev_charging",
+    "energy.energy_prices"
+  ],
   "codeowners": [
     "@Zwer2k"
   ],
