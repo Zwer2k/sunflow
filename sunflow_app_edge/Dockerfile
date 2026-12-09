@@ -1,6 +1,6 @@
 # The Supervisor builds apps with this folder as context, so the code is cloned
 # from GitHub. BUILD_VERSION (set by the Supervisor from config.yaml) invalidates
-# the cached clone: bump the version in config.yaml to ship a new state of main.
+# the cached clone: the pull request "Edge X.Y.Z" (workflow Edge) raises it to ship a new state of main.
 FROM python:3.14-slim
 
 RUN apt-get update \

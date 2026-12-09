@@ -1,0 +1,73 @@
+# After every merge to main: the pull request "Edge X.Y.Z" (branch bot/version) collects the waiting
+# changelog fragments (changelog.d/) into a changelog section and raises the patch version. Merging it
+# makes the Supervisor offer the new version to Sunflow Edge. main is changed by pull requests only,
+# so the workflow never pushes there; it keeps one pull request up to date instead.
+# While a release pull request "Sunflow X.Y.Z" is open, Edge waits: both set the version.
+name: Edge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  # Starts Validate on the bot's branch: pull requests opened by the workflow token start no workflows
+  actions: write
+
+concurrency:
+  group: edge
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BRANCH: bot/version
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Wait while a release is open
+        id: release
+        run: |
+          if [ -n "$(gh pr list --head bot/release --state open --json number --jq '.[].number')" ]; then
+            echo "::notice::The release pull request is open; Edge versions go on once it is merged or closed"
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Next Edge version
+        id: edge
+        if: steps.release.outputs.open != 'true'
+        run: echo "version=$(python3 tools/version.py edge)" >> "$GITHUB_OUTPUT"
+      - name: Close the pull request when nothing waits
+        if: steps.release.outputs.open != 'true' && steps.edge.outputs.version == ''
+        run: |
+          for number in $(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number'); do
+            gh pr close "$number" --delete-branch --comment "No change waits for an Edge version any more."
+          done
+      - name: Pull request "Edge X.Y.Z"
+        if: steps.edge.outputs.version != ''
+        env:
+          VERSION: ${{ steps.edge.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -m "Edge $VERSION"
+          git push --force origin "$BRANCH"
+          {
+            echo "Merging offers Sunflow Edge $VERSION: the changes merged since the last Edge version."
+            echo "This pull request is kept up to date by the workflow Edge after every merge."
+            echo
+            awk '/^## /{n++} n==1' sunflow_app/CHANGELOG.md
+          } > body.md
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh pr create --base main --head "$BRANCH" --title "Edge $VERSION" --body-file body.md
+          else
+            gh pr edit "$number" --title "Edge $VERSION" --body-file body.md
+          fi
+          gh workflow run validate.yml --ref "$BRANCH"
