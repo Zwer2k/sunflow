@@ -7,6 +7,7 @@ import { lineChart, priceChart, SERIES_COLORS, UNASSIGNED_COLOR } from "../compo
 import { formatValue, toDisplay } from "../lib/format.js";
 import { plugInHints } from "../lib/plug-in.js";
 import { chargeReason } from "../lib/charge-reason.js";
+import { snowNote } from "../lib/snow.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import { ACTIONS } from "../lib/actions.js";
@@ -370,6 +371,7 @@ class SunflowPlan extends LitElement {
       ${this._renderWarnings(plan.warnings)}
       ${plugInHints(plan.plug_in_hints)}
       ${reserveDipNote(plan, slots)}
+      ${snowNote(plan.snow)}
       <div class="tiles">
         <div class="tile now">
           <div class="small muted">${t("Geplante Steuerung jetzt (bis {time})", { time: time.format(new Date(now.end)) })}</div>

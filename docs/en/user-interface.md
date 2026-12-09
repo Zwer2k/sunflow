@@ -278,7 +278,9 @@ How well do forecasts and decisions match reality?
   a history of its own: less than half of the forecast), a hint points to leaves, snow or dirt;
   Sunflow does not learn from these days. If a plane with a model delivered less than 90 % of the
   learned yield on at least two of the last days (e.g. autumn leaves), Sunflow plans with this lower yield and goes
-  back by itself as soon as it delivers more (checked every 3 hours). "Relearn from today" also
+  back by itself as soon as it delivers more (checked every 3 hours). Days with frost in daylight
+  do not count for it: snow and rime are no soiling, and snow is planned with on its own (see
+  Planning). "Relearn from today" also
   drops the history by sun position, so use it after trimming a tree or replacing modules, not
   after cleaning.
   **Soiling in the history** lists what Sunflow finds in the whole history (up to two years):
@@ -292,10 +294,8 @@ How well do forecasts and decisions match reality?
   cleaning. From that follows the expected share of the clean yield for the next 7 days. Each day
   Sunflow keeps what it expects for tomorrow and, once measured, compares it with today's approach
   (keeping the current state): "Comparison" shows the mean deviation of both from 7 days on.
-  Planning does not use it yet. If in the last days all planes delivered at most half of the
-  learned yield in frost although the brightness (learning source) was high, the hint "Snow on all
-  planes?" appears. If the hourly weather forecast expects precipitation in frost (from 1 mm) or
-  reports snow, "Snowfall expected from …" is shown there; planning does not account for it yet.
+  Planning does not use it yet. With snow on the modules or snowfall forecast, the same note as in
+  Planning is shown there.
   Per plane it also shows what is entered at Solcast (direction as a compass point, tilt) and
   whether the measured day curve fits: if the plane delivers clearly earlier or later along the
   sun's course than forecast with a clear sky (from 15°), Sunflow asks whether the direction is

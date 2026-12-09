@@ -190,6 +190,22 @@ zum günstigsten Zeitpunkt ein (siehe [Sunflow-Integration](integration.md)).
 - **PV-Prognose**: Sunflow vergleicht Prognose und Messung je Stunde und Bewölkung und lernt
   einen Korrekturfaktor, je Dachfläche, wenn ihr Strings zugeordnet sind. Neuere Tage zählen
   mehr (Halbwertszeit 30 Tage). „Neu lernen ab heute“ verwirft alte Werte einer Fläche.
+- **Schnee auf den Modulen**: Schnee ist keine Verschmutzung: Er kommt mit einem Schneefall und ist
+  nach Stunden wieder weg. Sunflow verfolgt ihn je Fläche Stunde für Stunde, rückblickend
+  (36 Stunden) und über die Wetterprognose voraus:
+  - **Er fällt**, wenn die Wetter-Entität bei Frost (bis 1 °C) Schnee meldet: im Verlauf ab zwei
+    Stunden „snowy“, in der Prognose ab 0,5 mm Niederschlag. Oder gemessen: Mindestens zwei
+    Flächen mit genug Prognose (ab 80 W) liefern zwei Stunden lang bei Frost weniger als 10 % davon.
+  - **Er geht** für alle Flächen bei Tauwetter (drei Stunden ab 3 °C oder zwei Stunden Regen über
+    1 °C) und für eine Fläche, sobald sie wieder mindestens 20 % ihrer Prognose liefert (an grauen
+    Wintertagen ohne Schnee sind es 20 bis 40 %).
+
+  Solange eine Fläche bedeckt ist, plant Sunflow mit 5 % ihrer PV, bis zum erwarteten Tauwetter.
+  Die Korrektur des laufenden Tages aus der Messung der letzten Stunden pausiert dann, sonst würde
+  der Schnee doppelt zählen. Planung und Analyse zeigen „Schnee auf … seit …“ bzw. „Schneefall
+  erwartet ab …“, und das Log von Sunflow vermerkt Beginn und Ende. Tage mit Frost bei Tageslicht
+  zählen nicht in den Stand der Flächen (Korrektur nach Sonnenstand): Sonst plante Sunflow nach ein
+  paar verschneiten oder bereiften Tagen auch die sonnigen danach zu niedrig.
 - **Schnee, Laub und Säubern**: Bei zwei oder mehr Flächen vergleicht Sunflow jeden Tag, wie viel
   ihrer Prognose jede Fläche gegenüber den anderen liefert; Wetter und Prognosefehler heben sich
   dabei auf. Als verschmutzt gilt eine Fläche,

@@ -111,6 +111,8 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         "charges": [reason.as_dict() for reason in plan_charge_reasons(result, config)],
         # Measured / planned PV of the recent days: what buffer and room for more sun are sized by
         "pv_spread": result.pv_spread.as_dict() if result.pv_spread else None,
+        # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
+        "snow": result.snow,
         # Room kept free for more PV than planned (end of sunny periods)
         "headrooms": [
             {"at": plan.slots[h.slot].end.isoformat(), "wh": round(h.wh), "max_wh": round(h.max_wh), "penalty": round(h.penalty, 4)}

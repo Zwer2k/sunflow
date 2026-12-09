@@ -45,7 +45,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_plan_timing` | how long the last plans took, in total and per part, median and maximum |
 | `get_learning_sources`, `get_learning_source_quality` | chosen learning sources and how plausible their values are |
 | `get_consumer_stats` | statistics of the loads as in evcc: sessions, solar share, price, cost per month, load and vehicle |
-| `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on all planes and in the weather forecast, direction from Solcast |
+| `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast |
 | `get_appliances` | consumers that are only measured: energy per day, active days, usual hours |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | prices and PV forecast |

@@ -148,31 +148,6 @@ def compare(expected: dict[date, tuple[float, float]], actual: dict[date, float]
     }
 
 
-# Snow on all planes now: every learned plane at most this share of its learned yield, in frost while bright
-SNOW_LEVEL = 0.5
-SNOW_FROST_C = 1.0
-# Bright enough that the modules would deliver: lux or W/m²
-SNOW_BRIGHT = {"lx": 15_000.0, "W/m²": 150.0}
-
-
-def snow_on_all(levels: dict[str, float], low: float | None, bright: float | None, unit: str | None) -> dict[str, Any] | None:
-    """Snow on every plane: all far below their learned yield, frost, and light that should have reached them.
-
-    Without a brightness source a grey day looks the same, so only frost and the planes decide then ("bright": None).
-    """
-    if not levels or max(levels.values()) > SNOW_LEVEL or low is None or low > SNOW_FROST_C:
-        return None
-    threshold = SNOW_BRIGHT.get(unit or "")
-    if bright is not None and threshold is not None and bright < threshold:
-        return None
-    return {
-        "levels": {key: round(level, 3) for key, level in levels.items()},
-        "min_temp": round(low, 1),
-        "bright": round(bright) if bright is not None and threshold is not None else None,
-        "unit": unit if threshold is not None else None,
-    }
-
-
 # Snow ahead in the weather forecast: precipitation in frost, or the forecast says snow; from this much on
 SNOW_CONDITIONS = ("snowy", "snowy-rainy")
 SNOW_AHEAD_FROST_C = 0.5

@@ -261,7 +261,8 @@ async def get_pv_sun(request: Request, refresh: bool = False) -> dict[str, Any]:
         "planes": [plane.as_dict() for plane in runner.sun_planes],
         "episodes": [episode.as_dict() for episode in runner.soiling.episodes],
         "season": await _season(request, runner),
-        "snow": runner.snow,
+        # Snow on the modules now or ahead, as the latest plan follows it
+        "snow": runner.latest.snow if runner.latest is not None else None,
         "snow_ahead": runner.snow_ahead,
     }
 

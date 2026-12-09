@@ -185,6 +185,22 @@ action `sunflow_ems.plan_load` (see [Sunflow integration](integration.md)).
 - **PV forecast**: Sunflow compares forecast and measurement per hour and cloud cover and learns a
   correction factor, per roof plane when strings are assigned to it. Recent days count more
   (half-life 30 days). "Relearn from today" discards old values of a plane.
+- **Snow on the modules**: snow is no soiling: it comes with a snowfall and is gone within hours.
+  Sunflow follows it per plane hour by hour, looking back (36 hours) and ahead with the weather
+  forecast:
+  - **It falls** when the weather entity reports snow in frost (up to 1 °C): in its history from two
+    hours "snowy" on, in the forecast from 0.5 mm of precipitation on. Or measured: at least two
+    planes with enough forecast (from 80 W) deliver less than 10 % of it for two hours in frost.
+  - **It goes** for all planes with thaw (three hours from 3 °C or two hours of rain above 1 °C),
+    and for one plane as soon as it delivers at least 20 % of its forecast again (on grey winter days
+    without snow it is 20 to 40 %).
+
+  While a plane is covered, Sunflow plans with 5 % of its PV until the expected thaw. The day's own
+  correction from the measurement of the last hours pauses then, or the snow would count twice.
+  Planning and Analysis show "Snow on … since …" or "Snowfall expected from …", and Sunflow's log
+  notes when it starts and ends. Days with frost in daylight do not count for the planes' current
+  state (correction by sun position): otherwise a few days of snow or rime would make Sunflow plan
+  the sunny days after them too low as well.
 - **Snow, leaves and cleaning**: with two or more planes Sunflow compares every day how much of
   its forecast each plane delivers against the others; weather and forecast errors cancel out. A
   plane counts as soiled
