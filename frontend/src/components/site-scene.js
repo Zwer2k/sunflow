@@ -63,6 +63,8 @@ export class SfSiteScene extends LitElement {
     // Grid in metres that moving and sizing snap to; 0 free
     snap: { type: Number },
     grid: { type: Boolean },
+    // The dashed lines from the labels to their objects
+    leaders: { type: Boolean },
     _labels: { state: true },
     _handles: { state: true },
   };
@@ -78,7 +80,7 @@ export class SfSiteScene extends LitElement {
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
-    .leaders g.hidden { display: none; }
+    .leaders g.hidden, .leaders[hidden] { display: none; }
     .label { position: absolute; left: 0; top: 0; min-width: 120px; max-width: 200px; padding: 7px 10px 8px;
       border-radius: 10px; background: rgba(15, 22, 38, 0.88); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef6; font: 12px/1.3 system-ui, sans-serif; will-change: transform;
@@ -130,6 +132,7 @@ export class SfSiteScene extends LitElement {
     this.plotEdit = false;
     this.snap = SNAP;
     this.grid = false;
+    this.leaders = true;
     this._handles = [];
     this._pointers = new Map();
     this._labels = [];
@@ -146,7 +149,7 @@ export class SfSiteScene extends LitElement {
     return html`
       <div class="stars" style="box-shadow: ${STARS}"></div>
       <div class="moon"></div>
-      <svg class="leaders">${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
+      <svg class="leaders" ?hidden=${!this.leaders}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
       <div class="labels">
         ${this._labels.map((label) => label.compact
           ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`

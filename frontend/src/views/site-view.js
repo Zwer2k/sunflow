@@ -16,6 +16,8 @@ const SNAP = 0.25;
 const SCENES_MAX = 12;
 // The property shown last, so a reload stays on it
 const REMEMBER = "sunflow.site";
+// Whether the lines from the labels to their objects are shown, per browser
+const LEADERS = "sunflow.site.leaders";
 
 /**
  * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
@@ -50,6 +52,7 @@ class SunflowSite extends LitElement {
     _top: { state: true },
     _steps: { state: true },
     _help: { state: true },
+    _leaders: { state: true },
   };
 
   static styles = [
@@ -150,6 +153,7 @@ class SunflowSite extends LitElement {
     // Steps that can be taken back and done again, counted for the buttons
     this._steps = { undo: 0, redo: 0 };
     this._help = false;
+    this._leaders = this._stored(LEADERS) !== "off";
     this._sliding = false;
     this._history = [];
     this._future = [];
@@ -171,19 +175,32 @@ class SunflowSite extends LitElement {
   }
 
   _remembered() {
+    return this._stored(REMEMBER);
+  }
+
+  _remember(id) {
+    this._store(REMEMBER, id);
+  }
+
+  _stored(key) {
     try {
-      return window.localStorage.getItem(REMEMBER);
+      return window.localStorage.getItem(key);
     } catch {
       return null;
     }
   }
 
-  _remember(id) {
+  _store(key, value) {
     try {
-      window.localStorage.setItem(REMEMBER, id);
+      window.localStorage.setItem(key, value);
     } catch {
-      // Private windows: the first property opens next time
+      // Private windows: the default comes back next time
     }
+  }
+
+  _toggleLeaders() {
+    this._leaders = !this._leaders;
+    this._store(LEADERS, this._leaders ? "on" : "off");
   }
 
   /** Load a property (the first without an id, or when the remembered one is gone) with everything its scene needs. */
@@ -620,7 +637,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?grid=${this._grid} .snap=${this._grid ? SNAP : 0}
+            .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -724,6 +741,7 @@ class SunflowSite extends LitElement {
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid) : nothing}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; }, this._help)}
     </div>`;

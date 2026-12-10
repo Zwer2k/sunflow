@@ -32,6 +32,7 @@ const ICONS = {
   levels: `<path ${F} d="M3 20v-3h6v-5h6V7h6v13z"/><path d="M3 17h6v-5h6V7h6"/><path d="M3 20h18"/>`,
   pin: `<path ${F} d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>`,
   // Tools
+  leaders: `<rect ${F} x="3" y="4" width="9" height="6" rx="1.5"/><rect x="3" y="4" width="9" height="6" rx="1.5"/><path d="M12 7l5.5 9" stroke-dasharray="2 2"/><circle cx="18.5" cy="17.5" r="2.2" fill="currentColor"/>`,
   undo: `<path d="M8.5 5 4 9.5 8.5 14"/><path d="M4 9.5h10a5.5 5.5 0 0 1 0 11h-4"/>`,
   redo: `<path d="M15.5 5 20 9.5 15.5 14"/><path d="M20 9.5H10a5.5 5.5 0 0 0 0 11h4"/>`,
   turnLeft: `<path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.5v5h5"/>`,

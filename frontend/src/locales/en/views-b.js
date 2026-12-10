@@ -730,4 +730,6 @@ export default {
   "flüssig": "smooth",
   "sparsam": "calm",
   "Flüssig zeichnet die Szene 30-mal pro Sekunde, sparsam 12-mal; aus zeigt die Linien in der Farbe der Energie ohne Bewegung und belastet Rechner und Tablet nicht.": "Smooth draws the scene 30 times a second, calm 12 times; off shows the lines in the colour of the energy without motion and puts no load on computer or tablet.",
+  "Linien zu den Infos ausblenden": "Hide the lines to the labels",
+  "Linien zu den Infos einblenden": "Show the lines to the labels",
 };
