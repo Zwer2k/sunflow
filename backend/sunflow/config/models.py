@@ -1,7 +1,7 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 import uuid
 
 from pydantic import (
@@ -14,6 +14,8 @@ from pydantic import (
 )
 
 from sunflow.i18n import t
+
+from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
 CONFIG_VERSION = 4
@@ -718,42 +720,6 @@ class SceneSettings(BaseModel):
     inverters: list[str] = Field(default_factory=list, max_length=2)
     # Per consumer or appliance device id
     consumers: dict[str, SceneFigure] = Field(default_factory=dict)
-
-
-# Objects of the property scene (3D)
-SiteKind = Literal["building", "garage", "carport", "battery", "grid", "wallbox", "tree", "path", "consumer"]
-
-
-class SiteObject(BaseModel):
-    """One object of the property scene: its centre and size in metres, turned about its centre."""
-
-    id: str = Field(min_length=1, max_length=40)
-    kind: SiteKind
-    name: str | None = Field(default=None, max_length=60)
-    x: float = 0.0
-    z: float = 0.0
-    width: float = Field(default=4.0, gt=0, le=200)
-    depth: float = Field(default=4.0, gt=0, le=200)
-    # Degrees, clockwise seen from above
-    rotation: float = 0.0
-    # By kind: floors, roof ("gable", "hip", "shed", "flat"), pitch of each roof side, colours, doors
-    props: dict[str, Any] = Field(default_factory=dict)
-    # What it shows from Sunflow: {"planes": [key, ...]} PV on its roof sides, {"device": id} for a
-    # battery, wallbox or consumer, {"grid": true} for the grid connection
-    bind: dict[str, Any] = Field(default_factory=dict)
-
-
-class SiteScene(BaseModel):
-    """The property as a scene: the plot, where north is, and its objects."""
-
-    # Degrees from north (clockwise) the scene's back (away from the street) faces
-    north: float = 0.0
-    width: float = Field(default=30.0, gt=0, le=500)
-    depth: float = Field(default=24.0, gt=0, le=500)
-    objects: list[SiteObject] = Field(default_factory=list, max_length=200)
-    # Brightness of the scene at night (0 dark, 1 bright) and by day (below 1 darker, above brighter)
-    night_brightness: float = Field(default=0.5, ge=0, le=1)
-    day_brightness: float = Field(default=1.0, ge=0.4, le=1.3)
 
 
 class DisplaySettings(BaseModel):

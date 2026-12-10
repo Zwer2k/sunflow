@@ -1,6 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import * as THREE from "../../vendor/three/three.module.js";
-import { buildGround, buildObject } from "../lib/site/build.js";
+import { buildGround, buildObject, footprint } from "../lib/site/build.js";
 import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -109,8 +109,8 @@ export class SfSiteScene extends LitElement {
       <svg class="leaders">${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
       <div class="labels">
         ${this._labels.map((label) => label.compact
-          ? html`<div class="label compact" data-id=${label.id}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
-          : html`<div class="label" data-id=${label.id}>
+          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
+          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>
           <div class="title">${label.title}</div>
           <div class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</div>
           ${label.bar !== undefined && label.bar !== null
@@ -197,12 +197,30 @@ export class SfSiteScene extends LitElement {
   }
 
   _currentLookKey() {
-    const now = this._now();
-    return `${season(now, this.location?.latitude ?? 50)}|${this.snow}`;
+    const look = this._look();
+    return `${look.season}|${look.snow}|${this.site?.quality ?? "high"}`;
   }
 
   _look() {
-    return { season: season(this._now(), this.location?.latitude ?? 50), snow: this.snow, glass: this._glass };
+    const effects = this.site?.effects ?? {};
+    return {
+      season: effects.seasons === false ? "summer" : season(this._now(), this.location?.latitude ?? 50),
+      snow: effects.snow !== false && this.snow,
+      glass: this._glass,
+    };
+  }
+
+  /** Shadows and edges by the scene's quality (lower for weak tablets). */
+  _quality() {
+    const quality = this.site?.quality ?? "high";
+    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
+    this._renderer.shadowMap.enabled = quality !== "low";
+    const size = quality === "high" ? 2048 : 1024;
+    if (this._sun.shadow.mapSize.x !== size) {
+      this._sun.shadow.mapSize.set(size, size);
+      this._sun.shadow.map?.dispose();
+      this._sun.shadow.map = null;
+    }
   }
 
   /** Everything built anew: after a change of the site, the season or snow. */
@@ -216,6 +234,7 @@ export class SfSiteScene extends LitElement {
     this._siteKey = this._shapeKey();
     const site = this.site;
     if (!site) return;
+    this._quality();
     const look = this._look();
     const ground = buildGround(site, look);
     ground.userData.siteContent = true;
@@ -235,17 +254,18 @@ export class SfSiteScene extends LitElement {
 
   _hub() {
     const objects = this.site?.objects ?? [];
-    return objects.find((o) => o.kind === "building" && o.props?.hub) ?? objects.find((o) => o.kind === "building") ?? null;
+    return objects.find((o) => o.kind === "building" && o.hub) ?? objects.find((o) => o.kind === "building") ?? null;
   }
 
   /** Where a line leaves an object: the middle of its side towards the hub, at the ground. */
   _port(object, toward) {
+    const { width, depth } = footprint(object);
     const dx = toward.x - object.x;
     const dz = toward.z - object.z;
-    if (Math.abs(dx) * object.depth > Math.abs(dz) * object.width) {
-      return new THREE.Vector3(object.x + Math.sign(dx) * (object.width / 2 + 0.3), 0.07, object.z);
+    if (Math.abs(dx) * depth > Math.abs(dz) * width) {
+      return new THREE.Vector3(object.x + Math.sign(dx) * (width / 2 + 0.3), 0.07, object.z);
     }
-    return new THREE.Vector3(object.x, 0.07, object.z + Math.sign(dz) * (object.depth / 2 + 0.3));
+    return new THREE.Vector3(object.x, 0.07, object.z + Math.sign(dz) * (depth / 2 + 0.3));
   }
 
   /** A line along the ground from an object to the hub: first along x, then along z. */
@@ -262,7 +282,7 @@ export class SfSiteScene extends LitElement {
     if (!hub) return;
     for (const object of this.site.objects) {
       if (object.id === hub.id) continue;
-      const kind = object.bind?.planes && Object.values(object.bind.planes).some(Boolean) ? "pv"
+      const kind = (object.pv ?? []).some((array) => array.plane) ? "pv"
         : object.kind === "battery" ? "battery"
         : object.kind === "grid" ? "grid"
         : object.kind === "wallbox" ? "vehicle"
@@ -316,6 +336,14 @@ export class SfSiteScene extends LitElement {
     const light = daylight(sun);
     this._light(sun, light);
     const planePower = this._planePower();
+    // A plane's power spread over its arrays by their modules
+    const planeModules = {};
+    for (const group of this._objects.values()) {
+      for (const modules of group.userData.arrays ?? []) {
+        if (modules.userData.plane) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
+      }
+    }
+    const arrayPower = (modules) => (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1));
     const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
     const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
     const load = live?.load_w ?? 0;
@@ -324,73 +352,80 @@ export class SfSiteScene extends LitElement {
     const hub = this._hub();
     for (const [id, group] of this._objects) {
       const object = group.userData.object;
-      const panels = group.userData.panels ?? {};
+      const arrays = group.userData.arrays ?? [];
+      const show = object.labels?.show !== false;
+      const side = object.labels?.side ?? "auto";
       let pv = 0;
-      for (const modules of Object.values(panels)) {
-        const watts = planePower[modules.userData.plane] ?? 0;
+      for (const modules of arrays) {
+        const watts = arrayPower(modules);
         pv += watts;
-        // About 400 W a module at full sun
-        modules.material.emissiveIntensity = this.snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * 400), 1);
+        // Glowing by the share of the modules' rated power
+        modules.material.emissiveIntensity = this._look().snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * modules.userData.wp), 1);
       }
-      if (Object.keys(panels).length) {
-        labels.push({ id, title: `${object.name ?? ""} · PV`.replace(/^ · /, ""), value: formatPower(pv), color: "#f5c542" });
+      if (arrays.length && show) {
+        labels.push({ id, side, title: `${object.name ?? ""} · PV`.replace(/^ · /, ""), value: formatPower(pv), color: "#f5c542" });
       }
       if (object.kind === "battery") {
-        const battery = batteries.get(object.bind?.device) ?? live?.batteries?.[0];
+        const battery = batteries.get(object.device) ?? live?.batteries?.[0];
         const soc = battery?.soc_pct;
         (group.userData.segments ?? []).forEach((segment, i) => {
           segment.material.emissiveIntensity = soc !== null && soc !== undefined && i < Math.round(soc / 10) ? 1.3 : 0;
         });
-        labels.push({
-          id, title: object.name ?? t("Speicher"), value: soc === null || soc === undefined ? "–" : `${Math.round(soc)} %`,
-          bar: soc === null || soc === undefined ? null : soc / 100, barColor: FLOW.battery,
-          sub: battery ? [battery.power_w > ACTIVE_W ? t("lädt") : battery.power_w < -ACTIVE_W ? t("entlädt") : t("ruht"), formatPower(Math.abs(battery.power_w ?? 0), battery.display)] : null,
-        });
+        if (show) {
+          labels.push({
+            id, side, title: object.name ?? t("Speicher"), value: soc === null || soc === undefined ? "–" : `${Math.round(soc)} %`,
+            bar: soc === null || soc === undefined ? null : soc / 100, barColor: FLOW.battery,
+            sub: battery ? [battery.power_w > ACTIVE_W ? t("lädt") : battery.power_w < -ACTIVE_W ? t("entlädt") : t("ruht"), formatPower(Math.abs(battery.power_w ?? 0), battery.display)] : null,
+          });
+        }
       }
-      if (object.kind === "grid") {
+      if (object.kind === "grid" && show) {
         const watts = live?.grid_w;
         labels.push({
-          id, title: object.name ?? t("Netz"), value: formatPower(watts, live?.displays?.grid),
+          id, side, title: object.name ?? t("Netz"), value: formatPower(watts, live?.displays?.grid),
           color: watts === null || watts === undefined ? null : watts < -ACTIVE_W ? FLOW.export : watts > ACTIVE_W ? FLOW.import : null,
           sub: [watts > ACTIVE_W ? t("Bezug") : watts < -ACTIVE_W ? t("Einspeisung") : t("ausgeglichen")],
         });
       }
       if (object.kind === "wallbox") {
-        const consumer = consumers.get(object.bind?.device);
+        const consumer = consumers.get(object.device);
         const charging = (consumer?.power_w ?? 0) > ACTIVE_W;
         const plugged = Boolean(consumer?.connected) || charging;
         if (group.userData.vehicle) group.userData.vehicle.visible = plugged;
         if (group.userData.led) group.userData.led.material.emissive.set(charging ? "#36e07f" : plugged ? "#ff9a2e" : "#000000");
         const level = consumer?.level;
-        labels.push({
-          id, title: consumer?.vehicle ?? object.name ?? t("Wallbox"),
-          value: level !== null && level !== undefined && consumer?.level_unit === "%" ? `${Math.round(level)} %` : formatPower(consumer?.power_w ?? 0, consumer?.display),
-          bar: level !== null && level !== undefined && consumer?.level_unit === "%" ? level / 100 : null, barColor: FLOW.vehicle,
-          sub: [object.name ?? consumer?.name ?? "", formatPower(consumer?.power_w ?? 0, consumer?.display)],
-        });
+        const percent = level !== null && level !== undefined && consumer?.level_unit === "%";
+        if (show) {
+          labels.push({
+            id, side, title: consumer?.vehicle ?? object.name ?? t("Wallbox"),
+            value: percent ? `${Math.round(level)} %` : formatPower(consumer?.power_w ?? 0, consumer?.display),
+            bar: percent ? level / 100 : null, barColor: FLOW.vehicle,
+            sub: [object.name ?? consumer?.name ?? "", formatPower(consumer?.power_w ?? 0, consumer?.display)],
+          });
+        }
       }
-      if (object.kind === "consumer") {
-        const consumer = consumers.get(object.bind?.device);
-        labels.push({ id, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
+      if (object.kind === "consumer" && show) {
+        const consumer = consumers.get(object.device);
+        labels.push({ id, side, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
       }
     }
     if (hub && live) {
       labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
     }
     this._labels = labels;
-    this._updateFlows(planePower, live, batteries, consumers);
+    this._updateFlows(arrayPower, live, batteries, consumers);
   }
 
-  _updateFlows(planePower, live, batteries, consumers) {
+  _updateFlows(arrayPower, live, batteries, consumers) {
     for (const flow of this._flows) {
       const object = flow.object;
       let power = 0;
       let out = true;
       let color = FLOW[flow.kind];
       if (flow.kind === "pv") {
-        power = Object.values(object.bind.planes).reduce((s, key) => s + (planePower[key] ?? 0), 0);
+        power = (this._objects.get(object.id)?.userData.arrays ?? []).reduce((sum, modules) => sum + arrayPower(modules), 0);
       } else if (flow.kind === "battery") {
-        const battery = batteries.get(object.bind?.device) ?? live?.batteries?.[0];
+        const battery = batteries.get(object.device) ?? live?.batteries?.[0];
         power = Math.abs(battery?.power_w ?? 0);
         // Charging flows from the house to the battery
         out = (battery?.power_w ?? 0) < 0;
@@ -400,7 +435,7 @@ export class SfSiteScene extends LitElement {
         out = watts > 0;
         color = watts > 0 ? FLOW.import : FLOW.export;
       } else {
-        power = Math.max(consumers.get(object.bind?.device)?.power_w ?? 0, 0);
+        power = Math.max(consumers.get(object.device)?.power_w ?? 0, 0);
         out = false;
       }
       flow.power = power > ACTIVE_W ? power : 0;
@@ -417,16 +452,17 @@ export class SfSiteScene extends LitElement {
     this.style.setProperty("--sky-top", light.sky.top);
     this.style.setProperty("--sky-horizon", light.sky.horizon);
     const stars = this.renderRoot.querySelector(".stars");
-    if (stars) stars.style.opacity = String(light.stars);
+    const starry = this.site?.effects?.stars === false ? 0 : light.stars;
+    if (stars) stars.style.opacity = String(starry);
     const moon = this.renderRoot.querySelector(".moon");
-    if (moon) moon.style.opacity = String(light.stars);
+    if (moon) moon.style.opacity = String(starry);
     const direction = sceneDirection(sun.azimuth, this.site?.north ?? 0);
     const up = Math.tan(Math.max(sun.elevation, 2) * RAD);
     this._sun.position.set(direction.x * 40, up * 40, direction.z * 40);
     this._sun.target.position.set(0, 0, 0);
     this._sun.intensity = 2.6 * light.day;
     this._sun.color.set(light.glow > 0.3 ? "#ffd0a0" : "#fff1d6");
-    this._sun.castShadow = light.day > 0.05;
+    this._sun.castShadow = light.day > 0.05 && (this.site?.quality ?? "high") !== "low";
     // The owner's brightness: night 0..1 (0.5 by default), day 0.4..1.3 (1 as computed)
     const night = this.site?.night_brightness ?? 0.5;
     const dayBrightness = this.site?.day_brightness ?? 1;
@@ -557,7 +593,7 @@ export class SfSiteScene extends LitElement {
       group.localToWorld(point);
       point.project(this._camera);
       items.push({
-        element, leader, hidden: point.z > 1,
+        element, leader, hidden: point.z > 1, side: element.dataset.side ?? "auto",
         ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height,
         w: element.offsetWidth, h: element.offsetHeight,
       });
@@ -565,7 +601,7 @@ export class SfSiteScene extends LitElement {
     if (columns) {
       // Left and right column by where the object is; in each, top to bottom as the objects are
       for (const left of [true, false]) {
-        const column = items.filter((item) => (item.ax < width / 2) === left).sort((a, b) => a.ay - b.ay);
+        const column = items.filter((item) => (item.side === "auto" ? item.ax < width / 2 : item.side === "left") === left).sort((a, b) => a.ay - b.ay);
         let y = GAP;
         for (const item of column) {
           item.y = Math.max(item.ay - item.h / 2, y);

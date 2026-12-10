@@ -4,11 +4,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
 from sunflow.config.models import ForecastPlane
+from sunflow.config.site import SiteScene, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
+from sunflow.devices.profiles import ProfileLibrary
 
 SCENE = {"roofs": {"inv:0": "carport", "inv:1": "hidden"}, "inverters": ["inv"], "consumers": {"wp": "heatpump", "tv": "house"}}
 
@@ -42,17 +45,18 @@ def test_scene_refuses_unknown_places(tmp_path: Path, body: dict[str, object]) -
     assert _client(tmp_path).put("/api/v1/config/display/scene", json=body).status_code == 422
 
 
+
 SITE = {
     "north": 315.0,
     "width": 30.0,
     "depth": 24.0,
     "objects": [
         {
-            "id": "house", "kind": "building", "name": "Haus", "x": -5.0, "z": -1.0, "width": 11.0, "depth": 9.0, "rotation": 0.0,
-            "props": {"floors": 2, "roof": "gable", "pitch_a": 10, "pitch_b": 20, "hub": True},
-            "bind": {"planes": {"a": "solcast:se", "b": "solcast:nw"}},
+            "id": "house", "kind": "building", "name": "Haus", "x": -5.0, "z": -1.0, "width": 11.0, "depth": 9.0,
+            "floors": 2, "hub": True, "roof": {"shape": "gable", "pitch_front": 10, "pitch_back": 20},
+            "pv": [{"surface": "roof_front", "plane": "solcast:se-ref"}, {"surface": "roof_back", "plane": "solcast:nw-ref"}],
         },
-        {"id": "grid", "kind": "grid", "name": None, "x": 12.0, "z": 10.0, "width": 0.5, "depth": 0.35, "rotation": 0.0, "props": {}, "bind": {"grid": True}},
+        {"id": "grid", "kind": "grid", "x": 12.0, "z": 10.0},
     ],
     "night_brightness": 0.7,
     "day_brightness": 0.9,
@@ -60,20 +64,21 @@ SITE = {
 
 
 def _site_client(tmp_path: Path) -> TestClient:
-    """With Home Assistant's location and a Solcast site sensor telling the plane's direction and tilt."""
+    """With Home Assistant's location and a Solcast site sensor telling the plane's direction, tilt and capacity."""
 
     class Snapshots:
         async def get(self, fresh: bool = False) -> Snapshot:
-            states = {"sensor.solcast_se": {"attributes": {"resource_id": "se-ref", "azimuth": -135, "tilt": 10}}}
+            states = {"sensor.solcast_se": {"entity_id": "sensor.solcast_se", "attributes": {"resource_id": "se-ref", "azimuth": -135, "tilt": 10, "capacity": 6.8}}}
             return Snapshot(entries=[], devices=[], entities=[], states=states, energy_prefs=None)
 
     async def command(name: str, **_: object) -> dict[str, float]:
-        return {"latitude": 50.1, "longitude": 8.7}
+        return {"latitude": 50.1, "longitude": 8.7, "elevation": 120}
 
     client = _client(tmp_path)
     app = client.app
     app.state.snapshots = Snapshots()
     app.state.ha = SimpleNamespace(command=command)
+    app.state.profiles = ProfileLibrary(profiles={})
     store = app.state.store
     config = store.load()
     config.forecast_planes = [ForecastPlane(source="solcast", ref="se-ref", name="Süd-Ost", device_id="inv", strings=["inv:1"])]
@@ -81,51 +86,132 @@ def _site_client(tmp_path: Path) -> TestClient:
     return client
 
 
-def test_site_scene_brings_location_and_planes(tmp_path: Path) -> None:
-    """The scene page gets the sun's place and each plane with its direction from Solcast; no site yet."""
+def test_site_scene_brings_location_planes_and_schema(tmp_path: Path) -> None:
+    """The scene page gets the sun's place, each plane with direction, tilt and capacity, and the settings' schema."""
     data = _site_client(tmp_path).get("/api/v1/scene").json()
 
-    assert data["location"] == {"latitude": 50.1, "longitude": 8.7}
+    assert data["location"] == {"latitude": 50.1, "longitude": 8.7, "elevation": 120}
     assert data["planes"] == [
-        {"key": "solcast:se-ref", "name": "Süd-Ost", "device_id": "inv", "strings": ["inv:1"], "azimuth": 135.0, "tilt": 10.0}
+        {"key": "solcast:se-ref", "name": "Süd-Ost", "device_id": "inv", "strings": ["inv:1"], "azimuth": 135.0, "tilt": 10.0, "capacity_kw": 6.8, "optimizers": {}}
     ]
     assert data["site"] is None
+    # Every setting tells what it is and whether the editor shows it
+    roof = data["schema"]["$defs"]["Roof"]["properties"]
+    assert roof["shape"]["level"] == "basic"
+    assert roof["overhang"]["level"] == "advanced"
+    assert all(prop.get("description") for prop in roof.values())
 
 
 def test_site_scene_is_kept_apart_from_the_display(tmp_path: Path) -> None:
-    """The edited scene is stored; saving the display page does not drop it."""
+    """The edited scene is stored with its defaults filled in; saving the display page does not drop it."""
     client = _site_client(tmp_path)
 
-    assert client.put("/api/v1/scene", json=SITE).json() == SITE
+    stored = client.put("/api/v1/scene", json=SITE).json()
     client.put("/api/v1/config/display", json={"weather_mobile": False})
 
-    assert client.get("/api/v1/scene").json()["site"] == SITE
+    assert client.get("/api/v1/scene").json()["site"] == stored
+    assert stored["objects"][0]["roof"]["overhang"] == 0.35
+    assert stored["objects"][0]["pv"][0]["module"]["orientation"] == "portrait"
+
+
+def test_orientation_of_the_arrays_against_solcast(tmp_path: Path) -> None:
+    """North at 315: the front slope faces 135 (south-east) as at Solcast; the back slope has no plane known there."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+
+    found = {o["surface"]: o for o in client.get("/api/v1/scene").json()["orientations"]}
+
+    assert found["roof_front"] == {"object": "house", "index": 0, "surface": "roof_front", "plane": "solcast:se-ref", "azimuth": 135.0, "tilt": 10.0, "deviation": {"azimuth": 0.0, "tilt": 0.0}}
+    assert found["roof_back"]["azimuth"] == 315.0
+    assert found["roof_back"]["tilt"] == 20.0
+    assert found["roof_back"]["deviation"] is None
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "where"),
     [
-        pytest.param({"kind": "pool"}, id="unknown kind"),
-        pytest.param({"width": 0}, id="no width"),
-        pytest.param({"id": ""}, id="no id"),
+        pytest.param({"kind": "pool"}, ["objects", 1], id="unknown-kind"),
+        pytest.param({"colour": "#ffffff"}, ["objects", 1, "grid", "colour"], id="misspelt-setting"),
+        pytest.param({"width": 0}, ["objects", 1, "grid", "width"], id="no-width"),
+        pytest.param({"id": ""}, ["objects", 1, "grid", "id"], id="no-id"),
     ],
 )
-def test_site_scene_refuses_broken_objects(tmp_path: Path, change: dict[str, object]) -> None:
-    """Objects of unknown kinds, without size or id are refused."""
-    body = {**SITE, "objects": [{**SITE["objects"][1], **change}]}
+def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, object], where: list[object]) -> None:
+    """Unknown kinds, misspelt settings and impossible values come back with their place, nothing is kept."""
+    body = {**SITE, "objects": [SITE["objects"][0], {**SITE["objects"][1], **change}]}
+    client = _site_client(tmp_path)
 
-    assert _client(tmp_path).put("/api/v1/scene", json=body).status_code == 422
+    errors = client.post("/api/v1/scene/check", json=body).json()["errors"]
+
+    assert errors and errors[0]["loc"][: len(where)] == where
+    assert client.get("/api/v1/scene").json()["site"] is None
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("obj", "valid"),
     [
-        pytest.param({"night_brightness": 1.5}, id="night above full"),
-        pytest.param({"day_brightness": 0.1}, id="day too dark"),
+        pytest.param({"kind": "building", "roof": {"shape": "gable"}, "pv": [{"surface": "roof_left"}]}, False, id="gable-has-no-left-slope"),
+        pytest.param({"kind": "building", "roof": {"shape": "gable", "ridge": "depth"}, "pv": [{"surface": "roof_left"}]}, True, id="ridge-along-depth"),
+        pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15}]}, True, id="flat-roof-racks"),
+        pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
+        pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
+        pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "strings": [{"string": "inv:1", "count": 10}, {"string": "inv:2"}]}]}, True, id="split-strings"),
     ],
 )
-def test_site_scene_refuses_brightness_out_of_range(tmp_path: Path, change: dict[str, object]) -> None:
-    """The brightness sliders' ranges hold on the server too."""
-    body = {**SITE, **change}
+def test_pv_only_on_surfaces_the_object_has(obj: dict[str, object], valid: bool) -> None:
+    """PV goes on slopes the roof has, the top of a flat roof, facades and fence sides."""
+    scene = {"objects": [{"id": "a", **obj}]}
 
-    assert _client(tmp_path).put("/api/v1/scene", json=body).status_code == 422
+    assert _valid(scene) == valid
+
+
+def _valid(scene: dict[str, object]) -> bool:
+    try:
+        SiteScene.model_validate(scene)
+    except ValidationError:
+        return False
+    return True
+
+
+def test_ids_are_unique() -> None:
+    """Two objects with one id would make bindings and labels ambiguous."""
+    assert not _valid({"objects": [{"id": "a", "kind": "grid"}, {"id": "a", "kind": "tree"}]})
+
+
+@pytest.mark.parametrize(
+    ("surface", "rotation", "azimuth", "tilt"),
+    [
+        pytest.param("roof_front", 0, 135.0, 10.0, id="front"),
+        pytest.param("roof_back", 0, 315.0, 20.0, id="back"),
+        pytest.param("roof_front", 90, 225.0, 10.0, id="turned-quarter"),
+        pytest.param("facade_left", 0, 225.0, 90.0, id="facade"),
+    ],
+)
+def test_surface_orientation(surface: str, rotation: float, azimuth: float, tilt: float) -> None:
+    """Compass direction of a surface: the scene's north, the object's turn and the side."""
+    building = {"id": "h", "kind": "building", "rotation": rotation, "roof": {"shape": "gable", "pitch_front": 10, "pitch_back": 20}, "pv": [{"surface": surface}]}
+    scene = SiteScene.model_validate({"north": 315, "objects": [building]})
+
+    assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
+
+
+def test_scene_of_the_first_prototype_is_taken_over() -> None:
+    """Scenes saved by the first prototype (props and bind per object) load in today's form."""
+    old = {
+        "north": 315, "width": 30, "depth": 24,
+        "objects": [
+            {
+                "id": "h", "kind": "building", "name": "Haus", "x": -5, "z": -1, "width": 11, "depth": 9, "rotation": 0,
+                "props": {"floors": 2, "roof": "gable", "pitch_a": 10, "pitch_b": 20, "hub": True}, "bind": {"planes": {"a": "p1", "b": "p2"}},
+            },
+            {"id": "b", "kind": "battery", "x": 1, "z": -3, "width": 0.8, "depth": 0.5, "rotation": 0, "props": {}, "bind": {"device": "inv"}},
+        ],
+    }
+
+    scene = SiteScene.model_validate(old)
+
+    house, battery = scene.objects
+    assert (house.roof.pitch_front, house.roof.pitch_back, house.hub) == (10, 20, True)
+    assert [(a.surface, a.plane) for a in house.pv] == [("roof_front", "p1"), ("roof_back", "p2")]
+    assert battery.device == "inv"

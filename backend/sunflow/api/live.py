@@ -6,14 +6,11 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Request
+from pydantic import ValidationError
 
 from sunflow import i18n
-from sunflow.config.models import (
-    DisplaySettings,
-    SceneSettings,
-    SiteScene,
-    SunflowConfig,
-)
+from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
+from sunflow.config.site import SiteScene, deviation, orientations
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.heat_pump import DEFAULT_VOLTAGE, reading as heat_pump_reading
@@ -266,33 +263,85 @@ async def set_scene(request: Request, body: SceneSettings) -> dict[str, Any]:
     return body.model_dump()
 
 
-@router.get("/scene")
-async def get_site_scene(request: Request) -> dict[str, Any]:
-    """The property scene with what it needs: the location (sun), the roof planes with direction and tilt."""
-    config = request.app.state.store.load()
-    snapshot = await _snapshot(request)
+def _scene_planes(request: Request, config: SunflowConfig, snapshot: Snapshot) -> list[dict[str, Any]]:
+    """The forecast planes with an inverter: direction, tilt and capacity as entered at Solcast, and the
+    optimizers on their strings in order (row by row), from which the number of modules is proposed."""
+    capacities = {
+        state.get("attributes", {}).get("resource_id"): state.get("attributes", {})
+        for state in snapshot.states.values()
+        if state.get("attributes", {}).get("resource_id")
+    }
+    by_string: dict[str, list[Any]] = {}
     try:
-        ha_config = await request.app.state.ha.command("get_config")
-        location = {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"]}
-    except (HAError, KeyError, TypeError) as err:
-        _LOGGER.debug("Location unavailable for the property scene: %s", err)
-        location = None
-    planes = [
-        {
+        for optimizer in optimizer_list(config, _library(request), snapshot)[0]:
+            if optimizer.string:
+                by_string.setdefault(optimizer.string, []).append(optimizer)
+    except (HAError, KeyError, TypeError, ValueError) as err:
+        _LOGGER.debug("Optimizers unavailable for the property scene: %s", err)
+    planes = []
+    for plane in config.forecast_planes:
+        if not plane.device_id:
+            continue
+        attributes = capacities.get(plane.ref, {})
+        capacity = attributes.get("capacity_dc") or attributes.get("capacity")
+        planes.append({
             "key": plane.key,
             "name": plane.display_name,
             "device_id": plane.device_id,
             "strings": plane.strings,
             **(site_orientation(snapshot, plane.ref) or {}),
-        }
-        for plane in config.forecast_planes
-        if plane.device_id
+            "capacity_kw": float(capacity) if isinstance(capacity, int | float) else None,
+            "optimizers": {
+                string: [o.id for o in sorted(by_string.get(string, []), key=lambda o: (-(o.row or 0), o.col or 0))]
+                for string in plane.strings
+                if by_string.get(string)
+            },
+        })
+    return planes
+
+
+def _scene_orientations(site: SiteScene | None, planes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each PV array's direction and tilt in the scene, against its plane's."""
+    if site is None:
+        return []
+    by_key = {plane["key"]: plane for plane in planes}
+    return [
+        entry | {"deviation": deviation(entry, by_key[entry["plane"]]) if entry["plane"] in by_key else None}
+        for entry in orientations(site)
     ]
+
+
+@router.get("/scene")
+async def get_site_scene(request: Request) -> dict[str, Any]:
+    """The property scene with what it needs: the location (sun), the roof planes, the schema of its settings."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    try:
+        ha_config = await request.app.state.ha.command("get_config")
+        location = {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"], "elevation": ha_config.get("elevation")}
+    except (HAError, KeyError, TypeError) as err:
+        _LOGGER.debug("Location unavailable for the property scene: %s", err)
+        location = None
+    planes = _scene_planes(request, config, snapshot)
+    site = config.display.site
     return {
         "location": location,
         "planes": planes,
-        "site": config.display.site.model_dump() if config.display.site else None,
+        "site": site.model_dump() if site else None,
+        "orientations": _scene_orientations(site, planes),
+        "schema": SiteScene.model_json_schema(),
     }
+
+
+@router.post("/scene/check")
+async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Check a scene without keeping it: the scene as it would be stored, or what is wrong where."""
+    try:
+        site = SiteScene.model_validate(body)
+    except ValidationError as err:
+        return {"errors": [{"loc": list(error["loc"]), "message": error["msg"]} for error in err.errors()]}
+    planes = _scene_planes(request, request.app.state.store.load(), await _snapshot(request))
+    return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "errors": []}
 
 
 @router.put("/scene")
