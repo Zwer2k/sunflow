@@ -157,16 +157,24 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
 
 1. **Gebäudeteile**: Gauben, Anbauten und Winkelhäuser, Fenster und Türen frei setzbar,
    Vorlagen für Materialien und Baustile.
+   *Umgesetzt auf dem Branch: Anbauten, Dachaufbauten, Öffnungen, Materialien, Vorlagen, Stile.*
 2. **Grundstück**: freie Umrissform statt Rechteck, Straße und Einfahrt, Gelände mit Gefälle.
-3. **Verschattung je Modul**: aus der Szene im Browser (Strahlen gegen alle Objekte) eine Karte
+   *Umgesetzt auf dem Branch: Umriss mit Rand je Kante, ein gleichmäßiges Gefälle, Straße mit
+   Gehwegen, Wege als Linienzug, Terrasse, Teich, Beet. Offen: Geländestufen und Stützmauern.*
+3. **Mehrere Grundstücke**: Stehen die Geräte auf mehreren Grundstücken, hat jedes seine Szene
+   mit eigenem Standort.
+   *Umgesetzt auf dem Branch: bis zu 12 Szenen als Reiter, auch über MCP.*
+4. **Verschattung je Modul**: aus der Szene im Browser (Strahlen gegen alle Objekte) eine Karte
    je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
    PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
    Backend für die Prognose.
-4. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
+5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
-5. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
+6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
-6. **Bedienung**: Gesten auf Touch-Geräten, einklappbare Beschriftungen, Szene exportieren und
-   importieren, Dokumentation der Seite.
-7. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
+7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
+   Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
+   *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
+   Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern.*
+8. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.

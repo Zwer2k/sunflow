@@ -50,12 +50,12 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast |
 | `get_appliances` | consumers that are only measured: energy per day, active days, usual hours |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
-| `get_site_scene`, `check_site_scene` | the property as a 3D scene with the schema of all settings; check a scene without saving it |
+| `get_site_scene`, `check_site_scene` | a property as a 3D scene (with `id` when there are several) with the schema of all settings; check a scene without saving it |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | prices and PV forecast |
 | `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | single devices |
 | `get_recommendations`, `get_integration_state` | recommendations, data for the integration |
 | `get_log` | errors, warnings and notices of the App since the last start, with traceback |
-| `set_site_scene`, `undo_site_scene` | save the property and take changes back (only when allowed under "May change") |
+| `set_site_scene`, `undo_site_scene`, `delete_site_scene` | save a property or add a further one, take a change back, delete a property (only when allowed under "May change") |
 
 ## Permissions
 
@@ -71,20 +71,26 @@ The plan over 96 hours is large. If Claude Code truncates the answer, the enviro
 
 ## Editing the property
 
-The page **Property** shows house, roofs, PV arrays, fences, trees and devices as a 3D scene.
-The model also serves the later calculation of yield and shading by the sun's position, so sizes
-and orientation should be right. The editor has the important settings as sliders and switches,
-all others in its "Advanced" view. An assistant can edit the same scene over MCP, e.g. "put a
-dormer on the back" or "split string 2 between garage and carport":
+The page **Property** shows house, roofs, PV arrays, fences, trees, paths, street and devices as
+a 3D scene. When the devices stand on several plots (house and garden plot, a second building
+elsewhere), each has its own scene with a name, its north and, where needed, its own location
+for the sun's position. The model also serves the later calculation of yield and shading by the
+sun's position, so sizes and orientation should be right. The editor has the important settings
+as sliders and switches, all others under "Advanced". An assistant can edit the same scenes over
+MCP, e.g. "put a dormer on the back", "split string 2 between garage and carport" or "add a
+second property for the garden":
 
-1. `get_site_scene` returns the scene (`site`), the **schema** of all settings with description
-   and level (`basic`: a control in the editor, `advanced`: only "Advanced"), the forecast planes
-   with strings and optimizers (`planes`) and each PV array's orientation against its forecast
-   plane (`orientations`).
+1. `get_site_scene` returns a property (`site`; the first without `id`) and the list of all
+   (`scenes` with `id` and name), the **schema** of all settings with description and level
+   (`basic`: a control in the editor, `advanced`: only "Advanced"), the forecast planes with
+   strings and optimizers (`planes`), each PV array's orientation against its forecast plane
+   (`orientations`) and per property which planes and devices already stand there (`placed`).
 2. `check_site_scene` checks a changed scene without saving it and names errors with their path
    (`loc`), e.g. `objects.0.building.pv.1.surface`.
-3. `set_site_scene` saves it (always the whole scene). The previous version is kept;
-   `undo_site_scene` brings back up to 20 versions, as does the button in the editor.
+3. `set_site_scene` saves it (always the whole scene). A scene with a new `id` adds a further
+   property (12 at most). The previous version is kept; `undo_site_scene` brings back up to 20
+   versions, as does the button in the editor.
+4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back.
 
 For this, tick "Edit the property (3D scene)" under "May change" in **Settings → Integrations →
 MCP server**, and "Configuration and devices" under "May read". The scene changes only the
@@ -95,3 +101,14 @@ the street) and `rotation` clockwise; `north` is the compass direction the back 
 faces. PV arrays lie on a surface of their object (`roof_front`, `roof_left`, `facade_back` …),
 several per surface; their modules are counted row by row from the lower left and split over
 `strings`.
+
+Everything that can be set is in the schema; the most important parts:
+
+| Part | Content |
+|---|---|
+| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (slope in percent and where it falls to); `latitude`/`longitude` for its own location |
+| `building` | walls, floors, `roof` (gable, hip, shed, flat; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
+| `garage`, `carport`, `fence` | like small buildings; a fence carries modules on its sides as a PV fence |
+| `tree`, `obstacle` | trees with crown sizes and light transmittance, neighbouring houses and other things casting shade |
+| `path`, `street` | paths (also winding along `points`), terraces, ponds, beds; a street with sidewalks |
+| `battery`, `wallbox`, `grid`, `consumer` | devices, bound to a Sunflow device by `device` |

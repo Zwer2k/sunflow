@@ -1,0 +1,127 @@
+/**
+ * What the property editor offers to place: objects by group, each with its symbol and the
+ * settings it starts with; some with variants (kinds of houses). And the styles of walls and roof.
+ */
+import { t } from "../i18n.js";
+
+const dormers = [
+  { type: "dormer", surface: "roof_back", offset: -2.5, width: 2.6, height: 1.5 },
+  { type: "dormer", surface: "roof_back", offset: 2.5, width: 2.6, height: 1.5 },
+  { type: "chimney", surface: "roof_front", offset: 3, offset_up: 4, width: 0.6, height: 1 },
+];
+
+export const PALETTE = [
+  {
+    key: "buildings", label: t("Gebäude"),
+    items: [
+      {
+        key: "house", icon: "building", label: t("Haus"),
+        variants: [
+          { key: "house_gable", icon: "roofGable", label: t("Einfamilienhaus, Satteldach"), object: { kind: "building", width: 10, depth: 8.5, floors: 2, roof: { shape: "gable", pitch_front: 38 } } },
+          { key: "house_dormers", icon: "dormer", label: t("Haus mit Gauben"), object: { kind: "building", width: 11, depth: 9, floors: 1, roof: { shape: "gable", pitch_front: 45 }, chimney: false, roof_parts: dormers } },
+          { key: "villa", icon: "roofHip", label: t("Stadtvilla, Walmdach"), object: { kind: "building", width: 11, depth: 11, floors: 2, roof: { shape: "hip", pitch_front: 22 } } },
+          { key: "bungalow", icon: "roofFlat", label: t("Bungalow, Flachdach"), object: { kind: "building", width: 14, depth: 10, floors: 1, chimney: false, roof: { shape: "flat", pitch_front: 0, material: "gravel" } } },
+          {
+            key: "house_l", icon: "wing", label: t("Winkelhaus (L-Form)"),
+            object: {
+              kind: "building", width: 10, depth: 8, floors: 1, roof: { shape: "gable", pitch_front: 40 },
+              wings: [{ side: "right", offset: 1.5, width: 5, depth: 5, floors: 1, roof: { shape: "gable", ridge: "depth", pitch_front: 40 } }],
+            },
+          },
+          { key: "house_shed", icon: "roofShed", label: t("Haus mit Pultdach"), object: { kind: "building", width: 10, depth: 8, floors: 2, chimney: false, roof: { shape: "shed", pitch_front: 12, material: "metal", color: "#3b3f45" } } },
+        ],
+      },
+      {
+        key: "garage", icon: "garage", label: t("Garage"),
+        variants: [
+          { key: "garage_single", icon: "garage", label: t("Einzelgarage"), object: { kind: "garage", width: 3.5, depth: 6, doors: 1 } },
+          { key: "garage_double", icon: "garage", label: t("Doppelgarage"), object: { kind: "garage", width: 6.5, depth: 6, doors: 2 } },
+        ],
+      },
+      { key: "carport", icon: "carport", label: t("Carport"), object: { kind: "carport" } },
+      {
+        key: "shed", icon: "shed", label: t("Gartenhaus"),
+        object: {
+          kind: "building", name: t("Gartenhaus"), width: 3, depth: 2.5, floors: 1, floor_height: 2.2, plinth: 0.1, chimney: false, windows: "none",
+          wall_material: "wood", wall_color: "#8a6a4a", roof: { shape: "shed", pitch_front: 10, material: "bitumen", color: "#3b3f45" },
+          openings: [{ facade: "front", type: "door", width: 0.9, height: 1.9 }],
+        },
+      },
+    ],
+  },
+  {
+    key: "energy", label: t("Energie"),
+    items: [
+      { key: "battery", icon: "battery", label: t("Speicher"), object: { kind: "battery" } },
+      { key: "wallbox", icon: "wallbox", label: t("Wallbox"), object: { kind: "wallbox" } },
+      { key: "grid", icon: "grid", label: t("Netz"), object: { kind: "grid" } },
+      { key: "consumer", icon: "consumer", label: t("Verbraucher"), object: { kind: "consumer" } },
+      { key: "pvfence", icon: "pvfence", label: t("PV-Zaun"), object: { kind: "fence", style: "pv", width: 8, height: 1.8, pv: [{ surface: "facade_front", module: { bifacial: true, orientation: "landscape" } }] } },
+    ],
+  },
+  {
+    key: "garden", label: t("Garten"),
+    items: [
+      { key: "tree", icon: "tree", label: t("Laubbaum"), repeat: true, object: { kind: "tree", type: "deciduous" } },
+      { key: "conifer", icon: "conifer", label: t("Nadelbaum"), repeat: true, object: { kind: "tree", type: "conifer", height: 9, crown_diameter: 3.5 } },
+      { key: "fence", icon: "fence", label: t("Zaun"), object: { kind: "fence", style: "wood" } },
+      { key: "hedge", icon: "hedge", label: t("Hecke"), object: { kind: "fence", style: "hedge", depth: 0.6, height: 1.4, color: "#2f5a35" } },
+      { key: "path", icon: "path", label: t("Weg"), object: { kind: "path", width: 1.5, depth: 6 } },
+      { key: "terrace", icon: "terrace", label: t("Terrasse"), object: { kind: "path", name: t("Terrasse"), width: 5, depth: 3.5, material: "wood" } },
+      { key: "pond", icon: "pond", label: t("Teich/Pool"), object: { kind: "path", width: 4, depth: 2.5, shape: "ellipse", material: "water" } },
+      { key: "bed", icon: "bed", label: t("Beet"), object: { kind: "path", width: 3, depth: 1.2, material: "bed" } },
+    ],
+  },
+  {
+    key: "around", label: t("Umgebung"),
+    items: [
+      { key: "street", icon: "street", label: t("Straße"), object: { kind: "street" } },
+      { key: "neighbour", icon: "neighbour", label: t("Nachbarhaus"), object: { kind: "obstacle", shape: "house", width: 10, depth: 9, height: 6, color: "#c9c2b6" } },
+      { key: "obstacle", icon: "obstacle", label: t("Hindernis"), object: { kind: "obstacle" } },
+    ],
+  },
+];
+
+/** Looks of walls and roof applied in one go: colour and material. */
+export const STYLES = [
+  { key: "modern", label: t("Modern"), wall: ["#eceae6", "plaster"], roof: ["#3b3f45", "metal"] },
+  { key: "classic", label: t("Klassisch"), wall: ["#e6d9c2", "plaster"], roof: ["#9c4a32", "tiles"] },
+  { key: "brick", label: t("Klinker"), wall: ["#9b4f35", "brick"], roof: ["#3e4247", "slate"] },
+  { key: "nordic", label: t("Schwedenhaus"), wall: ["#8e2f25", "wood"], roof: ["#2e3236", "metal"] },
+  { key: "country", label: t("Landhaus"), wall: ["#a07a52", "wood"], roof: ["#6b4a3a", "tiles"] },
+  { key: "concrete", label: t("Sichtbeton"), wall: ["#a9abab", "concrete"], roof: ["#5d7a45", "green"] },
+];
+
+/** Apply a style to a building or garage (and its wings); a flat roof keeps its roofing. */
+export function applyStyle(object, key) {
+  const style = STYLES.find((entry) => entry.key === key);
+  [object.wall_color, object.wall_material] = style.wall;
+  const cover = (roof) => {
+    roof.color = style.roof[0];
+    if (roof.shape !== "flat" || style.roof[1] === "green") roof.material = style.roof[1];
+  };
+  object.roof ??= {};
+  cover(object.roof);
+  for (const wing of object.wings ?? []) {
+    wing.wall_color = null;
+    wing.roof ??= {};
+    cover(wing.roof);
+  }
+}
+
+/** The roof slopes a roof has, by shape and ridge. */
+export function slopesOf(roof) {
+  const shape = roof?.shape ?? "gable";
+  if (shape === "flat") return ["roof_top"];
+  if (shape === "shed") return ["roof_front"];
+  if (shape === "hip") return ["roof_front", "roof_back", "roof_left", "roof_right"];
+  return (roof?.ridge ?? "width") === "width" ? ["roof_front", "roof_back"] : ["roof_left", "roof_right"];
+}
+
+/** Colours offered beside the free choice, by what is coloured. */
+export const SWATCHES = {
+  wall_color: ["#eceae6", "#e6d9c2", "#d9c3a0", "#b48c64", "#9b4f35", "#8e2f25", "#a9abab", "#6e7f8d"],
+  roof: ["#9c4a32", "#6b4a3a", "#5f646c", "#3e4247", "#2e3236", "#5d7a45"],
+  car_color: ["#e9ecef", "#8a96a8", "#2b2f36", "#b3261e", "#1f5fa8", "#2f6b3a"],
+  color: ["#7a5c40", "#e8e4dc", "#3a3f45", "#8a8f96", "#2f5a35", "#c9c2b6"],
+};

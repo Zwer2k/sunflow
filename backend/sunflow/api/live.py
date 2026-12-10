@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from sunflow import i18n
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
-from sunflow.config.site import SiteScene, deviation, orientations
+from sunflow.config.site import SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.heat_pump import DEFAULT_VOLTAGE, reading as heat_pump_reading
@@ -42,6 +42,7 @@ router = APIRouter()
 SITE_HISTORY_FILE = "site_history.json"
 # Earlier scenes kept, so a change by hand or by an assistant can be taken back
 SITE_HISTORY_SIZE = 20
+SITE_MAX = 12
 
 
 @router.get("/live")
@@ -247,9 +248,9 @@ async def set_display(request: Request, body: DisplaySettings) -> dict[str, Any]
     # Set on its own card (PUT /config/display/scene)
     if "scene" not in body.model_fields_set:
         body.scene = config.display.scene
-    # Set in the property scene's editor (PUT /scene)
-    if "site" not in body.model_fields_set:
-        body.site = config.display.site
+    # Set in the property scenes' editor (PUT /scene)
+    if "sites" not in body.model_fields_set:
+        body.sites = config.display.sites
     config.display = body
     store.save(config)
     if language_changed:
@@ -318,26 +319,38 @@ def _scene_orientations(site: SiteScene | None, planes: list[dict[str, Any]]) ->
     ]
 
 
-@router.get("/scene")
-async def get_site_scene(request: Request) -> dict[str, Any]:
-    """The property scene with what it needs: the location (sun), the roof planes, the schema of its settings."""
-    config = request.app.state.store.load()
-    snapshot = await _snapshot(request)
+async def _scene_location(request: Request, site: SiteScene | None) -> dict[str, Any] | None:
+    """Where the sun stands for a property: its own place, else Home Assistant's."""
     try:
         ha_config = await request.app.state.ha.command("get_config")
         location = {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"], "elevation": ha_config.get("elevation")}
     except (HAError, KeyError, TypeError) as err:
         _LOGGER.debug("Location unavailable for the property scene: %s", err)
         location = None
+    if site is not None and site.latitude is not None and site.longitude is not None:
+        location = {"latitude": site.latitude, "longitude": site.longitude, "elevation": site.altitude if site.altitude is not None else (location or {}).get("elevation")}
+    return location
+
+
+@router.get("/scene")
+async def get_site_scene(request: Request, id: str | None = None) -> dict[str, Any]:  # noqa: A002
+    """A property scene (the first without an id) with what it needs: the location (sun), the roof planes, the schema, and all properties there are."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    site = config.display.site(id)
+    if id is not None and site is None:
+        raise HTTPException(status_code=404, detail=f"No property {id}")
     planes = _scene_planes(request, config, snapshot)
-    site = config.display.site
     return {
-        "location": location,
+        "location": await _scene_location(request, site),
         "planes": planes,
+        "scenes": [{"id": other.id, "name": other.name} for other in config.display.sites],
+        # What each property shows already: a further one proposes the rest
+        "placed": {other.id: placed(other) for other in config.display.sites},
         "site": site.model_dump() if site else None,
         "orientations": _scene_orientations(site, planes),
         "schema": SiteScene.model_json_schema(),
-        "earlier": len(_site_history(request)[1]),
+        "earlier": len(_site_history(request)[1].get(site.id, [])) if site else 0,
     }
 
 
@@ -352,39 +365,74 @@ async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, 
     return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "errors": []}
 
 
-def _site_history(request: Request) -> tuple[Path, list[dict[str, Any]]]:
+def _site_history(request: Request) -> tuple[Path, dict[str, list[dict[str, Any]]]]:
+    """Earlier versions per property id."""
     path = request.app.state.store.data_dir / SITE_HISTORY_FILE
-    history = load_json(path, [])
-    return path, history if isinstance(history, list) else []
+    history = load_json(path, {})
+    # The first prototype kept one list for its one scene
+    if isinstance(history, list):
+        history = {"main": history}
+    return path, history if isinstance(history, dict) else {}
+
+
+def _remember(request: Request, site: SiteScene) -> None:
+    path, history = _site_history(request)
+    history[site.id] = [*history.get(site.id, []), site.model_dump()][-SITE_HISTORY_SIZE:]
+    path.write_text(json.dumps(history))
 
 
 @router.put("/scene")
 async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
-    """Keep the property scene as edited (in the editor or by an assistant); the one before stays restorable."""
+    """Keep a property scene as edited (in the editor or by an assistant): the one with its id, else a further one. The version before stays restorable."""
     store = request.app.state.store
     config = store.load()
-    previous = config.display.site
-    if previous is not None and previous != body:
-        path, history = _site_history(request)
-        path.write_text(json.dumps([*history, previous.model_dump()][-SITE_HISTORY_SIZE:]))
-    config.display.site = body
+    previous = config.display.site(body.id)
+    if previous is None:
+        if len(config.display.sites) >= SITE_MAX:
+            raise HTTPException(status_code=409, detail=f"No more than {SITE_MAX} properties")
+        config.display.sites.append(body)
+    else:
+        if previous != body:
+            _remember(request, previous)
+        config.display.sites[config.display.sites.index(previous)] = body
     store.save(config)
     return body.model_dump()
 
 
-@router.post("/scene/undo")
-async def undo_site_scene(request: Request) -> dict[str, Any]:
-    """Bring back the scene stored before the last change."""
-    path, history = _site_history(request)
-    if not history:
-        raise HTTPException(status_code=409, detail="No earlier scene stored")
-    site = SiteScene.model_validate(history.pop())
+@router.delete("/scene/{site_id}")
+async def delete_site_scene(request: Request, site_id: str) -> dict[str, Any]:
+    """Remove a property scene; it stays restorable by undo with its id."""
     store = request.app.state.store
     config = store.load()
-    config.display.site = site
+    site = config.display.site(site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"No property {site_id}")
+    _remember(request, site)
+    config.display.sites.remove(site)
+    store.save(config)
+    return {"scenes": [{"id": other.id, "name": other.name} for other in config.display.sites]}
+
+
+@router.post("/scene/undo")
+async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, Any]:  # noqa: A002
+    """Bring back the version of a property stored before its last change (or the property itself after it was removed)."""
+    store = request.app.state.store
+    config = store.load()
+    current = config.display.site(id)
+    site_id = id or (current.id if current else "main")
+    path, history = _site_history(request)
+    earlier = history.get(site_id, [])
+    if not earlier:
+        raise HTTPException(status_code=409, detail="No earlier scene stored")
+    site = SiteScene.model_validate(earlier.pop())
+    current = config.display.site(site_id)
+    if current is None:
+        config.display.sites.append(site)
+    else:
+        config.display.sites[config.display.sites.index(current)] = site
     store.save(config)
     path.write_text(json.dumps(history))
-    return {"site": site.model_dump(), "earlier": len(history)}
+    return {"site": site.model_dump(), "earlier": len(earlier)}
 
 
 @router.get("/language")

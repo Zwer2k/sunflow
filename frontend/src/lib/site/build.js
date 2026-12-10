@@ -11,7 +11,6 @@ const RAD = Math.PI / 180;
 
 const GRASS = { winter: "#5d6a55", spring: "#5f8a48", summer: "#5a8a3f", autumn: "#76784a" };
 const GROUND = { gravel: "#a49c8a", paving: "#8d8f93" };
-const PATH = { paving: "#8d8f93", gravel: "#a49c8a", concrete: "#b9bcbf" };
 const SNOW = "#eef2f6";
 
 const materials = new Map();
@@ -123,6 +122,32 @@ function speckle(ctx, n, count, color, size = 2) {
   const next = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < count; i++) ctx.fillRect(next() * n, next() * n, size, size);
 }
+
+Object.assign(PATTERNS, {
+  paving: [0.8, (ctx, n) => {
+    ctx.fillStyle = "#c9c9c9";
+    for (let row = 0; row < 4; row++) {
+      ctx.fillRect(0, (row * n) / 4, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / 4, 2, n / 4);
+    }
+  }],
+  slabs: [1.2, (ctx, n) => {
+    ctx.fillStyle = "#bdbdbd";
+    ctx.fillRect(0, 0, n, 2);
+    ctx.fillRect(0, n / 2, n, 2);
+    ctx.fillRect(0, 0, 2, n);
+    ctx.fillRect(n / 2, 0, 2, n);
+  }],
+  // Painted in its own colours (used with a white material): soil with plants and a few flowers
+  bed: [2.0, (ctx, n) => {
+    ctx.fillStyle = "#4a3b2e";
+    ctx.fillRect(0, 0, n, n);
+    speckle(ctx, n, 260, "#3f7a3a", 6);
+    speckle(ctx, n, 140, "#5c9a48", 4);
+    speckle(ctx, n, 26, "#e7c84a", 3);
+    speckle(ctx, n, 22, "#d76a8a", 3);
+  }],
+});
 
 const textures = new Map();
 function pattern(kind) {
@@ -818,9 +843,84 @@ function obstacle(object) {
   return result(group, h + 2.5);
 }
 
+// Surfaces of paths and areas: colour and pattern
+const AREAS = {
+  paving: ["#8d8f93", "paving"], gravel: ["#a49c8a", "gravel"], concrete: ["#b9bcbf", "concrete"], asphalt: ["#3d4147", "bitumen"],
+  wood: ["#8a6a4a", "wood"], stone: ["#a8a39a", "slabs"], bed: ["#ffffff", "bed"],
+};
+
+function areaMaterial(kind, look) {
+  if (look.snow) return material(kind === "water" ? "#cfe3ee" : "#d7dde3");
+  if (kind === "water") return material("#2f7fb5", { roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.92 });
+  if (kind === "lawn") return material(GRASS[look.season ?? "summer"], { roughness: 1 });
+  const [color, pattern] = AREAS[kind] ?? AREAS.paving;
+  return surfaceMaterial(color, pattern);
+}
+
+/** A flat disc of width by depth, textured in metres. */
+function disc(w, d, h, mat, y = 0) {
+  const geometry = new THREE.CylinderGeometry(0.5, 0.5, h, 40);
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d);
+  const m = mesh(geometry, mat, { cast: false });
+  m.scale.set(w, 1, d);
+  m.position.y = y + h / 2;
+  return m;
+}
+
+/** A path or area: a rectangle, an ellipse, or a strip along points; water gets a stone rim. */
 function path(object, look) {
   const group = new THREE.Group();
-  group.add(box(object.width, 0.04, object.depth, material(look.snow ? "#d7dde3" : PATH[object.material] ?? PATH.paving), 0, 0, 0, { cast: false }));
+  const kind = object.material ?? "paving";
+  const mat = areaMaterial(kind, look);
+  const points = object.points ?? [];
+  if (points.length >= 2) {
+    const width = object.width ?? 2;
+    points.forEach(([x, z], index) => {
+      group.add(disc(width, width, 0.04, mat).translateX(x).translateZ(z));
+      const next = points[index + 1];
+      if (!next) return;
+      const length = Math.hypot(next[0] - x, next[1] - z);
+      const strip = box(length, 0.04, width, mat, (x + next[0]) / 2, 0, (z + next[1]) / 2, { cast: false });
+      strip.rotation.y = -Math.atan2(next[1] - z, next[0] - x);
+      group.add(strip);
+    });
+    return result(group, 0.5);
+  }
+  const { width: w, depth: d } = object;
+  const round = object.shape === "ellipse";
+  if (kind === "water") {
+    const rim = material(look.snow ? "#d7dde3" : "#a8a39a");
+    group.add(round ? disc(w + 0.4, d + 0.4, 0.1, rim) : box(w + 0.4, 0.1, d + 0.4, rim, 0, 0, 0, { cast: false }));
+  }
+  const top = kind === "water" ? 0.11 : kind === "bed" ? 0.08 : 0.04;
+  group.add(round ? disc(w, d, top, mat) : box(w, top, d, mat, 0, 0, 0, { cast: false }));
+  return result(group, 0.5);
+}
+
+/** A street: carriageway with its centre line, sidewalks with kerbs. */
+function street(object, look) {
+  const group = new THREE.Group();
+  const length = object.width ?? 34;
+  const w = object.depth ?? 6;
+  const kind = object.surface ?? "asphalt";
+  group.add(box(length, 0.05, w, areaMaterial(kind, look), 0, 0, 0, { cast: false }));
+  const markings = object.markings ?? "dashed";
+  if (markings !== "none" && !look.snow && kind !== "gravel") {
+    const white = material("#e8e9ea");
+    if (markings === "solid") {
+      group.add(box(length - 0.4, 0.012, 0.12, white, 0, 0.05, 0, { cast: false }));
+    } else {
+      const count = Math.max(1, Math.floor(length / 9));
+      for (let i = 0; i < count; i++) group.add(box(3, 0.012, 0.12, white, -length / 2 + (length / count) * (i + 0.5), 0.05, 0, { cast: false }));
+    }
+  }
+  const sidewalk = object.sidewalk_width ?? 1.5;
+  const sides = { none: [], back: [-1], front: [1], both: [-1, 1] }[object.sidewalks ?? "back"] ?? [];
+  for (const side of sides) {
+    group.add(box(length, 0.14, sidewalk, areaMaterial("stone", look), 0, 0, side * (w / 2 + sidewalk / 2), { cast: false }));
+    group.add(box(length, 0.16, 0.14, material(look.snow ? "#d7dde3" : "#b5b8bc"), 0, 0, side * (w / 2 + 0.07), { cast: false }));
+  }
   return result(group, 0.5);
 }
 
@@ -836,50 +936,177 @@ function consumer(object) {
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, consumer };
+const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, street, consumer };
+const UP = new THREE.Vector3(0, 1, 0);
+// These lie on the ground and follow its slope; everything else stands upright
+const LYING = new Set(["path", "street", "fence"]);
+// Upright objects that get a foundation down to the ground on a slope
+const FOUNDED = new Set(["building", "garage", "carport", "obstacle"]);
 
-/** Footprint of an object for routing lines and labels: width and depth (a tree's crown). */
+/** Footprint of an object for routing lines and labels: width and depth (a tree's crown, a winding path's extent). */
 export function footprint(object) {
   if (object.kind === "tree") return { width: object.crown_diameter ?? 4, depth: object.crown_diameter ?? 4 };
   const [width, depth] = SIZES[object.kind] ?? [1, 1];
+  const points = object.kind === "path" ? object.points ?? [] : [];
+  if (points.length >= 2) {
+    const reach = (axis) => 2 * Math.max(...points.map((point) => Math.abs(point[axis]))) + (object.width ?? width);
+    return { width: reach(0), depth: reach(1) };
+  }
   return { width: object.width ?? width, depth: object.depth ?? depth };
 }
 
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
   building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
-  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6],
+  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6],
 };
 
-/** The group of an object, placed, raised to its base and turned in the scene. */
-export function buildObject(raw, look) {
+/** Height of the ground at a place over the plot's centre, by the site's slope (as ground_height in config/site.py). */
+export function heightAt(site, x, z) {
+  const slope = (site?.terrain?.slope ?? 0) / 100;
+  if (!slope) return 0;
+  const direction = (site.terrain.direction ?? 0) * RAD;
+  return -slope * (-Math.sin(direction) * x + Math.cos(direction) * z);
+}
+
+/** The ground's normal: straight up on level ground. */
+export function groundNormal(site) {
+  return new THREE.Vector3(heightAt(site, 0, 0) - heightAt(site, 1, 0), 1, heightAt(site, 0, 0) - heightAt(site, 0, 1)).normalize();
+}
+
+/** The plot's corners in order, each with the border along the edge to the next (as plot_outline in config/site.py). */
+export function plotCorners(site) {
+  if (site?.outline?.length >= 3) return site.outline.map((corner) => ({ border: "hedge", border_height: 0.8, ...corner }));
+  const w = (site?.width ?? 30) / 2;
+  const d = (site?.depth ?? 24) / 2;
+  const sides = site?.borders ?? {};
+  const side = (name, fallback) => ({ border: sides[name]?.style ?? fallback, border_height: sides[name]?.height ?? 0.8 });
+  return [
+    { x: -w, z: -d, ...side("back", "hedge") }, { x: w, z: -d, ...side("right", "hedge") },
+    { x: w, z: d, ...side("front", "none") }, { x: -w, z: d, ...side("left", "hedge") },
+  ];
+}
+
+/** The corners of an object's footprint on the ground, turned as the object is. */
+export function footprintCorners(object, at = {}) {
+  const { width, depth } = footprint(object);
+  const angle = -(at.rotation ?? object.rotation ?? 0) * RAD;
+  const cx = at.x ?? object.x ?? 0;
+  const cz = at.z ?? object.z ?? 0;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
+    const x = (sx * width) / 2;
+    const z = (sz * depth) / 2;
+    return [cx + x * Math.cos(angle) + z * Math.sin(angle), cz - x * Math.sin(angle) + z * Math.cos(angle)];
+  });
+}
+
+function inside(corners, x, z) {
+  let within = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const a = corners[i];
+    const b = corners[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) within = !within;
+  }
+  return within;
+}
+
+/** What the scene spans: the plot and every object around it (street, neighbours), and whether any stands outside the plot. */
+export function siteBounds(site) {
+  const corners = plotCorners(site);
+  const xs = corners.map((corner) => corner.x);
+  const zs = corners.map((corner) => corner.z);
+  let outside = false;
+  for (const object of site?.objects ?? []) {
+    if (inside(corners, object.x ?? 0, object.z ?? 0)) continue;
+    outside = true;
+    for (const [x, z] of footprintCorners(object)) {
+      xs.push(x);
+      zs.push(z);
+    }
+  }
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), outside };
+}
+
+/** Put an object's group at its place: on the ground at its height, turned, lying objects tilted with the slope. */
+export function placeObject(group, object, site, at = {}) {
+  const x = at.x ?? object.x ?? 0;
+  const z = at.z ?? object.z ?? 0;
+  group.position.set(x, heightAt(site, x, z) + (object.base ?? 0), z);
+  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, -(at.rotation ?? object.rotation ?? 0) * RAD);
+  if (LYING.has(object.kind)) group.quaternion.setFromUnitVectors(UP, groundNormal(site)).multiply(yaw);
+  else group.quaternion.copy(yaw);
+}
+
+/** The group of an object, placed on the ground and turned in the scene. */
+export function buildObject(raw, look, site) {
   const [width, depth] = SIZES[raw.kind] ?? [1, 1];
   const object = { width, depth, ...(raw.kind === "obstacle" ? { height: 3 } : {}), ...raw };
   const group = (BUILDERS[object.kind] ?? consumer)(object, look);
-  group.position.set(object.x ?? 0, object.base ?? 0, object.z ?? 0);
-  group.rotation.y = -(object.rotation ?? 0) * RAD;
+  if (FOUNDED.has(object.kind)) {
+    // On a slope the object stands level at its centre's height: a foundation fills what the ground falls below it
+    const centre = heightAt(site, object.x ?? 0, object.z ?? 0);
+    const drop = Math.max(...footprintCorners(object).map(([x, z]) => centre - heightAt(site, x, z)));
+    if (drop > 0.02) group.add(box(object.width, drop + 0.05, object.depth, material("#6b6560"), 0, -drop - 0.05, 0));
+  }
+  placeObject(group, object, site);
   group.userData.id = object.id;
   group.traverse((child) => { child.userData.objectId = object.id; });
   return group;
 }
 
-/** The plot: its ground on a dark plinth, with the borders along its sides. */
+/** A solid over an outline of [x, z] points: its top and bottom at the heights the functions give. */
+function prism(points, top, bottom, mat, options) {
+  const triangles = THREE.ShapeUtils.triangulateShape(points.map(([x, z]) => new THREE.Vector2(x, z)), []);
+  const positions = [];
+  const at = ([x, z], height) => [x, height(x, z), z];
+  for (const [a, b, c] of triangles) positions.push(...at(points[a], top), ...at(points[b], top), ...at(points[c], top));
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length];
+    positions.push(...at(point, top), ...at(next, top), ...at(next, bottom), ...at(point, top), ...at(next, bottom), ...at(point, bottom));
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/**
+ * The ground: the plot by its outline on a dark base, following the slope, with the borders along its
+ * edges. The base reaches under everything around the plot; with nothing there the plot stands raised on it.
+ */
 export function buildGround(site, look) {
   const group = new THREE.Group();
-  const { width: w, depth: d } = site;
-  group.add(box(w + 3, 0.5, d + 3, material("#2d333c"), 0, -0.85, 0, { cast: false }));
+  const corners = plotCorners(site);
+  const height = (x, z) => heightAt(site, x, z);
+  const bounds = siteBounds(site);
+  const step = bounds.outside ? 0.03 : 0.35;
+  const margin = 1.5;
+  const base = [
+    [bounds.minX - margin, bounds.minZ - margin], [bounds.maxX + margin, bounds.minZ - margin],
+    [bounds.maxX + margin, bounds.maxZ + margin], [bounds.minX - margin, bounds.maxZ + margin],
+  ];
+  const low = Math.min(...base.map(([x, z]) => height(x, z))) - step - 0.5;
+  const both = { side: THREE.DoubleSide };
+  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }));
   const ground = look.snow ? SNOW : site.ground && site.ground !== "lawn" ? GROUND[site.ground] : GRASS[look.season ?? "summer"];
-  group.add(box(w, 0.35, d, material(ground), 0, -0.35, 0, { cast: false }));
-  const borders = site.borders ?? { front: { style: "none" }, back: { style: "hedge" }, left: { style: "hedge" }, right: { style: "hedge" } };
-  const sides = { back: [0, -d / 2 + 0.25, 0, w], front: [0, d / 2 - 0.25, 0, w], left: [-w / 2 + 0.25, 0, 90, d], right: [w / 2 - 0.25, 0, 90, d] };
-  for (const [side, [x, z, turn, length]] of Object.entries(sides)) {
-    const border = borders[side];
-    if (!border || border.style === "none") continue;
+  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, material(ground, both), { cast: false }));
+  // Borders stand a little inside their edge; which side is inside follows from the outline's sense of rotation
+  const area = corners.reduce((sum, a, i) => sum + a.x * corners[(i + 1) % corners.length].z - corners[(i + 1) % corners.length].x * a.z, 0);
+  corners.forEach((a, index) => {
+    if (!a.border || a.border === "none") return;
+    const b = corners[(index + 1) % corners.length];
+    const from = v3(a.x, height(a.x, a.z), a.z);
+    const along = v3(b.x, height(b.x, b.z), b.z).sub(from);
+    const length = along.length();
+    if (length < 0.3) return;
+    along.normalize();
+    const upright = UP.clone().addScaledVector(along, -UP.dot(along)).normalize();
+    const inward = v3(-along.z, 0, along.x).multiplyScalar(Math.sign(area) || 1);
     const part = new THREE.Group();
-    fenceMeshes(part, border.style, length, border.height ?? 0.8, 0.5, border.style === "planted" ? "#3f7a3a" : "#7a5c40", look);
-    part.position.set(x, 0, z);
-    part.rotation.y = turn * RAD;
+    fenceMeshes(part, a.border, length, a.border_height ?? 0.8, 0.5, a.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
+    part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
+    part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
     group.add(part);
-  }
+  });
   return group;
 }

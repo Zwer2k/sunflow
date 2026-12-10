@@ -45,6 +45,7 @@ SITE = {
         "jede Einstellung ist in dessen Feld schema beschrieben (description, level basic/advanced)."
     ),
 }
+SITE_ID = {"type": "string", "description": "id des Grundstücks aus scenes von get_site_scene"}
 # Allowed only when the user switches them on; never part of the defaults
 WRITE_AREAS = frozenset({"site_edit"})
 
@@ -63,6 +64,8 @@ class Tool:
     method: str = "GET"
     # The argument sent as the JSON body
     body: str | None = None
+    # Removes something (restorable or not): clients may ask the user first
+    destructive: bool = False
 
     @property
     def writes(self) -> bool:
@@ -73,7 +76,7 @@ class Tool:
         """The tool as tools/list describes it."""
         annotations = {"readOnlyHint": not self.writes, "openWorldHint": False}
         if self.writes:
-            annotations |= {"destructiveHint": False}
+            annotations |= {"destructiveHint": self.destructive}
         return {
             "name": self.name,
             "description": self.description,
@@ -180,14 +183,15 @@ TOOLS = [
     Tool(
         name="get_site_scene", area="config",
         description=(
-            "Grundstück als 3D-Szene: Gebäude mit Dächern und PV-Feldern, Zäune, Bäume, Hindernisse, Geräte. "
-            "Mit schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
+            "Ein Grundstück als 3D-Szene: Umriss und Gefälle, Gebäude mit Dächern, Anbauten, Gauben und PV-Feldern, "
+            "Zäune, Bäume, Wege, Straße, Hindernisse, Geräte. Es kann mehrere Grundstücke geben (scenes: id und Name aller); "
+            "ohne id kommt das erste. Mit schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
             "planes (Prognoseflächen mit Strings, Optimierern, Ausrichtung), orientations (Ausrichtung jedes "
             "PV-Felds in der Szene und Abweichung zur Prognosefläche) und earlier (Zahl gespeicherter früherer Fassungen). "
             "Maße in Metern; Rahmen eines Objekts: x Breite, z Tiefe mit +z vorn, Drehung im Uhrzeigersinn; "
             "north ist die Himmelsrichtung der Grundstücks-Rückseite."
         ),
-        path="/scene",
+        path="/scene", params={"id": SITE_ID},
     ),
     Tool(
         name="check_site_scene", area="config",
@@ -201,17 +205,25 @@ TOOLS = [
     Tool(
         name="set_site_scene", area="site_edit",
         description=(
-            "Speichert die Grundstücks-Szene (ganz, nicht nur Änderungen), geprüft wie im Editor. "
-            "Vorher check_site_scene verwenden. Die vorige Fassung bleibt erhalten (undo_site_scene). "
-            "Ändert nur die Darstellung des Grundstücks, keine Geräte und keine Planung."
+            "Speichert eine Grundstücks-Szene (ganz, nicht nur Änderungen), geprüft wie im Editor: die mit ihrer id, "
+            "eine neue id legt ein weiteres Grundstück an. Vorher check_site_scene verwenden. Die vorige Fassung bleibt "
+            "erhalten (undo_site_scene). Ändert nur die Darstellung des Grundstücks, keine Geräte und keine Planung."
         ),
         path="/scene", method="PUT", body="site",
         params={"site": SITE}, required=("site",),
     ),
     Tool(
         name="undo_site_scene", area="site_edit",
-        description="Holt die Grundstücks-Szene vor der letzten gespeicherten Änderung zurück (bis zu 20 Schritte).",
-        path="/scene/undo", method="POST",
+        description=(
+            "Holt die Fassung eines Grundstücks vor der letzten gespeicherten Änderung zurück (bis zu 20 Schritte), "
+            "auch ein gelöschtes Grundstück; ohne id das erste."
+        ),
+        path="/scene/undo", method="POST", params={"id": SITE_ID},
+    ),
+    Tool(
+        name="delete_site_scene", area="site_edit", destructive=True,
+        description="Löscht ein Grundstück mit seiner Szene. undo_site_scene mit derselben id holt es zurück.",
+        path="/scene/{id}", method="DELETE", params={"id": SITE_ID}, required=("id",),
     ),
     Tool(name="get_integration_state", area="live", description="Was die HA-Integration bekommt (Sensoren, Kalender).", path="/integration/state"),
     Tool(name="get_direct_status", area="config", description="Zustand direkt angebundener Geräte (Modbus TCP, HTTP).", path="/direct/status"),

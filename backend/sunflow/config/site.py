@@ -10,6 +10,7 @@ front, y up. rotation turns it clockwise seen from above. The scene's north says
 direction its back (-z) faces; so the front of an object turned by r faces north + 180 + r.
 """
 
+import math
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -394,17 +395,50 @@ class Consumer(ObjectBase):
     figure: Literal["box", "tank"] = setting("box", description="Its shape.", level="basic")
 
 
+PathMaterial = Literal["paving", "gravel", "concrete", "asphalt", "wood", "stone", "water", "bed", "lawn"]
+
+
 class Path(ObjectBase):
-    """A path or paved area."""
+    """A path or an area on the ground: a driveway, a terrace, a pond or pool, a flower bed."""
 
     kind: Literal["path"] = "path"
-    width: float = setting(2.0, description="Width in metres.", level="basic", gt=0.1, le=200)
-    depth: float = setting(6.0, description="Depth in metres.", level="basic", gt=0.1, le=200)
-    material: Literal["paving", "gravel", "concrete"] = setting("paving", description="Its surface (also how much light it reflects).", level="basic")
+    width: float = setting(2.0, description="Width in metres (of the path itself when it runs along points).", level="basic", gt=0.1, le=200)
+    depth: float = setting(6.0, description="Depth in metres (unused when it runs along points).", level="basic", gt=0.1, le=200)
+    shape: Literal["rectangle", "ellipse"] = setting("rectangle", description="A rectangle or an ellipse (ponds, round beds).", level="basic")
+    material: PathMaterial = setting(
+        "paving",
+        description="Its surface: paving, gravel, concrete, asphalt, wood (terrace deck), stone (slabs), water (pond, pool), bed (planted) or lawn. Also how much light it reflects.",
+        level="basic",
+    )
+    points: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description="A winding path: [x, z] points in the object's own frame (metres from its centre) the path runs along with its width; empty: a plain area of width by depth.",
+        max_length=30,
+    )
+
+    @model_validator(mode="after")
+    def _line_has_two_points(self) -> Path:
+        if len(self.points) == 1:
+            raise ValueError("points: a path along points needs at least two")
+        return self
+
+
+class Street(ObjectBase):
+    """A street beside the plot, with sidewalks and markings; x runs along it."""
+
+    kind: Literal["street"] = "street"
+    width: float = setting(34.0, description="Its length in metres.", level="basic", gt=1, le=500)
+    depth: float = setting(6.0, description="Width of the carriageway in metres.", level="basic", gt=1, le=40)
+    surface: Literal["asphalt", "paving", "gravel"] = setting("asphalt", description="Its surface.", level="basic")
+    sidewalks: Literal["none", "back", "front", "both"] = setting(
+        "back", description="Sidewalks: none, at its back (towards the plot when the street lies in front of it), at its front, or both.", level="basic"
+    )
+    sidewalk_width: float = setting(1.5, description="Width of a sidewalk in metres.", ge=0.5, le=6)
+    markings: Literal["none", "dashed", "solid"] = setting("dashed", description="The centre line.", level="basic")
 
 
 SiteObject = Annotated[
-    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Consumer | Path,
+    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Consumer | Path | Street,
     Field(discriminator="kind"),
 ]
 
@@ -425,6 +459,28 @@ class Borders(Strict):
     right: Border = setting(default_factory=Border, description="On the right.")
 
 
+class Corner(Strict):
+    """A corner of the plot's outline, and what runs along the edge from it to the next corner."""
+
+    x: float = setting(description="Position along the plot's width, in metres.", level="basic", ge=-500, le=500)
+    z: float = setting(description="Position along the plot's depth, in metres (towards the street positive).", level="basic", ge=-500, le=500)
+    border: Literal["none"] | FenceStyle = setting(
+        "hedge", description=f"What runs along the edge to the next corner: nothing or a kind of fence ({FENCE_STYLES_TEXT}).", level="basic"
+    )
+    border_height: float = setting(0.8, description="Height of that border in metres.", ge=0.1, le=5)
+
+
+class Terrain(Strict):
+    """The lie of the land: one even slope over the plot and its surroundings."""
+
+    slope: float = setting(0.0, description="How much the ground falls, in percent (metres per 100 metres); 0 level.", level="basic", ge=0, le=60)
+    direction: float = setting(
+        0.0,
+        description="Where the ground falls towards, in degrees clockwise seen from above: 0 the front (street), 90 the left seen from the street, 180 the back, 270 the right.",
+        level="basic", ge=0, lt=360,
+    )
+
+
 class Effects(Strict):
     """What the scene shows besides the objects."""
 
@@ -437,12 +493,22 @@ class SiteScene(Strict):
     """The property: the plot, where north is, its objects, and how the scene looks."""
 
     version: int = Field(default=SITE_VERSION, description="Version of this format.")
+    id: str = Field(default="main", pattern=r"^[a-z0-9_-]{1,40}$", description="Unique id of this property among several (lower-case letters, digits, - and _).")
+    name: str | None = setting(None, description="Name of the property, shown on its tab (e.g. Home, Garden plot).", level="basic", max_length=40)
+    latitude: float | None = setting(None, description="Latitude of this property for the sun's position; none: Home Assistant's location.", ge=-90, le=90)
+    longitude: float | None = setting(None, description="Longitude of this property; none: Home Assistant's location.", ge=-180, le=180)
     north: float = setting(0.0, description="Compass direction (degrees, 0 north, 90 east) the plot's back faces; sun and shadows follow it.", level="basic", ge=0, lt=360)
     width: float = setting(30.0, description="Width of the plot in metres.", level="basic", gt=2, le=500)
     depth: float = setting(24.0, description="Depth of the plot in metres.", level="basic", gt=2, le=500)
     altitude: float | None = setting(None, description="Height above sea level in metres; none: from Home Assistant.", ge=-500, le=9000)
-    ground: Literal["lawn", "gravel", "paving"] = setting("lawn", description="The plot's surface (also how much light it reflects).")
-    borders: Borders = setting(default_factory=Borders, description="Hedges, fences or walls along the sides.")
+    ground: Literal["lawn", "gravel", "paving"] = setting("lawn", description="The plot's surface (also how much light it reflects).", level="basic")
+    borders: Borders = setting(default_factory=Borders, description="Hedges, fences or walls along the sides of a rectangular plot (with an outline its corners tell).")
+    outline: list[Corner] = setting(
+        default_factory=list,
+        description="The plot's outline as corners in order, for plots that are no rectangle; empty: a rectangle of width by depth around the centre.",
+        max_length=40,
+    )
+    terrain: Terrain = setting(default_factory=Terrain, description="The slope of the ground; objects stand at its height plus their own base.")
     horizon: list[tuple[float, float]] = setting(
         default_factory=list,
         description="The far horizon (hills, buildings beyond the plot) as [compass degrees, elevation degrees] pairs.",
@@ -463,6 +529,26 @@ class SiteScene(Strict):
         return {**data, "version": SITE_VERSION, "objects": [_object_from_prototype(o) for o in data.get("objects", [])]}
 
     @model_validator(mode="after")
+    def _outline_is_a_plot(self) -> SiteScene:
+        points = [(corner.x, corner.z) for corner in self.outline]
+        if not points:
+            return self
+        if len(points) < 3:
+            raise ValueError("outline: a plot needs at least three corners")
+        count = len(points)
+        area = sum(points[i][0] * points[(i + 1) % count][1] - points[(i + 1) % count][0] * points[i][1] for i in range(count)) / 2
+        if abs(area) < 1:
+            raise ValueError("outline: the corners enclose no area")
+        for i in range(count):
+            for j in range(i + 2, count):
+                # Neighbouring edges share a corner
+                if (j + 1) % count == i:
+                    continue
+                if _cross(points[i], points[(i + 1) % count], points[j], points[(j + 1) % count]):
+                    raise ValueError(f"outline: the edges from corner {i} and from corner {j} cross")
+        return self
+
+    @model_validator(mode="after")
     def _unique_ids(self) -> SiteScene:
         seen: set[str] = set()
         for obj in self.objects:
@@ -470,6 +556,47 @@ class SiteScene(Strict):
                 raise ValueError(f"object id {obj.id} is used twice")
             seen.add(obj.id)
         return self
+
+
+def _cross(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]) -> bool:
+    """Whether the segments a-b and c-d cross."""
+
+    def side(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def plot_outline(scene: SiteScene) -> list[Corner]:
+    """The plot's corners in order, each with the border along the edge to the next; a rectangle from its sides."""
+    if scene.outline:
+        return list(scene.outline)
+    w, d = scene.width / 2, scene.depth / 2
+    sides = scene.borders
+    return [
+        Corner(x=-w, z=-d, border=sides.back.style, border_height=sides.back.height),
+        Corner(x=w, z=-d, border=sides.right.style, border_height=sides.right.height),
+        Corner(x=w, z=d, border=sides.front.style, border_height=sides.front.height),
+        Corner(x=-w, z=d, border=sides.left.style, border_height=sides.left.height),
+    ]
+
+
+def placed(scene: SiteScene) -> dict[str, list[str]]:
+    """The forecast planes and devices a scene shows, so a further property proposes only what is left."""
+    planes: set[str] = set()
+    devices: set[str] = set()
+    for obj in scene.objects:
+        if device := getattr(obj, "device", None):
+            devices.add(device)
+        arrays = [*getattr(obj, "pv", []), *(array for wing in getattr(obj, "wings", []) for array in wing.pv)]
+        planes.update(array.plane for array in arrays if array.plane)
+    return {"planes": sorted(planes), "devices": sorted(devices)}
+
+
+def ground_height(scene: SiteScene, x: float, z: float) -> float:
+    """Height of the ground at a place over the plot's centre, in metres, by the terrain's slope."""
+    direction = math.radians(scene.terrain.direction)
+    return -scene.terrain.slope / 100 * (-math.sin(direction) * x + math.cos(direction) * z)
 
 
 def _object_from_prototype(old: Any) -> Any:

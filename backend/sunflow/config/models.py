@@ -733,8 +733,32 @@ class DisplaySettings(BaseModel):
     # Consumers with quick controls in the live view, in this order
     live_controls: list[str] = Field(default_factory=list)
     scene: SceneSettings = Field(default_factory=SceneSettings)
-    # The property as a 3D scene; None: proposed from the configuration
-    site: SiteScene | None = None
+    # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration
+    sites: list[SiteScene] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_site_becomes_the_first(cls, data: object) -> object:
+        """Up to the first prototype there was one scene, kept as "site"."""
+        if isinstance(data, dict) and "site" in data:
+            data = dict(data)
+            site = data.pop("site")
+            if site and not data.get("sites"):
+                data["sites"] = [site]
+        return data
+
+    @model_validator(mode="after")
+    def _site_ids_are_unique(self) -> DisplaySettings:
+        ids = [site.id for site in self.sites]
+        if len(ids) != len(set(ids)):
+            raise ValueError("two properties share an id")
+        return self
+
+    def site(self, site_id: str | None = None) -> SiteScene | None:
+        """The property with an id; without one the first."""
+        if site_id is None:
+            return self.sites[0] if self.sites else None
+        return next((site for site in self.sites if site.id == site_id), None)
 
 
 class ControlSettings(BaseModel):

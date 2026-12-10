@@ -51,12 +51,12 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_pv_sun` | PV-Korrektur nach Sonnenstand je Fläche mit Backtest, Verschmutzung in der Historie, Erwartung nach Jahreszeit mit Vergleich, Schnee auf den Modulen jetzt oder voraus (wie die Planung ihn verfolgt) und laut Wetterprognose, Ausrichtung aus Solcast |
 | `get_appliances` | nur gemessene Verbraucher: Verbrauch je Tag, aktive Tage, übliche Stunden |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | Konfiguration |
-| `get_site_scene`, `check_site_scene` | Grundstück als 3D-Szene mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |
+| `get_site_scene`, `check_site_scene` | ein Grundstück als 3D-Szene (bei mehreren mit `id`) mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | Preise und PV-Prognose |
 | `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | einzelne Geräte |
 | `get_recommendations`, `get_integration_state` | Empfehlungen, Daten für die Integration |
 | `get_log` | Fehler, Warnungen und Hinweise der App seit dem letzten Start, mit Traceback |
-| `set_site_scene`, `undo_site_scene` | Grundstück speichern und zurücknehmen (nur mit Freigabe „Darf ändern“) |
+| `set_site_scene`, `undo_site_scene`, `delete_site_scene` | ein Grundstück speichern oder neu anlegen, eine Änderung zurücknehmen, ein Grundstück löschen (nur mit Freigabe „Darf ändern“) |
 
 ## Berechtigungen
 
@@ -71,20 +71,26 @@ Der Plan über 96 Stunden ist groß. Kürzt Claude Code die Antwort, hilft
 
 ## Grundstück bearbeiten
 
-Die Seite **Grundstück** zeigt Haus, Dächer, PV-Felder, Zäune, Bäume und Geräte als 3D-Szene.
-Das Modell dient auch der späteren Berechnung von Ertrag und Verschattung nach Sonnenstand; Maße
-und Ausrichtung sollten daher stimmen. Im Editor sind die wichtigen Einstellungen als Regler und
-Schalter da, alle übrigen in der Ansicht „Erweitert“. Ein Assistent kann dieselbe Szene über MCP
-bearbeiten, z. B. „setz eine Gaube auf die Rückseite“ oder „verteil String 2 auf Garage und Carport“:
+Die Seite **Grundstück** zeigt Haus, Dächer, PV-Felder, Zäune, Bäume, Wege, Straße und Geräte
+als 3D-Szene. Stehen die Geräte auf mehreren Grundstücken (Haus und Gartengrundstück, zweites
+Gebäude an anderem Ort), hat jedes seine eigene Szene mit Namen, Nordrichtung und bei Bedarf
+eigenem Standort für den Sonnenstand. Das Modell dient auch der späteren Berechnung von Ertrag
+und Verschattung nach Sonnenstand; Maße und Ausrichtung sollten daher stimmen. Im Editor sind
+die wichtigen Einstellungen als Regler und Schalter da, alle übrigen unter „Erweitert“. Ein
+Assistent kann dieselben Szenen über MCP bearbeiten, z. B. „setz eine Gaube auf die Rückseite“,
+„verteil String 2 auf Garage und Carport“ oder „leg ein zweites Grundstück für den Garten an“:
 
-1. `get_site_scene` liefert die Szene (`site`), das **Schema** aller Einstellungen mit
-   Beschreibung und Ebene (`basic`: im Editor als Regler, `advanced`: nur „Erweitert“), die
-   Prognoseflächen mit Strings und Optimierern (`planes`) und die Ausrichtung jedes PV-Felds
-   gegen seine Prognosefläche (`orientations`).
+1. `get_site_scene` liefert ein Grundstück (`site`; ohne `id` das erste) und die Liste aller
+   (`scenes` mit `id` und Name), das **Schema** aller Einstellungen mit Beschreibung und Ebene
+   (`basic`: im Editor als Regler, `advanced`: nur „Erweitert“), die Prognoseflächen mit Strings
+   und Optimierern (`planes`), die Ausrichtung jedes PV-Felds gegen seine Prognosefläche
+   (`orientations`) und je Grundstück, welche Flächen und Geräte dort schon stehen (`placed`).
 2. `check_site_scene` prüft eine geänderte Szene, ohne sie zu speichern, und nennt Fehler mit
    ihrem Pfad (`loc`), z. B. `objects.0.building.pv.1.surface`.
-3. `set_site_scene` speichert sie (immer die ganze Szene). Die vorige Fassung bleibt erhalten;
+3. `set_site_scene` speichert sie (immer die ganze Szene). Eine Szene mit neuer `id` legt ein
+   weiteres Grundstück an (höchstens 12). Die vorige Fassung bleibt erhalten;
    `undo_site_scene` holt bis zu 20 Fassungen zurück, ebenso der Knopf im Editor.
+4. `delete_site_scene` löscht ein Grundstück; `undo_site_scene` mit derselben `id` holt es zurück.
 
 Dafür muss unter **Einstellungen → Integrationen → MCP-Server** bei „Darf ändern“ der Bereich
 „Grundstück (3D-Szene) bearbeiten“ angehakt sein, und „Konfiguration und Geräte“ unter
@@ -96,3 +102,14 @@ Straße), `rotation` im Uhrzeigersinn; `north` ist die Himmelsrichtung, in die d
 Grundstücks zeigt. PV-Felder liegen auf einer Fläche ihres Objekts (`roof_front`, `roof_left`,
 `facade_back` …), mehrere je Fläche; ihre Module werden zeilenweise von unten links gezählt und
 über `strings` auf Strings verteilt.
+
+Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
+
+| Teil | Inhalt |
+|---|---|
+| Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (Gefälle in Prozent und wohin es fällt); `latitude`/`longitude` für einen eigenen Standort |
+| `building` | Wände, Geschosse, `roof` (Sattel-, Walm-, Pult-, Flachdach, Eindeckung), `wings` (Anbauten mit eigenem Dach und PV), `roof_parts` (Gauben, Dachfenster, Schornsteine), `openings` (Fenster, Türen), `pv` |
+| `garage`, `carport`, `fence` | wie Gebäude in klein; ein Zaun trägt als PV-Zaun Module auf seinen Seiten |
+| `tree`, `obstacle` | Bäume mit Kronenmaßen und Lichtdurchlass, Nachbarhäuser und andere Schattenwerfer |
+| `path`, `street` | Wege (auch als Linienzug über `points`), Terrassen, Teiche, Beete; Straße mit Gehwegen |
+| `battery`, `wallbox`, `grid`, `consumer` | Geräte, über `device` an ein Sunflow-Gerät gebunden |

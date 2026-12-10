@@ -246,4 +246,21 @@ def test_assistant_edits_the_scene(app: FastAPI, client: TestClient) -> None:
 
     undone = _rpc(client, "tools/call", {"name": "undo_site_scene", "arguments": {}})["result"]
     assert json.loads(undone["content"][0]["text"])["site"]["north"] == 180.0
-    assert app.state.store.load().display.site.north == 180.0
+    assert app.state.store.load().display.site().north == 180.0
+
+
+def test_assistant_handles_several_properties(app: FastAPI, client: TestClient) -> None:
+    """A scene with a new id is a further property; it is read by its id, removed, and brought back by undo."""
+    ingress = TestClient(app, client=("172.30.32.2", 50000))
+    ingress.put("/api/v1/config/mcp", json={"areas": ["config", "site_edit"]})
+    tools = {t["name"]: t for t in _rpc(client, "tools/list")["result"]["tools"]}
+    assert tools["delete_site_scene"]["annotations"]["destructiveHint"]
+
+    for scene in (SCENE, SCENE | {"id": "garden", "name": "Garten"}):
+        _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": scene}})
+    assert [site.id for site in app.state.store.load().display.sites] == ["main", "garden"]
+
+    removed = _rpc(client, "tools/call", {"name": "delete_site_scene", "arguments": {"id": "garden"}})["result"]
+    assert json.loads(removed["content"][0]["text"]) == {"scenes": [{"id": "main", "name": None}]}
+    back = _rpc(client, "tools/call", {"name": "undo_site_scene", "arguments": {"id": "garden"}})["result"]
+    assert json.loads(back["content"][0]["text"])["site"]["name"] == "Garten"

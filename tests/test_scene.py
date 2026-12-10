@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
-from sunflow.config.models import ForecastPlane
-from sunflow.config.site import SiteScene, surface_orientation
+from sunflow.config.models import DisplaySettings, ForecastPlane
+from sunflow.config.site import SiteScene, ground_height, plot_outline, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
@@ -130,6 +130,76 @@ def test_saved_scenes_can_be_taken_back(tmp_path: Path) -> None:
     assert client.get("/api/v1/scene").json()["site"]["north"] == 315.0
 
 
+def test_several_properties(tmp_path: Path) -> None:
+    """Devices may stand on several plots: each scene has its id and name, its own place for the sun, and can be removed and brought back."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    garden = {"id": "garden", "name": "Garten", "latitude": 48.0, "longitude": 11.0, "objects": [{"id": "shed", "kind": "building"}]}
+    client.put("/api/v1/scene", json=garden)
+
+    first = client.get("/api/v1/scene").json()
+    assert first["scenes"] == [{"id": "main", "name": None}, {"id": "garden", "name": "Garten"}]
+    assert first["site"]["id"] == "main"
+    assert first["placed"] == {"main": {"planes": ["solcast:nw-ref", "solcast:se-ref"], "devices": []}, "garden": {"planes": [], "devices": []}}
+    second = client.get("/api/v1/scene", params={"id": "garden"}).json()
+    assert second["site"]["objects"][0]["id"] == "shed"
+    assert second["location"] == {"latitude": 48.0, "longitude": 11.0, "elevation": 120}
+    assert client.get("/api/v1/scene", params={"id": "nowhere"}).status_code == 404
+
+    assert client.delete("/api/v1/scene/garden").json() == {"scenes": [{"id": "main", "name": None}]}
+    assert client.delete("/api/v1/scene/garden").status_code == 404
+    assert client.post("/api/v1/scene/undo", params={"id": "garden"}).json()["site"]["name"] == "Garten"
+    assert [scene["id"] for scene in client.get("/api/v1/scene").json()["scenes"]] == ["main", "garden"]
+
+
+def test_the_one_scene_of_the_prototype_becomes_the_first() -> None:
+    """A configuration with the single "site" of the first prototype keeps it as the first property."""
+    display = DisplaySettings.model_validate({"site": SITE})
+
+    assert [site.id for site in display.sites] == ["main"]
+    assert display.site().north == 315.0
+
+
+@pytest.mark.parametrize(
+    ("outline", "valid"),
+    [
+        pytest.param([[0, 0], [10, 0], [10, 8], [4, 8], [4, 14], [0, 14]], True, id="l-shaped"),
+        pytest.param([[0, 0], [10, 0]], False, id="two-corners"),
+        pytest.param([[0, 0], [10, 10], [10, 0], [0, 10]], False, id="edges-cross"),
+        pytest.param([[0, 0], [10, 0], [20, 0]], False, id="no-area"),
+    ],
+)
+def test_outline_is_a_simple_plot(outline: list[list[float]], valid: bool) -> None:
+    """A free outline needs three corners, an area, and edges that do not cross."""
+    assert _valid({"outline": [{"x": x, "z": z} for x, z in outline]}) == valid
+
+
+def test_rectangle_as_outline() -> None:
+    """Without an outline the plot is its rectangle: back, right, front, left, each edge with its side's border."""
+    scene = SiteScene.model_validate({"width": 20, "depth": 10, "borders": {"right": {"style": "wall", "height": 1.5}}})
+
+    corners = plot_outline(scene)
+
+    assert [(c.x, c.z, c.border) for c in corners] == [(-10, -5, "hedge"), (10, -5, "wall"), (10, 5, "none"), (-10, 5, "hedge")]
+    assert corners[1].border_height == 1.5
+
+
+@pytest.mark.parametrize(
+    ("direction", "x", "z", "height"),
+    [
+        pytest.param(0, 0, 10, -1.0, id="falls-to-the-street"),
+        pytest.param(180, 0, 10, 1.0, id="falls-to-the-back"),
+        pytest.param(90, -10, 0, -1.0, id="falls-to-the-left"),
+        pytest.param(270, -10, 0, 1.0, id="falls-to-the-right"),
+    ],
+)
+def test_ground_height_on_a_slope(direction: float, x: float, z: float, height: float) -> None:
+    """Ten percent slope: one metre per ten metres, falling towards its direction."""
+    scene = SiteScene.model_validate({"terrain": {"slope": 10, "direction": direction}})
+
+    assert ground_height(scene, x, z) == pytest.approx(height)
+
+
 def test_orientation_of_the_arrays_against_solcast(tmp_path: Path) -> None:
     """North at 315: the front slope faces 135 (south-east) as at Solcast; the back slope has no plane known there."""
     client = _site_client(tmp_path)
@@ -181,6 +251,10 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "skylight", "surface": "roof_top"}]}, True, id="skylight-on-flat-roof"),
         pytest.param({"kind": "building", "openings": [{"facade": "left", "type": "french_door"}]}, True, id="opening"),
         pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
+        pytest.param({"kind": "street", "sidewalks": "both", "markings": "solid"}, True, id="street"),
+        pytest.param({"kind": "path", "shape": "ellipse", "material": "water"}, True, id="pond"),
+        pytest.param({"kind": "path", "width": 1.2, "points": [[0, 0], [2, 3], [2, 8]]}, True, id="winding-path"),
+        pytest.param({"kind": "path", "points": [[0, 0]]}, False, id="path-of-one-point"),
     ],
 )
 def test_pv_only_on_surfaces_the_object_has(obj: dict[str, object], valid: bool) -> None:
