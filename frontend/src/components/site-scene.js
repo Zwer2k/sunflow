@@ -80,8 +80,8 @@ export class SfSiteScene extends LitElement {
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
     .leaders g.hidden { display: none; }
     .label { position: absolute; left: 0; top: 0; min-width: 120px; max-width: 200px; padding: 7px 10px 8px;
-      border-radius: 10px; background: rgba(15, 22, 38, 0.82); border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #e9eef6; font: 12px/1.3 system-ui, sans-serif; backdrop-filter: blur(4px); will-change: transform;
+      border-radius: 10px; background: rgba(15, 22, 38, 0.88); border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e9eef6; font: 12px/1.3 system-ui, sans-serif; will-change: transform;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
     .label .title { color: #aab4c4; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .label .value { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
@@ -191,6 +191,15 @@ export class SfSiteScene extends LitElement {
     this._scene.add(this._hemi, this._sun, this._sun.target, this._moon);
     this._glass = new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"), emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
     this._dotGeometry = new THREE.SphereGeometry(0.13, 10, 8);
+    // The still scene is drawn into a picture with its depth once after a change; while energy flows
+    // each frame only copies it and draws the dots over it, hidden where the picture is nearer
+    this._still = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+    this._dotScene = new THREE.Scene();
+    this._copyScene = new THREE.Scene();
+    this._copyCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this._copyScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({
+      map: this._still.texture, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+    })));
     this._resize = new ResizeObserver(() => this._fit());
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
@@ -209,6 +218,7 @@ export class SfSiteScene extends LitElement {
     cancelAnimationFrame(this._frame);
     this._resize?.disconnect();
     this._seen?.disconnect();
+    this._still?.dispose();
     this._renderer?.dispose();
   }
 
@@ -306,6 +316,10 @@ export class SfSiteScene extends LitElement {
       if (child.userData.siteContent) this._scene.remove(child);
     }
     this._objects.clear();
+    for (const flow of this._flows) {
+      this._dotScene.remove(flow.dots);
+      flow.dotMat.dispose();
+    }
     this._flows = [];
     this._lookKey = this._currentLookKey();
     this._siteKey = this._shapeKey();
@@ -391,10 +405,11 @@ export class SfSiteScene extends LitElement {
         track.lookAt(p);
         group.add(track);
       });
-      const dotMat = new THREE.MeshBasicMaterial({ color: FLOW[kind === "grid" ? "import" : kind] });
+      const dotMat = dotMaterial(FLOW[kind === "grid" ? "import" : kind], this._still);
       const dots = new THREE.InstancedMesh(this._dotGeometry, dotMat, 8);
       dots.count = 0;
-      group.add(dots);
+      dots.frustumCulled = false;
+      this._dotScene.add(dots);
       this._scene.add(group);
       this._flows.push({ object, kind, points, lengths, total, dots, trackMat, dotMat, power: 0, out: true, phase: Math.random() });
     }
@@ -529,7 +544,7 @@ export class SfSiteScene extends LitElement {
       }
       flow.power = power > ACTIVE_W ? power : 0;
       flow.out = out;
-      flow.dotMat.color.set(color);
+      flow.dotMat.uniforms.color.value.set(color);
       flow.trackMat.color.set(flow.power ? color : "#7d8796");
       flow.trackMat.opacity = flow.power ? 0.45 : 0.25;
       flow.dots.count = flow.power ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
@@ -577,6 +592,11 @@ export class SfSiteScene extends LitElement {
     const width = this.clientWidth || 600;
     const height = this.clientHeight || 400;
     this._renderer.setSize(width, height, false);
+    const size = this._renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (this._still.width !== size.x || this._still.height !== size.y) {
+      this._still.setSize(size.x, size.y);
+      for (const flow of this._flows) flow.dotMat.uniforms.resolution.value.copy(size);
+    }
     const angle = this._azimuth * RAD;
     const offset = new THREE.Vector3(Math.sin(angle), this._tilt, -Math.cos(angle)).normalize().multiplyScalar(160);
     const bounds = this._bounds ?? siteBounds(this.site);
@@ -645,8 +665,19 @@ export class SfSiteScene extends LitElement {
       if (!this._stale && !due) return;
       last = time;
       if (moving) this._animate(time / 1000);
-      if (this._shadowsStale) this._renderer.shadowMap.needsUpdate = true;
-      this._renderer.render(this._scene, this._camera);
+      const renderer = this._renderer;
+      if (this._stale) {
+        if (this._shadowsStale) renderer.shadowMap.needsUpdate = true;
+        renderer.setRenderTarget(this._still);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(this._scene, this._camera);
+        renderer.setRenderTarget(null);
+      }
+      renderer.render(this._copyScene, this._copyCamera);
+      renderer.autoClear = false;
+      renderer.render(this._dotScene, this._camera);
+      renderer.autoClear = true;
       if (this._stale) {
         this._placeLabels();
         this._placeHandles();
@@ -1183,6 +1214,31 @@ export class SfSiteScene extends LitElement {
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
   }
+}
+
+/** Dots of the energy flows: hidden where the still picture's depth is nearer than they are. */
+function dotMaterial(color, still) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      color: { value: new THREE.Color(color) },
+      depthMap: { value: still.depthTexture },
+      resolution: { value: new THREE.Vector2(still.width, still.height) },
+    },
+    vertexShader: `
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform sampler2D depthMap;
+      uniform vec2 resolution;
+      void main() {
+        if (gl_FragCoord.z > texture2D(depthMap, gl_FragCoord.xy / resolution).x + 0.0004) discard;
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 
 const HANDLE_ICONS = {

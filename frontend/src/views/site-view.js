@@ -87,7 +87,7 @@ class SunflowSite extends LitElement {
       .tone-around { --tone: #57708a; }
       aside { width: 340px; flex-shrink: 0; overflow-y: auto; padding: 10px; border: 1px solid var(--sf-border); border-radius: 12px; background: var(--sf-bg); }
       .viewbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 12px;
-        background: color-mix(in srgb, var(--sf-surface) 92%, transparent); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md); backdrop-filter: blur(6px); }
+        background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md); }
       .viewbar button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sf-text); display: grid;
         place-items: center; cursor: pointer; }
       .viewbar button:hover { background: var(--sf-subtle); }
