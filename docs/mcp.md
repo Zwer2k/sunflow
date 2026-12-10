@@ -56,6 +56,7 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | einzelne Geräte |
 | `get_recommendations`, `get_integration_state` | Empfehlungen, Daten für die Integration |
 | `get_log` | Fehler, Warnungen und Hinweise der App seit dem letzten Start, mit Traceback |
+| `get_site_shading` | Verschattung der PV-Module aus der 3D-Szene: je PV-Feld der Verlust an direktem Licht je Modul und der besonnte Anteil je Sonnenstand, im Raster von `get_pv_sun` zum Vergleich mit der gelernten Korrektur |
 | `set_site_scene`, `undo_site_scene`, `delete_site_scene` | ein Grundstück speichern oder neu anlegen, eine Änderung zurücknehmen, ein Grundstück löschen (nur mit Freigabe „Darf ändern“) |
 
 ## Berechtigungen
@@ -91,6 +92,13 @@ Assistent kann dieselben Szenen über MCP bearbeiten, z. B. „setz eine Gaube a
    weiteres Grundstück an (höchstens 12). Die vorige Fassung bleibt erhalten;
    `undo_site_scene` holt bis zu 20 Fassungen zurück, ebenso der Knopf im Editor.
 4. `delete_site_scene` löscht ein Grundstück; `undo_site_scene` mit derselben `id` holt es zurück.
+
+Die **Verschattung** rechnet der Browser auf der Seite „Grundstück“ aus der Szene (Knopf in der
+Werkzeugleiste): von jedem Modul Strahlen zur Sonne für jeden Stand, den sie im Jahr erreicht,
+gegen Gebäude, Gauben, Zäune, Mauern, andere Module, Gelände und Bäume (mit und ohne Laub).
+`get_site_shading` liefert das Ergebnis; `stale` sagt, ob die Szene seither geändert wurde. Ein
+Assistent kann die Szene ändern, die Verschattung aber nicht selbst neu rechnen: das geschieht
+beim nächsten Öffnen der Seite durch den Nutzer.
 
 Dafür muss unter **Einstellungen → Integrationen → MCP-Server** bei „Darf ändern“ der Bereich
 „Grundstück (3D-Szene) bearbeiten“ angehakt sein, und „Konfiguration und Geräte“ unter

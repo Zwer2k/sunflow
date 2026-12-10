@@ -196,6 +196,16 @@ TOOLS = [
         path="/scene", params={"id": SITE_ID},
     ),
     Tool(
+        name="get_site_shading", area="config",
+        description=(
+            "Verschattung der PV-Module eines Grundstücks, im Browser aus der 3D-Szene berechnet (Strahlen von jedem Modul zur Sonne "
+            "gegen Gebäude, Zäune, Bäume, Gelände): je PV-Feld der im Jahr verlorene Anteil am direkten Licht je Modul (lost_pct) und der "
+            "besonnte Anteil je Sonnenzelle mit und ohne Laub (cells: elevation und azimuth als untere Kanten, wie in get_pv_sun, "
+            "zum Vergleich mit der gelernten Korrektur). stale: die Szene wurde seither geändert. Mit modules=true auch jede Zelle je Modul."
+        ),
+        path="/scene/shading", params={"id": SITE_ID, "modules": {"type": "boolean", "description": "auch die Karte jedes einzelnen Moduls"}},
+    ),
+    Tool(
         name="check_site_scene", area="config",
         description=(
             "Prüft eine Grundstücks-Szene, ohne sie zu speichern: die Szene mit ergänzten Standardwerten und der "

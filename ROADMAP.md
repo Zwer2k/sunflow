@@ -175,6 +175,11 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
    PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
    Backend für die Prognose.
+   *Umgesetzt auf dem Branch: Berechnung im Browser im Raster der gelernten Korrektur (5° × 10°),
+   Module nach Verlust eingefärbt, Karte je PV-Feld neben der gelernten Korrektur, im Backend
+   gespeichert mit Merker „veraltet“, über MCP lesbar. Offen: das Ergebnis in der Prognose
+   verwenden (`plane_light` liefert das Licht einer Fläche je Sonnenstand), den Abgleich mit den
+   Messwerten in Zahlen fassen, Himmelslicht (Diffusanteil) mitrechnen.*
 5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für

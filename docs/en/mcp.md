@@ -55,6 +55,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | single devices |
 | `get_recommendations`, `get_integration_state` | recommendations, data for the integration |
 | `get_log` | errors, warnings and notices of the App since the last start, with traceback |
+| `get_site_shading` | shading of the PV modules from the 3D scene: per PV array the loss of direct light per module and the share of light by the sun's position, in the cells of `get_pv_sun` to compare with the learned correction |
 | `set_site_scene`, `undo_site_scene`, `delete_site_scene` | save a property or add a further one, take a change back, delete a property (only when allowed under "May change") |
 
 ## Permissions
@@ -91,6 +92,13 @@ second property for the garden":
    property (12 at most). The previous version is kept; `undo_site_scene` brings back up to 20
    versions, as does the button in the editor.
 4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back.
+
+The **shading** is computed by the browser on the page "Property" from the scene (a button in the
+toolbar): from every module rays to the sun for each place it reaches over the year, against
+buildings, dormers, fences, walls, other modules, the terrain and trees (with and without leaves).
+`get_site_shading` returns the result; `stale` tells whether the scene was changed since. An
+assistant can change the scene but cannot compute the shading anew: that happens when the user
+next opens the page.
 
 For this, tick "Edit the property (3D scene)" under "May change" in **Settings → Integrations →
 MCP server**, and "Configuration and devices" under "May read". The scene changes only the

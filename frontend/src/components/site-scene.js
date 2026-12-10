@@ -3,6 +3,7 @@ import * as THREE from "../../vendor/three/three.module.js";
 import {
   buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
 } from "../lib/site/build.js";
+import { computeShading } from "../lib/site/shading.js";
 import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -71,6 +72,8 @@ export class SfSiteScene extends LitElement {
     grid: { type: Boolean },
     // The dashed lines from the labels to their objects
     leaders: { type: Boolean },
+    // The modules' shading as computed ({arrays: [{object, wing, index, lost}]}): they are coloured by the light they lose
+    shading: { attribute: false },
     _labels: { state: true },
     _handles: { state: true },
   };
@@ -143,6 +146,7 @@ export class SfSiteScene extends LitElement {
     this.snap = SNAP;
     this.grid = false;
     this.leaders = true;
+    this.shading = null;
     this._handles = [];
     this._pointers = new Map();
     this._labels = [];
@@ -244,7 +248,7 @@ export class SfSiteScene extends LitElement {
     if (!this._renderer) return;
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
-    else if (changed.has("live") || changed.has("site") || changed.has("moment")) this._apply();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
@@ -343,6 +347,7 @@ export class SfSiteScene extends LitElement {
     const look = this._look();
     const ground = buildGround(site, look);
     ground.userData.siteContent = true;
+    this._ground = ground;
     this._scene.add(ground);
     this._bounds = siteBounds(site);
     this._gridLines();
@@ -532,6 +537,46 @@ export class SfSiteScene extends LitElement {
     }
     this._labels = labels;
     this._updateFlows(arrayPower, live, batteries, consumers);
+    this._tint();
+  }
+
+  /**
+   * The shading of every module of the scene as it stands, by rays to the sun for each cell of its
+   * path (lib/site/shading.js); progress is called with the share done. Null without a place on earth.
+   */
+  async computeShading(progress) {
+    if (!this.site || !this.location) return null;
+    this._scene.updateMatrixWorld(true);
+    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location }, progress);
+  }
+
+  /** With a shading to show: every module in the colour of the direct light it loses over the year, light for none to dark from 40 percent. */
+  _tint() {
+    const color = new THREE.Color();
+    for (const [id, group] of this._objects) {
+      for (const modules of group.userData.arrays ?? []) {
+        const found = this.shading?.arrays.find((array) => array.object === id && (array.wing ?? null) === (modules.userData.wing ?? null)
+          && array.index === modules.userData.array && array.modules === modules.count);
+        const material = modules.material;
+        if (found) {
+          // The cells' own colour and glow would hide the tint
+          modules.userData.shown ??= { color: material.color.clone() };
+          material.color.set("#ffffff");
+          material.emissiveIntensity = 0;
+          for (let index = 0; index < modules.count; index++) {
+            modules.setColorAt(index, color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(found.lost[index] / 40, 1)));
+          }
+          modules.instanceColor.needsUpdate = true;
+          material.needsUpdate = true;
+        } else if (modules.userData.shown) {
+          material.color.copy(modules.userData.shown.color);
+          modules.userData.shown = null;
+          for (let index = 0; index < modules.count; index++) modules.setColorAt(index, color.set("#ffffff"));
+          modules.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+    this._invalidate();
   }
 
   _updateFlows(arrayPower, live, batteries, consumers) {
@@ -1319,6 +1364,10 @@ function dotMaterial(color, still) {
       }`,
   });
 }
+
+// Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
+const SHADE_NONE = new THREE.Color("#f6eee4");
+const SHADE_FULL = new THREE.Color("#b23a0a");
 
 const HANDLE_ICONS = {
   plus: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,

@@ -1,0 +1,124 @@
+"""Shading of the PV modules by the property scene.
+
+The browser casts rays from every module to the sun for each cell of the sun's path (the same
+cells as the learned correction by the sun's position, planning/pv_sun.py) against everything the
+scene holds: buildings, dormers, fences, walls, other modules, trees with and without leaves, the
+terrain. What it finds is kept here, to show, to compare with what was learned from measurements,
+and later to plan with. It belongs to the scene it was computed for: a changed scene makes it stale.
+"""
+
+import hashlib
+import json
+from typing import Any
+
+from pydantic import AwareDatetime, Field, model_validator
+
+from .site import SiteScene, Strict
+
+# The sun's cells, as in planning/pv_sun.py: lower edges in degrees are index times step
+ELEVATION_STEP = 5
+AZIMUTH_STEP = 10
+MAX_VALUES = 2_000_000
+# Settings that change how a scene looks but not what shades what
+_LOOKS = frozenset({
+    "name", "labels", "night_brightness", "day_brightness", "quality", "effects", "color", "wall_color", "car_color", "roof_color",
+    "wall_material", "device", "hub", "figure", "ground", "markings", "sidewalks", "sidewalk_width", "railing",
+})
+
+
+class ArrayShading(Strict):
+    """One PV array of the scene: per module what share of the direct light arrives from each of the sun's cells."""
+
+    object: str = Field(description="Id of the object the array is on.")
+    wing: int | None = Field(default=None, description="Index of the building's wing the array is on; none: the object itself.")
+    index: int = Field(ge=0, description="Index of the array among the object's (or wing's) arrays.")
+    plane: str | None = Field(default=None, description="The forecast plane the array belongs to.")
+    modules: int = Field(ge=1, le=500, description="Number of modules, counted as in the scene (row by row from the lower left).")
+    leaf_on: list[list[int]] = Field(description="Per module and sun cell: percent of the direct light arriving with leaves on the trees; -1: the sun stands behind the module.")
+    leaf_off: list[list[int]] = Field(description="The same without leaves on deciduous trees.")
+    lost: list[int] = Field(description="Per module: percent of a year's direct light under a clear sky lost to shade (leaves on from May to October).")
+
+    @model_validator(mode="after")
+    def _one_row_per_module(self) -> ArrayShading:
+        if not len(self.leaf_on) == len(self.leaf_off) == len(self.lost) == self.modules:
+            raise ValueError("leaf_on, leaf_off and lost need one entry per module")
+        if any(not -1 <= value <= 100 for rows in (self.leaf_on, self.leaf_off) for row in rows for value in row):
+            raise ValueError("shares are percent from 0 to 100, or -1")
+        return self
+
+
+class SiteShading(Strict):
+    """The shading of a scene's PV arrays, as computed in the browser."""
+
+    key: str = Field(max_length=80, description="Key of the scene it was computed for (shading_key); another key means the scene changed since.")
+    computed: AwareDatetime = Field(description="When it was computed.")
+    cells: list[tuple[int, int]] = Field(
+        max_length=648,
+        description=f"The sun's cells covered, as [elevation index, azimuth index]: lower edges are index times {ELEVATION_STEP} and {AZIMUTH_STEP} degrees (azimuth from north, clockwise).",
+    )
+    arrays: list[ArrayShading] = Field(max_length=200)
+
+    @model_validator(mode="after")
+    def _one_value_per_cell(self) -> SiteShading:
+        cells = len(self.cells)
+        if any(len(row) != cells for array in self.arrays for rows in (array.leaf_on, array.leaf_off) for row in rows):
+            raise ValueError("every module needs one value per cell")
+        if 2 * cells * sum(array.modules for array in self.arrays) > MAX_VALUES:
+            raise ValueError("too many modules and cells")
+        return self
+
+
+def _shape(value: Any) -> Any:
+    """A scene's settings without those that only change how it looks."""
+    if isinstance(value, dict):
+        return {key: _shape(item) for key, item in value.items() if key not in _LOOKS}
+    if isinstance(value, list):
+        return [_shape(item) for item in value]
+    return value
+
+
+def shading_key(scene: SiteScene, location: dict[str, Any] | None) -> str:
+    """What a shading computation depends on, as a short key: the scene's shapes and where on earth it lies."""
+    place = [round(location["latitude"], 2), round(location["longitude"], 2)] if location else None
+    content = {"scene": _shape(scene.model_dump(mode="json", exclude={"id", "version"})), "place": place}
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _mean(values: list[int]) -> float:
+    """Mean share of direct light; a sun behind the modules brings none."""
+    return sum(max(value, 0) for value in values) / len(values) / 100
+
+
+def plane_light(shading: SiteShading, plane: str, elevation: float, azimuth: float, leaves: bool) -> float | None:
+    """Share of the direct light (0 to 1) the modules of a forecast plane get with the sun at a place in the sky.
+
+    The mean over all modules of the plane's arrays; None when no array belongs to the plane or
+    the scene was not computed for that part of the sky (the sun never stands there).
+    """
+    cell = (int(elevation // ELEVATION_STEP), int(azimuth % 360 // AZIMUTH_STEP))
+    if cell not in shading.cells:
+        return None
+    at = shading.cells.index(cell)
+    values = [row[at] for array in shading.arrays if array.plane == plane for row in (array.leaf_on if leaves else array.leaf_off)]
+    return _mean(values) if values else None
+
+
+def summary(shading: SiteShading) -> dict[str, Any]:
+    """The shading per array without the single modules' maps: each module's yearly loss, and the array's mean light per sun cell."""
+    arrays = []
+    for array in shading.arrays:
+        cells = [
+            {
+                "elevation": elevation * ELEVATION_STEP, "azimuth": azimuth * AZIMUTH_STEP,
+                "leaf_on": round(_mean([row[at] for row in array.leaf_on]), 2), "leaf_off": round(_mean([row[at] for row in array.leaf_off]), 2),
+                # The sun behind the modules is no shade: it brings no direct light whatever stands around
+                "behind": all(row[at] < 0 for row in array.leaf_on),
+            }
+            for at, (elevation, azimuth) in enumerate(shading.cells)
+        ]
+        arrays.append({
+            "object": array.object, "wing": array.wing, "index": array.index, "plane": array.plane, "modules": array.modules,
+            "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1), "cells": cells,
+        })
+    return {"key": shading.key, "computed": shading.computed.isoformat(), "elevation_step": ELEVATION_STEP, "azimuth_step": AZIMUTH_STEP, "arrays": arrays}
+

@@ -87,7 +87,7 @@ const UNITS = {
 };
 // Angles get a slider beside their number: [from, to, step]
 const ANGLES = { rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
-const OPTIONS = {
+export const OPTIONS = {
   shape: {
     gable: t("Satteldach"), hip: t("Walmdach"), shed: t("Pultdach"), flat: t("Flachdach"), box: t("Quader"), cylinder: t("Zylinder"),
     house: t("Haus"), rectangle: t("Rechteck"), ellipse: t("Oval"), polygon: t("Vieleck"), line: t("Linie"),

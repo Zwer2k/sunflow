@@ -220,7 +220,7 @@ SCENE = {"north": 180.0, "objects": [{"id": "house", "kind": "building", "pv": [
 def test_scene_editing_is_off_until_allowed(client: TestClient) -> None:
     """Changing the property scene is a write area of its own: not in the defaults, listed and usable once allowed."""
     names = {t["name"] for t in _rpc(client, "tools/list")["result"]["tools"]}
-    assert "get_site_scene" in names
+    assert {"get_site_scene", "get_site_shading"} <= names
     assert not names & {"set_site_scene", "undo_site_scene"}
     refused = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": SCENE}})["result"]
     assert refused["isError"]

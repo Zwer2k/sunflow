@@ -1,6 +1,6 @@
-import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
+import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/site-scene.js";
-import "../components/site-inspector.js";
+import { KINDS, OPTIONS } from "../components/site-inspector.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
@@ -8,7 +8,8 @@ import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
 import { PALETTE } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
-import { t } from "../lib/i18n.js";
+import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight } from "../lib/site/shading.js";
+import { locale, t } from "../lib/i18n.js";
 
 const REFRESH_MS = 10 * 1000;
 const CHECK_DELAY_MS = 250;
@@ -54,6 +55,10 @@ class SunflowSite extends LitElement {
     _steps: { state: true },
     _help: { state: true },
     _leaders: { state: true },
+    _shading: { state: true },
+    _shadingKey: { state: true },
+    _shade: { state: true },
+    _learned: { state: true },
   };
 
   static styles = [
@@ -105,6 +110,34 @@ class SunflowSite extends LitElement {
         background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); display: flex; flex-direction: column; gap: 2px; }
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
         border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px; }
+      .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
+        padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
+        font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade > * { flex-shrink: 0; }
+      .shade h3 { margin: 0; font-size: 14px; display: flex; align-items: center; }
+      .shade h3 span { flex: 1; }
+      .shade h4 { margin: 6px 0 0; font-size: 13px; }
+      .shade h5 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--sf-muted); }
+      .shade p { margin: 0; font-size: 12px; color: var(--sf-muted); }
+      .shade .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      .shade .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; }
+      .shade progress { width: 100%; height: 10px; accent-color: var(--sf-primary); }
+      .shade .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+      .shade table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .shade th { text-align: left; font-weight: 600; color: var(--sf-muted); padding: 3px 4px; border-bottom: 1px solid var(--sf-border); }
+      .shade td { padding: 4px; border-bottom: 1px solid var(--sf-border); }
+      .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
+      .shade tr.chosen td { background: var(--sf-primary-bg); }
+      .shade tbody tr { cursor: pointer; }
+      .shade .link { border: 0; background: none; padding: 0; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
+      .shade .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--sf-muted); }
+      .shade .legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 1px var(--sf-border); }
+      .shade .legend i.behind { margin-left: 8px; background: repeating-linear-gradient(45deg, var(--sf-neutral-bg) 0 2px, var(--sf-border-strong) 2px 3.5px); }
+      .shade .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--sf-subtle); }
+      .shade .seg button { padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: var(--sf-muted); font-size: 12px; cursor: pointer; }
+      .shade .seg button[aria-pressed="true"] { background: var(--sf-surface); color: var(--sf-primary-text); box-shadow: var(--sf-shadow-sm); font-weight: 600; }
+      .shade svg.map { max-width: 100%; height: auto; }
+      .shade svg.map text { font-size: 9px; fill: var(--sf-muted); }
       .help ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
       .variants h3 { margin: 2px 6px 4px; font-size: 13px; display: flex; align-items: center; }
       .variants h3 span { flex: 1; }
@@ -156,6 +189,11 @@ class SunflowSite extends LitElement {
     this._steps = { undo: 0, redo: 0 };
     this._help = false;
     this._leaders = this._stored(LEADERS) !== "off";
+    // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
+    this._shading = null;
+    this._shadingKey = null;
+    this._shade = { open: false, busy: false, progress: 0, tint: false, array: 0, leaves: true };
+    this._learned = null;
     this._sliding = false;
     this._history = [];
     this._future = [];
@@ -226,6 +264,8 @@ class SunflowSite extends LitElement {
       this._live = live;
       this._saved = scene.site;
       this._earlier = scene.earlier ?? 0;
+      this._shading = scene.shading ?? null;
+      this._shadingKey = scene.shading_key ?? null;
       this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
       this._error = null;
       this._reset();
@@ -293,6 +333,7 @@ class SunflowSite extends LitElement {
         if (!result.errors.length && this._site === sent) {
           this._site = result.site;
           this._orientations = result.orientations;
+          this._shadingKey = result.shading_key ?? this._shadingKey;
         }
       } catch (err) {
         this._errors = [{ loc: [], message: err.message }];
@@ -609,6 +650,42 @@ class SunflowSite extends LitElement {
     }
   }
 
+  /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
+  _toggleShade() {
+    this._shade = { ...this._shade, open: !this._shade.open };
+    if (this._shade.open && this._learned === null) {
+      this._learned = [];
+      api.pvSun().then((sun) => { this._learned = sun.planes ?? []; }).catch(() => { this._learned = []; });
+    }
+  }
+
+  /** Cast the rays in the scene as it stands, show the result on the modules and keep it with the property. */
+  async _computeShading() {
+    this._shade = { ...this._shade, busy: true, progress: 0 };
+    try {
+      const key = this._shadingKey ?? "unsaved";
+      const result = await this._scene.computeShading((share) => { this._shade = { ...this._shade, progress: share }; });
+      if (!result) throw new Error(t("ohne Standort ist der Lauf der Sonne unbekannt"));
+      this._shading = { ...result, key };
+      this._shade = { ...this._shade, tint: true, array: 0 };
+      await api.setSiteShading(this._site.id, this._shading);
+      this._error = null;
+    } catch (err) {
+      this._error = t("Verschattung nicht berechnet oder nicht gespeichert: {error}", { error: err.message });
+    } finally {
+      this._shade = { ...this._shade, busy: false };
+    }
+  }
+
+  /** How a PV array of the shading is called: its object's name and the surface it lies on. */
+  _arrayName(array) {
+    const object = this._site?.objects.find((entry) => entry.id === array.object);
+    const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
+    const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const name = object?.name ?? KINDS[object?.kind] ?? array.object;
+    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface].filter(Boolean).join(" · ");
+  }
+
   _previewMoment() {
     if (this._preview === null) return null;
     const moment = new Date();
@@ -650,7 +727,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._shade.tint ? this._shading : null} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -672,6 +749,7 @@ class SunflowSite extends LitElement {
           ${this._variants ? this._renderVariants() : nothing}
           ${this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
+          ${this._shade.open ? this._renderShade() : nothing}
           ${this._renderViewBar()}
         </div>
         ${this._editing
@@ -765,8 +843,105 @@ class SunflowSite extends LitElement {
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid) : nothing}
+      ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; }, this._help)}
     </div>`;
+  }
+
+  /** The shading panel: compute, colour the modules, the arrays with what they lose, and the map of the chosen one. */
+  _renderShade() {
+    const shading = this._shading;
+    const state = this._shade;
+    const stale = shading && this._shadingKey && shading.key !== this._shadingKey;
+    const arrays = shading?.arrays ?? [];
+    const chosen = arrays[Math.min(state.array, arrays.length - 1)];
+    const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
+    return html`<div class="shade" role="dialog" aria-label=${t("Verschattung der Module")}>
+      <h3><span>${t("Verschattung der Module")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
+      <p>${!shading
+        ? t("Noch nicht berechnet. Sunflow schickt von jedem Modul Strahlen zur Sonne, für jeden Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht.")
+        : stale
+          ? t("Die Szene wurde seit der Berechnung am {date} geändert – neu berechnen.", { date: new Date(shading.computed).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })
+          : t("Berechnet am {date}.", { date: new Date(shading.computed).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })}</p>
+      ${state.busy
+        ? html`<progress max="1" .value=${state.progress} aria-label=${t("Berechnung läuft")}></progress>`
+        : html`<button class="${shading && !stale ? "secondary" : "primary"} wide" ?disabled=${!this._location} @click=${() => this._computeShading()}>
+            ${icon("shade", 16)}${shading ? t("Neu berechnen") : t("Berechnen")}</button>`}
+      ${arrays.length
+        ? html`
+            <label class="check"><input type="checkbox" .checked=${state.tint} @change=${(event) => set({ tint: event.target.checked })} /> ${t("Module nach Verlust einfärben")}</label>
+            <div class="legend"><span>0 %</span>${[0, 10, 20, 30, 40].map((lost) => html`<i title=${`${lost} %`} style="background: color-mix(in oklab, #b23a0a ${lost * 2.5}%, #f6eee4)"></i>`)}<span>${t("ab 40 % Verlust")}</span></div>
+            <table>
+              <thead><tr><th>${t("PV-Feld")}</th><th>${t("Module")}</th><th>${t("Verlust")}</th><th>${t("stärkstes")}</th></tr></thead>
+              <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
+                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button></td><td>${array.modules}</td>
+                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
+            </table>
+            <p>${t("Verlust: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module wegen Schatten nicht erreicht (Laub von Mai bis Oktober). Der Ertrag sinkt meist weniger, weil auch Himmelslicht Strom bringt – in einem String ohne Optimierer aber mehr, wenn einzelne Module im Schatten liegen.")}</p>
+            ${chosen ? this._renderShadeMaps(shading, chosen, state, set) : nothing}`
+        : shading
+          ? html`<p>${t("Die Szene hat keine PV-Felder.")}</p>`
+          : nothing}
+      ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
+    </div>`;
+  }
+
+  /** The chosen array's light by the sun's place, from the model with and without leaves, and beside it what was learned for its plane. */
+  _renderShadeMaps(shading, array, state, set) {
+    const light = arrayLight(array, state.leaves);
+    const model = shading.cells.map(([elevation, azimuth], at) => ({
+      elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP, shade: light[at] === null ? null : 1 - light[at],
+      title: light[at] === null
+        ? t("{elevation}° hoch, {azimuth}°: die Sonne steht hinter den Modulen", { elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP })
+        : t("{elevation}° hoch, {azimuth}°: {share} des direkten Lichts kommt an", { elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP, share: `${Math.round(light[at] * 100)} %` }),
+    }));
+    const correction = this._learned?.find((plane) => plane.key === array.plane)?.correction;
+    const usual = correction?.clear > 0 ? correction.clear : 1;
+    // Learned: what the plane delivers of the forecast under a clear sky, against its usual share; half of it or less counts as full shade
+    const learned = (correction?.cells ?? []).map((cell) => ({
+      elevation: cell.elevation, azimuth: cell.azimuth, shade: Math.min(Math.max((1 - cell.factor / usual) / 0.5, 0), 1),
+      title: t("{elevation}° hoch, {azimuth}°: {factor} der Prognose", { elevation: cell.elevation, azimuth: cell.azimuth, factor: `${Math.round(cell.factor * 100)} %` }),
+    }));
+    return html`
+      <h4>${this._arrayName(array)}</h4>
+      <div class="seg text">
+        <button aria-pressed=${state.leaves} @click=${() => set({ leaves: true })}>${t("mit Laub")}</button>
+        <button aria-pressed=${!state.leaves} @click=${() => set({ leaves: false })}>${t("ohne Laub")}</button>
+      </div>
+      <h5>${t("Modell: Schatten nach Sonnenstand")}</h5>
+      ${this._cellMap(model, t("Schattenanteil der Module je Sonnenhöhe und -richtung, aus der Szene berechnet"))}
+      <div class="legend"><span>${t("frei")}</span>${[0, 25, 50, 75, 100].map((shade) => html`<i title=${`${shade} %`} style="background: color-mix(in oklab, var(--sf-shade-low) ${shade}%, var(--sf-subtle))"></i>`)}
+        <span>${t("im Schatten")}</span><i class="behind"></i><span>${t("Sonne hinter den Modulen")}</span></div>
+      ${learned.length
+        ? html`<h5>${t("Gelernt aus den Messwerten dieser Prognosefläche")}</h5>
+            ${this._cellMap(learned, t("Minderertrag gegenüber der Prognose bei klarem Himmel je Sonnenhöhe und -richtung, aus Messwerten gelernt"))}
+            <p>${t("Kräftig, wo die Fläche bei klarem Himmel deutlich weniger liefert als üblich. Liegen die kräftigen Felder dort, wo das Modell Schatten zeigt, passt die Szene; sonst fehlt ein Schattenwerfer oder er steht anders.")}</p>`
+        : array.plane
+          ? html`<p>${t("Für diese Prognosefläche hat Sunflow noch keine Korrektur nach Sonnenstand gelernt, mit der sich das Modell vergleichen ließe.")}</p>`
+          : html`<p>${t("Das PV-Feld gehört zu keiner Prognosefläche; ein Vergleich mit Messwerten braucht die Zuordnung.")}</p>`}`;
+  }
+
+  /** A map over the sky: to the right the sun's direction, upwards its height; each cell as dark as its shade (null: hatched). */
+  _cellMap(cells, label) {
+    if (!cells.length) return nothing;
+    const size = 12;
+    const left = 26;
+    const minA = Math.min(...cells.map((cell) => cell.azimuth));
+    const maxA = Math.max(...cells.map((cell) => cell.azimuth)) + AZIMUTH_STEP;
+    const maxE = Math.max(...cells.map((cell) => cell.elevation)) + ELEVATION_STEP;
+    const width = left + ((maxA - minA) / AZIMUTH_STEP) * size + 8;
+    const height = (maxE / ELEVATION_STEP) * size + 16;
+    const x = (azimuth) => left + ((azimuth - minA) / AZIMUTH_STEP) * size;
+    const y = (elevation) => ((maxE - elevation - ELEVATION_STEP) / ELEVATION_STEP) * size;
+    const winds = [[90, t("O")], [135, t("SO")], [180, t("S")], [225, t("SW")], [270, t("W")]].filter(([azimuth]) => azimuth >= minA && azimuth <= maxA);
+    return html`<svg class="map" viewBox="0 0 ${width} ${height}" width=${width} height=${height} role="img" aria-label=${label}>
+      <defs><pattern id="behind" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="4" height="4" fill="var(--sf-neutral-bg)"></rect><line x1="0" y1="0" x2="0" y2="4" stroke="var(--sf-border-strong)" stroke-width="1.5"></line></pattern></defs>
+      ${cells.map((cell) => svg`<rect x=${x(cell.azimuth) + 1} y=${y(cell.elevation) + 1} width=${size - 2} height=${size - 2} rx="2"
+        fill=${cell.shade === null ? "url(#behind)" : `color-mix(in oklab, var(--sf-shade-low) ${Math.round(cell.shade * 100)}%, var(--sf-subtle))`}><title>${cell.title}</title></rect>`)}
+      ${[0, 20, 40, 60].filter((elevation) => elevation < maxE).map((elevation) => svg`<text x=${left - 4} y=${y(elevation) + size - 2} text-anchor="end">${elevation}°</text>`)}
+      ${winds.map(([azimuth, wind]) => svg`<text x=${x(azimuth)} y=${height - 3} text-anchor="middle">${wind}</text>`)}
+    </svg>`;
   }
 
   _renderHelp() {

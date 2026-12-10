@@ -421,3 +421,82 @@ def test_scene_of_the_first_prototype_is_taken_over() -> None:
     assert (house.roof.pitch_front, house.roof.pitch_back, house.hub) == (10, 20, True)
     assert [(a.surface, a.plane) for a in house.pv] == [("roof_front", "p1"), ("roof_back", "p2")]
     assert battery.device == "inv"
+
+
+SHADING = {
+    "key": "to-be-set",
+    "computed": "2026-12-10T12:00:00+01:00",
+    "cells": [[2, 13], [3, 18], [5, 22]],
+    "arrays": [
+        {
+            "object": "house", "wing": None, "index": 0, "plane": "solcast:se-ref", "modules": 2,
+            "leaf_on": [[40, 100, 100], [0, 100, -1]], "leaf_off": [[80, 100, 100], [60, 100, -1]], "lost": [12, 30],
+        },
+    ],
+}
+
+
+def test_shading_uses_the_cells_of_the_learned_correction() -> None:
+    """The modelled shading and the correction learned by the sun's position share their cells, so they can be compared one by one."""
+    from sunflow.config import shading
+    from sunflow.planning import pv_sun
+
+    assert (shading.ELEVATION_STEP, shading.AZIMUTH_STEP) == (pv_sun.ELEVATION_STEP, pv_sun.AZIMUTH_STEP)
+
+
+def test_shading_is_kept_with_its_scene_and_goes_stale(tmp_path: Path) -> None:
+    """The browser's shading is stored per property; a scene whose shapes change since makes it stale, a new colour does not."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    key = client.get("/api/v1/scene").json()["shading_key"]
+
+    assert client.put("/api/v1/scene/shading", json=SHADING | {"key": key}).json() == {"stale": False}
+    loaded = client.get("/api/v1/scene").json()
+    assert loaded["shading"]["arrays"][0]["lost"] == [12, 30]
+    assert loaded["shading"]["key"] == loaded["shading_key"]
+
+    repainted = SITE | {"objects": [SITE["objects"][0] | {"wall_color": "#ffffff", "name": "Wohnhaus"}, SITE["objects"][1]]}
+    client.put("/api/v1/scene", json=repainted)
+    assert client.get("/api/v1/scene/shading").json()["stale"] is False
+    client.put("/api/v1/scene", json=SITE | {"north": 200.0})
+    assert client.get("/api/v1/scene/shading").json()["stale"] is True
+    # The check of an edited scene tells its key too, so the editor knows without saving
+    assert client.post("/api/v1/scene/check", json=SITE).json()["shading_key"] == key
+
+
+def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
+    """Per array the yearly loss per module and the mean light per sun cell; a plane's light at a place in the sky for later planning."""
+    from sunflow.config.shading import SiteShading, plane_light
+
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    assert client.get("/api/v1/scene/shading").json()["computed"] is None
+    client.put("/api/v1/scene/shading", json=SHADING)
+
+    array = client.get("/api/v1/scene/shading").json()["arrays"][0]
+    assert (array["mean_lost_pct"], array["lost_pct"]) == (21.0, [12, 30])
+    assert array["cells"][0] == {"elevation": 10, "azimuth": 130, "leaf_on": 0.2, "leaf_off": 0.7, "behind": False}
+    # One module with the sun behind it: no direct light there, but no shade either
+    assert array["cells"][2] == {"elevation": 25, "azimuth": 220, "leaf_on": 0.5, "leaf_off": 0.5, "behind": False}
+    assert "leaf_on" in client.get("/api/v1/scene/shading", params={"modules": True}).json()["arrays"][0]
+
+    shading = SiteShading.model_validate(SHADING)
+    assert plane_light(shading, "solcast:se-ref", 12.0, 134.0, leaves=True) == pytest.approx(0.2)
+    assert plane_light(shading, "solcast:se-ref", 12.0, 134.0, leaves=False) == pytest.approx(0.7)
+    assert plane_light(shading, "solcast:se-ref", 60.0, 180.0, leaves=True) is None
+    assert plane_light(shading, "solcast:other", 12.0, 134.0, leaves=True) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"modules": 3}, id="modules-without-rows"),
+        pytest.param({"leaf_on": [[40, 100], [0, 100]]}, id="a-cell-missing"),
+        pytest.param({"leaf_off": [[80, 100, 100], [60, 100, 140]]}, id="more-than-all-light"),
+    ],
+)
+def test_shading_must_fit_together(tmp_path: Path, change: dict[str, object]) -> None:
+    """A shading with rows or cells missing is refused."""
+    body = SHADING | {"arrays": [SHADING["arrays"][0] | change]}
+
+    assert _site_client(tmp_path).put("/api/v1/scene/shading", json=body).status_code == 422

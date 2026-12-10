@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from sunflow import i18n
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
+from sunflow.config.shading import SiteShading, shading_key, summary as shading_summary
 from sunflow.config.site import SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
@@ -42,6 +43,7 @@ router = APIRouter()
 SITE_HISTORY_FILE = "site_history.json"
 # Earlier scenes kept, so a change by hand or by an assistant can be taken back
 SITE_HISTORY_SIZE = 20
+SITE_SHADING_FILE = "site_shading.json"
 SITE_MAX = 12
 
 
@@ -367,6 +369,9 @@ async def get_site_scene(request: Request, id: str | None = None) -> dict[str, A
         "placed": {other.id: placed(other) for other in config.display.sites},
         "site": site.model_dump() if site else None,
         "orientations": _scene_orientations(site, planes),
+        # The shading of the modules as last computed, and the key of the scene as it is: another key in the shading means it is stale
+        "shading": _stored_shading(request).get(site.id) if site else None,
+        "shading_key": shading_key(site, _scene_location(site, home)) if site else None,
         "schema": SiteScene.model_json_schema(),
         "earlier": len(_site_history(request)[1].get(site.id, [])) if site else 0,
     }
@@ -380,7 +385,8 @@ async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, 
     except ValidationError as err:
         return {"errors": [{"loc": list(error["loc"]), "message": error["msg"]} for error in err.errors()]}
     planes = _scene_planes(request, request.app.state.store.load(), await _snapshot(request))
-    return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "errors": []}
+    key = shading_key(site, _scene_location(site, await _home_location(request)))
+    return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "shading_key": key, "errors": []}
 
 
 def _site_history(request: Request) -> tuple[Path, dict[str, list[dict[str, Any]]]]:
@@ -428,6 +434,9 @@ async def delete_site_scene(request: Request, site_id: str) -> dict[str, Any]:
     _remember(request, site)
     config.display.sites.remove(site)
     store.save(config)
+    path, shadings = _shading_file(request)
+    if shadings.pop(site_id, None) is not None:
+        path.write_text(json.dumps(shadings))
     return {"scenes": [{"id": other.id, "name": other.name} for other in config.display.sites]}
 
 
@@ -451,6 +460,46 @@ async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, 
     store.save(config)
     path.write_text(json.dumps(history))
     return {"site": site.model_dump(), "earlier": len(earlier)}
+
+
+def _shading_file(request: Request) -> tuple[Path, dict[str, Any]]:
+    path = request.app.state.store.data_dir / SITE_SHADING_FILE
+    stored = load_json(path, {})
+    return path, stored if isinstance(stored, dict) else {}
+
+
+def _stored_shading(request: Request) -> dict[str, Any]:
+    """The shading computed per property id."""
+    return _shading_file(request)[1]
+
+
+@router.put("/scene/shading")
+async def set_site_shading(request: Request, body: SiteShading, id: str = "main") -> dict[str, Any]:  # noqa: A002
+    """Keep the shading of a property's modules as the browser computed it from the scene."""
+    site = request.app.state.store.load().display.site(id)
+    path, shadings = _shading_file(request)
+    shadings[id] = body.model_dump(mode="json")
+    path.write_text(json.dumps(shadings))
+    current = shading_key(site, _scene_location(site, await _home_location(request))) if site else None
+    return {"stale": body.key != current}
+
+
+@router.get("/scene/shading")
+async def get_site_shading(request: Request, id: str | None = None, modules: bool = False) -> dict[str, Any]:  # noqa: A002
+    """The shading of a property's PV arrays (the first without an id), computed in the browser from its scene.
+
+    Per array each module's yearly loss of direct light and the array's light per sun cell; with
+    modules also every module's own cells. stale: the scene changed since it was computed.
+    """
+    site = request.app.state.store.load().display.site(id)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"No property {id}" if id else "No property yet")
+    stored = _stored_shading(request).get(site.id)
+    if stored is None:
+        return {"computed": None, "arrays": [], "hint": "Not computed yet: open the property page and compute the shading there."}
+    shading = SiteShading.model_validate(stored)
+    stale = shading.key != shading_key(site, _scene_location(site, await _home_location(request)))
+    return (stored if modules else shading_summary(shading)) | {"stale": stale}
 
 
 @router.get("/language")

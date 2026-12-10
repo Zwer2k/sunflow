@@ -158,6 +158,7 @@ export const api = {
   checkSiteScene: (body) => request("POST", "/scene/check", body),
   undoSiteScene: (id) => request("POST", `/scene/undo?${new URLSearchParams({ id })}`),
   deleteSiteScene: (id) => request("DELETE", `/scene/${encodeURIComponent(id)}`),
+  setSiteShading: (id, body) => request("PUT", `/scene/shading?${new URLSearchParams({ id })}`, body),
   heatingSeason: () => request("GET", "/config/heating-season"),
   setHeatingSeason: (body) => request("PUT", "/config/heating-season", body),
   house: () => request("GET", "/config/house"),

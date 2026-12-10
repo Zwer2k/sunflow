@@ -115,7 +115,7 @@ class PvArray(Strict):
     module: Module = setting(default_factory=Module, description="The modules used.")
     rows: int | None = setting(None, description="Rows of modules; none: as many as fit.", ge=1, le=60)
     columns: int | None = setting(None, description="Modules per row; none: as many as fit.", ge=1, le=100)
-    margin: float = setting(0.3, description="Free edge around the block on the surface, in metres.", ge=0, le=5)
+    margin: float | None = setting(None, description="Free edge around the block on the surface, in metres; none: 0.3 on roofs and facades, 0.05 on a fence.", ge=0, le=5)
     gap: float = setting(0.02, description="Gap between neighbouring modules, in metres.", ge=0, le=1)
     offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", ge=-50, le=50)
     offset_up: float | None = setting(None, description="Distance of the block's lower edge from the surface's lower edge (eave), in metres; none: from the margin.", ge=0, le=50)

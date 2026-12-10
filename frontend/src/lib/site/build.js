@@ -538,8 +538,10 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
       const leftFoot = at(along - width / 2, s0);
       const rightFoot = at(along + width / 2, s0);
       const top = (point) => point.clone().addScaledVector(up, height);
-      // Where a line rising from the dormer's top meets the main slope, measured horizontally
-      const meet = (extra, slopeOfLine) => (height + extra) / Math.max(rise - slopeOfLine, 0.05);
+      // Where a line rising from the dormer's top meets the main slope, measured horizontally; on a flat
+      // roof that would be far beyond the ridge, so it ends where the slope does
+      const reach = Math.max((slope.p3.distanceTo(slope.p0) - s0) * run - 0.2, 0.4);
+      const meet = (extra, slopeOfLine) => Math.min((height + extra) / Math.max(rise - slopeOfLine, 0.05), reach);
       const onSlope = (point, t) => point.clone().addScaledVector(inward, t).addScaledVector(up, t * rise);
       const roof = part.roof ?? "shed";
       const dormerRoof = part.color ? material(part.color, { side: THREE.DoubleSide }) : roofMat;
@@ -1590,6 +1592,8 @@ export function buildGround(site, look) {
       const upright = UP.clone().addScaledVector(along, -UP.dot(along)).normalize();
       const inward = v3(-along.z, 0, along.x).multiplyScalar(Math.sign(area) || 1);
       const part = new THREE.Group();
+      // What kind of border it is, for the light it lets through (lib/site/shading.js)
+      part.userData.border = corner.border;
       fenceMeshes(part, corner.border, length, corner.border_height ?? 0.8, 0.5, corner.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
       part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
       part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
