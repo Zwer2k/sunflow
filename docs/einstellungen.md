@@ -206,6 +206,12 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 
 - **Wetter in der Live-Ansicht**: für Handy und für Tablet/Computer getrennt ausblendbar. Ist es
   überall aus, fragt Sunflow die Wettervorhersage dafür nicht ab.
+- **Seite „Grundstück“**: die Seite mit dem Grundstück als 3D-Szene im Menü zeigen oder ausblenden.
+  Ausgeblendet bleibt die Szene gespeichert.
+- **Klimadaten von PVGIS**: erlaubt Sunflow, für die Ertragsschätzung auf der Seite „Grundstück“
+  den Dienst PVGIS der Europäischen Kommission zu fragen. Gesendet werden der Standort des
+  Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche, und
+  nur auf einen Klick dort. Anfangs aus; ohne Haken fragt Sunflow nichts ab.
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.

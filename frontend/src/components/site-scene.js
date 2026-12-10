@@ -1,0 +1,1466 @@
+import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
+import * as THREE from "../../vendor/three/three.module.js";
+import {
+  buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
+} from "../lib/site/build.js";
+import { computeShading } from "../lib/site/shading.js";
+import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
+import { formatPower } from "../lib/format.js";
+import { t } from "../lib/i18n.js";
+
+const RAD = Math.PI / 180;
+const SNAP = 0.25;
+const ROTATE_SNAP = 15;
+// The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
+const VIEW_AZIMUTH = 225;
+const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
+// Objects whose size is dragged at their edges; a fence only along its length
+const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
+const MIN_SIZE = { building: 2, garage: 2, carport: 2, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
+const length = (value) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
+// Colours of the energy by where it comes from or goes
+const FLOW = { pv: "#f5c542", battery: "#2ed3c6", import: "#ff5a5a", export: "#3ddc84", vehicle: "#a78bfa", load: "#ff9f43" };
+const ACTIVE_W = 20;
+// From this width the labels stand in columns at both sides, the scene between them
+const COLUMNS_FROM = 640;
+const GAP = 6;
+// Moving energy dots are drawn at the site's rate; a still scene only when something changes
+const ANIMATION_MS = { smooth: 1000 / 30, calm: 1000 / 12 };
+
+/** Stars as one shadow list: scattered once, the same on every page. */
+const STARS = (() => {
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  return Array.from({ length: 90 }, () => `${Math.round(random() * 2400)}px ${Math.round(random() * 900)}px 0 ${random() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.4 + random() * 0.6).toFixed(2)})`).join(",");
+})();
+
+/**
+ * The property as a 3D scene with the live values: buildings, PV on their roofs, battery, grid,
+ * wallboxes and consumers, energy flowing between them, light and sky by the sun's position.
+ * In editing mode objects are picked and dragged; changes go out as events, the owner keeps the site.
+ *
+ * Events: "select" {id|null}, "move" {id, x, z}, "rotate" {id, rotation}, "resize" {id, width, depth, x, z},
+ * "place" {x, z} (while placing), "corner-move" {index, x, z}, "corner-add" {index, x, z}, "corner-remove" {index} for the
+ * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
+ * (in the object's own frame), "array-move" {id, wing, index, offset, offset_up} for a block of modules dragged on its
+ * surface. While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
+ * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}.
+ *
+ * Mouse: drag moves (objects while editing, else the view), Shift+drag turns an object, the right
+ * button turns and tilts the view, the wheel zooms; two fingers zoom and move the view. A selected
+ * object shows handles: its edges to size it, one in front of it to turn it. Alt drags without the grid.
+ */
+export class SfSiteScene extends LitElement {
+  static properties = {
+    site: { attribute: false },
+    live: { attribute: false },
+    planes: { attribute: false },
+    location: { attribute: false },
+    snow: { type: Boolean },
+    // With snow: the forecast planes it lies on (their keys); null: on everything
+    snowPlanes: { attribute: false },
+    editing: { type: Boolean },
+    selected: { type: String },
+    // For trying the light: a moment other than now
+    moment: { attribute: false },
+    // While editing: the footprint {width, depth} of an object to place with the next click
+    placing: { attribute: false },
+    // While editing: the plot's corners are dragged instead of objects
+    plotEdit: { type: Boolean },
+    // While editing: the height points of free terrain are set and dragged
+    terrainEdit: { type: Boolean },
+    // Grid in metres that moving and sizing snap to; 0 free
+    snap: { type: Number },
+    grid: { type: Boolean },
+    // The dashed lines from the labels to their objects
+    leaders: { type: Boolean },
+    // Climate data of the place (yields per kWp of faces), for the yield estimates of the shading
+    climate: { attribute: false },
+    // Shade to show on the modules: {arrays: [{object, wing, index, modules, values}]}, a value per module from 0 (none) to 1 (full), null unknown
+    shading: { attribute: false },
+    _labels: { state: true },
+    _handles: { state: true },
+  };
+
+  static styles = css`
+    :host { display: block; position: relative; overflow: hidden; border-radius: 12px; min-height: 320px; container-type: inline-size;
+      background: linear-gradient(var(--sky-top, #0b1020), var(--sky-horizon, #1d2a4a)); touch-action: none; }
+    .stars { position: absolute; left: 0; top: 0; width: 1px; height: 1px; border-radius: 50%; pointer-events: none; }
+    .moon { position: absolute; right: 9%; top: 9%; width: 34px; height: 34px; border-radius: 50%; pointer-events: none;
+      background: radial-gradient(circle at 40% 40%, #fffbe8, #e7e1c4); box-shadow: 0 0 24px rgba(255, 248, 220, 0.5); }
+    canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+    .labels { position: absolute; inset: 0; pointer-events: none; }
+    .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
+    .leaders circle { fill: rgba(235, 242, 255, 0.9); }
+    .leaders g.hidden, .leaders[hidden] { display: none; }
+    .label { position: absolute; left: 0; top: 0; min-width: 120px; max-width: 200px; padding: 7px 10px 8px;
+      border-radius: 10px; background: rgba(15, 22, 38, 0.88); border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e9eef6; font: 12px/1.3 system-ui, sans-serif; will-change: transform;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
+    .label .title { color: #aab4c4; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .label .value { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+    .label .sub { display: flex; justify-content: space-between; gap: 8px; color: #aab4c4; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .label .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); margin: 4px 0 3px; overflow: hidden; }
+    .label .bar > span { display: block; height: 100%; border-radius: 2px; }
+    .label.hidden { display: none; }
+    .label.compact { min-width: 0; padding: 3px 8px; border-radius: 999px; display: flex; gap: 6px; align-items: baseline; }
+    .label.compact .value { font-size: 12px; font-weight: 600; }
+    .handles { position: absolute; inset: 0; pointer-events: none; }
+    .handle { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border-radius: 50%;
+      border: 2px solid #1b2330; background: #ffd34d; color: #1b2330; pointer-events: auto; cursor: grab; touch-action: none;
+      display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); will-change: transform; }
+    .handle:active { cursor: grabbing; }
+    .handle svg { width: 14px; height: 14px; }
+    .handle.rotate { background: #ffffff; }
+    .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+    .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
+    .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
+    .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
+      font: 600 11px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: none; }
+    .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
+      font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .handle.hidden { display: none; }
+    :host([terrain-edit]) canvas { cursor: crosshair; }
+    .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
+    .readout { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff;
+      font: 600 12px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+    .readout.hidden { display: none; }
+    :host([placing]) canvas { cursor: copy; }
+    /* Narrow scenes (phones): every label one small line */
+    @container (max-width: 560px) {
+      .label { min-width: 0; padding: 3px 7px; border-radius: 8px; }
+      .label .title { font-size: 10px; }
+      .label .value { font-size: 13px; }
+      .label .bar, .label .sub { display: none; }
+    }
+  `;
+
+  constructor() {
+    super();
+    this.site = null;
+    this.live = null;
+    this.planes = [];
+    this.location = null;
+    this.snow = false;
+    this.snowPlanes = null;
+    this.editing = false;
+    this.selected = null;
+    this.moment = null;
+    this.placing = null;
+    this.plotEdit = false;
+    this.terrainEdit = false;
+    this.snap = SNAP;
+    this.grid = false;
+    this.leaders = true;
+    this.shading = null;
+    this.climate = null;
+    this._handles = [];
+    this._pointers = new Map();
+    this._labels = [];
+    this._azimuth = VIEW_AZIMUTH;
+    this._tilt = VIEW_TILT.start;
+    this._zoom = 1;
+    this._target = new THREE.Vector3();
+    this._objects = new Map();
+    this._flows = [];
+    this._lookKey = null;
+  }
+
+  render() {
+    return html`
+      <div class="stars" style="box-shadow: ${STARS}"></div>
+      <div class="moon"></div>
+      <svg class="leaders" ?hidden=${!this.leaders}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
+      <div class="labels">
+        ${this._labels.map((label) => label.compact
+          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
+          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>
+          <div class="title">${label.title}</div>
+          <div class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</div>
+          ${label.bar !== undefined && label.bar !== null
+            ? html`<div class="bar"><span style="width: ${Math.round(Math.min(Math.max(label.bar, 0), 1) * 100)}%; background: ${label.barColor}"></span></div>`
+            : nothing}
+          ${label.sub ? html`<div class="sub"><span>${label.sub[0]}</span><span>${label.sub[1] ?? ""}</span></div>` : nothing}
+        </div>`)}
+      </div>
+      ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
+      <div class="handles">
+        ${this._handles.map((handle) => html`<button class="handle ${handle.type}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
+          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
+      </div>
+      <div class="readout hidden"></div>
+    `;
+  }
+
+  firstUpdated() {
+    this._renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this._renderer.shadowMap.enabled = true;
+    this._renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Shadows only change with the scene, the sun or a dragged object, not with the view or the dots
+    this._renderer.shadowMap.autoUpdate = false;
+    this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this._renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderRoot.prepend(this._renderer.domElement);
+    this._scene = new THREE.Scene();
+    this._camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 500);
+    this._hemi = new THREE.HemisphereLight("#cfe3ff", "#3a3f2e", 1);
+    this._sun = new THREE.DirectionalLight("#fff1d6", 2.4);
+    this._sun.castShadow = true;
+    this._sun.shadow.mapSize.set(2048, 2048);
+    this._sun.shadow.bias = -0.0006;
+    this._sun.shadow.normalBias = 0.03;
+    this._moon = new THREE.DirectionalLight("#9db4ff", 0.3);
+    this._moon.position.set(-30, 40, 20);
+    this._scene.add(this._hemi, this._sun, this._sun.target, this._moon);
+    this._glass = new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"), emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
+    this._dotGeometry = new THREE.SphereGeometry(0.13, 10, 8);
+    // The still scene is drawn into a picture with its depth once after a change; while energy flows
+    // each frame only copies it and draws the dots over it, hidden where the picture is nearer
+    this._still = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+    this._dotScene = new THREE.Scene();
+    this._copyScene = new THREE.Scene();
+    this._copyCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this._copyScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({
+      map: this._still.texture, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+    })));
+    this._resize = new ResizeObserver(() => this._fit());
+    this._resize.observe(this);
+    // Out of sight (scrolled away, another tab of the App) nothing is drawn
+    this._seen = new IntersectionObserver(([entry]) => {
+      this._visible = entry.isIntersecting;
+      if (this._visible) this._invalidate(true);
+    });
+    this._seen.observe(this);
+    this._bindPointer();
+    this._rebuild();
+    this._loop();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    cancelAnimationFrame(this._frame);
+    this._resize?.disconnect();
+    this._seen?.disconnect();
+    this._still?.dispose();
+    this._renderer?.dispose();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (this._renderer) this._loop();
+  }
+
+  updated(changed) {
+    if (!this._renderer) return;
+    this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
+    if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
+    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
+    if (changed.has("placing")) {
+      this.toggleAttribute("placing", Boolean(this.placing));
+      this._ghost();
+    }
+    if (changed.has("grid") || changed.has("editing") || changed.has("terrainEdit")) this._gridLines();
+  }
+
+  /** The view from above (a plan, the plot's back at the top) or back to the slanted one. */
+  view(mode) {
+    if (mode === "top") {
+      this._azimuth = 180;
+      this._tilt = VIEW_TILT.top;
+    } else {
+      this._azimuth = VIEW_AZIMUTH;
+      this._tilt = VIEW_TILT.start;
+    }
+    this._fit();
+  }
+
+  get topView() {
+    return this._tilt > VIEW_TILT.max;
+  }
+
+  /** Turn the view a quarter (+1 clockwise, -1 back) or reset it. */
+  turn(step) {
+    if (step === 0) {
+      this._azimuth = VIEW_AZIMUTH;
+      this._tilt = VIEW_TILT.start;
+      this._target.set(0, 0, 0);
+      this._zoom = 1;
+    } else {
+      this._azimuth = Math.round((this._azimuth + step * 90) / 45) * 45;
+    }
+    this._fit();
+  }
+
+  zoom(factor) {
+    this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), 6);
+    this._fit();
+  }
+
+  _now() {
+    return this.moment ?? new Date();
+  }
+
+  /** The site without its brightness: what the meshes are built from. */
+  _shapeKey() {
+    return JSON.stringify(this.site ?? {}, (key, value) => (key === "night_brightness" || key === "day_brightness" ? undefined : value));
+  }
+
+  _currentLookKey() {
+    const look = this._look();
+    return `${look.season}|${look.snow}|${[...(look.snowPlanes ?? [])].join(",")}|${this.site?.quality ?? "high"}`;
+  }
+
+  _look() {
+    const effects = this.site?.effects ?? {};
+    return {
+      season: effects.seasons === false ? "summer" : season(this._now(), this.location?.latitude ?? 50),
+      snow: effects.snow !== false && this.snow,
+      snowPlanes: this.snowPlanes ? new Set(this.snowPlanes) : null,
+      glass: this._glass,
+    };
+  }
+
+  /** Shadows and edges by the scene's quality (lower for weak tablets). */
+  _quality() {
+    const quality = this.site?.quality ?? "high";
+    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
+    this._renderer.shadowMap.enabled = quality !== "low";
+    const size = quality === "high" ? 2048 : 1024;
+    if (this._sun.shadow.mapSize.x !== size) {
+      this._sun.shadow.mapSize.set(size, size);
+      this._sun.shadow.map?.dispose();
+      this._sun.shadow.map = null;
+    }
+  }
+
+  /** Everything built anew: after a change of the site, the season or snow. */
+  _rebuild() {
+    for (const child of [...this._scene.children]) {
+      if (child.userData.siteContent) this._scene.remove(child);
+    }
+    this._objects.clear();
+    for (const flow of this._flows) {
+      this._dotScene.remove(flow.dots);
+      flow.dotMat.dispose();
+    }
+    this._flows = [];
+    this._lookKey = this._currentLookKey();
+    this._siteKey = this._shapeKey();
+    const site = this.site;
+    if (!site) return;
+    this._quality();
+    const look = this._look();
+    const ground = buildGround(site, look);
+    ground.userData.siteContent = true;
+    this._ground = ground;
+    this._scene.add(ground);
+    this._bounds = siteBounds(site);
+    this._gridLines();
+    for (const object of site.objects) {
+      const group = buildObject(object, look, site);
+      group.userData.siteContent = true;
+      group.userData.object = object;
+      this._objects.set(object.id, group);
+      this._scene.add(group);
+    }
+    this._buildFlows();
+    this._fit();
+    this._apply();
+    this._highlight();
+  }
+
+  _hub() {
+    const objects = this.site?.objects ?? [];
+    return objects.find((o) => o.kind === "building" && o.hub) ?? objects.find((o) => o.kind === "building") ?? null;
+  }
+
+  /** Where a line leaves an object: the middle of its side towards the hub, at the ground. */
+  _port(object, toward) {
+    const { width, depth } = footprint(object);
+    const dx = toward.x - object.x;
+    const dz = toward.z - object.z;
+    if (Math.abs(dx) * depth > Math.abs(dz) * width) return this._onGround(object.x + Math.sign(dx) * (width / 2 + 0.3), object.z);
+    return this._onGround(object.x, object.z + Math.sign(dz) * (depth / 2 + 0.3));
+  }
+
+  /** A point just over the ground at a place. */
+  _onGround(x, z, lift = 0.07) {
+    return new THREE.Vector3(x, heightAt(this.site, x, z) + lift, z);
+  }
+
+  /** A line along the ground from an object to the hub: first along x, then along z. */
+  _route(object, hub) {
+    const from = this._port(object, hub);
+    const to = this._port(hub, object);
+    const corner = this._onGround(to.x, from.z);
+    const points = [from, corner, to].filter((p, i, all) => i === 0 || p.distanceTo(all[i - 1]) > 0.05);
+    if (!this.site.objects.some(shapesGround)) return points;
+    // Over raised or sunken areas the line follows the ground metre by metre
+    return points.flatMap((point, index) => {
+      const next = points[index + 1];
+      if (!next) return [point];
+      const steps = Math.max(1, Math.ceil(Math.hypot(next.x - point.x, next.z - point.z)));
+      return Array.from({ length: steps }, (_, step) => this._onGround(point.x + ((next.x - point.x) * step) / steps, point.z + ((next.z - point.z) * step) / steps));
+    });
+  }
+
+  _buildFlows() {
+    const hub = this._hub();
+    if (!hub) return;
+    for (const object of this.site.objects) {
+      if (object.id === hub.id) continue;
+      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned) ? "pv"
+        : object.kind === "battery" ? "battery"
+        : object.kind === "grid" ? "grid"
+        : object.kind === "wallbox" ? "vehicle"
+        : object.kind === "consumer" ? "load" : null;
+      if (!kind) continue;
+      const points = this._route(object, hub);
+      const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
+      const total = lengths.reduce((s, l) => s + l, 0);
+      const group = new THREE.Group();
+      group.userData.siteContent = true;
+      const trackMat = new THREE.MeshBasicMaterial({ color: "#7d8796", transparent: true, opacity: 0.35 });
+      points.slice(1).forEach((p, i) => {
+        const a = points[i];
+        const len = lengths[i];
+        const track = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, len + 0.12), trackMat);
+        track.position.copy(a).add(p).multiplyScalar(0.5);
+        track.lookAt(p);
+        group.add(track);
+      });
+      const dotMat = dotMaterial(FLOW[kind === "grid" ? "import" : kind], this._still);
+      const dots = new THREE.InstancedMesh(this._dotGeometry, dotMat, 8);
+      dots.count = 0;
+      dots.frustumCulled = false;
+      this._dotScene.add(dots);
+      this._scene.add(group);
+      this._flows.push({ object, kind, points, lengths, total, dots, trackMat, dotMat, power: 0, out: true, phase: Math.random() });
+    }
+  }
+
+  /** Measured power per plane key: from the strings assigned to planes, else the plant split evenly over its planes. */
+  _planePower() {
+    const power = {};
+    const byName = new Map(this.planes.map((p) => [p.name, p.key]));
+    for (const plant of this.live?.pv ?? []) {
+      const own = this.planes.filter((p) => p.device_id === plant.device_id);
+      const named = (plant.strings ?? []).filter((s) => s.plane && byName.has(s.plane));
+      if (named.length) {
+        for (const string of named) power[byName.get(string.plane)] = (power[byName.get(string.plane)] ?? 0) + Math.max(string.power_w ?? 0, 0);
+      } else if (own.length) {
+        for (const plane of own) power[plane.key] = Math.max(plant.power_w ?? 0, 0) / own.length;
+      }
+    }
+    return power;
+  }
+
+  /** The live values on the meshes and in the labels. */
+  _apply() {
+    const live = this.live;
+    const site = this.site;
+    if (!site) return;
+    const sun = this.location ? sunPosition(this._now(), this.location.latitude, this.location.longitude) : { elevation: 35, azimuth: 180 };
+    const light = daylight(sun);
+    this._light(sun, light);
+    const planePower = this._planePower();
+    // A plane's power spread over its arrays by their modules
+    const planeModules = {};
+    for (const group of this._objects.values()) {
+      for (const modules of group.userData.arrays ?? []) {
+        // Planned modules are not there yet: the measured power belongs to the others
+        if (modules.userData.plane && !modules.userData.planned) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
+      }
+    }
+    const arrayPower = (modules) => (modules.userData.planned ? 0
+      : (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1)));
+    const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
+    const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
+    const load = live?.load_w ?? 0;
+    this._glass.emissiveIntensity = light.windows * (0.35 + 0.9 * Math.min(Math.max(load, 0) / 3000, 1));
+    const labels = [];
+    const hub = this._hub();
+    for (const [id, group] of this._objects) {
+      const object = group.userData.object;
+      const arrays = group.userData.arrays ?? [];
+      const show = object.labels?.show !== false;
+      const side = object.labels?.side ?? "auto";
+      let pv = 0;
+      for (const modules of arrays) {
+        const watts = arrayPower(modules);
+        pv += watts;
+        // Glowing by the share of the modules' rated power
+        modules.material.emissiveIntensity = this._look().snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * modules.userData.wp), 1);
+      }
+      const standing = arrays.filter((modules) => !modules.userData.planned);
+      if (standing.length && show) {
+        labels.push({ id, side, title: `${object.name ?? ""} · PV`.replace(/^ · /, ""), value: formatPower(pv), color: "#f5c542" });
+      } else if (arrays.length && show) {
+        // Only planned so far: what is to come instead of a power
+        const kwp = arrays.reduce((sum, modules) => sum + modules.userData.modules * modules.userData.wp, 0) / 1000;
+        labels.push({ id, side, title: `${object.name ?? ""} · ${t("PV geplant")}`.replace(/^ · /, ""), value: `${kwp.toLocaleString(undefined, { maximumFractionDigits: 2 })} kWp`, color: "#9fb4d8" });
+      }
+      if (object.kind === "battery") {
+        const battery = batteries.get(object.device) ?? live?.batteries?.[0];
+        const soc = battery?.soc_pct;
+        (group.userData.segments ?? []).forEach((segment, i) => {
+          segment.material.emissiveIntensity = soc !== null && soc !== undefined && i < Math.round(soc / 10) ? 1.3 : 0;
+        });
+        if (show) {
+          labels.push({
+            id, side, title: object.name ?? t("Speicher"), value: soc === null || soc === undefined ? "–" : `${Math.round(soc)} %`,
+            bar: soc === null || soc === undefined ? null : soc / 100, barColor: FLOW.battery,
+            sub: battery ? [battery.power_w > ACTIVE_W ? t("lädt") : battery.power_w < -ACTIVE_W ? t("entlädt") : t("ruht"), formatPower(Math.abs(battery.power_w ?? 0), battery.display)] : null,
+          });
+        }
+      }
+      if (object.kind === "grid" && show) {
+        const watts = live?.grid_w;
+        labels.push({
+          id, side, title: object.name ?? t("Netz"), value: formatPower(watts, live?.displays?.grid),
+          color: watts === null || watts === undefined ? null : watts < -ACTIVE_W ? FLOW.export : watts > ACTIVE_W ? FLOW.import : null,
+          sub: [watts > ACTIVE_W ? t("Bezug") : watts < -ACTIVE_W ? t("Einspeisung") : t("ausgeglichen")],
+        });
+      }
+      if (object.kind === "wallbox") {
+        const consumer = consumers.get(object.device);
+        const charging = (consumer?.power_w ?? 0) > ACTIVE_W;
+        const plugged = Boolean(consumer?.connected) || charging;
+        if (group.userData.vehicle) group.userData.vehicle.visible = plugged;
+        if (group.userData.led) group.userData.led.material.emissive.set(charging ? "#36e07f" : plugged ? "#ff9a2e" : "#000000");
+        const level = consumer?.level;
+        const percent = level !== null && level !== undefined && consumer?.level_unit === "%";
+        if (show) {
+          labels.push({
+            id, side, title: consumer?.vehicle ?? object.name ?? t("Wallbox"),
+            value: percent ? `${Math.round(level)} %` : formatPower(consumer?.power_w ?? 0, consumer?.display),
+            bar: percent ? level / 100 : null, barColor: FLOW.vehicle,
+            sub: [object.name ?? consumer?.name ?? "", formatPower(consumer?.power_w ?? 0, consumer?.display)],
+          });
+        }
+      }
+      if (object.kind === "consumer" && show) {
+        const consumer = consumers.get(object.device);
+        labels.push({ id, side, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
+      }
+    }
+    if (hub && live) {
+      labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
+    }
+    this._labels = labels;
+    this._updateFlows(arrayPower, live, batteries, consumers);
+    this._tint();
+  }
+
+  /**
+   * The shading of every module of the scene as it stands, by rays to the sun for each cell of its
+   * path (lib/site/shading.js); progress is called with the share done. Null without a place on earth.
+   */
+  async computeShading(progress) {
+    if (!this.site || !this.location) return null;
+    this._scene.updateMatrixWorld(true);
+    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes, climate: this.climate }, progress);
+  }
+
+  /** With shade to show: every module in the colour of its value, light for none to dark for full, grey where nothing is known. */
+  _tint() {
+    const color = new THREE.Color();
+    for (const [id, group] of this._objects) {
+      for (const modules of group.userData.arrays ?? []) {
+        const found = this.shading?.arrays.find((array) => array.object === id && (array.wing ?? null) === (modules.userData.wing ?? null)
+          && array.index === modules.userData.array && array.modules === modules.count);
+        const material = modules.material;
+        if (found) {
+          // The cells' own colour and glow would hide the tint
+          modules.userData.shown ??= { color: material.color.clone() };
+          material.color.set("#ffffff");
+          material.emissiveIntensity = 0;
+          for (let index = 0; index < modules.count; index++) {
+            const value = found.values[index];
+            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(Math.max(value, 0), 1)));
+          }
+          modules.instanceColor.needsUpdate = true;
+          material.needsUpdate = true;
+        } else if (modules.userData.shown) {
+          material.color.copy(modules.userData.shown.color);
+          modules.userData.shown = null;
+          for (let index = 0; index < modules.count; index++) modules.setColorAt(index, color.set("#ffffff"));
+          modules.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+    this._invalidate();
+  }
+
+  _updateFlows(arrayPower, live, batteries, consumers) {
+    for (const flow of this._flows) {
+      const object = flow.object;
+      let power = 0;
+      let out = true;
+      let color = FLOW[flow.kind];
+      if (flow.kind === "pv") {
+        power = (this._objects.get(object.id)?.userData.arrays ?? []).reduce((sum, modules) => sum + arrayPower(modules), 0);
+      } else if (flow.kind === "battery") {
+        const battery = batteries.get(object.device) ?? live?.batteries?.[0];
+        power = Math.abs(battery?.power_w ?? 0);
+        // Charging flows from the house to the battery
+        out = (battery?.power_w ?? 0) < 0;
+      } else if (flow.kind === "grid") {
+        const watts = live?.grid_w ?? 0;
+        power = Math.abs(watts);
+        out = watts > 0;
+        color = watts > 0 ? FLOW.import : FLOW.export;
+      } else {
+        power = Math.max(consumers.get(object.device)?.power_w ?? 0, 0);
+        out = false;
+      }
+      flow.power = power > ACTIVE_W ? power : 0;
+      flow.out = out;
+      flow.dotMat.uniforms.color.value.set(color);
+      // Without motion the line itself tells where energy flows
+      const still = (this.site?.effects?.flow ?? "calm") === "off";
+      flow.trackMat.color.set(flow.power ? color : "#7d8796");
+      flow.trackMat.opacity = flow.power ? (still ? 0.85 : 0.45) : 0.25;
+      flow.dots.count = flow.power && !still ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
+    }
+  }
+
+  /** Sun, moon and sky for the sun's position. */
+  _light(sun, light) {
+    this.style.setProperty("--sky-top", light.sky.top);
+    this.style.setProperty("--sky-horizon", light.sky.horizon);
+    const stars = this.renderRoot.querySelector(".stars");
+    const starry = this.site?.effects?.stars === false ? 0 : light.stars;
+    if (stars) stars.style.opacity = String(starry);
+    const moon = this.renderRoot.querySelector(".moon");
+    if (moon) moon.style.opacity = String(starry);
+    const direction = sceneDirection(sun.azimuth, this.site?.north ?? 0);
+    const up = Math.tan(Math.max(sun.elevation, 2) * RAD);
+    const bounds = this._bounds ?? siteBounds(this.site);
+    const centre = this._onGround((bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2, 0);
+    this._sun.position.set(centre.x + direction.x * 60, centre.y + up * 60, centre.z + direction.z * 60);
+    this._sun.target.position.copy(centre);
+    this._sun.intensity = 2.6 * light.day;
+    this._sun.color.set(light.glow > 0.3 ? "#ffd0a0" : "#fff1d6");
+    this._sun.castShadow = light.day > 0.05 && (this.site?.quality ?? "high") !== "low";
+    // The owner's brightness: night 0..1 (0.5 by default), day 0.4..1.3 (1 as computed)
+    const night = this.site?.night_brightness ?? 0.5;
+    const dayBrightness = this.site?.day_brightness ?? 1;
+    this._hemi.intensity = (0.5 + 1.6 * night) * (1 - light.day) + 1.6 * light.day;
+    this._hemi.color.set(light.day > 0.5 ? "#d6e8ff" : "#8a9ad0");
+    this._moon.intensity = (0.5 + 1.8 * night) * light.stars;
+    this._renderer.toneMappingExposure = (0.8 + 1.2 * night) * (1 - light.day) + dayBrightness * light.day;
+    const span = Math.hypot(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 + 6;
+    const cam = this._sun.shadow.camera;
+    cam.left = -span;
+    cam.right = span;
+    cam.top = span;
+    cam.bottom = -span;
+    cam.far = 60 * Math.hypot(1, up) + span + 20;
+    cam.updateProjectionMatrix();
+  }
+
+  /** Camera from the front left (turned by quarter turns), the plot and what stands around it in view. */
+  _fit() {
+    if (!this._renderer) return;
+    const width = this.clientWidth || 600;
+    const height = this.clientHeight || 400;
+    this._renderer.setSize(width, height, false);
+    const size = this._renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (this._still.width !== size.x || this._still.height !== size.y) {
+      this._still.setSize(size.x, size.y);
+      for (const flow of this._flows) flow.dotMat.uniforms.resolution.value.copy(size);
+    }
+    const angle = this._azimuth * RAD;
+    const offset = new THREE.Vector3(Math.sin(angle), this._tilt, -Math.cos(angle)).normalize().multiplyScalar(160);
+    const bounds = this._bounds ?? siteBounds(this.site);
+    const centre = this._onGround((bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2, 0);
+    // Everything in view: the corners (with room for roofs and labels) in the camera's frame
+    const camera = this._camera;
+    camera.position.copy(centre).add(offset);
+    camera.lookAt(centre);
+    camera.updateMatrixWorld();
+    let halfX = 1;
+    let top = 1;
+    let bottom = -1;
+    for (const x of [bounds.minX - 1.5, bounds.maxX + 1.5]) {
+      for (const z of [bounds.minZ - 1.5, bounds.maxZ + 1.5]) {
+        for (const y of [-1, 9]) {
+          const corner = new THREE.Vector3(x, heightAt(this.site, x, z) + y, z).applyMatrix4(camera.matrixWorldInverse);
+          halfX = Math.max(halfX, Math.abs(corner.x));
+          top = Math.max(top, corner.y);
+          bottom = Math.min(bottom, corner.y);
+        }
+      }
+    }
+    // Room for the label columns at both sides
+    const side = width >= COLUMNS_FROM ? Math.min(210, width * 0.2) : 0;
+    const aspect = (width - 2 * side) / height;
+    // A little room around it; the frame centred on the plot's middle height
+    let halfY = ((top - bottom) / 2) * 1.06;
+    const middle = (top + bottom) / 2;
+    halfX *= 1.06;
+    if (halfX / halfY > aspect) halfY = halfX / aspect;
+    else halfX = halfY * aspect;
+    halfX *= width / (width - 2 * side);
+    camera.position.copy(centre).add(this._target).add(offset);
+    camera.lookAt(centre.clone().add(this._target));
+    this._camera.left = -halfX;
+    this._camera.right = halfX;
+    // Narrow: the labels take the top in rows, the plot moves down below them
+    this._camera.top = middle + halfY * (side ? 1 : 1.45);
+    this._camera.bottom = middle - halfY;
+    this._camera.far = 700;
+    this._camera.zoom = this._zoom;
+    this._camera.updateProjectionMatrix();
+    this._invalidate();
+  }
+
+  /** Something changed: draw the next frame; with shadows when objects or the sun moved. */
+  _invalidate(shadows = false) {
+    this._stale = true;
+    if (shadows) this._shadowsStale = true;
+  }
+
+  /**
+   * Draw only what is needed: a frame after a change, the moving dots at a modest rate while energy
+   * flows, nothing while the scene is hidden or out of sight. Labels and handles follow only after a change.
+   */
+  _loop() {
+    cancelAnimationFrame(this._frame);
+    this._stale = true;
+    this._shadowsStale = true;
+    let last = 0;
+    const tick = (time) => {
+      this._frame = requestAnimationFrame(tick);
+      if (document.hidden || this._visible === false || !this._renderer) return;
+      const rate = ANIMATION_MS[this.site?.effects?.flow ?? "calm"];
+      const moving = Boolean(rate) && this._flows.some((flow) => flow.dots.count > 0);
+      // A little early is still in time: the screen's frames do not fall on the rate exactly
+      const due = moving && time - last >= rate - 4;
+      if (!this._stale && !due) return;
+      last = time;
+      if (moving) this._animate(time / 1000);
+      const renderer = this._renderer;
+      if (this._stale) {
+        if (this._shadowsStale) renderer.shadowMap.needsUpdate = true;
+        renderer.setRenderTarget(this._still);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(this._scene, this._camera);
+        renderer.setRenderTarget(null);
+      }
+      renderer.render(this._copyScene, this._copyCamera);
+      renderer.autoClear = false;
+      renderer.render(this._dotScene, this._camera);
+      renderer.autoClear = true;
+      if (this._stale) {
+        this._placeLabels();
+        this._placeHandles();
+      }
+      this._stale = false;
+      this._shadowsStale = false;
+    };
+    this._frame = requestAnimationFrame(tick);
+  }
+
+  /** Dots travel along the lines, faster and more of them with more power. */
+  _animate(seconds) {
+    const matrix = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    for (const flow of this._flows) {
+      if (!flow.dots.count) continue;
+      const speed = 1.2 + 2.8 * Math.min(flow.power / 5000, 1);
+      for (let i = 0; i < flow.dots.count; i++) {
+        let along = ((seconds * speed) / flow.total + flow.phase + i / flow.dots.count) % 1;
+        if (!flow.out) along = 1 - along;
+        // From the object to the hub when out, else back
+        this._pointAt(flow, along * flow.total, at);
+        matrix.makeTranslation(at.x, at.y + 0.08, at.z);
+        flow.dots.setMatrixAt(i, matrix);
+      }
+      flow.dots.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  _pointAt(flow, distance, target) {
+    let left = distance;
+    for (let i = 0; i < flow.lengths.length; i++) {
+      if (left <= flow.lengths[i] || i === flow.lengths.length - 1) {
+        return target.lerpVectors(flow.points[i], flow.points[i + 1], Math.min(left / (flow.lengths[i] || 1), 1));
+      }
+      left -= flow.lengths[i];
+    }
+    return target.copy(flow.points[0]);
+  }
+
+  /** Labels follow their objects on the screen. */
+  _placeLabels() {
+    const width = this.clientWidth;
+    const height = this.clientHeight;
+    const columns = width >= COLUMNS_FROM;
+    const point = new THREE.Vector3();
+    const items = [];
+    for (const element of this.renderRoot.querySelectorAll(".label")) {
+      const [id, extra] = element.dataset.id.split("#");
+      const group = this._objects.get(id);
+      const leader = this.renderRoot.querySelector(`.leaders g[data-id="${element.dataset.id}"]`);
+      if (!group) {
+        element.classList.add("hidden");
+        leader?.classList.add("hidden");
+        continue;
+      }
+      // The line ends on the object: on top of it, the house's own consumption on its wall
+      point.copy(group.userData.anchor ?? new THREE.Vector3(0, 2, 0));
+      point.y = extra === "home" ? 2 : Math.max(point.y - 2, 0.8);
+      group.localToWorld(point);
+      point.project(this._camera);
+      items.push({
+        element, leader, hidden: point.z > 1, side: element.dataset.side ?? "auto",
+        ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height,
+        w: element.offsetWidth, h: element.offsetHeight,
+      });
+    }
+    if (columns) {
+      // Left and right column by where the object is; in each, top to bottom as the objects are
+      for (const left of [true, false]) {
+        const column = items.filter((item) => (item.side === "auto" ? item.ax < width / 2 : item.side === "left") === left).sort((a, b) => a.ay - b.ay);
+        let y = GAP;
+        for (const item of column) {
+          item.y = Math.max(item.ay - item.h / 2, y);
+          y = item.y + item.h + GAP;
+        }
+        // Past the bottom: push back up as far as needed
+        let bottom = height - GAP;
+        for (const item of [...column].reverse()) {
+          item.y = Math.min(item.y, bottom - item.h);
+          bottom = item.y - GAP;
+        }
+        for (const item of column) item.x = left ? GAP + 4 : width - item.w - GAP - 4;
+      }
+    } else {
+      // Narrow: in rows along the top, ordered from left to right as the objects are
+      let x = GAP;
+      let y = GAP;
+      let row = 0;
+      for (const item of [...items].sort((a, b) => a.ax - b.ax)) {
+        if (x + item.w > width - GAP && x > GAP) {
+          x = GAP;
+          y += row + GAP;
+          row = 0;
+        }
+        item.x = x;
+        item.y = y;
+        x += item.w + GAP;
+        row = Math.max(row, item.h);
+      }
+    }
+    for (const item of items) {
+      item.element.classList.toggle("hidden", item.hidden);
+      item.element.style.transform = `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px)`;
+      if (!item.leader) continue;
+      item.leader.classList.toggle("hidden", item.hidden);
+      // From the label's side facing the object to the object
+      const fromX = item.ax < item.x ? item.x : item.ax > item.x + item.w ? item.x + item.w : item.ax;
+      const fromY = columns ? item.y + item.h / 2 : item.y + item.h;
+      const [line, dot] = item.leader.children;
+      line.setAttribute("x1", fromX);
+      line.setAttribute("y1", fromY);
+      line.setAttribute("x2", item.ax);
+      line.setAttribute("y2", item.ay);
+      dot.setAttribute("cx", item.ax);
+      dot.setAttribute("cy", item.ay);
+    }
+  }
+
+  _highlight() {
+    if (this._box) {
+      this._scene.remove(this._box);
+      this._box = null;
+    }
+    const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
+    if (group) {
+      this._box = new THREE.BoxHelper(group, "#ffd34d");
+      this._box.userData.siteContent = true;
+      this._scene.add(this._box);
+    }
+    this._handles = this._handleList(group);
+  }
+
+  /** The handles shown: of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
+  _handleList(group) {
+    if (!this.editing || !this.site) return [];
+    if (this.terrainEdit) {
+      // Each height point shows its height; dragging moves it, with Shift up and down
+      const drag = this._heightDrag;
+      return (this.site.terrain?.points ?? []).map((point, index) => ({
+        key: `height-${index}`, type: "height", index, text: signed(drag?.index === index ? drag.height : point.height ?? 0),
+        title: t("Höhenpunkt: ziehen verschiebt, Umschalt+Ziehen hebt und senkt, ein Doppelklick entfernt ihn"),
+      }));
+    }
+    if (this.plotEdit) {
+      const corners = plotCorners(this.site);
+      return corners.flatMap((corner, index) => {
+        const next = corners[(index + 1) % corners.length];
+        return [
+          { key: `corner-${index}`, type: "corner", index, title: t("Ecke ziehen; ein Doppelklick entfernt sie") },
+          { key: `add-${index}`, type: "add", index, icon: "plus", title: t("Ecke einfügen") },
+          // How long the edge is, a third along it
+          { key: `edge-${index}`, type: "dim", index, text: length(Math.hypot(next.x - corner.x, next.z - corner.z)), title: "" },
+        ];
+      });
+    }
+    if (!group) return [];
+    const object = group.userData.object;
+    const handles = [{ key: "rotate", type: "rotate", icon: "rotate", title: t("Drehen") }];
+    // Every block of modules lying flush on a surface is dragged along it
+    for (const mesh of group.userData.arrays ?? []) {
+      if (mesh.userData.block) {
+        handles.push({ key: `array-${mesh.userData.wing ?? "own"}-${mesh.userData.array}`, type: "array", icon: "move", mesh, title: t("Module auf der Fläche verschieben") });
+      }
+    }
+    if (pointed(object)) {
+      // A polygon's corners or a line's points are dragged; a new one goes in on the plus between two
+      const points = object.points ?? [];
+      const closed = object.shape === "polygon";
+      points.forEach((point, index) => {
+        handles.push({ key: `point-${index}`, type: "corner", own: true, index, title: t("Punkt ziehen; ein Doppelklick entfernt ihn") });
+        if (closed || index < points.length - 1) handles.push({ key: `between-${index}`, type: "add", own: true, index, icon: "plus", title: t("Punkt einfügen") });
+      });
+      return handles;
+    }
+    if (RESIZABLE.has(object.kind) && !(object.points?.length >= 2)) {
+      for (const sign of [1, -1]) handles.push({ key: `x${sign}`, type: "size", axis: "x", sign, title: t("Breite ziehen") });
+      if (object.kind !== "fence") for (const sign of [1, -1]) handles.push({ key: `z${sign}`, type: "size", axis: "z", sign, title: t("Tiefe ziehen") });
+      // Its sizes, beside the handles
+      const { width, depth } = footprint(object);
+      handles.push({ key: "dim-x", type: "dim", axis: "x", text: length(width), title: "" });
+      if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
+    }
+    return handles;
+  }
+
+  /** The plot's corners, the one being dragged at its new place. */
+  _cornerPoints() {
+    const corners = plotCorners(this.site);
+    const drag = this._cornerDrag;
+    return drag ? corners.map((corner, index) => (index === drag.index ? { ...corner, x: drag.x, z: drag.z } : corner)) : corners;
+  }
+
+  /** Where a handle is in the scene. */
+  _handlePoint(handle) {
+    if (handle.type === "dim" && handle.index !== undefined) {
+      const corners = this._cornerPoints();
+      const a = corners[handle.index];
+      const b = corners[(handle.index + 1) % corners.length];
+      return a && b ? this._onGround(a.x + (b.x - a.x) / 3, a.z + (b.z - a.z) / 3, 0.1) : null;
+    }
+    if (handle.type === "dim") {
+      const group = this._objects.get(this.selected);
+      if (!group) return null;
+      const { width, depth } = footprint(group.userData.object);
+      // Beside the edge that faces the viewer, off the handle in its middle
+      const beside = (side) => group.localToWorld(handle.axis === "x" ? new THREE.Vector3(width / 4, 0.1, side * (depth / 2 + 0.6)) : new THREE.Vector3(side * (width / 2 + 0.6), 0.1, depth / 4));
+      const [near, far] = [beside(1), beside(-1)];
+      return near.clone().project(this._camera).y <= far.clone().project(this._camera).y ? near : far;
+    }
+    if (handle.type === "array") {
+      const { origin, across, up, normal, centre } = handle.mesh.userData.block;
+      return handle.mesh.localToWorld(origin.clone().addScaledVector(across, centre[0]).addScaledVector(up, centre[1]).addScaledVector(normal, 0.2));
+    }
+    if (handle.type === "height") {
+      const drag = this._heightDrag;
+      const point = drag?.index === handle.index ? drag : this.site.terrain?.points?.[handle.index];
+      return point ? new THREE.Vector3(point.x, (drag?.index === handle.index ? drag.height : heightAt(this.site, point.x, point.z)) + 0.1, point.z) : null;
+    }
+    if (handle.own) {
+      const group = this._objects.get(this.selected);
+      const points = group?.userData.object.points ?? [];
+      const drag = this._pointDrag;
+      const at = (index) => (drag?.index === index ? [drag.x, drag.z] : points[index]);
+      const a = at(handle.index);
+      if (!a) return null;
+      const b = handle.type === "add" ? at((handle.index + 1) % points.length) : a;
+      return group.localToWorld(new THREE.Vector3((a[0] + b[0]) / 2, 0.15, (a[1] + b[1]) / 2));
+    }
+    if (handle.type === "corner" || handle.type === "add") {
+      const corners = this._cornerPoints();
+      const a = corners[handle.index];
+      if (!a) return null;
+      if (handle.type === "corner") return this._onGround(a.x, a.z, 0.1);
+      const b = corners[(handle.index + 1) % corners.length];
+      return this._onGround((a.x + b.x) / 2, (a.z + b.z) / 2, 0.1);
+    }
+    const group = this._objects.get(this.selected);
+    if (!group) return null;
+    const { width, depth } = footprint(group.userData.object);
+    const local = handle.type === "rotate" ? new THREE.Vector3(0, 0.1, depth / 2 + 1.4)
+      : handle.axis === "x" ? new THREE.Vector3((handle.sign * width) / 2, 0.1, 0)
+      : new THREE.Vector3(0, 0.1, (handle.sign * depth) / 2);
+    return group.localToWorld(local);
+  }
+
+  /** Handles and the outline being edited follow the scene on the screen. */
+  _placeHandles() {
+    if (!this._handles.length) return;
+    const width = this.clientWidth;
+    const height = this.clientHeight;
+    const project = (point) => {
+      const projected = point.clone().project(this._camera);
+      return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height];
+    };
+    for (const element of this.renderRoot.querySelectorAll(".handle")) {
+      const handle = this._handles.find((entry) => entry.key === element.dataset.key);
+      const point = handle ? this._handlePoint(handle) : null;
+      element.classList.toggle("hidden", !point);
+      if (!point) continue;
+      const [x, y] = project(point);
+      // A height point's label is centred on its place whatever its width
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : ""}`;
+    }
+    const polygon = this.renderRoot.querySelector(".outline polygon");
+    if (polygon) {
+      polygon.setAttribute("points", this._cornerPoints().map((corner) => project(this._onGround(corner.x, corner.z, 0.05)).map(Math.round).join(",")).join(" "));
+    }
+  }
+
+  _round(value, event, step = this.snap) {
+    return step && !event.altKey ? Math.round(value / step) * step : Math.round(value * 100) / 100;
+  }
+
+  _readout(event, text) {
+    const element = this.renderRoot.querySelector(".readout");
+    if (!element) return;
+    const rect = this.getBoundingClientRect();
+    element.textContent = text;
+    element.classList.remove("hidden");
+    element.style.transform = `translate(${Math.round(event.clientX - rect.left + 16)}px, ${Math.round(event.clientY - rect.top + 16)}px)`;
+  }
+
+  _hideReadout() {
+    this.renderRoot.querySelector(".readout")?.classList.add("hidden");
+  }
+
+  _handleDown(event, handle) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (handle.type === "add") {
+      const point = this._handlePoint(handle);
+      if (handle.own) {
+        const local = this._objects.get(this.selected).worldToLocal(point);
+        this.dispatchEvent(new CustomEvent("point-add", { detail: { id: this.selected, index: handle.index, x: this._round(local.x, event), z: this._round(local.z, event) } }));
+      } else {
+        this.dispatchEvent(new CustomEvent("corner-add", { detail: { index: handle.index, x: this._round(point.x, event), z: this._round(point.z, event) } }));
+      }
+      return;
+    }
+    const element = event.currentTarget;
+    element.setPointerCapture(event.pointerId);
+    const group = this._objects.get(this.selected);
+    const drag = { handle, group, moved: false };
+    if (handle.type === "height") {
+      const point = this.site.terrain.points[handle.index];
+      drag.start = { y: event.clientY, x: point.x, z: point.z, height: point.height ?? 0 };
+    }
+    if (handle.type === "array") {
+      // The block moves in the plane of its surface: where the pointer's ray meets it, in the frame the block had at the start
+      const mesh = handle.mesh;
+      mesh.updateMatrixWorld(true);
+      drag.inverse = mesh.matrixWorld.clone().invert();
+      const { normal } = mesh.userData.block;
+      drag.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.clone().transformDirection(mesh.matrixWorld), this._handlePoint(handle));
+      drag.at = (moved) => this._groundAt(moved).ray.ray.intersectPlane(drag.plane, new THREE.Vector3())?.applyMatrix4(drag.inverse) ?? null;
+      drag.from = drag.at(event);
+    }
+    if (handle.type === "size") {
+      group.updateMatrixWorld(true);
+      drag.matrix = group.matrixWorld.clone();
+      drag.inverse = drag.matrix.clone().invert();
+      drag.size = footprint(group.userData.object);
+    }
+    const move = (moved) => this._handleMove(moved, drag);
+    const end = () => {
+      element.removeEventListener("pointermove", move);
+      element.removeEventListener("pointerup", end);
+      element.removeEventListener("pointercancel", end);
+      this._handleEnd(drag);
+    };
+    element.addEventListener("pointermove", move);
+    element.addEventListener("pointerup", end);
+    element.addEventListener("pointercancel", end);
+  }
+
+  _handleMove(event, drag) {
+    this._invalidate(true);
+    if (drag.handle.type === "array") {
+      const here = drag.at(event);
+      if (!here || !drag.from) return;
+      const { across, up, offset, bottom } = drag.handle.mesh.userData.block;
+      const moved = here.sub(drag.from);
+      const step = event.altKey ? 0.01 : 0.05;
+      // Not below the eave; sideways as far as wanted, the layout drops what no longer fits
+      const dx = Math.round(moved.dot(across) / step) * step;
+      const dy = Math.max(Math.round(moved.dot(up) / step) * step, -bottom);
+      drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
+      drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
+      drag.moved = true;
+      this._readout(event, `${length(drag.value.offset)} · ${length(drag.value.offset_up)}`);
+      return;
+    }
+    if (drag.handle.type === "height") {
+      const { start } = drag;
+      if (event.shiftKey) {
+        // Up and down: two centimetres a pixel, in steps of five
+        const height = Math.round((start.height - (event.clientY - start.y) * 0.02) * 20) / 20;
+        this._heightDrag = { index: drag.handle.index, x: start.x, z: start.z, height, set: true };
+      } else {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        this._heightDrag = { index: drag.handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event), height: start.height };
+      }
+      drag.moved = true;
+      this._readout(event, this._heightDrag.set ? signed(this._heightDrag.height) : `${length(this._heightDrag.x)} · ${length(this._heightDrag.z)}`);
+      this._handles = this._handleList(null);
+      return;
+    }
+    const { ground } = this._groundAt(event);
+    if (!ground) return;
+    const handle = drag.handle;
+    if (handle.type === "size") {
+      const object = drag.group.userData.object;
+      const axis = handle.axis;
+      const before = axis === "x" ? drag.size.width : drag.size.depth;
+      const local = ground.clone().applyMatrix4(drag.inverse);
+      // The opposite edge stays where it is: the size grows from it, the centre moves half as far
+      const size = Math.max(this._round(handle.sign * local[axis] + before / 2, event), MIN_SIZE[object.kind] ?? 0.5);
+      const shift = new THREE.Vector3();
+      shift[axis] = (handle.sign * (size - before)) / 2;
+      const centre = shift.applyMatrix4(drag.matrix);
+      drag.group.scale[axis] = size / before;
+      drag.group.position.copy(centre);
+      drag.value = {
+        width: axis === "x" ? size : drag.size.width, depth: axis === "z" ? size : drag.size.depth,
+        x: Math.round(centre.x * 100) / 100, z: Math.round(centre.z * 100) / 100,
+      };
+      this._readout(event, `${length(drag.value.width)} × ${length(drag.value.depth)}`);
+    } else if (handle.type === "rotate") {
+      const at = drag.group.position;
+      const angle = Math.atan2(-(ground.x - at.x), ground.z - at.z) / RAD;
+      const step = event.altKey ? 1 : ROTATE_SNAP;
+      const rotation = ((Math.round(angle / step) * step) % 360 + 360) % 360;
+      placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
+      drag.value = rotation;
+      this._readout(event, `${rotation}°`);
+    } else if (handle.own) {
+      const local = drag.group.worldToLocal(ground.clone());
+      this._pointDrag = { index: handle.index, x: this._round(local.x, event), z: this._round(local.z, event) };
+      this._readout(event, `${length(this._pointDrag.x)} · ${length(this._pointDrag.z)}`);
+    } else {
+      this._cornerDrag = { index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
+      this._readout(event, `${length(this._cornerDrag.x)} · ${length(this._cornerDrag.z)}`);
+    }
+    drag.moved = true;
+    this._box?.update();
+  }
+
+  _handleEnd(drag) {
+    this._hideReadout();
+    const handle = drag.handle;
+    if (handle.type === "array") {
+      handle.mesh.position.set(0, 0, 0);
+      if (drag.moved) {
+        const { wing = null, array: index } = handle.mesh.userData;
+        this.dispatchEvent(new CustomEvent("array-move", { detail: { id: this.selected, wing, index, ...drag.value } }));
+      }
+      return;
+    }
+    if (handle.type === "height") {
+      const moved = this._heightDrag;
+      this._heightDrag = null;
+      if (drag.moved && moved) {
+        const detail = moved.set ? { index: moved.index, height: moved.height } : { index: moved.index, x: moved.x, z: moved.z };
+        this.dispatchEvent(new CustomEvent(moved.set ? "height-set" : "height-move", { detail }));
+      }
+      return;
+    }
+    if (handle.own) {
+      const moved = this._pointDrag;
+      this._pointDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent("point-move", { detail: { id: this.selected, ...moved } }));
+      return;
+    }
+    if (handle.type === "corner") {
+      const moved = this._cornerDrag;
+      this._cornerDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent("corner-move", { detail: moved }));
+      return;
+    }
+    if (!drag.moved) return;
+    if (handle.type === "size") {
+      drag.group.scale.set(1, 1, 1);
+      placeObject(drag.group, drag.group.userData.object, this.site);
+      this.dispatchEvent(new CustomEvent("resize", { detail: { id: this.selected, ...drag.value } }));
+    } else {
+      this.dispatchEvent(new CustomEvent("rotate", { detail: { id: this.selected, rotation: drag.value } }));
+    }
+  }
+
+  _handleDouble(handle) {
+    if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
+    else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
+    else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
+  }
+
+  /** The footprint of the object about to be placed, following the pointer. */
+  _ghost() {
+    if (this._ghostMesh) {
+      this._scene?.remove(this._ghostMesh);
+      this._ghostMesh.geometry.dispose();
+      this._ghostMesh = null;
+    }
+    if (!this.placing || !this._scene) return;
+    const { width = 1, depth = 1 } = this.placing;
+    const ghost = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(width, 0.6), 0.08, Math.max(depth, 0.6)),
+      new THREE.MeshBasicMaterial({ color: "#ffd34d", transparent: true, opacity: 0.5, depthTest: false }),
+    );
+    ghost.visible = false;
+    ghost.renderOrder = 5;
+    this._ghostMesh = ghost;
+    this._scene.add(ghost);
+  }
+
+  /** Lines every metre on the ground while editing. */
+  _gridLines() {
+    if (this._gridMesh) {
+      this._scene?.remove(this._gridMesh);
+      this._gridMesh.geometry.dispose();
+      this._gridMesh = null;
+    }
+    if (!this.editing || !(this.grid || this.terrainEdit) || !this.site || !this._scene) return;
+    const bounds = this._bounds ?? siteBounds(this.site);
+    let lines;
+    if (evenGround(this.site)) {
+      const size = 2 * Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 + 2);
+      lines = new THREE.GridHelper(size, size, "#ffffff", "#ffffff");
+      lines.position.copy(this._onGround(Math.round((bounds.minX + bounds.maxX) / 2), Math.round((bounds.minZ + bounds.maxZ) / 2), 0.05));
+      lines.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), groundNormal(this.site));
+    } else {
+      // Ground that is not even: the lines lie on it metre by metre and show its form
+      const positions = [];
+      const [x0, x1, z0, z1] = [Math.floor(bounds.minX) - 1, Math.ceil(bounds.maxX) + 1, Math.floor(bounds.minZ) - 1, Math.ceil(bounds.maxZ) + 1];
+      const at = (x, z) => [x, heightAt(this.site, x, z) + 0.06, z];
+      for (let x = x0; x <= x1; x++) for (let z = z0; z < z1; z++) positions.push(...at(x, z), ...at(x, z + 1));
+      for (let z = z0; z <= z1; z++) for (let x = x0; x < x1; x++) positions.push(...at(x, z), ...at(x + 1, z));
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: "#ffffff" }));
+    }
+    lines.material.transparent = true;
+    lines.material.opacity = this.terrainEdit ? 0.3 : 0.16;
+    lines.material.depthWrite = false;
+    this._gridMesh = lines;
+    this._scene.add(lines);
+  }
+
+  /** The ray under the pointer and where it meets the ground (the sloped plane through the plot's centre). */
+  _groundAt(event) {
+    const rect = this.getBoundingClientRect();
+    const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(pointer, this._camera);
+    let ground = ray.ray.intersectPlane(new THREE.Plane(groundNormal(this.site), 0), new THREE.Vector3());
+    for (let attempt = 0; attempt < 5 && ground; attempt++) {
+      const height = heightAt(this.site, ground.x, ground.z);
+      if (Math.abs(height - ground.y) < 0.02) break;
+      // An area lies higher or lower here: meet the level at its height instead
+      ground = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3()) ?? ground;
+    }
+    return { ray, ground };
+  }
+
+  _bindPointer() {
+    const canvas = this._renderer.domElement;
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }, { passive: false });
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    canvas.addEventListener("pointerleave", () => {
+      if (this._ghostMesh) this._ghostMesh.visible = false;
+      this._invalidate();
+    });
+    canvas.addEventListener("pointerdown", (event) => {
+      canvas.setPointerCapture(event.pointerId);
+      this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this._pointers.size === 2) {
+        // Two fingers: zoom by their distance, move the view by their middle
+        const [a, b] = [...this._pointers.values()];
+        this._drag = { pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this._zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone() };
+        return;
+      }
+      if (event.button === 2) {
+        this._drag = { orbit: true, x: event.clientX, y: event.clientY, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max) };
+        return;
+      }
+      const pan = { pan: true, x: event.clientX, y: event.clientY, target: this._target.clone() };
+      if (this.editing && (this.placing || this.terrainEdit)) {
+        this._drag = { ...pan, pan: false, place: true };
+        return;
+      }
+      const picking = this.editing && !this.plotEdit;
+      const { ray, ground } = this._groundAt(event);
+      const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
+      const id = hit?.object.userData.objectId ?? null;
+      if (picking) this.dispatchEvent(new CustomEvent("select", { detail: { id } }));
+      if (id && ground && event.shiftKey) {
+        const group = this._objects.get(id);
+        const start = Math.atan2(ground.x - group.position.x, ground.z - group.position.z) / RAD;
+        this._drag = { rotate: true, id, group, start, rotation: group.userData.object.rotation ?? 0, moved: false };
+      } else if (id && ground) {
+        const group = this._objects.get(id);
+        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false };
+      } else {
+        this._drag = pan;
+      }
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (this._pointers.has(event.pointerId)) this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const drag = this._drag;
+      // A dragged object moves its shadow; the view or the placing preview only the picture
+      if (drag || this.placing) this._invalidate(Boolean(drag && (drag.id || drag.rotate)));
+      if (!drag) {
+        if (this.placing && this._ghostMesh) {
+          const { ground } = this._groundAt(event);
+          this._ghostMesh.visible = Boolean(ground);
+          if (ground) {
+            const x = this._round(ground.x, event);
+            const z = this._round(ground.z, event);
+            this._ghostMesh.position.copy(this._onGround(x, z, 0.1));
+            this._ghostMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), groundNormal(this.site, x, z));
+          }
+        }
+        return;
+      }
+      const scale = (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight;
+      const panBy = (dx, dy) => {
+        const right = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 0);
+        const up = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 1);
+        const move = right.multiplyScalar(-dx * scale).add(up.multiplyScalar(dy * scale));
+        this._target.copy(drag.target).add(new THREE.Vector3(move.x, 0, move.z));
+      };
+      if (drag.pinch) {
+        const [a, b] = [...this._pointers.values()];
+        if (!a || !b) return;
+        this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), 6);
+        panBy((a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y);
+        this._fit();
+        return;
+      }
+      if (drag.orbit) {
+        this._azimuth = drag.azimuth - (event.clientX - drag.x) * 0.4;
+        this._tilt = Math.min(Math.max(drag.tilt + (event.clientY - drag.y) * 0.006, VIEW_TILT.min), VIEW_TILT.max);
+        this._fit();
+        return;
+      }
+      if (drag.place) {
+        // A click places; dragging further moves the view instead
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+        drag.place = false;
+        drag.pan = true;
+      }
+      if (drag.rotate) {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        const angle = Math.atan2(ground.x - drag.group.position.x, ground.z - drag.group.position.z) / RAD;
+        // Clockwise seen from above, in steps
+        const rotation = (Math.round((drag.rotation - (angle - drag.start)) / ROTATE_SNAP) * ROTATE_SNAP % 360 + 360) % 360;
+        placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
+        drag.value = rotation;
+        drag.moved = true;
+        this._readout(event, `${rotation}°`);
+        this._box?.update();
+        return;
+      }
+      if (drag.pan) {
+        panBy(event.clientX - drag.x, event.clientY - drag.y);
+        this._fit();
+        return;
+      }
+      const { ground } = this._groundAt(event);
+      if (!ground) return;
+      const x = this._round(ground.x + drag.dx, event);
+      const z = this._round(ground.z + drag.dz, event);
+      placeObject(drag.group, drag.group.userData.object, this.site, { x, z });
+      drag.moved = true;
+      drag.x = x;
+      drag.z = z;
+      this._readout(event, `${length(x)} · ${length(z)}`);
+      this._box?.update();
+    });
+    const end = (event) => {
+      this._pointers.delete(event.pointerId);
+      const drag = this._drag;
+      this._drag = null;
+      this._hideReadout();
+      if (drag?.place && event.type === "pointerup") {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
+        // On the terrain a click sets a height point at the ground's height there; else it places the object picked
+        if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
+        else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
+      } else if (drag?.moved && drag.rotate) {
+        this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
+      } else if (drag?.moved) {
+        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z } }));
+      }
+    };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+  }
+}
+
+/** Dots of the energy flows: hidden where the still picture's depth is nearer than they are. */
+function dotMaterial(color, still) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      color: { value: new THREE.Color(color) },
+      depthMap: { value: still.depthTexture },
+      resolution: { value: new THREE.Vector2(still.width, still.height) },
+    },
+    vertexShader: `
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform sampler2D depthMap;
+      uniform vec2 resolution;
+      void main() {
+        if (gl_FragCoord.z > texture2D(depthMap, gl_FragCoord.xy / resolution).x + 0.0004) discard;
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
+const SHADE_NONE = new THREE.Color("#f6eee4");
+const SHADE_FULL = new THREE.Color("#b23a0a");
+const SHADE_UNKNOWN = "#8d96a0";
+
+const HANDLE_ICONS = {
+  move: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>`,
+  plus: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  rotate: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>`,
+};
+
+customElements.define("sf-site-scene", SfSiteScene);

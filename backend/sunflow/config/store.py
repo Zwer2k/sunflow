@@ -121,6 +121,7 @@ class ConfigStore:
 
     def __init__(self, data_dir: Path) -> None:
         """Initialize the store."""
+        self.data_dir = data_dir
         self._path = data_dir / "config.json"
 
     def load(self) -> SunflowConfig:

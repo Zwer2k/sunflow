@@ -1,0 +1,1627 @@
+/**
+ * Three.js meshes for the objects of the property scene, built from their settings (the backend's
+ * models in config/site.py): real sizes in metres, roofs by shape and pitch, PV arrays as blocks of
+ * modules on roof slopes, flat roofs (also on racks), facades and fences.
+ * Every object is a Group in its own frame: origin at its centre on the ground, x along its width,
+ * z along its depth (+z its front), y up; the scene places and turns the group.
+ */
+import * as THREE from "../../../vendor/three/three.module.js";
+
+const RAD = Math.PI / 180;
+
+const GRASS = { winter: "#5d6a55", spring: "#5f8a48", summer: "#5a8a3f", autumn: "#76784a" };
+const SNOW = "#eef2f6";
+
+const materials = new Map();
+/** One material per look, shared by all meshes using it. */
+export function material(color, options = {}) {
+  const key = `${color}|${JSON.stringify(options)}`;
+  if (!materials.has(key)) {
+    materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.02, flatShading: true, ...options }));
+  }
+  return materials.get(key);
+}
+
+function mesh(geometry, mat, { cast = true, receive = true } = {}) {
+  const m = new THREE.Mesh(geometry, mat);
+  m.castShadow = cast;
+  m.receiveShadow = receive;
+  return m;
+}
+
+function box(w, h, d, mat, x = 0, y = 0, z = 0, options) {
+  const geometry = new THREE.BoxGeometry(w, h, d);
+  // Texture coordinates in metres, so bricks and tiles keep their size on every wall
+  const uv = geometry.getAttribute("uv");
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let i = 0; i < uv.count; i++) {
+    const [fu, fv] = faces[Math.floor(i / 4)];
+    uv.setXY(i, uv.getX(i) * fu, uv.getY(i) * fv);
+  }
+  const m = mesh(geometry, mat, options);
+  m.position.set(x, y + h / 2, z);
+  return m;
+}
+
+/** A mesh from polygons given as lists of corners (fanned from the first), textured in metres along each face's first edge. */
+function polygons(faces, mat) {
+  const positions = [];
+  const uvs = [];
+  for (const face of faces) {
+    const origin = face[0];
+    const across = new THREE.Vector3().subVectors(face[1], origin).normalize();
+    const up = new THREE.Vector3().crossVectors(normalOf(face[0], face[1], face[2]), across);
+    const uvOf = (point) => {
+      const local = new THREE.Vector3().subVectors(point, origin);
+      return [local.dot(across), local.dot(up)];
+    };
+    for (let i = 1; i < face.length - 1; i++) {
+      positions.push(...face[0], ...face[i], ...face[i + 1]);
+      uvs.push(...uvOf(face[0]), ...uvOf(face[i]), ...uvOf(face[i + 1]));
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat);
+}
+
+/**
+ * Grey patterns of roofings and walls, tinted by the chosen colour: [metres one picture covers, painter].
+ * Lines are darker than the surface, so a brick wall keeps its colour with its joints.
+ */
+const PATTERNS = {
+  tiles: [1.4, (ctx, n) => {
+    for (let row = 0; row < 4; row++) {
+      ctx.fillStyle = "#b8b8b8";
+      ctx.fillRect(0, row * n / 4 + n / 4 - 5, n, 5);
+      for (let col = 0; col < 5; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 5, row * n / 4, 2, n / 4);
+    }
+  }],
+  slate: [1.2, (ctx, n) => {
+    for (let row = 0; row < 6; row++) {
+      ctx.fillStyle = "#c4c4c4";
+      ctx.fillRect(0, (row * n) / 6, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / 6, 2, n / 6);
+    }
+  }],
+  metal: [1.0, (ctx, n) => {
+    ctx.fillStyle = "#a8a8a8";
+    ctx.fillRect(0, 0, 3, n);
+    ctx.fillRect(n / 2, 0, 3, n);
+  }],
+  bitumen: [2.0, (ctx, n) => speckle(ctx, n, 900, "#cfcfcf")],
+  green: [2.0, (ctx, n) => speckle(ctx, n, 500, "#b0b0b0", 4)],
+  gravel: [1.0, (ctx, n) => speckle(ctx, n, 1400, "#c0c0c0", 2)],
+  brick: [0.9, (ctx, n) => {
+    const rows = 12;
+    ctx.fillStyle = "#d4d4d4";
+    for (let row = 0; row < rows; row++) {
+      ctx.fillRect(0, (row * n) / rows, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / rows, 2, n / rows);
+    }
+  }],
+  wood: [1.0, (ctx, n) => {
+    ctx.fillStyle = "#9e9e9e";
+    for (let col = 0; col < 5; col++) ctx.fillRect((col * n) / 5, 0, 2, n);
+  }],
+  concrete: [2.5, (ctx, n) => {
+    speckle(ctx, n, 400, "#e4e4e4");
+    ctx.fillStyle = "#c8c8c8";
+    ctx.fillRect(0, n / 2, n, 1);
+    ctx.fillRect(n / 2, 0, 1, n);
+  }],
+};
+
+function speckle(ctx, n, count, color, size = 2) {
+  ctx.fillStyle = color;
+  // A fixed sequence, so the pattern looks the same after every rebuild
+  let seed = 7;
+  const next = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < count; i++) ctx.fillRect(next() * n, next() * n, size, size);
+}
+
+Object.assign(PATTERNS, {
+  paving: [0.8, (ctx, n) => {
+    ctx.fillStyle = "#c9c9c9";
+    for (let row = 0; row < 4; row++) {
+      ctx.fillRect(0, (row * n) / 4, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / 4, 2, n / 4);
+    }
+  }],
+  slabs: [1.2, (ctx, n) => {
+    ctx.fillStyle = "#bdbdbd";
+    ctx.fillRect(0, 0, n, 2);
+    ctx.fillRect(0, n / 2, n, 2);
+    ctx.fillRect(0, 0, 2, n);
+    ctx.fillRect(n / 2, 0, 2, n);
+  }],
+  meadow: [1.5, (ctx, n) => speckle(ctx, n, 500, "#dcdcdc", 2)],
+  // Painted in its own colours (used with a white material): soil with plants and a few flowers
+  bed: [2.0, (ctx, n) => {
+    ctx.fillStyle = "#4a3b2e";
+    ctx.fillRect(0, 0, n, n);
+    speckle(ctx, n, 260, "#3f7a3a", 6);
+    speckle(ctx, n, 140, "#5c9a48", 4);
+    speckle(ctx, n, 26, "#e7c84a", 3);
+    speckle(ctx, n, 22, "#d76a8a", 3);
+  }],
+});
+
+const textures = new Map();
+function pattern(kind) {
+  if (!textures.has(kind)) {
+    const [metres, paint] = PATTERNS[kind];
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 128, 128);
+    paint(ctx, 128);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1 / metres, 1 / metres);
+    textures.set(kind, texture);
+  }
+  return textures.get(kind);
+}
+
+/** The roofing drawn: tiles and slate do not lie on a flat roof, which shows bitumen then. */
+function roofing(roof, fallback) {
+  const kind = roof.material ?? fallback;
+  return roof.shape === "flat" && (kind === "tiles" || kind === "slate") ? "bitumen" : kind;
+}
+
+/** A material of a roofing or wall surface: its colour with the pattern of its kind (plain for plaster). */
+export function surfaceMaterial(color, kind, options = {}) {
+  if (!PATTERNS[kind]) return material(color, options);
+  const key = `${color}|${kind}|${JSON.stringify(options)}`;
+  if (!materials.has(key)) {
+    materials.set(key, new THREE.MeshStandardMaterial({ color, map: pattern(kind), roughness: kind === "metal" ? 0.5 : 0.9, metalness: kind === "metal" ? 0.3 : 0.02, flatShading: true, ...options }));
+  }
+  return materials.get(key);
+}
+
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const normalOf = (a, b, c) => new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+/** A surface for PV: eave left p0, eave right p1, top left p3, its outward normal; inset narrows the top (hip ends). */
+const surface = (p0, p1, p3, inset = 0, normal = normalOf(p0, p1, p3)) => ({ p0, p1, p3, normal, inset });
+
+let cellTexture = null;
+/** The cells of a module, for its colour and its glow alike. */
+function cells() {
+  if (cellTexture) return cellTexture;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#c8d4ea";
+  ctx.fillRect(0, 0, 64, 96);
+  ctx.fillStyle = "#ffffff";
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 6; row++) ctx.fillRect(2 + col * 15.5, 2 + row * 15.6, 14, 14.2);
+  }
+  cellTexture = new THREE.CanvasTexture(canvas);
+  cellTexture.colorSpace = THREE.SRGBColorSpace;
+  return cellTexture;
+}
+
+/**
+ * Places of the modules of an array on a surface of width W and height H (along the slope):
+ * [x, y] of each module's centre in the surface's frame, counted row by row from the lower left.
+ * mw, mh: the module's size across and up the surface.
+ */
+export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
+  const gap = array.gap ?? 0.02;
+  const margin = array.margin ?? 0.3;
+  const start = array.offset_up ?? margin;
+  const fitRows = Math.floor((H - start - margin + gap) / (mh + gap));
+  const rows = Math.max(0, Math.min(fitRows, array.rows ?? Infinity));
+  const places = [];
+  for (let row = 0; row < rows; row++) {
+    const top = start + (row + 1) * (mh + gap);
+    // A hip roof's end narrows towards the ridge
+    const free = W - 2 * margin - 2 * inset * (top / H);
+    const fit = Math.floor((free + gap) / (mw + gap));
+    const cols = Math.max(0, Math.min(fit, array.columns ?? Infinity));
+    const used = cols * (mw + gap) - gap;
+    // Shifted sideways as asked, but not beyond the surface
+    const room = Math.max((W - used) / 2 - margin - inset * (top / H), 0);
+    const left = (W - used) / 2 + Math.min(Math.max(array.offset ?? 0, -room), room);
+    for (let col = 0; col < cols; col++) {
+      if (array.count && places.length >= array.count) return places;
+      const x = left + col * (mw + gap) + mw / 2;
+      const y = start + row * (mh + gap) + mh / 2;
+      // Dormers, roof windows and chimneys keep their place free
+      if (blocked.some(([x0, x1, y0, y1]) => x + mw / 2 > x0 && x - mw / 2 < x1 && y + mh / 2 > y0 && y - mh / 2 < y1)) continue;
+      places.push([x, y]);
+    }
+  }
+  return places;
+}
+
+function panels(count, array, look) {
+  const module = array.module ?? {};
+  const landscape = module.orientation === "landscape";
+  const mw = landscape ? module.height ?? 1.722 : module.width ?? 1.134;
+  const mh = landscape ? module.width ?? 1.134 : module.height ?? 1.722;
+  // Snow lies where Sunflow found it: on the arrays of those planes, or on all when it tells no planes
+  const snowy = look.snow && (!look.snowPlanes || !array.plane || look.snowPlanes.has(array.plane));
+  const mat = new THREE.MeshStandardMaterial({
+    color: snowy ? SNOW : module.color ?? "#1b2a4c", map: snowy ? null : cells(), emissiveMap: cells(),
+    emissive: new THREE.Color("#5b8cff"), emissiveIntensity: 0, roughness: 0.5, metalness: 0.2,
+    // Planned modules are not there yet: one sees through them
+    ...(array.planned ? { transparent: true, opacity: 0.5 } : {}),
+  });
+  const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(mw, 0.04, mh), mat, count);
+  instanced.castShadow = true;
+  instanced.receiveShadow = true;
+  return { instanced, mw, mh };
+}
+
+/** An array's modules on a flush surface (roof slope, facade, fence side). */
+function flushArray(target, array, look) {
+  const u = new THREE.Vector3().subVectors(target.p1, target.p0);
+  const v = new THREE.Vector3().subVectors(target.p3, target.p0);
+  const W = u.length();
+  const H = v.length();
+  u.normalize();
+  v.normalize();
+  const probe = panels(1, array, look);
+  const places = layout(array, W, H, probe.mw, probe.mh, target.inset, target.blocked);
+  if (!places.length) return null;
+  const { instanced } = panels(places.length, array, look);
+  // Always right-handed: a mirrored basis would turn the modules inside out
+  const basis = new THREE.Matrix4().makeBasis(u, target.normal, new THREE.Vector3().crossVectors(u, target.normal));
+  const matrix = new THREE.Matrix4();
+  places.forEach(([x, y], index) => {
+    const at = target.p0.clone().addScaledVector(u, x).addScaledVector(v, y).addScaledVector(target.normal, 0.06);
+    instanced.setMatrixAt(index, matrix.copy(basis).setPosition(at));
+  });
+  // Where the block lies on its surface, for dragging it there: the surface's frame, the block's middle and its lower edge over the eave
+  const xs = places.map(([x]) => x);
+  const ys = places.map(([, y]) => y);
+  instanced.userData.block = {
+    origin: target.p0.clone(), across: u, up: v, normal: target.normal.clone(),
+    centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
+    offset: array.offset ?? 0, bottom: Math.min(...ys) - probe.mh / 2,
+  };
+  return instanced;
+}
+
+/** An array on racks on a flat top: rows tilted towards facing, spaced so they shade each other little. */
+function rackArray(target, array, look) {
+  const W = target.p1.distanceTo(target.p0);
+  const D = target.p3.distanceTo(target.p0);
+  const tilt = (array.tilt ?? 0) * RAD;
+  const probe = panels(1, array, look);
+  const { mw, mh } = probe;
+  const depth = mh * Math.cos(tilt);
+  // Row distance: the module's footprint plus room for its shadow at a low sun
+  const pitch = depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02);
+  const span = Math.hypot(W, D);
+  const margin = array.margin ?? 0.3;
+  const facing = (array.facing ?? 0) * RAD;
+  // The rack's frame: across (u) and towards the back (v) of the rows, turned by facing
+  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
+  const centre = target.p0.clone().lerp(target.p1, 0.5).lerp(target.p3.clone().lerp(target.p1.clone().add(target.p3).sub(target.p0), 0.5), 0.5);
+  const inside = (point) => {
+    const local = point.clone().sub(target.p0);
+    const x = local.dot(new THREE.Vector3().subVectors(target.p1, target.p0).normalize());
+    const y = local.dot(new THREE.Vector3().subVectors(target.p3, target.p0).normalize());
+    return x >= margin && x <= W - margin && y >= margin && y <= D - margin
+      && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+  };
+  const places = [];
+  const rows = Math.floor(span / pitch);
+  const cols = Math.floor(span / (mw + (array.gap ?? 0.02)));
+  for (let row = 0; row < rows && places.length < (array.count ?? Infinity); row++) {
+    if (array.rows && row >= array.rows) break;
+    for (let col = 0; col < cols; col++) {
+      const x = (col - (cols - 1) / 2) * (mw + (array.gap ?? 0.02)) + (array.offset ?? 0);
+      const y = (row - (rows - 1) / 2) * pitch;
+      const base = centre.clone().addScaledVector(across, x).addScaledVector(back, y);
+      const corners = [-1, 1].flatMap((sx) => [-0.5, 0.5].map((sy) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, sy * depth)));
+      if (corners.every(inside) && places.length < (array.count ?? Infinity)) places.push(base);
+    }
+  }
+  if (!places.length) return null;
+  const { instanced } = panels(places.length, array, look);
+  const up = new THREE.Vector3(0, 1, 0);
+  const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
+  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
+  const matrix = new THREE.Matrix4();
+  places.forEach((base, index) => {
+    const at = base.clone().addScaledVector(up, 0.25 + (mh / 2) * Math.sin(tilt));
+    instanced.setMatrixAt(index, matrix.copy(basis).setPosition(at));
+  });
+  return instanced;
+}
+
+/** The PV arrays of an object on its surfaces; each mesh knows its array and plane. */
+function addArrays(group, object, surfaces, look) {
+  const arrays = [];
+  (object.pv ?? []).forEach((array, index) => {
+    const target = surfaces[array.surface];
+    if (!target) return;
+    const modules = array.surface === "roof_top" && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
+    if (!modules) return;
+    modules.userData.array = index;
+    modules.userData.plane = array.plane;
+    modules.userData.modules = modules.count;
+    modules.userData.wp = array.module?.power_wp ?? 425;
+    modules.userData.planned = Boolean(array.planned);
+    group.add(modules);
+    arrays.push(modules);
+  });
+  return arrays;
+}
+
+/**
+ * A roof over walls of height h, for an outline w by d with the ridge along x: its group and its
+ * slopes for PV as a (front, +z), b (back), c (left), d (right) or top.
+ */
+function roofOf(roof, w, d, h, roofMat, wallMat) {
+  const group = new THREE.Group();
+  const o = roof.overhang ?? 0.35;
+  const W = w / 2 + o;
+  const D = d / 2 + o;
+  const eave = h - o * 0.2;
+  const slopes = {};
+  const shape = roof.shape ?? "gable";
+  if (shape === "gable") {
+    const ta = Math.tan((roof.pitch_front ?? 35) * RAD);
+    const tb = Math.tan((roof.pitch_back ?? roof.pitch_front ?? 35) * RAD);
+    // Both slopes meet in one ridge: the flatter side runs further
+    const runA = (2 * D * tb) / (ta + tb || 1);
+    const ridgeZ = D - runA;
+    const top = eave + runA * ta;
+    const a = [v3(-W, eave, D), v3(W, eave, D), v3(W, top, ridgeZ), v3(-W, top, ridgeZ)];
+    const b = [v3(W, eave, -D), v3(-W, eave, -D), v3(-W, top, ridgeZ), v3(W, top, ridgeZ)];
+    group.add(polygons([a, b], roofMat));
+    const wallTop = (z) => eave + (z >= ridgeZ ? (D - z) * ta : (z + D) * tb);
+    for (const x of [-w / 2, w / 2]) {
+      group.add(polygons([[v3(x, h, d / 2), v3(x, wallTop(d / 2), d / 2), v3(x, top - o * 0.05, ridgeZ), v3(x, wallTop(-d / 2), -d / 2), v3(x, h, -d / 2)]], wallMat));
+    }
+    slopes.a = surface(a[0], a[1], a[3]);
+    slopes.b = surface(b[0], b[1], b[3]);
+  } else if (shape === "hip") {
+    const tp = Math.tan((roof.pitch_front ?? 30) * RAD);
+    const half = Math.min(W, D);
+    const top = eave + half * tp;
+    const rx = Math.max(W - half, 0);
+    const rz = Math.max(D - half, 0);
+    const [e1, e2, e3, e4] = [v3(-W, eave, D), v3(W, eave, D), v3(W, eave, -D), v3(-W, eave, -D)];
+    const r1 = W >= D ? v3(-rx, top, 0) : v3(0, top, rz);
+    const r2 = W >= D ? v3(rx, top, 0) : v3(0, top, -rz);
+    const front = W >= D ? [e1, e2, r2, r1] : [e1, e2, r1];
+    const back = W >= D ? [e3, e4, r1, r2] : [e3, e4, r2];
+    const left = W >= D ? [e4, e1, r1] : [e4, e1, r1, r2];
+    const right = W >= D ? [e2, e3, r2] : [e2, e3, r2, r1];
+    group.add(polygons([front, back, left, right], roofMat));
+    // Every slope narrows towards the top by half the shorter side on each end
+    slopes.a = surface(e1, e2, v3(-W, top, D - half), half);
+    slopes.b = surface(e3, e4, v3(W, top, -D + half), half);
+    slopes.c = surface(e4, e1, v3(-W + half, top, -D), half);
+    slopes.d = surface(e2, e3, v3(W - half, top, D), half);
+  } else if (shape === "shed") {
+    const tp = Math.tan((roof.pitch_front ?? 20) * RAD);
+    const top = eave + 2 * D * tp;
+    const a = [v3(-W, eave, D), v3(W, eave, D), v3(W, top, -D), v3(-W, top, -D)];
+    group.add(polygons([a], roofMat));
+    const wallAt = (z) => eave + (D - z) * tp;
+    for (const x of [-w / 2, w / 2]) {
+      group.add(polygons([[v3(x, h, d / 2), v3(x, wallAt(d / 2), d / 2), v3(x, wallAt(-d / 2), -d / 2), v3(x, h, -d / 2)]], wallMat));
+    }
+    group.add(polygons([[v3(w / 2, h, -d / 2), v3(-w / 2, h, -d / 2), v3(-w / 2, wallAt(-d / 2), -d / 2), v3(w / 2, wallAt(-d / 2), -d / 2)]], wallMat));
+    slopes.a = surface(a[0], a[1], a[3]);
+  } else {
+    group.add(box(w + 0.3, 0.25, d + 0.3, roofMat, 0, h));
+    for (const [x, z, bw, bd] of [[0, d / 2 + 0.1, w + 0.3, 0.1], [0, -d / 2 - 0.1, w + 0.3, 0.1], [w / 2 + 0.1, 0, 0.1, d + 0.3], [-w / 2 - 0.1, 0, 0.1, d + 0.3]]) {
+      group.add(box(bw, 0.35, bd, roofMat, x, h + 0.25, z));
+    }
+    const y = h + 0.3;
+    slopes.top = surface(v3(-w / 2, y, d / 2), v3(w / 2, y, d / 2), v3(-w / 2, y, -d / 2), 0, v3(0, 1, 0));
+  }
+  return { group, slopes };
+}
+
+/** The roof of a building or garage, its ridge along the width or the depth, and its slopes by surface name. */
+function roofFor(roof, w, d, h, roofMat, wallMat) {
+  if ((roof.ridge ?? "width") === "width" || roof.shape === "flat" || roof.shape === "shed") {
+    const { group, slopes } = roofOf(roof, w, d, h, roofMat, wallMat);
+    return { group, surfaces: { roof_front: slopes.a, roof_back: slopes.b, roof_left: slopes.c, roof_right: slopes.d, roof_top: slopes.top } };
+  }
+  // Ridge along the depth: the roof built along x and turned a quarter back; its front slope (pitch_front) faces left
+  const { group, slopes } = roofOf(roof, d, w, h, roofMat, wallMat);
+  group.rotation.y = -Math.PI / 2;
+  group.updateMatrix();
+  const turn = (s) => s && surface(s.p0.clone().applyMatrix4(group.matrix), s.p1.clone().applyMatrix4(group.matrix), s.p3.clone().applyMatrix4(group.matrix), s.inset);
+  return { group, surfaces: { roof_left: turn(slopes.a), roof_right: turn(slopes.b), roof_back: turn(slopes.c), roof_front: turn(slopes.d) } };
+}
+
+/** The four facades of walls w by d from y0 to y1, as surfaces for PV (seen from outside, left to right). */
+function facades(w, d, y0, y1) {
+  const off = 0.02;
+  return {
+    facade_front: surface(v3(-w / 2, y0, d / 2 + off), v3(w / 2, y0, d / 2 + off), v3(-w / 2, y1, d / 2 + off), 0, v3(0, 0, 1)),
+    facade_back: surface(v3(w / 2, y0, -d / 2 - off), v3(-w / 2, y0, -d / 2 - off), v3(w / 2, y1, -d / 2 - off), 0, v3(0, 0, -1)),
+    facade_left: surface(v3(-w / 2 - off, y0, -d / 2), v3(-w / 2 - off, y0, d / 2), v3(-w / 2 - off, y1, -d / 2), 0, v3(-1, 0, 0)),
+    facade_right: surface(v3(w / 2 + off, y0, d / 2), v3(w / 2 + off, y0, -d / 2), v3(w / 2 + off, y1, d / 2), 0, v3(1, 0, 0)),
+  };
+}
+
+/** Windows on the facades without PV or openings set by hand, per floor; glowing by night through the shared glass material. */
+function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
+  const sides = [
+    ["facade_front", w, (pane, along, y) => pane.position.set(along, y, d / 2 + 0.03)],
+    ["facade_back", w, (pane, along, y) => pane.position.set(along, y, -d / 2 - 0.03)],
+    ["facade_left", d, (pane, along, y) => { pane.position.set(-w / 2 - 0.03, y, along); pane.rotation.y = Math.PI / 2; }],
+    ["facade_right", d, (pane, along, y) => { pane.position.set(w / 2 + 0.03, y, along); pane.rotation.y = Math.PI / 2; }],
+  ];
+  for (const [name, length, place] of sides) {
+    if (skip.has(name)) continue;
+    const count = Math.max(1, Math.floor(length / 2.6));
+    for (let floor = 0; floor < floors; floor++) {
+      for (let i = 0; i < count; i++) {
+        const along = -length / 2 + (length / count) * (i + 0.5);
+        // The door's place on the ground floor at the front
+        if (door && name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glass);
+        place(pane, along, plinth + floor * floorHeight + 1.55);
+        group.add(pane);
+      }
+    }
+  }
+}
+
+// A facade's frame: outward, to the right seen from outside, and half the depth it stands off the centre
+const FACADES = {
+  front: { out: v3(0, 0, 1), along: v3(1, 0, 0), half: (w, d) => d / 2 },
+  back: { out: v3(0, 0, -1), along: v3(-1, 0, 0), half: (w, d) => d / 2 },
+  left: { out: v3(-1, 0, 0), along: v3(0, 0, 1), half: (w) => w / 2 },
+  right: { out: v3(1, 0, 0), along: v3(0, 0, -1), half: (w) => w / 2 },
+};
+const OPENING_SIZE = { window: [1.2, 1.3, 0.9], door: [1.0, 2.1, 0], french_door: [1.8, 2.1, 0], garage_door: [2.5, 2.2, 0] };
+
+/** Windows and doors set by hand: a frame and its pane or leaf, on the facade's outside. */
+function openings(group, list, w, d, plinth, floorHeight, look) {
+  for (const opening of list) {
+    const facade = FACADES[opening.facade ?? "front"];
+    const [dw, dh, dsill] = OPENING_SIZE[opening.type ?? "window"] ?? OPENING_SIZE.window;
+    const width = opening.width ?? dw;
+    const height = opening.height ?? dh;
+    const y = plinth + (opening.floor ?? 0) * floorHeight + (opening.sill ?? dsill);
+    const at = facade.out.clone().multiplyScalar(facade.half(w, d)).addScaledVector(facade.along, opening.offset ?? 0);
+    const turn = Math.atan2(facade.out.x, facade.out.z);
+    const frame = box(width + 0.12, height + 0.12, 0.06, material("#e8e6e1"), 0, -0.06, 0, { cast: false });
+    const leafMat = { window: look.glass, french_door: look.glass, door: material("#4a3426"), garage_door: material("#3d434b") }[opening.type ?? "window"] ?? look.glass;
+    const leaf = box(width, height, 0.08, leafMat, 0, 0, 0.02, { cast: false });
+    const part = new THREE.Group();
+    part.add(frame, leaf);
+    part.position.set(at.x, y, at.z).addScaledVector(facade.out, 0.03);
+    part.rotation.y = turn;
+    group.add(part);
+  }
+}
+
+/**
+ * Dormers, roof windows and chimneys on the roof's slopes. Each one also marks its place on the
+ * slope (in the slope's frame) as blocked, so modules leave it free.
+ */
+function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
+  const up = v3(0, 1, 0);
+  for (const part of parts) {
+    const slope = surfaces[part.surface];
+    if (!slope) continue;
+    const u = new THREE.Vector3().subVectors(slope.p1, slope.p0);
+    const v = new THREE.Vector3().subVectors(slope.p3, slope.p0).normalize();
+    const along = u.length() / 2 + (part.offset ?? 0);
+    u.normalize();
+    const width = part.width ?? 2.4;
+    const height = part.height ?? 1.6;
+    const s0 = part.offset_up ?? 1;
+    const at = (a, s) => slope.p0.clone().addScaledVector(u, a).addScaledVector(v, s);
+    // Horizontal direction into the roof and the slope's rise per metre of it
+    const inward = v3(v.x, 0, v.z);
+    const run = inward.length();
+    const rise = run > 0.01 ? v.y / run : 0;
+    if (run > 0.01) inward.normalize();
+    const block = (s1, margin) => (slope.blocked ??= []).push([along - width / 2 - margin, along + width / 2 + margin, s0 - margin, s1 + margin]);
+    const type = part.type ?? "dormer";
+    const ownWall = part.color ? material(part.color, { side: THREE.DoubleSide }) : wallMat;
+    if (type === "skylight") {
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, height), look.glass);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, 0.05, height + 0.12), material("#3a3d42"));
+      const basis = new THREE.Matrix4().makeBasis(u, slope.normal, new THREE.Vector3().crossVectors(u, slope.normal));
+      for (const [m, lift] of [[frame, 0.03], [pane, 0.06]]) {
+        m.applyMatrix4(basis);
+        m.position.copy(at(along, s0 + height / 2)).addScaledVector(slope.normal, lift);
+        group.add(m);
+      }
+      block(s0 + height, 0.15);
+    } else if (type === "chimney") {
+      const foot = at(along, s0 + width / 2);
+      const sink = 0.4 + width * rise;
+      group.add(box(width, height + sink, width, ownWall === wallMat ? material("#6d5d50") : ownWall, foot.x, foot.y - sink, foot.z));
+      block(s0 + width, 0.3);
+    } else if (rise > 0.05) {
+      const pitch = Math.tan((part.pitch ?? 12) * RAD);
+      const leftFoot = at(along - width / 2, s0);
+      const rightFoot = at(along + width / 2, s0);
+      const top = (point) => point.clone().addScaledVector(up, height);
+      // Where a line rising from the dormer's top meets the main slope, measured horizontally; on a flat
+      // roof that would be far beyond the ridge, so it ends where the slope does
+      const reach = Math.max((slope.p3.distanceTo(slope.p0) - s0) * run - 0.2, 0.4);
+      const meet = (extra, slopeOfLine) => Math.min((height + extra) / Math.max(rise - slopeOfLine, 0.05), reach);
+      const onSlope = (point, t) => point.clone().addScaledVector(inward, t).addScaledVector(up, t * rise);
+      const roof = part.roof ?? "shed";
+      const dormerRoof = part.color ? material(part.color, { side: THREE.DoubleSide }) : roofMat;
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(width * 0.6, height * 0.55, 0.06), look.glass);
+      let depth;
+      if (roof === "gable") {
+        const ridgeRise = (width / 2) * pitch;
+        const eave = meet(0, 0);
+        const ridge = meet(ridgeRise, 0);
+        const middle = leftFoot.clone().lerp(rightFoot, 0.5);
+        const ridgeFront = top(middle).addScaledVector(up, ridgeRise);
+        const ridgeBack = onSlope(middle, ridge);
+        const backLeft = onSlope(leftFoot, eave);
+        const backRight = onSlope(rightFoot, eave);
+        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [top(leftFoot), top(rightFoot), ridgeFront], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        group.add(polygons([[top(leftFoot), ridgeFront, ridgeBack, backLeft], [ridgeFront, top(rightFoot), backRight, ridgeBack]], dormerRoof));
+        depth = ridge;
+      } else {
+        const t = meet(0, roof === "flat" ? 0 : Math.min(pitch, rise * 0.8));
+        const backLeft = onSlope(leftFoot, t);
+        const backRight = onSlope(rightFoot, t);
+        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        group.add(polygons([[top(leftFoot), top(rightFoot), backRight, backLeft]], dormerRoof));
+        depth = t;
+      }
+      if (part.window !== false) {
+        const centre = leftFoot.clone().lerp(rightFoot, 0.5).addScaledVector(up, height * 0.5).addScaledVector(inward, -0.03);
+        pane.position.copy(centre);
+        pane.lookAt(centre.clone().sub(inward));
+        group.add(pane);
+      }
+      block(s0 + depth * Math.hypot(1, rise), 0.2);
+    }
+  }
+}
+
+/** What the scene needs of an object: its label's anchor and the meshes to light up. */
+function result(group, anchorY, extra = {}) {
+  group.userData.anchor = new THREE.Vector3(0, anchorY, 0);
+  Object.assign(group.userData, extra);
+  return group;
+}
+
+// A wing faces away from the side it is built onto
+const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
+
+function building(object, look) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const floors = Math.max(1, object.floors ?? 2);
+  const floorHeight = object.floor_height ?? 2.8;
+  const plinth = object.plinth ?? 0.3;
+  const h = plinth + floors * floorHeight;
+  const wallKind = object.wall_material ?? "plaster";
+  const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
+  group.add(box(w, plinth, d, material("#6b6560")));
+  group.add(box(w, h - plinth, d, wallMat, 0, plinth));
+  const roof = object.roof ?? {};
+  const roofMat = look.snow ? material(SNOW, { side: THREE.DoubleSide }) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "tiles"), { side: THREE.DoubleSide });
+  const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
+  group.add(top);
+  roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
+  const all = { ...surfaces, ...facades(w, d, plinth + 0.3, h - 0.3) };
+  const placed = object.openings ?? [];
+  const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
+  if (object.attached) busy.add("facade_back");
+  const door = !object.attached && !busy.has("facade_front");
+  if ((object.windows ?? "auto") === "auto") windows(group, w, d, floors, floorHeight, plinth, look.glass, busy, door);
+  if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
+  openings(group, placed, w, d, plinth, floorHeight, look);
+  if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
+  const arrays = addArrays(group, object, all, look);
+  (object.wings ?? []).forEach((wing, index) => {
+    const side = wing.side ?? "right";
+    const facade = FACADES[side];
+    const wd = wing.depth ?? 4;
+    const part = building({
+      width: wing.width ?? 5, depth: wd, floors: wing.floors ?? floors, floor_height: floorHeight, plinth,
+      wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, roof: wing.roof ?? { ridge: "depth" },
+      pv: wing.pv ?? [], windows: object.windows, chimney: false, attached: true,
+    }, look);
+    // Slightly into the main wall, so no gap shows
+    const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);
+    part.position.copy(at);
+    part.rotation.y = WING_TURN[side];
+    for (const modules of part.userData.arrays) {
+      modules.userData.wing = index;
+      arrays.push(modules);
+    }
+    group.add(part);
+  });
+  return result(group, h + 4, { arrays });
+}
+
+function garage(object, look) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.9;
+  const wallMat = surfaceMaterial(object.wall_color ?? "#9a7a5c", object.wall_material ?? "plaster");
+  group.add(box(w, h, d, wallMat));
+  const doors = Math.max(1, Math.min(4, object.doors ?? 1));
+  const doorWidth = Math.min(2.6, (w - 0.6 * (doors + 1)) / doors);
+  const doorMeshes = [];
+  for (let i = 0; i < doors; i++) {
+    const x = -w / 2 + (w / doors) * (i + 0.5);
+    group.add(box(doorWidth, 2.2, 0.05, material("#14171c"), x, 0, d / 2 + 0.005, { cast: false }));
+    const door = box(doorWidth, 2.2, 0.08, material("#3d434b"), x, 0, d / 2 + 0.04);
+    doorMeshes.push(door);
+    group.add(door);
+  }
+  const roof = object.roof ?? { shape: "flat" };
+  const roofMat = look.snow ? material(SNOW) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "bitumen"), { side: THREE.DoubleSide });
+  const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
+  group.add(top);
+  const arrays = addArrays(group, object, { ...surfaces, ...facades(w, d, 0.3, h - 0.3) }, look);
+  return result(group, h + 3, { arrays, doors: doorMeshes });
+}
+
+function carport(object, look) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.6;
+  const wood = material(object.color ?? "#6b5440");
+  const pitch = (object.pitch ?? 5) * RAD;
+  const tp = Math.tan(pitch);
+  const W = w / 2 + 0.2;
+  const D = d / 2 + 0.2;
+  // The roof rises to the back: how high it is over a place along the depth
+  const roofAt = (z) => h + (D - z) * tp;
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) {
+    // Every post reaches up to the rafter over it, the rafter runs under the roof from front to back
+    for (const z of [-d / 2 + 0.15, d / 2 - 0.15]) group.add(box(0.14, roofAt(z) - 0.12, 0.14, wood, x, 0, z));
+    const rafter = box(0.1, 0.16, (2 * D) / Math.cos(pitch), wood, x, roofAt(0) - 0.19, 0);
+    rafter.rotation.x = pitch;
+    group.add(rafter);
+  }
+  const a = [v3(-W, h, D), v3(W, h, D), v3(W, h + 2 * D * tp, -D), v3(-W, h + 2 * D * tp, -D)];
+  group.add(polygons([a], look.snow ? material(SNOW) : material(object.roof_color ?? "#55595f", { side: THREE.DoubleSide })));
+  group.add(box(w + 0.4, 0.18, 0.12, wood, 0, h - 0.18, D - 0.05));
+  group.add(box(w + 0.4, 0.18, 0.12, wood, 0, roofAt(-D) - 0.18, -D + 0.05));
+  const arrays = addArrays(group, object, { roof_front: surface(a[0], a[1], a[3]) }, look);
+  return result(group, h + 3, { arrays });
+}
+
+/** Fences of every kind; a PV fence carries its arrays on its sides. */
+function fenceMeshes(group, style, length, height, depth, color, look) {
+  const posts = Math.max(2, Math.round(length / 2.2) + 1);
+  const post = (mat, size = 0.1) => {
+    for (let i = 0; i < posts; i++) group.add(box(size, height, size, mat, -length / 2 + (length / (posts - 1)) * i, 0, 0));
+  };
+  const green = material(look.snow ? "#c9d4d6" : color, { roughness: 1 });
+  switch (style) {
+    case "wall":
+      group.add(box(length, height, Math.max(depth, 0.2), material(color)));
+      break;
+    case "gabion":
+      group.add(box(length, height, Math.max(depth, 0.3), material("#9a958c", { roughness: 1 })));
+      group.add(box(length + 0.02, height + 0.02, Math.max(depth, 0.3) + 0.02, material("#6e737a", { wireframe: true }), 0, -0.01));
+      break;
+    case "hedge":
+      group.add(box(length, height, Math.max(depth, 0.5), material(look.snow ? "#c9d4d6" : "#2f5a35", { roughness: 1 })));
+      break;
+    case "planted":
+      post(material("#4a4f55"), 0.08);
+      group.add(box(length, height * 0.95, Math.max(depth, 0.25), green));
+      break;
+    case "picket": {
+      post(material(color));
+      const slats = Math.floor(length / 0.14);
+      for (let i = 0; i < slats; i++) group.add(box(0.08, height * 0.85, 0.02, material(color), -length / 2 + 0.07 + i * 0.14, 0.05, 0.06));
+      break;
+    }
+    case "metal":
+      post(material("#3a3f45"), 0.06);
+      group.add(box(length, height * 0.9, 0.03, material("#3a3f45", { wireframe: true }), 0, 0.05));
+      break;
+    case "chain_link":
+      post(material("#8a8f96"), 0.05);
+      group.add(box(length, height * 0.9, 0.02, material("#9aa0a8", { transparent: true, opacity: 0.35 }), 0, 0.05));
+      break;
+    case "pv":
+      post(material("#5a5f66"), 0.08);
+      break;
+    default:
+      post(material(color));
+      for (const y of [0.15, 0.45, 0.75]) group.add(box(length, height * 0.22, 0.03, material(color), 0, height * y, 0.05));
+  }
+}
+
+function fence(object, look) {
+  const group = new THREE.Group();
+  const length = object.width ?? 6;
+  const height = object.height ?? 1.6;
+  const depth = object.depth ?? 0.1;
+  fenceMeshes(group, object.style ?? "wood", length, height, depth, object.color ?? "#7a5c40", look);
+  const sides = {
+    facade_front: surface(v3(-length / 2, 0.1, depth / 2 + 0.02), v3(length / 2, 0.1, depth / 2 + 0.02), v3(-length / 2, height, depth / 2 + 0.02), 0, v3(0, 0, 1)),
+    facade_back: surface(v3(length / 2, 0.1, -depth / 2 - 0.02), v3(-length / 2, 0.1, -depth / 2 - 0.02), v3(length / 2, height, -depth / 2 - 0.02), 0, v3(0, 0, -1)),
+  };
+  const arrays = addArrays(group, { ...object, pv: (object.pv ?? []).map((a) => ({ ...a, margin: a.margin ?? 0.05 })) }, sides, look);
+  return result(group, height + 1.5, { arrays });
+}
+
+/** A small car, shown in front of its wallbox while plugged in. */
+function car(color) {
+  const group = new THREE.Group();
+  const paint = material(color, { roughness: 0.4, metalness: 0.3 });
+  group.add(box(1.75, 0.62, 4.1, paint, 0, 0.32, 0));
+  group.add(box(1.5, 0.52, 2.2, paint, 0, 0.94, -0.25));
+  group.add(box(1.46, 0.42, 2.0, material("#202832", { roughness: 0.2 }), 0, 0.99, -0.25, { cast: false }));
+  const wheel = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14);
+  for (const x of [-0.82, 0.82]) {
+    for (const z of [-1.3, 1.35]) {
+      const tyre = mesh(wheel, material("#15171a"));
+      tyre.rotation.z = Math.PI / 2;
+      tyre.position.set(x, 0.33, z);
+      group.add(tyre);
+    }
+  }
+  return group;
+}
+
+function wallbox(object) {
+  const group = new THREE.Group();
+  group.add(box(0.12, 1.1, 0.12, material("#50555c")));
+  group.add(box(0.42, 0.58, 0.2, material("#e8eaee"), 0, 1.0, 0.08));
+  const led = mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshStandardMaterial({ color: "#9aa0a8", emissive: new THREE.Color("#000000") }), { cast: false });
+  led.position.set(0, 1.42, 0.19);
+  group.add(led);
+  const vehicle = car(object.car_color ?? "#8a96a8");
+  vehicle.position.set(0, 0, 2.6);
+  vehicle.visible = false;
+  group.add(vehicle);
+  return result(group, 2.2, { led, vehicle });
+}
+
+function battery(object) {
+  const group = new THREE.Group();
+  group.add(box(object.width, 1.6, object.depth, material("#d9dde3", { roughness: 0.5 })));
+  const segments = [];
+  for (let i = 0; i < 10; i++) {
+    const segment = box(object.width * 0.5, 0.09, 0.02, new THREE.MeshStandardMaterial({ color: "#1d2a24", emissive: new THREE.Color("#2fe08c"), emissiveIntensity: 0 }), 0, 0.25 + i * 0.12, object.depth / 2 + 0.01, { cast: false });
+    segments.push(segment);
+    group.add(segment);
+  }
+  return result(group, 2.4, { segments });
+}
+
+function grid(object) {
+  const group = new THREE.Group();
+  group.add(box(object.width, 1.3, object.depth, material("#9aa1aa")));
+  group.add(box(object.width * 0.6, 0.3, 0.02, material("#1c2128"), 0, 0.85, object.depth / 2 + 0.01, { cast: false }));
+  return result(group, 2.2);
+}
+
+const FOLIAGE = { spring: ["#f2c6d8", "#9cc77a"], summer: ["#4f8f3c", "#3f7a33"], autumn: ["#d9822b", "#b8551f"], winter: null };
+
+function tree(object, look) {
+  const group = new THREE.Group();
+  const height = object.height ?? 8;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const crownBase = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - crownBase;
+  const bark = material("#5a4332");
+  const trunk = Math.max(0.12, radius * 0.08);
+  if (object.type === "conifer") {
+    group.add(box(trunk * 2, crownBase + crown * 0.2, trunk * 2, bark));
+    const green = material(look.snow ? "#d8e2e6" : "#2f5d3a");
+    [[1, 0.45], [0.75, 0.4], [0.48, 0.35]].forEach(([scale, share], i) => {
+      const cone = mesh(new THREE.ConeGeometry(radius * scale, crown * share * 1.4, 8), green);
+      cone.position.y = crownBase + crown * (0.2 + i * 0.27) + (crown * share * 1.4) / 2 - crown * 0.1;
+      group.add(cone);
+    });
+    return result(group, height + 1);
+  }
+  group.add(box(trunk * 2, crownBase + crown * 0.4, trunk * 2, bark));
+  const colors = look.season ? FOLIAGE[look.season] : FOLIAGE.summer;
+  if (!colors) {
+    for (const [rx, rz, len] of [[0.6, 0, 1], [-0.5, 0.4, 0.9], [0, -0.7, 0.95], [0.3, 0.6, 0.8]]) {
+      const branch = mesh(new THREE.CylinderGeometry(trunk * 0.3, trunk * 0.6, len * crown * 0.7, 5), bark);
+      branch.position.set(rx * radius * 0.4, crownBase + crown * 0.35 + len * crown * 0.25, rz * radius * 0.4);
+      branch.rotation.set(rz * 0.6, 0, -rx * 0.6);
+      group.add(branch);
+    }
+    return result(group, height + 1);
+  }
+  colors.forEach((color, i) => {
+    const ball = mesh(new THREE.IcosahedronGeometry(1, 0), material(color));
+    const scale = 1 - i * 0.3;
+    ball.scale.set(radius * scale, (crown / 2) * scale, radius * scale);
+    ball.position.set(i * radius * 0.3, crownBase + crown / 2 + i * crown * 0.15, -i * radius * 0.2);
+    group.add(ball);
+  });
+  return result(group, height + 1);
+}
+
+function obstacle(object) {
+  const group = new THREE.Group();
+  const mat = material(object.color ?? "#8a8f96");
+  const { width: w, depth: d, height: h } = object;
+  if (object.shape === "cylinder") {
+    const m = mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 16), mat);
+    m.position.y = h / 2;
+    group.add(m);
+  } else {
+    group.add(box(w, h, d, mat));
+    if (object.shape === "house") group.add(roofOf({ shape: "gable", pitch_front: 35, overhang: 0.3 }, w, d, h, material("#6b6f76", { side: THREE.DoubleSide }), mat).group);
+  }
+  return result(group, h + 2.5);
+}
+
+// Covers of the ground, of paths and areas: colour and pattern
+const AREAS = {
+  paving: ["#8d8f93", "paving"], gravel: ["#a49c8a", "gravel"], concrete: ["#b9bcbf", "concrete"], asphalt: ["#3d4147", "bitumen"],
+  wood: ["#8a6a4a", "wood"], stone: ["#a8a39a", "slabs"], bed: ["#ffffff", "bed"], soil: ["#6b513c", "gravel"], sand: ["#d9c9a0", "gravel"],
+  bark: ["#5a4030", "bitumen"], meadow: ["#6f8f45", "meadow"],
+};
+// Retaining walls by what they are built of; without one a step shows the soil
+const WALLS = { none: ["#5a4a3a", null], stone: ["#8f8a80", "brick"], concrete: ["#b0b3b6", "concrete"], gabion: ["#9a958c", "gravel"], wood: ["#6b5440", "wood"] };
+
+function areaMaterial(kind, look, options = {}) {
+  if (look.snow) return material(kind === "water" ? "#cfe3ee" : "#d7dde3", options);
+  if (kind === "water") return material("#2f7fb5", { roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.92, ...options });
+  if (kind === "lawn") return material(GRASS[look.season ?? "summer"], { roughness: 1, ...options });
+  const [color, pattern] = AREAS[kind] ?? AREAS.paving;
+  return surfaceMaterial(color, pattern, options);
+}
+
+/** A flat disc of width by depth, textured in metres. */
+function disc(w, d, h, mat, y = 0) {
+  const geometry = new THREE.CylinderGeometry(0.5, 0.5, h, 40);
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d);
+  const m = mesh(geometry, mat, { cast: false });
+  m.scale.set(w, 1, d);
+  m.position.y = y + h / 2;
+  return m;
+}
+
+/** The outline of an area in its own frame: the corners of its rectangle or polygon, an ellipse as many corners. */
+function areaOutline(object) {
+  const shape = object.shape ?? "rectangle";
+  if (shape === "polygon") return (object.points ?? []).map(([x, z]) => [x, z]);
+  const w = (object.width ?? 2) / 2;
+  const d = (object.depth ?? 6) / 2;
+  if (shape === "ellipse") return Array.from({ length: 40 }, (_, i) => [w * Math.cos((i / 20) * Math.PI), d * Math.sin((i / 20) * Math.PI)]);
+  return [[-w, -d], [w, -d], [w, d], [-w, d]];
+}
+
+const signedArea = (outline) => outline.reduce((sum, [x, z], i) => sum + x * outline[(i + 1) % outline.length][1] - outline[(i + 1) % outline.length][0] * z, 0) / 2;
+
+/** An outline moved outwards by a distance (a number, or one per corner). */
+function offsetOutline(outline, distance) {
+  const sign = Math.sign(signedArea(outline)) || 1;
+  const count = outline.length;
+  const outward = ([ax, az], [bx, bz]) => {
+    const len = Math.hypot(bx - ax, bz - az) || 1;
+    return [((bz - az) / len) * sign, (-(bx - ax) / len) * sign];
+  };
+  return outline.map((corner, index) => {
+    const before = outward(outline[(index - 1 + count) % count], corner);
+    const after = outward(corner, outline[(index + 1) % count]);
+    let mx = before[0] + after[0];
+    let mz = before[1] + after[1];
+    const len = Math.hypot(mx, mz) || 1;
+    mx /= len;
+    mz /= len;
+    // Sharp corners would reach far out: at most twice the distance
+    const reach = (typeof distance === "function" ? distance(index) : distance) / Math.max(mx * before[0] + mz * before[1], 0.5);
+    return [corner[0] + mx * reach, corner[1] + mz * reach];
+  });
+}
+
+/** Corners added along an outline's edges so none is longer than a limit (0: as it is). */
+function densify(outline, limit) {
+  if (!limit) return outline;
+  return outline.flatMap((a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limit));
+    return Array.from({ length: parts }, (_, part) => [a[0] + ((b[0] - a[0]) * part) / parts, a[1] + ((b[1] - a[1]) * part) / parts]);
+  });
+}
+
+/**
+ * Triangles split at the middle of their longest edge until none is longer than a limit. An edge is
+ * split by its length alone, so the triangles at both its sides split it alike and no gap opens.
+ */
+function refine(points, triangles, limit) {
+  const vertices = points.map(([x, z]) => [x, z]);
+  const middles = new Map();
+  const middle = (a, b) => {
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    if (!middles.has(key)) {
+      vertices.push([(vertices[a][0] + vertices[b][0]) / 2, (vertices[a][1] + vertices[b][1]) / 2]);
+      middles.set(key, vertices.length - 1);
+    }
+    return middles.get(key);
+  };
+  const square = (a, b) => (vertices[a][0] - vertices[b][0]) ** 2 + (vertices[a][1] - vertices[b][1]) ** 2;
+  const done = [];
+  const open = triangles.map((triangle) => [...triangle]);
+  while (open.length) {
+    const [a, b, c] = open.pop();
+    const [ab, bc, ca] = [square(a, b), square(b, c), square(c, a)];
+    const longest = Math.max(ab, bc, ca);
+    if (longest <= limit * limit) {
+      done.push([a, b, c]);
+    } else if (longest === ab) {
+      const m = middle(a, b);
+      open.push([a, m, c], [m, b, c]);
+    } else if (longest === bc) {
+      const m = middle(b, c);
+      open.push([a, b, m], [a, m, c]);
+    } else {
+      const m = middle(c, a);
+      open.push([a, b, m], [m, b, c]);
+    }
+  }
+  return { vertices, triangles: done };
+}
+
+/** Triangles over an outline of [x, z] points with holes, as fine as asked (0: as few as there can be): the corners, the triangles, and the outline as it was split. */
+function triangulate(outline, holes, fine) {
+  const contour = densify(outline, fine);
+  const cut = holes.map((hole) => densify(hole, fine));
+  const flat = (list) => list.map(([x, z]) => new THREE.Vector2(x, z));
+  const triangles = THREE.ShapeUtils.triangulateShape(flat(contour), cut.map(flat));
+  const vertices = [...contour, ...cut.flat()];
+  return { ...(fine ? refine(vertices, triangles, fine) : { vertices, triangles }), contour };
+}
+
+/** A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres; fine for ground that is not even. */
+function sheet(outline, heightOf, mat, options, fine = 0) {
+  const { vertices, triangles } = triangulate(outline, [], fine);
+  const positions = [];
+  const uvs = [];
+  for (const [a, b, c] of triangles) {
+    const [p, q, r] = [vertices[a], vertices[b], vertices[c]];
+    const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) >= 0;
+    for (const [x, z] of up ? [p, q, r] : [p, r, q]) {
+      positions.push(x, heightOf([x, z]), z);
+      uvs.push(x, z);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** A band between two outlines with the same number of corners, each at its heights (walls, banks, rims); fine for ground that is not even. */
+function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options, fine = 0) {
+  let upper = upperOutline;
+  let lower = lowerOutline;
+  if (fine) {
+    // Both outlines split alike, so every piece of the upper one keeps its partner below
+    upper = [];
+    lower = [];
+    upperOutline.forEach((point, index) => {
+      const next = (index + 1) % upperOutline.length;
+      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / fine));
+      for (let part = 0; part < parts; part++) {
+        const share = part / parts;
+        const between = (outline) => [outline[index][0] + (outline[next][0] - outline[index][0]) * share, outline[index][1] + (outline[next][1] - outline[index][1]) * share];
+        upper.push(between(upperOutline));
+        lower.push(between(lowerOutline));
+      }
+    });
+  }
+  const positions = [];
+  const uvs = [];
+  let along = 0;
+  upper.forEach((a, index) => {
+    const next = (index + 1) % upper.length;
+    const b = upper[next];
+    const c = lower[next];
+    const d = lower[index];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const corners = [
+      [a, upperHeight(a), along], [b, upperHeight(b), along + length], [c, lowerHeight(c), along + length],
+      [a, upperHeight(a), along], [c, lowerHeight(c), along + length], [d, lowerHeight(d), along],
+    ];
+    for (const [[x, z], y, u] of corners) {
+      positions.push(x, y, z);
+      uvs.push(u, y);
+    }
+    along += length;
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** How far a bank reaches out at each corner of an area's outline: one and a half times its height there. */
+function bankReach(site, object, outline) {
+  return (index) => {
+    const [x, z] = toWorld(object, ...outline[index]);
+    return Math.max(0.3, 1.5 * Math.abs(areaSurface(site, object, x, z) - groundBelow(site, object, x, z)));
+  };
+}
+
+/**
+ * An area of ground in its own frame: its cover draped over the ground below it, or, with a height
+ * or slope of its own, its own surface held by a wall or a bank. Water gets a stone rim.
+ */
+function area(group, object, look, site) {
+  const outline = areaOutline(object);
+  if (outline.length < 3) return;
+  const kind = object.material ?? "paving";
+  const both = { side: THREE.DoubleSide };
+  // On free terrain what follows the ground is drawn fine enough to follow it
+  const { fine } = terrainOf(site);
+  // The group stands at the ground's height at the area's centre
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  const below = (point) => groundBelow(site, object, ...toWorld(object, ...point)) - origin;
+  if (shapesGround(object)) {
+    const top = (point) => areaSurface(site, object, ...toWorld(object, ...point)) - origin + 0.02;
+    group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, (object.slope ?? null) === null ? fine : 0));
+    if ((object.edge ?? "none") === "embankment") {
+      const outer = offsetOutline(outline, bankReach(site, object, outline));
+      group.add(band(outline, top, outer, (point) => below(point) + 0.02, areaMaterial(site?.ground ?? "lawn", look, both), { cast: false }, fine));
+    } else {
+      const [color, pattern] = WALLS[object.edge ?? "none"] ?? WALLS.none;
+      group.add(band(outline, top, outline, (point) => below(point) - 0.05, look.snow ? material("#b9c0c7", both) : surfaceMaterial(color, pattern, both), undefined, fine));
+    }
+    return;
+  }
+  const lift = kind === "water" ? 0.11 : kind === "bed" ? 0.08 : 0.04;
+  const top = (point) => below(point) + lift;
+  if (kind === "water") {
+    const rim = offsetOutline(outline, 0.2);
+    const stone = material(look.snow ? "#d7dde3" : "#a8a39a", both);
+    group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
+    group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
+  }
+  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine));
+  group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
+}
+
+/** A path or area: a strip along its points as a line, laid on the ground metre by metre, else an area by its shape. */
+function path(object, look, site) {
+  const group = new THREE.Group();
+  const points = object.points ?? [];
+  const shape = object.shape ?? (points.length >= 2 ? "line" : "rectangle");
+  if (shape !== "line") {
+    area(group, { ...object, shape }, look, site);
+    return result(group, 0.5);
+  }
+  const mat = areaMaterial(object.material ?? "paving", look);
+  const width = object.width ?? 2;
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  const onGround = (x, z) => v3(x, heightAt(site, ...toWorld(object, x, z)) - origin, z);
+  points.forEach(([x, z], index) => {
+    group.add(disc(width, width, 0.04, mat, onGround(x, z).y).translateX(x).translateZ(z));
+    const next = points[index + 1];
+    if (!next) return;
+    const parts = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - z)));
+    for (let part = 0; part < parts; part++) {
+      const from = onGround(x + ((next[0] - x) * part) / parts, z + ((next[1] - z) * part) / parts);
+      const to = onGround(x + ((next[0] - x) * (part + 1)) / parts, z + ((next[1] - z) * (part + 1)) / parts);
+      const middle = from.clone().lerp(to, 0.5);
+      // A little longer than its piece, so the pieces close where the ground bends
+      const strip = box(width, 0.04, from.distanceTo(to) + 0.06, mat, middle.x, middle.y, middle.z, { cast: false });
+      strip.lookAt(to.x, to.y + 0.02, to.z);
+      group.add(strip);
+    }
+  });
+  return result(group, 0.5);
+}
+
+/** Steps or a ramp between the ground at its front end and at its back end (or as high as its rise says). */
+function stairs(object, look, site) {
+  const group = new THREE.Group();
+  const w = object.width ?? 1.2;
+  const d = object.depth ?? 2;
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  const groundAt = (z) => heightAt(site, ...toWorld(object, 0, z)) - origin;
+  // Just beyond its ends, where the levels it joins lie
+  const front = groundAt(d / 2 + 0.05);
+  const back = (object.rise ?? null) !== null ? front + object.rise : groundAt(-d / 2 - 0.05);
+  const rise = back - front;
+  const low = Math.min(front, back) - 0.3;
+  const mat = areaMaterial(object.material ?? "stone", look, { side: THREE.DoubleSide });
+  if ((object.form ?? "steps") === "ramp" || Math.abs(rise) < 0.08) {
+    const corner = (x, y, z) => v3((x * w) / 2, y, (z * d) / 2);
+    group.add(polygons([
+      [corner(-1, front, 1), corner(1, front, 1), corner(1, back, -1), corner(-1, back, -1)],
+      [corner(-1, low, 1), corner(-1, front, 1), corner(-1, back, -1), corner(-1, low, -1)],
+      [corner(1, low, -1), corner(1, back, -1), corner(1, front, 1), corner(1, low, 1)],
+      [corner(-1, low, -1), corner(-1, back, -1), corner(1, back, -1), corner(1, low, -1)],
+      [corner(1, low, 1), corner(1, front, 1), corner(-1, front, 1), corner(-1, low, 1)],
+    ], mat));
+  } else {
+    // Steps of about 17 cm, from the front end to the back end
+    const count = Math.max(1, Math.round(Math.abs(rise) / 0.17));
+    const tread = d / count;
+    const step = rise / count;
+    for (let index = 0; index < count; index++) {
+      const top = front + step * (rise > 0 ? index + 1 : index);
+      group.add(box(w, top - low, tread, mat, 0, low, d / 2 - (index + 0.5) * tread));
+    }
+  }
+  const rails = { none: [], left: [-1], right: [1], both: [-1, 1] }[object.railing ?? "none"] ?? [];
+  const metal = material("#3a3f45");
+  for (const side of rails) {
+    const x = (side * w) / 2 - side * 0.04;
+    const rail = box(0.05, 0.05, Math.hypot(d, rise), metal, x, (front + back) / 2 + 0.9, 0);
+    rail.rotation.x = Math.atan2(rise, d);
+    group.add(rail, box(0.05, 0.95, 0.05, metal, x, front, d / 2 - 0.05), box(0.05, 0.95, 0.05, metal, x, back, -d / 2 + 0.05));
+  }
+  return result(group, Math.max(front, back) + 1.5);
+}
+
+/** A street: carriageway with its centre line, sidewalks with kerbs. */
+function street(object, look) {
+  const group = new THREE.Group();
+  const length = object.width ?? 34;
+  const w = object.depth ?? 6;
+  const kind = object.surface ?? "asphalt";
+  group.add(box(length, 0.05, w, areaMaterial(kind, look), 0, 0, 0, { cast: false }));
+  const markings = object.markings ?? "dashed";
+  if (markings !== "none" && !look.snow && kind !== "gravel") {
+    const white = material("#e8e9ea");
+    if (markings === "solid") {
+      group.add(box(length - 0.4, 0.012, 0.12, white, 0, 0.05, 0, { cast: false }));
+    } else {
+      const count = Math.max(1, Math.floor(length / 9));
+      for (let i = 0; i < count; i++) group.add(box(3, 0.012, 0.12, white, -length / 2 + (length / count) * (i + 0.5), 0.05, 0, { cast: false }));
+    }
+  }
+  const sidewalk = object.sidewalk_width ?? 1.5;
+  const sides = { none: [], back: [-1], front: [1], both: [-1, 1] }[object.sidewalks ?? "back"] ?? [];
+  for (const side of sides) {
+    group.add(box(length, 0.14, sidewalk, areaMaterial("stone", look), 0, 0, side * (w / 2 + sidewalk / 2), { cast: false }));
+    group.add(box(length, 0.16, 0.14, material(look.snow ? "#d7dde3" : "#b5b8bc"), 0, 0, side * (w / 2 + 0.07), { cast: false }));
+  }
+  return result(group, 0.5);
+}
+
+function consumer(object) {
+  const group = new THREE.Group();
+  if (object.figure === "tank") {
+    const tank = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.6, 14), material("#cfd5dc", { roughness: 0.5 }));
+    tank.position.y = 0.8;
+    group.add(tank);
+  } else {
+    group.add(box(object.width * 0.8, 0.7, object.depth * 0.8, material("#7b8794")));
+  }
+  return result(group, 2);
+}
+
+const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, street, stairs, consumer };
+const UP = new THREE.Vector3(0, 1, 0);
+// These lie on the ground and follow its slope; everything else stands upright
+const LYING = new Set(["street", "fence"]);
+// Upright objects that get a foundation down to the ground on a slope
+const FOUNDED = new Set(["building", "garage", "carport", "obstacle"]);
+
+/** Whether a path's shape comes from its points (a polygon or a line) instead of its width and depth. */
+export function pointed(object) {
+  return object.kind === "path" && (shapeOf(object) === "polygon" || isLine(object));
+}
+
+/** Footprint of an object for routing lines and labels: width and depth (a tree's crown, a winding path's extent). */
+export function footprint(object) {
+  if (object.kind === "tree") return { width: object.crown_diameter ?? 4, depth: object.crown_diameter ?? 4 };
+  const [width, depth] = SIZES[object.kind] ?? [1, 1];
+  const points = pointed(object) ? object.points ?? [] : [];
+  if (points.length >= 2) {
+    // A line is as wide as the path itself beyond its points
+    const reach = (axis) => 2 * Math.max(...points.map((point) => Math.abs(point[axis]))) + (object.shape === "polygon" ? 0 : object.width ?? width);
+    return { width: reach(0), depth: reach(1) };
+  }
+  return { width: object.width ?? width, depth: object.depth ?? depth };
+}
+
+// Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
+const SIZES = {
+  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
+  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
+};
+
+/** A path's shape; before shapes were told a path with points was a line. */
+const shapeOf = (object) => object.shape ?? ((object.points?.length ?? 0) >= 2 ? "line" : "rectangle");
+const isLine = (object) => shapeOf(object) === "line";
+
+/** How far a slope (percent, falling towards a direction) has fallen at a place from its origin. */
+function fall(slope, direction, x, z) {
+  const turn = direction * RAD;
+  return (slope / 100) * (-Math.sin(turn) * x + Math.cos(turn) * z);
+}
+
+/** A place of the plot in an object's own frame, and back. */
+function toLocal(object, x, z) {
+  const turn = (object.rotation ?? 0) * RAD;
+  const dx = x - (object.x ?? 0);
+  const dz = z - (object.z ?? 0);
+  return [dx * Math.cos(turn) + dz * Math.sin(turn), -dx * Math.sin(turn) + dz * Math.cos(turn)];
+}
+
+function toWorld(object, x, z) {
+  const turn = (object.rotation ?? 0) * RAD;
+  return [(object.x ?? 0) + x * Math.cos(turn) - z * Math.sin(turn), (object.z ?? 0) + x * Math.sin(turn) + z * Math.cos(turn)];
+}
+
+/** Whether an area changes the ground's height or slope instead of only covering it (as Path.shapes_ground in config/site.py). */
+export function shapesGround(object) {
+  return object.kind === "path" && !isLine(object) && ((object.height ?? 0) !== 0 || (object.slope ?? null) !== null);
+}
+
+/** Whether a place of the plot lies on an area (as Path.holds). */
+function holds(object, x, z) {
+  const shape = object.shape ?? "rectangle";
+  const [lx, lz] = toLocal(object, x, z);
+  if (shape === "rectangle") return Math.abs(lx) <= (object.width ?? 2) / 2 && Math.abs(lz) <= (object.depth ?? 6) / 2;
+  if (shape === "ellipse") return ((2 * lx) / (object.width ?? 2)) ** 2 + ((2 * lz) / (object.depth ?? 6)) ** 2 <= 1;
+  return shape === "polygon" && inside((object.points ?? []).map(([px, pz]) => ({ x: px, z: pz })), lx, lz);
+}
+
+/** The solution of a system of linear equations (Gauss with pivoting); null when it has none of its own. */
+function solve(matrix, values) {
+  const size = values.length;
+  const rows = matrix.map((row, index) => [...row, values[index]]);
+  for (let column = 0; column < size; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < size; row++) if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+    if (Math.abs(rows[pivot][column]) < 1e-9) return null;
+    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+    for (let row = column + 1; row < size; row++) {
+      const factor = rows[row][column] / rows[column][column];
+      for (let at = column; at <= size; at++) rows[row][at] -= factor * rows[column][at];
+    }
+  }
+  const solution = new Array(size).fill(0);
+  for (let row = size - 1; row >= 0; row--) {
+    let rest = rows[row][size];
+    for (let at = row + 1; at < size; at++) rest -= rows[row][at] * solution[at];
+    solution[row] = rest / rows[row][row];
+  }
+  return solution;
+}
+
+/** The thin plate's kernel: how a point bends the surface at a distance. */
+const plate = (distance) => (distance > 1e-9 ? distance * distance * Math.log(distance) : 0);
+
+/**
+ * A smooth surface through points [x, z, value], the same as smooth_surface in config/site.py: one
+ * point gives its value everywhere, two a slope along their line, three or more a thin-plate spline;
+ * points in one line count by their nearness instead.
+ */
+function smoothSurface(points) {
+  if (!points.length) return () => 0;
+  if (points.length === 1) return () => points[0][2];
+  if (points.length === 2) {
+    const [[ax, az, a], [bx, bz, b]] = points;
+    const span = (bx - ax) ** 2 + (bz - az) ** 2;
+    return (x, z) => a + ((b - a) * ((x - ax) * (bx - ax) + (z - az) * (bz - az))) / span;
+  }
+  const matrix = [
+    ...points.map(([px, pz]) => [...points.map(([qx, qz]) => plate(Math.hypot(px - qx, pz - qz))), 1, px, pz]),
+    [...points.map(() => 1), 0, 0, 0],
+    [...points.map(([px]) => px), 0, 0, 0],
+    [...points.map(([, pz]) => pz), 0, 0, 0],
+  ];
+  const solution = solve(matrix, [...points.map(([, , value]) => value), 0, 0, 0]);
+  if (!solution) {
+    return (x, z) => {
+      const weights = points.map(([px, pz]) => 1 / Math.max((x - px) ** 2 + (z - pz) ** 2, 1e-9));
+      return weights.reduce((sum, weight, index) => sum + weight * points[index][2], 0) / weights.reduce((sum, weight) => sum + weight, 0);
+    };
+  }
+  const [level, alongX, alongZ] = solution.slice(points.length);
+  return (x, z) => points.reduce((sum, [px, pz], index) => sum + solution[index] * plate(Math.hypot(x - px, z - pz)), level + alongX * x + alongZ * z);
+}
+
+const terrains = new WeakMap();
+/**
+ * The ground of a site (as Ground in config/site.py): its even slope, its free form through the
+ * height points, and the areas shaping it in order, each with the height its own is measured from.
+ * fine: how small the pieces of the ground are drawn where it is not even (0: it is).
+ */
+function terrainOf(site) {
+  if (!site) return { slope: 0, direction: 0, levels: [], free: null, fine: 0 };
+  let terrain = terrains.get(site);
+  if (!terrain) {
+    terrain = { slope: site.terrain?.slope ?? 0, direction: site.terrain?.direction ?? 0, levels: [], free: null, fine: 0 };
+    const points = site.terrain?.points ?? [];
+    if (points.length) {
+      // The height points bend the even slope: the surface runs through what each lies above or below it
+      terrain.free = smoothSurface(points.map((point) => [point.x, point.z, (point.height ?? 0) + fall(terrain.slope, terrain.direction, point.x, point.z)]));
+    }
+    if (points.length >= 3) {
+      const bounds = siteBounds(site);
+      terrain.fine = Math.min(Math.max(Math.sqrt(((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)) / 2500), 1), 3);
+    }
+    for (const object of site.objects ?? []) {
+      if (shapesGround(object)) terrain.levels.push({ area: object, reference: heightWith(terrain, terrain.levels.length, object.x ?? 0, object.z ?? 0) });
+    }
+    terrains.set(site, terrain);
+  }
+  return terrain;
+}
+
+/** The ground's height from the general slope and the first areas of a terrain. */
+function heightWith(terrain, count, x, z) {
+  let height = (terrain.free ? terrain.free(x, z) : 0) - fall(terrain.slope, terrain.direction, x, z);
+  for (let index = 0; index < count; index++) {
+    const { area: level, reference } = terrain.levels[index];
+    if (!holds(level, x, z)) continue;
+    // Without a slope of its own it lies as the ground below it does, only higher or lower
+    if ((level.slope ?? null) === null) height += level.height ?? 0;
+    else height = reference + (level.height ?? 0) - fall(level.slope, level.direction ?? 0, x - (level.x ?? 0), z - (level.z ?? 0));
+  }
+  return height;
+}
+
+const levelOf = (terrain, object) => terrain.levels.findIndex((level) => level.area.id === object.id);
+
+/** Height of the ground at a place over the plot's centre: the general slope, shaped by the areas (as ground_height in config/site.py). */
+export function heightAt(site, x, z) {
+  const terrain = terrainOf(site);
+  return heightWith(terrain, terrain.levels.length, x, z);
+}
+
+/** Height of the ground an area lies on at a place: without the area itself and what lies on it. */
+export function groundBelow(site, object, x, z) {
+  const terrain = terrainOf(site);
+  const index = levelOf(terrain, object);
+  return heightWith(terrain, index < 0 ? terrain.levels.length : index, x, z);
+}
+
+/** Height of a shaping area's own surface at a place, also just beyond its edge. */
+function areaSurface(site, object, x, z) {
+  const terrain = terrainOf(site);
+  const index = levelOf(terrain, object);
+  if (index < 0) return heightAt(site, x, z);
+  const { area: level, reference } = terrain.levels[index];
+  if ((level.slope ?? null) === null) return heightWith(terrain, index, x, z) + (level.height ?? 0);
+  return reference + (level.height ?? 0) - fall(level.slope, level.direction ?? 0, x - (level.x ?? 0), z - (level.z ?? 0));
+}
+
+/** Whether the ground is one even plane: no free form and no area with a height or slope of its own. */
+export function evenGround(site) {
+  const terrain = terrainOf(site);
+  return !terrain.fine && !terrain.levels.length;
+}
+
+/** The ground's normal at a place (of the even slope without one): straight up on level ground. */
+export function groundNormal(site, x = null, z = null) {
+  const terrain = terrainOf(site);
+  let { slope, direction } = terrain;
+  if (x !== null) {
+    // The topmost area there with a slope of its own decides
+    let own = false;
+    for (let index = terrain.levels.length - 1; index >= 0 && !own; index--) {
+      const level = terrain.levels[index].area;
+      if ((level.slope ?? null) !== null && holds(level, x, z)) {
+        ({ slope, direction = 0 } = level);
+        own = true;
+      }
+    }
+    if (!own && terrain.free) {
+      // Free terrain: how the smooth ground rises around the place
+      const height = (px, pz) => heightWith(terrain, 0, px, pz);
+      return new THREE.Vector3(height(x - 0.25, z) - height(x + 0.25, z), 0.5, height(x, z - 0.25) - height(x, z + 0.25)).normalize();
+    }
+  }
+  const turn = direction * RAD;
+  return new THREE.Vector3((-slope / 100) * Math.sin(turn), 1, (slope / 100) * Math.cos(turn)).normalize();
+}
+
+/** The plot's corners in order, each with the border along the edge to the next (as plot_outline in config/site.py). */
+export function plotCorners(site) {
+  if (site?.outline?.length >= 3) return site.outline.map((corner) => ({ border: "hedge", border_height: 0.8, ...corner }));
+  const w = (site?.width ?? 30) / 2;
+  const d = (site?.depth ?? 24) / 2;
+  const sides = site?.borders ?? {};
+  const side = (name, fallback) => ({ border: sides[name]?.style ?? fallback, border_height: sides[name]?.height ?? 0.8 });
+  return [
+    { x: -w, z: -d, ...side("back", "hedge") }, { x: w, z: -d, ...side("right", "hedge") },
+    { x: w, z: d, ...side("front", "none") }, { x: -w, z: d, ...side("left", "hedge") },
+  ];
+}
+
+/** The corners of an object's footprint on the ground, turned as the object is. */
+export function footprintCorners(object, at = {}) {
+  const { width, depth } = footprint(object);
+  const angle = -(at.rotation ?? object.rotation ?? 0) * RAD;
+  const cx = at.x ?? object.x ?? 0;
+  const cz = at.z ?? object.z ?? 0;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
+    const x = (sx * width) / 2;
+    const z = (sz * depth) / 2;
+    return [cx + x * Math.cos(angle) + z * Math.sin(angle), cz - x * Math.sin(angle) + z * Math.cos(angle)];
+  });
+}
+
+function inside(corners, x, z) {
+  let within = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const a = corners[i];
+    const b = corners[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) within = !within;
+  }
+  return within;
+}
+
+/** What the scene spans: the plot and every object around it (street, neighbours), and whether any stands outside the plot. */
+export function siteBounds(site) {
+  const corners = plotCorners(site);
+  const xs = corners.map((corner) => corner.x);
+  const zs = corners.map((corner) => corner.z);
+  let outside = false;
+  for (const object of site?.objects ?? []) {
+    if (inside(corners, object.x ?? 0, object.z ?? 0)) continue;
+    outside = true;
+    for (const [x, z] of footprintCorners(object)) {
+      xs.push(x);
+      zs.push(z);
+    }
+  }
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), outside };
+}
+
+/** Put an object's group at its place: on the ground at its height, turned, lying objects tilted with the slope. */
+export function placeObject(group, object, site, at = {}) {
+  const x = at.x ?? object.x ?? 0;
+  const z = at.z ?? object.z ?? 0;
+  group.position.set(x, heightAt(site, x, z) + (object.base ?? 0), z);
+  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, -(at.rotation ?? object.rotation ?? 0) * RAD);
+  // Areas, paths and stairs are laid on the ground piece by piece; streets and fences tilt as a whole
+  if (LYING.has(object.kind)) group.quaternion.setFromUnitVectors(UP, groundNormal(site, x, z)).multiply(yaw);
+  else group.quaternion.copy(yaw);
+}
+
+/** The group of an object, placed on the ground and turned in the scene. */
+export function buildObject(raw, look, site) {
+  const [width, depth] = SIZES[raw.kind] ?? [1, 1];
+  const object = { width, depth, ...(raw.kind === "obstacle" ? { height: 3 } : {}), ...raw };
+  const group = (BUILDERS[object.kind] ?? consumer)(object, look, site);
+  if (FOUNDED.has(object.kind)) {
+    // On a slope the object stands level at its centre's height: a foundation fills what the ground falls below it
+    const centre = heightAt(site, object.x ?? 0, object.z ?? 0);
+    const drop = Math.max(...footprintCorners(object).map(([x, z]) => centre - heightAt(site, x, z)));
+    if (drop > 0.02) group.add(box(object.width, drop + 0.05, object.depth, material("#6b6560"), 0, -drop - 0.05, 0));
+  }
+  placeObject(group, object, site);
+  group.userData.id = object.id;
+  group.traverse((child) => { child.userData.objectId = object.id; });
+  return group;
+}
+
+/** Whether an edge of one closed outline of {x, z} corners crosses an edge of another. */
+function crosses(a, b) {
+  const side = (p, q, r) => (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      const [p, q, r, t] = [a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length]];
+      if (side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether two outlines touch: their edges cross, or one lies in the other. */
+const overlap = (a, b) => crosses(a, b) || inside(b, a[0].x, a[0].z) || inside(a, b[0].x, b[0].z);
+
+/**
+ * Where the ground is cut out for an area with its own height: outlines on the plot's map. A hollow
+ * needs it, and a raised area gets it too; areas across the plot's edge or across another one lie on the ground instead.
+ */
+function groundHoles(site, corners) {
+  const holes = [];
+  for (const object of site.objects ?? []) {
+    if (!shapesGround(object)) continue;
+    let outline = areaOutline(object);
+    if (outline.length < 3) continue;
+    if (object.edge === "embankment") outline = offsetOutline(outline, bankReach(site, object, outline));
+    const points = outline.map((point) => toWorld(object, ...point)).map(([x, z]) => ({ x, z }));
+    // In the plot as a whole, or outside it as a whole
+    const within = points.every((point) => inside(corners, point.x, point.z)) && !crosses(points, corners) && !inside(points, corners[0].x, corners[0].z);
+    if (!within && overlap(points, corners)) continue;
+    if (holes.some((hole) => overlap(hole.points, points))) continue;
+    holes.push({ points, within });
+  }
+  return holes;
+}
+
+/** A solid over an outline of [x, z] points, with holes cut out: its top and bottom at the heights the functions give. */
+function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
+  const { vertices: all, triangles, contour } = triangulate(points, holes, fine);
+  const positions = [];
+  const at = ([x, z], height) => [x, height(x, z), z];
+  for (const [a, b, c] of triangles) positions.push(...at(all[a], top), ...at(all[b], top), ...at(all[c], top));
+  contour.forEach((point, index) => {
+    const next = contour[(index + 1) % contour.length];
+    positions.push(...at(point, top), ...at(next, top), ...at(next, bottom), ...at(point, top), ...at(next, bottom), ...at(point, bottom));
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/**
+ * The ground: the plot by its outline on a dark base, following the general slope, with the borders
+ * along its edges. The base reaches under everything around the plot; with nothing there the plot
+ * stands raised on it. Areas with a height of their own are cut out and draw themselves.
+ */
+export function buildGround(site, look) {
+  const group = new THREE.Group();
+  const corners = plotCorners(site);
+  const terrain = terrainOf(site);
+  const height = (x, z) => heightWith(terrain, 0, x, z);
+  const bounds = siteBounds(site);
+  const step = bounds.outside ? 0.03 : 0.35;
+  const margin = 1.5;
+  const base = [
+    [bounds.minX - margin, bounds.minZ - margin], [bounds.maxX + margin, bounds.minZ - margin],
+    [bounds.maxX + margin, bounds.maxZ + margin], [bounds.minX - margin, bounds.maxZ + margin],
+  ];
+  const { fine } = terrain;
+  // The base's flat underside lies below the lowest ground: on free terrain that may be anywhere
+  const probes = [...base];
+  if (fine) {
+    for (let x = base[0][0]; x <= base[1][0]; x += 2) for (let z = base[0][1]; z <= base[2][1]; z += 2) probes.push([x, z]);
+  }
+  const low = Math.min(...probes.map(([x, z]) => height(x, z))) - step - 0.5;
+  const both = { side: THREE.DoubleSide };
+  const holes = groundHoles(site, corners);
+  const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
+  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), fine));
+  const ground = look.snow ? material(SNOW, both) : areaMaterial(site.ground ?? "lawn", look, both);
+  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), fine));
+  // Borders stand a little inside their edge; which side is inside follows from the outline's sense of rotation
+  const area = corners.reduce((sum, a, i) => sum + a.x * corners[(i + 1) % corners.length].z - corners[(i + 1) % corners.length].x * a.z, 0);
+  corners.forEach((corner, index) => {
+    if (!corner.border || corner.border === "none") return;
+    const end = corners[(index + 1) % corners.length];
+    // On free terrain a border follows the ground in pieces of a few metres
+    const pieces = fine ? Math.max(1, Math.ceil(Math.hypot(end.x - corner.x, end.z - corner.z) / 3)) : 1;
+    for (let piece = 0; piece < pieces; piece++) {
+      const place = (share) => {
+        const x = corner.x + (end.x - corner.x) * share;
+        const z = corner.z + (end.z - corner.z) * share;
+        return v3(x, height(x, z), z);
+      };
+      const from = place(piece / pieces);
+      const along = place((piece + 1) / pieces).sub(from);
+      const length = along.length();
+      if (length < 0.3) continue;
+      along.normalize();
+      const upright = UP.clone().addScaledVector(along, -UP.dot(along)).normalize();
+      const inward = v3(-along.z, 0, along.x).multiplyScalar(Math.sign(area) || 1);
+      const part = new THREE.Group();
+      // What kind of border it is, for the light it lets through (lib/site/shading.js)
+      part.userData.border = corner.border;
+      fenceMeshes(part, corner.border, length, corner.border_height ?? 0.8, 0.5, corner.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
+      part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
+      part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
+      group.add(part);
+    }
+  });
+  return group;
+}

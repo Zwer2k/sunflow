@@ -4,7 +4,8 @@
 
 The top bar switches between the six views: **Live**, **Control**, **Planning**, **Analysis**,
 **Statistics** and **Settings**. On phones they sit at the bottom with icon and name. A number on "Analysis" shows open
-recommendations.
+recommendations. On top of these comes **Property**, the 3D scene with its own guide:
+[Property](property.md).
 
 The open view is part of the address (e.g. `#/plan`, `#/setup/devices`): a reload stays on the page,
 the browser's back button leads to the previous view, and a page can be bookmarked.
@@ -283,6 +284,10 @@ How well do forecasts and decisions match reality?
   Planning). "Relearn from today" also
   drops the history by sun position, so use it after trimming a tree or replacing modules, not
   after cleaning.
+  Once the shading from the 3D scene is computed for the plane, the tile **Property model for sun
+  positions never measured** shows whether the scene predicts sun positions without measurements
+  better than the plane's usual factor (shadow mode, see
+  [Property](property.md#comparison-with-the-measurements)).
   **Soiling in the history** lists what Sunflow finds in the whole history (up to two years):
   periods in which one plane delivered clearly less than the others (suddenly as with snow,
   gradually as with leaves, or until a cleaning), and days on which all planes delivered almost

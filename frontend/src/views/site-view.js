@@ -1,0 +1,1244 @@
+import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
+import "../components/site-scene.js";
+import { KINDS, OPTIONS } from "../components/site-inspector.js";
+import { uiSheet } from "../lib/ui.js";
+import { api } from "../lib/api.js";
+import { poll } from "../lib/poll.js";
+import { footprint, plotCorners } from "../lib/site/build.js";
+import { icon } from "../lib/site/icons.js";
+import { PALETTE } from "../lib/site/palette.js";
+import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
+import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, sunCell } from "../lib/site/shading.js";
+import { sunPosition, sunTimes } from "../lib/site/sun.js";
+import { locale, t } from "../lib/i18n.js";
+
+const REFRESH_MS = 10 * 1000;
+const number = (value, digits = 0) => value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const CHECK_DELAY_MS = 250;
+const SNAP = 0.25;
+const SCENES_MAX = 12;
+// The property shown last, so a reload stays on it
+const REMEMBER = "sunflow.site";
+// Whether the lines from the labels to their objects are shown, per browser
+const LEADERS = "sunflow.site.leaders";
+
+/**
+ * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
+ * from a palette of symbols and placed by a click, moved, sized and turned in the scene; the
+ * inspector at the side holds the settings of what is selected (from the schema). Every change is
+ * checked by the backend, which fills defaults and tells what is wrong where.
+ */
+class SunflowSite extends LitElement {
+  static properties = {
+    _scenes: { state: true },
+    _placed: { state: true },
+    _site: { state: true },
+    _saved: { state: true },
+    _earlier: { state: true },
+    _planes: { state: true },
+    _home: { state: true },
+    _zones: { state: true },
+    _schema: { state: true },
+    _orientations: { state: true },
+    _live: { state: true },
+    _snow: { state: true },
+    _snowPlanes: { state: true },
+    _editing: { state: true },
+    _selected: { state: true },
+    _errors: { state: true },
+    _error: { state: true },
+    _busy: { state: true },
+    _preview: { state: true },
+    _day: { state: true },
+    _sun: { state: true },
+    _playing: { state: true },
+    _placing: { state: true },
+    _variants: { state: true },
+    _plotEdit: { state: true },
+    _terrainEdit: { state: true },
+    _grid: { state: true },
+    _top: { state: true },
+    _steps: { state: true },
+    _help: { state: true },
+    _leaders: { state: true },
+    _shading: { state: true },
+    _shadingKey: { state: true },
+    _shade: { state: true },
+    _learned: { state: true },
+    _climate: { state: true },
+    _pvgis: { state: true },
+    _fetching: { state: true },
+  };
+
+  static styles = [
+    uiSheet,
+    css`
+      :host { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 120px); min-height: 520px; }
+      .icon { flex-shrink: 0; }
+      .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .bar h1 { margin: 0 6px 0 0; font-size: 22px; }
+      .bar .grow { flex: 1; }
+      .bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; }
+      .bar .square { width: 38px; padding: 0; justify-content: center; }
+      .tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--sf-subtle); max-width: 100%; overflow-x: auto; }
+      .tabs button { border: 0; border-radius: 8px; background: none; color: var(--sf-muted); min-height: 32px; padding: 0 12px; cursor: pointer;
+        font-weight: 500; white-space: nowrap; }
+      .tabs button[aria-selected="true"] { background: var(--sf-surface); color: var(--sf-primary-text); box-shadow: var(--sf-shadow-sm); font-weight: 600; }
+      .tabs .add { padding: 0 8px; color: var(--sf-primary); }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sf-primary); display: inline-block; }
+      .stage { flex: 1; display: flex; gap: 10px; min-height: 0; }
+      .canvas { flex: 1; min-width: 0; position: relative; display: flex; }
+      sf-site-scene { flex: 1; min-width: 0; }
+      .palette { width: 156px; flex-shrink: 0; overflow-y: auto; padding: 8px; border: 1px solid var(--sf-border); border-radius: 12px;
+        background: var(--sf-surface); display: flex; flex-direction: column; gap: 4px; }
+      .palette h3 { margin: 6px 2px 2px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sf-muted); font-weight: 600; }
+      .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+      .tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border: 1px solid transparent; border-radius: 10px;
+        background: none; color: var(--sf-text); font-size: 11px; line-height: 1.15; cursor: pointer; min-width: 0; text-align: center; }
+      .tile .icon { color: var(--tone); }
+      .tile span { max-width: 100%; overflow-wrap: anywhere; }
+      .tile:hover { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+      .tile[aria-pressed="true"] { background: color-mix(in srgb, var(--tone) 16%, transparent); border-color: var(--tone); }
+      .tone-buildings { --tone: #c2570c; }
+      .tone-energy { --tone: #b7791f; }
+      .tone-garden { --tone: #1a7f37; }
+      .tone-around { --tone: #57708a; }
+      aside { width: 340px; flex-shrink: 0; overflow-y: auto; padding: 10px; border: 1px solid var(--sf-border); border-radius: 12px; background: var(--sf-bg); }
+      .viewbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 12px;
+        background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md); }
+      .viewbar button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sf-text); display: grid;
+        place-items: center; cursor: pointer; }
+      .viewbar button:hover { background: var(--sf-subtle); }
+      .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
+      .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
+      .hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+        border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
+        max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+      .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+      .variants { position: absolute; left: 10px; top: 10px; z-index: 2; width: min(300px, calc(100% - 20px)); padding: 8px; border-radius: 12px;
+        background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); display: flex; flex-direction: column; gap: 2px; }
+      .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
+        border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px; }
+      .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
+        padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
+        font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade > * { flex-shrink: 0; }
+      .shade .note { color: var(--sf-muted); font-size: 11px; }
+      .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
+      .shade svg.map rect.now { fill: none; stroke: var(--sf-text); stroke-width: 2; }
+      .sunpanel { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: min(520px, calc(100% - 24px)); padding: 12px 14px;
+        border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px;
+        display: flex; flex-direction: column; gap: 10px; }
+      .sunpanel h3 { margin: 0; font-size: 14px; display: flex; align-items: center; }
+      .sunpanel h3 span { flex: 1; }
+      .sunpanel .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      .sunpanel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+      .sunpanel .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--sf-muted); }
+      .sunpanel input[type="range"] { width: 100%; margin: 0; }
+      .sunpanel input[type="date"] { min-height: 32px; padding: 2px 8px; border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); font: inherit; }
+      .sunpanel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .sunpanel .chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font-size: 12px; cursor: pointer; }
+      .sunpanel .chip[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
+      .sunpanel .secondary { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 12px; }
+      .sunpanel p { margin: 0; font-size: 12px; color: var(--sf-muted); }
+      .shade h3 { margin: 0; font-size: 14px; display: flex; align-items: center; }
+      .shade h3 span { flex: 1; }
+      .shade h4 { margin: 6px 0 0; font-size: 13px; }
+      .shade h5 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--sf-muted); }
+      .shade p { margin: 0; font-size: 12px; color: var(--sf-muted); }
+      .shade .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      .shade .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; }
+      .shade progress { width: 100%; height: 10px; accent-color: var(--sf-primary); }
+      .shade .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+      .shade table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .shade th { text-align: left; font-weight: 600; color: var(--sf-muted); padding: 3px 4px; border-bottom: 1px solid var(--sf-border); }
+      .shade td { padding: 4px; border-bottom: 1px solid var(--sf-border); }
+      .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
+      .shade td:not(:first-child) { white-space: nowrap; }
+      .shade tr.chosen td { background: var(--sf-primary-bg); }
+      .shade tfoot td { font-weight: 600; border-bottom: 0; }
+      .shade tbody tr { cursor: pointer; }
+      .shade .link { border: 0; background: none; padding: 0; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
+      .shade .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--sf-muted); }
+      .shade .legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 1px var(--sf-border); }
+      .shade .legend i.behind { margin-left: 8px; background: repeating-linear-gradient(45deg, var(--sf-neutral-bg) 0 2px, var(--sf-border-strong) 2px 3.5px); }
+      .shade .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--sf-subtle); }
+      .shade .seg button { padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: var(--sf-muted); font-size: 12px; cursor: pointer; }
+      .shade .seg button[aria-pressed="true"] { background: var(--sf-surface); color: var(--sf-primary-text); box-shadow: var(--sf-shadow-sm); font-weight: 600; }
+      .shade svg.map { max-width: 100%; height: auto; }
+      .shade svg.map text { font-size: 9px; fill: var(--sf-muted); }
+      .help ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+      .variants h3 { margin: 2px 6px 4px; font-size: 13px; display: flex; align-items: center; }
+      .variants h3 span { flex: 1; }
+      .variants button.row { display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--sf-text);
+        font: inherit; text-align: left; cursor: pointer; }
+      .variants button.row:hover { background: var(--sf-subtle); }
+      .variants .row .icon { color: #c2570c; }
+      .variants .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      @media (max-width: 900px) {
+        :host { height: auto; }
+        .stage { flex-direction: column; }
+        .canvas { height: 62vh; flex: none; }
+        .palette { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
+        .palette h3 { display: none; }
+        .tiles { display: flex; }
+        .tile { width: 64px; flex-shrink: 0; }
+        aside { width: auto; }
+      }
+    `,
+  ];
+
+  constructor() {
+    super();
+    this._scenes = [];
+    this._placed = {};
+    this._site = null;
+    this._earlier = 0;
+    this._saved = null;
+    this._planes = [];
+    this._home = null;
+    this._zones = [];
+    this._schema = null;
+    this._orientations = [];
+    this._live = null;
+    this._snow = false;
+    this._snowPlanes = null;
+    this._editing = false;
+    this._selected = null;
+    this._errors = [];
+    this._error = null;
+    this._busy = false;
+    // The scene shows now, or another time of day (minutes) on another day ("YYYY-MM-DD")
+    this._preview = null;
+    this._day = null;
+    this._sun = false;
+    this._playing = false;
+    this._placing = null;
+    this._variants = null;
+    this._plotEdit = false;
+    this._terrainEdit = false;
+    this._grid = true;
+    this._top = false;
+    // Steps that can be taken back and done again, counted for the buttons
+    this._steps = { undo: 0, redo: 0 };
+    this._help = false;
+    this._leaders = this._stored(LEADERS) !== "off";
+    // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
+    this._shading = null;
+    this._shadingKey = null;
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true };
+    this._learned = null;
+    // Climate data of the place from PVGIS, and whether the user allowed asking for it
+    this._climate = null;
+    this._pvgis = false;
+    this._fetching = false;
+    this._sliding = false;
+    this._history = [];
+    this._future = [];
+    this._keys = (event) => this._onKey(event);
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._load(this._remembered());
+    this._stopPolling = poll(() => this._refresh(), REFRESH_MS);
+    window.addEventListener("keydown", this._keys);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._stopPolling?.();
+    clearInterval(this._playTimer);
+    clearTimeout(this._checkTimer);
+    window.removeEventListener("keydown", this._keys);
+  }
+
+  _remembered() {
+    return this._stored(REMEMBER);
+  }
+
+  _remember(id) {
+    this._store(REMEMBER, id);
+  }
+
+  _stored(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  _store(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Private windows: the default comes back next time
+    }
+  }
+
+  _toggleLeaders() {
+    this._leaders = !this._leaders;
+    this._store(LEADERS, this._leaders ? "on" : "off");
+  }
+
+  /** Load a property (the first without an id, or when the remembered one is gone) with everything its scene needs. */
+  async _load(id = null) {
+    try {
+      let scene;
+      try {
+        scene = await api.siteScene(id);
+      } catch (err) {
+        if (!id) throw err;
+        scene = await api.siteScene();
+      }
+      const live = await api.live();
+      this._planes = scene.planes;
+      this._home = scene.home ?? null;
+      this._zones = scene.zones ?? [];
+      this._schema = scene.schema;
+      this._orientations = scene.orientations;
+      this._scenes = scene.scenes;
+      this._placed = scene.placed ?? {};
+      this._live = live;
+      this._saved = scene.site;
+      this._earlier = scene.earlier ?? 0;
+      this._shading = scene.shading ?? null;
+      this._shadingKey = scene.shading_key ?? null;
+      this._climate = scene.climate ?? null;
+      this._pvgis = Boolean(scene.pvgis);
+      this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
+      this._error = null;
+      this._reset();
+      if (scene.site) this._remember(scene.site.id);
+      // A proposal gets the model's defaults before it is shown
+      else this._check();
+    } catch (err) {
+      this._error = t("Grundstück konnte nicht geladen werden: {error}", { error: err.message });
+    }
+    this._refreshSnow();
+  }
+
+  /** Nothing selected, nothing to take back: after loading, saving over or discarding. */
+  _reset() {
+    this._history = [];
+    this._future = [];
+    this._steps = { undo: 0, redo: 0 };
+    this._selected = null;
+    this._placing = null;
+    this._variants = null;
+    this._plotEdit = false;
+    this._terrainEdit = false;
+  }
+
+  async _refresh() {
+    try {
+      this._live = await api.live();
+    } catch {
+      // The scene keeps the last values; the next poll tries again
+    }
+  }
+
+  async _refreshSnow() {
+    try {
+      // The plan names the planes with snow on their modules: only their arrays turn white
+      const names = (await api.plan())?.snow?.planes ?? [];
+      this._snow = names.length > 0;
+      this._snowPlanes = this._planes.filter((plane) => names.includes(plane.name)).map((plane) => plane.key);
+    } catch {
+      this._snow = false;
+      this._snowPlanes = null;
+    }
+  }
+
+  get _dirty() {
+    return JSON.stringify(this._site) !== JSON.stringify(this._saved);
+  }
+
+  /** Where the sun stands for the property shown: its own coordinates, else Home Assistant's. */
+  get _location() {
+    const site = this._site;
+    if ((site?.latitude ?? null) !== null && (site?.longitude ?? null) !== null) return { latitude: site.latitude, longitude: site.longitude };
+    return this._home;
+  }
+
+  get _scene() {
+    return this.renderRoot.querySelector("sf-site-scene");
+  }
+
+  /** Have the backend check the scene: defaults filled in, orientations computed, or what is wrong where. */
+  _check() {
+    clearTimeout(this._checkTimer);
+    this._checkTimer = setTimeout(async () => {
+      const sent = this._site;
+      try {
+        const result = await api.checkSiteScene(sent);
+        this._errors = result.errors;
+        // A newer change waits for its own check
+        if (!result.errors.length && this._site === sent) {
+          this._site = result.site;
+          this._orientations = result.orientations;
+          this._shadingKey = result.shading_key ?? this._shadingKey;
+        }
+      } catch (err) {
+        this._errors = [{ loc: [], message: err.message }];
+      }
+    }, CHECK_DELAY_MS);
+  }
+
+  _remembering() {
+    this._history.push(structuredClone(this._site));
+    if (this._history.length > 80) this._history.shift();
+    this._future = [];
+    this._steps = { undo: this._history.length, redo: 0 };
+  }
+
+  /** Change the site, remembering the state before for undo. */
+  _change(mutate) {
+    this._remembering();
+    const site = structuredClone(this._site);
+    mutate(site);
+    this._site = site;
+    this._check();
+  }
+
+  /** A slider changes the site while it moves: the state before is remembered once, the check runs at the end. */
+  _slide(mutate) {
+    if (!this._sliding) {
+      this._remembering();
+      this._sliding = true;
+    }
+    const site = structuredClone(this._site);
+    mutate(site);
+    this._site = site;
+  }
+
+  _slideEnd() {
+    this._sliding = false;
+    this._check();
+  }
+
+  _step(from, to) {
+    const state = from.pop();
+    if (!state) return;
+    to.push(structuredClone(this._site));
+    this._site = state;
+    if (this._selected && !state.objects.some((object) => object.id === this._selected)) this._selected = null;
+    this._steps = { undo: this._history.length, redo: this._future.length };
+    this._check();
+  }
+
+  _undo() {
+    this._step(this._history, this._future);
+  }
+
+  _redo() {
+    this._step(this._future, this._history);
+  }
+
+  _object(site = this._site) {
+    return site?.objects.find((object) => object.id === this._selected) ?? null;
+  }
+
+  _onKey(event) {
+    if (!this._editing) return;
+    const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
+    const command = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (event.key === "Escape") {
+      if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
+        this._placing = null;
+        this._variants = null;
+        this._terrainEdit = false;
+        this._plotEdit = false;
+      } else {
+        this._selected = null;
+      }
+      return;
+    }
+    if (typing) return;
+    if (command && key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) this._redo();
+      else this._undo();
+    } else if (command && key === "y") {
+      event.preventDefault();
+      this._redo();
+    } else if (command && key === "d" && this._selected) {
+      event.preventDefault();
+      this._duplicate(this._selected);
+    } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
+      event.preventDefault();
+      this._remove(this._selected);
+    } else if (event.key.startsWith("Arrow") && this._selected) {
+      // Nudge by the grid, a metre with Shift; as on the screen in the view from above
+      event.preventDefault();
+      const step = event.shiftKey ? 1 : SNAP;
+      const [dx, dz] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+      this._change((site) => {
+        const object = this._object(site);
+        object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;
+        object.z = Math.round(((object.z ?? 0) + dz) * 100) / 100;
+      });
+    }
+  }
+
+  /** Pick what to place: the next click in the scene puts it there. An entry with variants opens them first. */
+  _pick(item) {
+    if (item.variants) {
+      this._variants = this._variants?.key === item.key ? null : item;
+      this._placing = null;
+      return;
+    }
+    this._variants = null;
+    this._placing = this._placing?.key === item.key ? null : { ...item, size: footprint(item.object) };
+    this._plotEdit = false;
+    this._terrainEdit = false;
+  }
+
+  _place({ x, z }) {
+    const item = this._placing;
+    if (!item) return;
+    const object = newObject(item.object, x, z);
+    this._change((site) => site.objects.push(object));
+    this._selected = object.id;
+    // Trees and the like: the next click places another
+    if (!item.repeat) this._placing = null;
+  }
+
+  _duplicate(id) {
+    const source = this._site.objects.find((object) => object.id === id);
+    if (!source) return;
+    const copy = duplicate(source);
+    this._change((site) => site.objects.push(copy));
+    this._selected = copy.id;
+  }
+
+  _remove(id) {
+    this._change((site) => {
+      site.objects = site.objects.filter((object) => object.id !== id);
+    });
+    this._selected = null;
+  }
+
+  _propose() {
+    const others = Object.entries(this._placed).filter(([id]) => id !== this._site.id).map(([, used]) => used);
+    this._change((site) => {
+      const proposal = proposeSite(this._planes, this._live, this._used(others));
+      site.north = proposal.north;
+      site.objects = proposal.objects;
+    });
+    this._selected = null;
+  }
+
+  /** Planes and devices other properties show already. */
+  _used(entries) {
+    return { planes: new Set(entries.flatMap((entry) => entry.planes)), devices: new Set(entries.flatMap((entry) => entry.devices)) };
+  }
+
+  /** The plot's outline as corners to change: a rectangle becomes its four corners first. */
+  _outline(site) {
+    if (!(site.outline?.length >= 3)) site.outline = plotCorners(site).map(({ x, z, border, border_height }) => ({ x, z, border, border_height }));
+    return site.outline;
+  }
+
+  /** The height points of free terrain, changed as a list. */
+  _heights(change) {
+    this._change((site) => {
+      site.terrain = { ...(site.terrain ?? {}), points: change((site.terrain?.points ?? []).map((point) => ({ ...point }))) };
+    });
+  }
+
+  /** The points of a polygon or line, changed in the object's own frame. */
+  _points(id, change) {
+    this._change((site) => {
+      const object = site.objects.find((entry) => entry.id === id);
+      if (object) object.points = change(object.points.map(([x, z]) => [x, z]), object.shape === "polygon" ? 3 : 2);
+    });
+  }
+
+  _pointMove({ id, index, x, z }) {
+    this._points(id, (points) => points.map((point, at) => (at === index ? [x, z] : point)));
+  }
+
+  _pointAdd({ id, index, x, z }) {
+    this._points(id, (points) => [...points.slice(0, index + 1), [x, z], ...points.slice(index + 1)]);
+  }
+
+  _pointRemove({ id, index }) {
+    this._points(id, (points, least) => (points.length > least ? points.filter((_, at) => at !== index) : points));
+  }
+
+  _cornerMove({ index, x, z }) {
+    this._change((site) => Object.assign(this._outline(site)[index], { x, z }));
+  }
+
+  _cornerAdd({ index, x, z }) {
+    this._change((site) => {
+      const outline = this._outline(site);
+      outline.splice(index + 1, 0, { x, z, border: outline[index].border, border_height: outline[index].border_height });
+    });
+  }
+
+  _cornerRemove({ index }) {
+    if (plotCorners(this._site).length <= 3) return;
+    this._change((site) => this._outline(site).splice(index, 1));
+  }
+
+  /** The scene shown as a file to keep or to pass on. */
+  _export() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(this._site, null, 2)], { type: "application/json" }));
+    link.download = `sunflow-grundstueck-${this._site.id}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  /** A scene from a file replaces this property's scene, once the backend found it sound; it keeps this property's id and can be undone. */
+  async _import(text) {
+    let scene;
+    try {
+      scene = JSON.parse(text);
+    } catch (err) {
+      this._error = t("Die Datei ist kein gültiges JSON: {error}", { error: err.message });
+      return;
+    }
+    if (typeof scene !== "object" || scene === null || !Array.isArray(scene.objects)) {
+      this._error = t("Die Datei enthält keine Grundstücks-Szene.");
+      return;
+    }
+    try {
+      const result = await api.checkSiteScene({ ...scene, id: this._site.id });
+      if (result.errors.length) {
+        this._error = t("Die Szene aus der Datei passt nicht: {error}", { error: `${result.errors[0].loc.join(" › ")}: ${result.errors[0].message}` });
+        return;
+      }
+      this._remembering();
+      this._site = result.site;
+      this._orientations = result.orientations;
+      this._shadingKey = result.shading_key ?? this._shadingKey;
+      this._errors = [];
+      this._selected = null;
+      this._error = null;
+    } catch (err) {
+      this._error = t("Die Szene aus der Datei konnte nicht geprüft werden: {error}", { error: err.message });
+    }
+  }
+
+  async _applyJson({ id, value }) {
+    const candidate = structuredClone(this._site);
+    if (id) candidate.objects[candidate.objects.findIndex((object) => object.id === id)] = value;
+    else Object.assign(candidate, value, { objects: candidate.objects, id: candidate.id });
+    try {
+      const result = await api.checkSiteScene(candidate);
+      this._errors = result.errors;
+      if (result.errors.length) return;
+      this._remembering();
+      this._site = result.site;
+      this._orientations = result.orientations;
+      if (id) this._selected = value.id;
+    } catch (err) {
+      this._errors = [{ loc: [], message: err.message }];
+    }
+  }
+
+  async _save() {
+    this._busy = true;
+    try {
+      const before = this._saved;
+      this._saved = await api.setSiteScene(this._site);
+      if (before) this._earlier = Math.min((this._earlier ?? 0) + 1, 20);
+      this._site = structuredClone(this._saved);
+      const entry = { id: this._saved.id, name: this._saved.name };
+      this._scenes = this._scenes.some((scene) => scene.id === entry.id) ? this._scenes.map((scene) => (scene.id === entry.id ? entry : scene)) : [...this._scenes, entry];
+      this._remember(entry.id);
+      this._error = null;
+      return true;
+    } catch (err) {
+      this._error = t("Grundstück konnte nicht gespeichert werden: {error}", { error: err.message });
+      return false;
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Bring back the scene saved before the last save (also one an assistant saved over MCP). */
+  async _restore() {
+    if (!confirm(t("Die zuletzt gespeicherte Fassung wird durch die davor ersetzt. Fortfahren?"))) return;
+    this._busy = true;
+    try {
+      const result = await api.undoSiteScene(this._site.id);
+      this._saved = result.site;
+      this._earlier = result.earlier;
+      this._site = structuredClone(result.site);
+      this._reset();
+      this._error = null;
+      this._check();
+    } catch (err) {
+      this._error = t("Frühere Fassung nicht wiederhergestellt: {error}", { error: err.message });
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _discard() {
+    this._site = structuredClone(this._saved ?? proposeSite(this._planes, this._live));
+    this._reset();
+    this._check();
+  }
+
+  /** Open another property; changes not saved are asked about first. */
+  async _open(id) {
+    if (id === this._site?.id) return;
+    if (this._dirty && this._saved && !confirm(t("Die Änderungen an diesem Grundstück sind nicht gespeichert. Verwerfen und wechseln?"))) return;
+    await this._load(id);
+  }
+
+  /** A further property: what the others do not show yet is proposed on it, and it is saved right away. */
+  async _addScene() {
+    // The scene shown is saved first, so the new one does not take its place
+    if ((!this._saved || this._dirty) && !(await this._save())) return;
+    const name = t("Grundstück {number}", { number: this._scenes.length + 1 });
+    const proposal = proposeSite(this._planes, this._live, this._used(Object.values({ ...this._placed, [this._saved.id]: this._usedBy(this._saved) })));
+    const site = { ...proposal, id: sceneId(name, this._scenes.map((scene) => scene.id)), name };
+    this._busy = true;
+    try {
+      const checked = await api.checkSiteScene(site);
+      if (checked.errors.length) throw new Error(checked.errors[0].message);
+      await api.setSiteScene(checked.site);
+      await this._load(site.id);
+      this._editing = true;
+    } catch (err) {
+      this._error = t("Grundstück konnte nicht angelegt werden: {error}", { error: err.message });
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Planes and devices a scene shows (as the backend tells for the saved ones). */
+  _usedBy(site) {
+    const arrays = site.objects.flatMap((object) => [...(object.pv ?? []), ...(object.wings ?? []).flatMap((wing) => wing.pv ?? [])]);
+    return { planes: arrays.map((array) => array.plane).filter(Boolean), devices: site.objects.map((object) => object.device).filter(Boolean) };
+  }
+
+  async _deleteScene() {
+    const name = this._site.name ?? t("Grundstück");
+    if (!confirm(t("„{name}“ mit allen Objekten löschen?", { name }))) return;
+    this._busy = true;
+    try {
+      await api.deleteSiteScene(this._site.id);
+      await this._load();
+    } catch (err) {
+      this._error = t("Grundstück konnte nicht gelöscht werden: {error}", { error: err.message });
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /**
+   * Fetch the climate data of the property's place from PVGIS. The first time the user is told what
+   * leaves the house and asked; only their yes allows it, for this and later requests.
+   */
+  async _fetchClimate() {
+    const place = this._location;
+    if (!place) return;
+    if (!this._pvgis) {
+      const asked = t("Sunflow fragt dafür den Dienst PVGIS der Europäischen Kommission (Joint Research Centre) ab.\n\nGesendet werden:\n• der Standort dieses Grundstücks, auf etwa einen Kilometer gerundet ({latitude}, {longitude})\n• Neigung und Richtung jeder PV-Fläche\n\nDie Anfrage geht von der Internet-Adresse deines Home Assistant aus. Die Freigabe gilt, bis du sie zurückziehst (hier oder unter Einstellungen → Anzeige); abgefragt wird nur auf deinen Klick.\n\nFreigeben und jetzt abrufen?", {
+        latitude: place.latitude.toFixed(2), longitude: place.longitude.toFixed(2),
+      });
+      if (!confirm(asked)) return;
+    }
+    this._fetching = true;
+    try {
+      if (!this._pvgis) this._pvgis = (await api.setClimateConsent(true)).pvgis;
+      this._climate = await api.fetchSiteClimate(this._site);
+      this._error = null;
+      // The yields of a shading already there change with the data
+      if (this._shading) await this._computeShading();
+    } catch (err) {
+      this._error = t("Klimadaten nicht abgerufen: {error}", { error: err.message });
+    } finally {
+      this._fetching = false;
+    }
+  }
+
+  async _setClimateConsent(allowed) {
+    try {
+      this._pvgis = (await api.setClimateConsent(allowed)).pvgis;
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+    }
+  }
+
+  /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
+  _toggleShade() {
+    this._shade = { ...this._shade, open: !this._shade.open };
+    if (this._shade.open && this._learned === null) {
+      this._learned = [];
+      api.pvSun().then((sun) => { this._learned = sun.planes ?? []; }).catch(() => { this._learned = []; });
+    }
+  }
+
+  /** Cast the rays in the scene as it stands, show the result on the modules and keep it with the property. */
+  async _computeShading() {
+    this._shade = { ...this._shade, busy: true, progress: 0 };
+    try {
+      const key = this._shadingKey ?? "unsaved";
+      const result = await this._scene.computeShading((share) => { this._shade = { ...this._shade, progress: share }; });
+      if (!result) throw new Error(t("ohne Standort ist der Lauf der Sonne unbekannt"));
+      this._shading = { ...result, key };
+      this._shade = { ...this._shade, tint: true, array: 0 };
+      await api.setSiteShading(this._site.id, this._shading);
+      this._error = null;
+    } catch (err) {
+      this._error = t("Verschattung nicht berechnet oder nicht gespeichert: {error}", { error: err.message });
+    } finally {
+      this._shade = { ...this._shade, busy: false };
+    }
+  }
+
+  /** How a PV array of the shading is called: its object's name and the surface it lies on. */
+  _arrayName(array) {
+    const object = this._site?.objects.find((entry) => entry.id === array.object);
+    const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
+    const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const name = object?.name ?? KINDS[object?.kind] ?? array.object;
+    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface].filter(Boolean).join(" · ");
+  }
+
+  /** The moment the scene shows instead of now: the chosen day at the chosen time; null for now. The same object while nothing changes. */
+  _previewMoment() {
+    if (this._preview === null && this._day === null) return null;
+    const key = `${this._day}|${this._preview}`;
+    if (this._momentKey !== key) {
+      const now = new Date();
+      const moment = this._day ? new Date(`${this._day}T12:00:00`) : now;
+      moment.setHours(0, this._preview ?? now.getHours() * 60 + now.getMinutes(), 0, 0);
+      this._momentKey = key;
+      this._moment = moment;
+    }
+    return this._moment;
+  }
+
+  /** Run through the chosen day from before sunrise to after sunset, again and again, until stopped. */
+  _togglePlay() {
+    clearInterval(this._playTimer);
+    this._playing = !this._playing;
+    if (!this._playing) return;
+    const place = this._location;
+    const { rise, set } = place ? sunTimes(this._previewMoment() ?? new Date(), place.latitude, place.longitude) : {};
+    const minutes = (time, fallback) => (time ? time.getHours() * 60 + time.getMinutes() : fallback);
+    const [from, to] = [Math.max(minutes(rise, 360) - 30, 0), Math.min(minutes(set, 1080) + 30, 1430)];
+    this._playTimer = setInterval(() => {
+      const next = (this._preview ?? from) + 10;
+      this._preview = next > to || next < from ? from : next;
+    }, 160);
+  }
+
+  /** What the modules are coloured by: each one's loss over the year (dark from 40 percent), or its shade at the moment shown. */
+  _tintData() {
+    const shading = this._shading;
+    const state = this._shade;
+    if (!state.tint || !shading) return null;
+    const moment = this._previewMoment() ?? null;
+    const place = this._location;
+    const cell = state.mode === "moment" && place ? sunCell(moment ?? new Date(), place.latitude, place.longitude) : null;
+    const key = `${shading.computed}|${state.mode}|${state.mode === "moment" ? `${cell?.elevation}|${cell?.azimuth}|${cell?.leaves}` : ""}`;
+    if (this._tintKey !== key) {
+      const at = cell ? shading.cells.findIndex(([elevation, azimuth]) => elevation === cell.elevation && azimuth === cell.azimuth) : -1;
+      const values = (array) => (state.mode === "moment"
+        ? (cell?.leaves ? array.leaf_on : array.leaf_off).map((row) => (at < 0 || row[at] < 0 ? null : 1 - row[at] / 100))
+        : array.lost.map((lost) => lost / 40));
+      this._tintKey = key;
+      this._tint = { arrays: shading.arrays.map((array) => ({ object: array.object, wing: array.wing, index: array.index, modules: array.modules, values: values(array) })) };
+    }
+    return this._tint;
+  }
+
+  /** How a string of the shading is called: its plane's name and its number; modules bound to none by their plane. */
+  _stringName(string) {
+    const plane = this._planes.find((entry) => entry.key === string.plane);
+    if (string.string.startsWith("plane:")) return plane?.name ?? string.plane;
+    if (string.string.startsWith("array:")) return t("ohne String");
+    return `${plane?.name ?? ""} · ${t("String {index}", { index: string.string.split(":").at(-1) })}`.replace(/^ · /, "");
+  }
+
+  _toggleTop() {
+    this._top = !this._top;
+    this._scene?.view(this._top ? "top" : "iso");
+  }
+
+  render() {
+    const several = this._scenes.length > 1;
+    return html`
+      <div class="bar">
+        <h1>${t("Grundstück")}</h1>
+        ${several || this._editing ? this._renderTabs() : nothing}
+        <span class="grow"></span>
+        ${this._editing
+          ? html`
+              <button class="secondary square" ?disabled=${!this._steps.undo} title=${t("Rückgängig (Strg+Z)")} aria-label=${t("Rückgängig (Strg+Z)")} @click=${() => this._undo()}>${icon("undo")}</button>
+              <button class="secondary square" ?disabled=${!this._steps.redo} title=${t("Wiederholen (Strg+Y)")} aria-label=${t("Wiederholen (Strg+Y)")} @click=${() => this._redo()}>${icon("redo")}</button>
+              ${this._earlier && !this._dirty
+                ? html`<button class="secondary" ?disabled=${this._busy} title=${t("{count} frühere Fassungen gespeichert", { count: this._earlier })}
+                    @click=${() => this._restore()}>${icon("history", 18)}${t("Frühere Fassung")}</button>`
+                : nothing}
+              <button class="secondary" ?disabled=${!this._dirty || this._busy} @click=${() => this._discard()}>${t("Verwerfen")}</button>
+              <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} @click=${() => this._save()}>${icon("save", 18)}${t("Speichern")}</button>
+              <button class="secondary" @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}${t("Fertig")}</button>`
+          : html`<button class="secondary" @click=${() => { this._editing = true; }}>${icon("pencil", 18)}${t("Bearbeiten")}</button>`}
+      </div>
+      ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${!this._saved && this._site && !this._error
+        ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
+        : nothing}
+      <div class="stage">
+        ${this._editing ? this._renderPalette() : nothing}
+        <div class="canvas">
+          <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
+            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            @select=${(event) => { this._selected = event.detail.id; }}
+            @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
+            @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
+            @resize=${(event) => this._change((site) => {
+              const { id, ...size } = event.detail;
+              Object.assign(site.objects.find((object) => object.id === id) ?? {}, size);
+            })}
+            @place=${(event) => this._place(event.detail)}
+            @corner-move=${(event) => this._cornerMove(event.detail)}
+            @corner-add=${(event) => this._cornerAdd(event.detail)}
+            @corner-remove=${(event) => this._cornerRemove(event.detail)}
+            @array-move=${(event) => this._change((site) => {
+              const { id, wing, index, offset, offset_up } = event.detail;
+              const object = site.objects.find((entry) => entry.id === id);
+              Object.assign((wing === null ? object : object?.wings?.[wing])?.pv?.[index] ?? {}, { offset, offset_up });
+            })}
+            @point-move=${(event) => this._pointMove(event.detail)}
+            @point-add=${(event) => this._pointAdd(event.detail)}
+            @point-remove=${(event) => this._pointRemove(event.detail)}
+            @height-add=${(event) => this._heights((points) => [...points, event.detail])}
+            @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
+            @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
+            @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}></sf-site-scene>
+          ${this._variants ? this._renderVariants() : nothing}
+          ${this._editing ? this._renderHint() : nothing}
+          ${this._help ? this._renderHelp() : nothing}
+          ${this._shade.open ? this._renderShade() : nothing}
+          ${this._sun ? this._renderSunPanel() : nothing}
+          ${this._renderViewBar()}
+        </div>
+        ${this._editing
+          ? html`<aside>
+              <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
+                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
+                @export=${() => this._export()}
+                @import=${(event) => this._import(event.detail.text)}
+                @climate-fetch=${() => this._fetchClimate()}
+                @climate-consent=${(event) => this._setClimateConsent(event.detail.allowed)}
+                @edit=${(event) => this._change(event.detail.mutate)}
+                @slide=${(event) => this._slide(event.detail.mutate)}
+                @slide-end=${() => this._slideEnd()}
+                @select=${(event) => { this._selected = event.detail.id; }}
+                @duplicate=${(event) => this._duplicate(event.detail.id)}
+                @remove=${(event) => this._remove(event.detail.id)}
+                @plot-edit=${(event) => { this._plotEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._terrainEdit = false; } }}
+                @terrain-edit=${(event) => { this._terrainEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._plotEdit = false; } }}
+                @sun=${() => { this._sun = true; this._help = false; }}
+                @json=${(event) => this._applyJson(event.detail)}
+                @propose=${() => this._propose()}
+                @delete-scene=${() => this._deleteScene()}></sf-site-inspector>
+            </aside>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  _renderTabs() {
+    const current = this._site?.id;
+    // A proposal not saved yet is the one tab there is
+    const scenes = this._scenes.length ? this._scenes : [{ id: current, name: this._site?.name }];
+    return html`<div class="tabs" role="tablist" aria-label=${t("Grundstücke")}>
+      ${scenes.map((scene, index) => html`<button role="tab" aria-selected=${scene.id === current} @click=${() => this._open(scene.id)}>
+        ${(scene.id === current ? this._site?.name : scene.name) ?? t("Grundstück {number}", { number: index + 1 })}
+        ${scene.id === current && this._dirty && this._saved ? html` <span class="dot" title=${t("nicht gespeichert")}></span>` : nothing}</button>`)}
+      ${this._editing && scenes.length < SCENES_MAX
+        ? html`<button class="add" ?disabled=${this._busy || this._errors.length > 0} title=${t("Weiteres Grundstück anlegen")} aria-label=${t("Weiteres Grundstück anlegen")}
+            @click=${() => this._addScene()}>${icon("plus", 18)}</button>`
+        : nothing}
+    </div>`;
+  }
+
+  /** What can be placed, as tiles with symbols by group. */
+  _renderPalette() {
+    return html`<nav class="palette" aria-label=${t("Hinzufügen")}>
+      ${PALETTE.map((group) => html`<h3>${group.label}</h3>
+        <div class="tiles tone-${group.key}">
+          ${group.items.map((item) => html`<button class="tile" aria-pressed=${this._placing?.key === item.key || this._variants?.key === item.key}
+            title=${item.variants ? t("{name}: Vorlagen zeigen", { name: item.label }) : t("{name} platzieren", { name: item.label })} @click=${() => this._pick(item)}>
+            ${icon(item.icon, 26)}<span>${item.label}</span></button>`)}
+        </div>`)}
+    </nav>`;
+  }
+
+  _renderVariants() {
+    const item = this._variants;
+    return html`<div class="variants" role="dialog" aria-label=${item.label}>
+      <h3><span>${item.label}</span><button class="x" aria-label=${t("Schließen")} @click=${() => { this._variants = null; }}>${icon("close", 16)}</button></h3>
+      ${item.variants.map((variant) => html`<button class="row" @click=${() => this._pick(variant)}>${icon(variant.icon, 24)}${variant.label}</button>`)}
+    </div>`;
+  }
+
+  _renderHint() {
+    if (this._placing) {
+      return html`<div class="hint" role="status">${this._placing.repeat
+        ? t("„{name}“: in die Szene klicken, auch mehrmals", { name: this._placing.label })
+        : t("„{name}“: in die Szene klicken zum Platzieren", { name: this._placing.label })}
+        <button @click=${() => { this._placing = null; }}>${t("Abbrechen (Esc)")}</button></div>`;
+    }
+    if (this._terrainEdit) {
+      return html`<div class="hint" role="status">${t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt")}
+        <button @click=${() => { this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
+    }
+    if (this._plotEdit) {
+      return html`<div class="hint" role="status">${t("Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie")}
+        <button @click=${() => { this._plotEdit = false; }}>${t("Fertig")}</button></div>`;
+    }
+    return nothing;
+  }
+
+  /** The tools of the view, floating over the scene. */
+  _renderViewBar() {
+    const scene = () => this._scene;
+    const tool = (symbol, label, action, pressed) => html`<button title=${label} aria-label=${label} aria-pressed=${pressed === undefined ? nothing : String(pressed)}
+      @click=${action}>${icon(symbol)}</button>`;
+    return html`<div class="viewbar" role="toolbar" aria-label=${t("Ansicht")}>
+      ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
+      ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
+      ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25))}
+      ${tool("zoomOut", t("Verkleinern"), () => scene()?.zoom(0.8))}
+      ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
+      <span class="sep"></span>
+      ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders)}
+      ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid) : nothing}
+      ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
+      ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
+      ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help)}
+    </div>`;
+  }
+
+  /** The shading panel: compute, colour the modules, the arrays with what they lose, and the map of the chosen one. */
+  _renderShade() {
+    const shading = this._shading;
+    const state = this._shade;
+    const stale = shading && this._shadingKey && shading.key !== this._shadingKey;
+    const arrays = shading?.arrays ?? [];
+    const chosen = arrays[Math.min(state.array, arrays.length - 1)];
+    const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
+    return html`<div class="shade" role="dialog" aria-label=${t("Verschattung der Module")}>
+      <h3><span>${t("Verschattung der Module")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
+      <p>${!shading
+        ? t("Noch nicht berechnet. Sunflow schickt von jedem Modul Strahlen zur Sonne, für jeden Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht.")
+        : stale
+          ? t("Die Szene wurde seit der Berechnung am {date} geändert – neu berechnen.", { date: new Date(shading.computed).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })
+          : t("Berechnet am {date}.", { date: new Date(shading.computed).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })}</p>
+      ${state.busy
+        ? html`<progress max="1" .value=${state.progress} aria-label=${t("Berechnung läuft")}></progress>`
+        : html`<button class="${shading && !stale ? "secondary" : "primary"} wide" ?disabled=${!this._location} @click=${() => this._computeShading()}>
+            ${icon("shade", 16)}${shading ? t("Neu berechnen") : t("Berechnen")}</button>`}
+      ${arrays.length
+        ? html`
+            <label class="check"><input type="checkbox" .checked=${state.tint} @change=${(event) => set({ tint: event.target.checked })} /> ${t("Module einfärben")}</label>
+            ${state.tint
+              ? html`<div class="seg text">
+                  <button aria-pressed=${state.mode !== "moment"} @click=${() => set({ mode: "year" })}>${t("Verlust im Jahr")}</button>
+                  <button aria-pressed=${state.mode === "moment"} @click=${() => set({ mode: "moment" })}>${t("Schatten zum Zeitpunkt")}</button>
+                </div>
+                ${state.mode === "moment" ? this._renderMoment() : nothing}
+                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: color-mix(in oklab, #b23a0a ${share}%, #f6eee4)"></i>`)}
+                  <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
+              : nothing}
+            <table>
+              <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th></tr></thead>
+              <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
+                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button><br />
+                  <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
+                <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
+                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
+              <tfoot>${[[t("vorhanden"), false], [t("geplant"), true]].map(([label, planned]) => {
+                const part = arrays.filter((array) => Boolean(array.planned) === planned);
+                return part.length && arrays.some((array) => array.planned)
+                  ? html`<tr><td>${label}</td><td>${number(part.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
+                      <td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr>`
+                  : nothing;
+              })}
+                <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
+                  <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr></tfoot>
+            </table>
+            <p>${shading.yield_source === "pvgis"
+              ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
+              : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
+            <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
+            ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
+            ${chosen ? this._renderShadeMaps(shading, chosen, state, set) : nothing}`
+        : shading
+          ? html`<p>${t("Die Szene hat keine PV-Felder.")}</p>`
+          : nothing}
+      ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
+    </div>`;
+  }
+
+  /** The moment the modules' shade is shown for, with the way to choose another. */
+  _renderMoment() {
+    const moment = this._previewMoment() ?? new Date();
+    const place = this._location;
+    const sun = place ? sunPosition(moment, place.latitude, place.longitude) : null;
+    const when = moment.toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    return html`<p>${!sun
+      ? t("Ohne Standort ist der Sonnenstand unbekannt.")
+      : sun.elevation > 0
+        ? t("{when}: Sonne {elevation}° hoch in Richtung {azimuth}°.", { when, elevation: Math.round(sun.elevation), azimuth: Math.round(sun.azimuth) })
+        : t("{when}: die Sonne steht unter dem Horizont.", { when })}
+      <button class="link under" @click=${() => { this._sun = true; this._help = false; }}>${t("Tag und Uhrzeit wählen")}</button></p>`;
+  }
+
+  /** Per string what shade costs it over a clear year: by the light alone, as wired, without and with optimizers everywhere. */
+  _renderStrings(strings) {
+    return html`
+      <h4>${t("Strings: Ertragsverlust durch Schatten")}</h4>
+      <table>
+        <thead><tr><th>${t("String")}</th><th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
+          <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
+        <tbody>${strings.map((string) => html`<tr>
+          <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
+            ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
+            : t("{modules} Module in Reihe", { modules: string.modules })}</span></td>
+          <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
+      </table>
+      <p>${t("Bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
+  }
+
+  /** The sun's day and time for the scene: any day of the year, the time of day, a run through the day. */
+  _renderSunPanel() {
+    const moment = this._previewMoment() ?? new Date();
+    const place = this._location;
+    const minutes = moment.getHours() * 60 + moment.getMinutes();
+    const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const sun = place ? sunPosition(moment, place.latitude, place.longitude) : null;
+    const { rise, set } = place ? sunTimes(moment, place.latitude, place.longitude) : {};
+    const clock = (time) => time.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    const days = [["03-20", t("20. März")], ["06-21", t("21. Juni")], ["09-23", t("23. September")], ["12-21", t("21. Dezember")]];
+    const stop = () => { if (this._playing) this._togglePlay(); };
+    return html`<div class="sunpanel" role="dialog" aria-label=${t("Sonnenstand")}>
+      <h3><span>${t("Sonnenstand")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => { this._sun = false; }}>${icon("close", 16)}</button></h3>
+      <div class="row">
+        <label class="field"><span>${t("Tag")}</span>
+          <input type="date" .value=${iso(moment)} @change=${(event) => { this._day = event.target.value || null; }} /></label>
+        <div class="chips">${days.map(([day, label]) => html`<button class="chip" aria-pressed=${this._day?.endsWith(day) ?? false}
+          @click=${() => { this._day = `${moment.getFullYear()}-${day}`; }}>${label}</button>`)}</div>
+      </div>
+      <label class="field"><span>${t("Uhrzeit: {time}", { time: clock(moment) })}</span>
+        <input type="range" min="0" max="1439" step="10" .value=${String(minutes)} @input=${(event) => { stop(); this._preview = Number(event.target.value); }} /></label>
+      <div class="row">
+        <button class="secondary" @click=${() => this._togglePlay()}>${icon(this._playing ? "pause" : "play", 16)}${this._playing ? t("Anhalten") : t("Tag abspielen")}</button>
+        <button class="secondary" ?disabled=${this._preview === null && this._day === null} @click=${() => { stop(); this._preview = null; this._day = null; }}>${t("Zurück zu jetzt")}</button>
+      </div>
+      <p>${!sun
+        ? t("Ohne Standort ist der Sonnenstand unbekannt.")
+        : html`${sun.elevation > 0
+          ? t("Sonne {elevation}° hoch in Richtung {azimuth}°.", { elevation: Math.round(sun.elevation), azimuth: Math.round(sun.azimuth) })
+          : t("Die Sonne steht unter dem Horizont.")}
+          ${rise && set ? t("Aufgang {rise} · Untergang {set}", { rise: clock(rise), set: clock(set) }) : nothing}`}
+        <br />${t("Schatten, Licht und das Laub der Bäume folgen dem gewählten Tag; gespeichert wird er nicht.")}</p>
+    </div>`;
+  }
+
+  /** The chosen array's light by the sun's place, from the model with and without leaves, and beside it what was learned for its plane. */
+  _renderShadeMaps(shading, array, state, set) {
+    const light = arrayLight(array, state.leaves);
+    const model = shading.cells.map(([elevation, azimuth], at) => ({
+      elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP, shade: light[at] === null ? null : 1 - light[at],
+      title: light[at] === null
+        ? t("{elevation}° hoch, {azimuth}°: die Sonne steht hinter den Modulen", { elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP })
+        : t("{elevation}° hoch, {azimuth}°: {share} des direkten Lichts kommt an", { elevation: elevation * ELEVATION_STEP, azimuth: azimuth * AZIMUTH_STEP, share: `${Math.round(light[at] * 100)} %` }),
+    }));
+    const correction = this._learned?.find((plane) => plane.key === array.plane)?.correction;
+    const usual = correction?.clear > 0 ? correction.clear : 1;
+    // Learned: what the plane delivers of the forecast under a clear sky, against its usual share; half of it or less counts as full shade
+    const learned = (correction?.cells ?? []).map((cell) => ({
+      elevation: cell.elevation, azimuth: cell.azimuth, shade: Math.min(Math.max((1 - cell.factor / usual) / 0.5, 0), 1),
+      title: t("{elevation}° hoch, {azimuth}°: {factor} der Prognose", { elevation: cell.elevation, azimuth: cell.azimuth, factor: `${Math.round(cell.factor * 100)} %` }),
+    }));
+    return html`
+      <h4>${this._arrayName(array)}</h4>
+      <div class="seg text">
+        <button aria-pressed=${state.leaves} @click=${() => set({ leaves: true })}>${t("mit Laub")}</button>
+        <button aria-pressed=${!state.leaves} @click=${() => set({ leaves: false })}>${t("ohne Laub")}</button>
+      </div>
+      <h5>${t("Modell: Schatten nach Sonnenstand")}</h5>
+      ${this._cellMap(model, t("Schattenanteil der Module je Sonnenhöhe und -richtung, aus der Szene berechnet"), this._sunMarker())}
+      <div class="legend"><span>${t("frei")}</span>${[0, 25, 50, 75, 100].map((shade) => html`<i title=${`${shade} %`} style="background: color-mix(in oklab, var(--sf-shade-low) ${shade}%, var(--sf-subtle))"></i>`)}
+        <span>${t("im Schatten")}</span><i class="behind"></i><span>${t("Sonne hinter den Modulen")}</span></div>
+      ${learned.length
+        ? html`<h5>${t("Gelernt aus den Messwerten dieser Prognosefläche")}</h5>
+            ${this._cellMap(learned, t("Minderertrag gegenüber der Prognose bei klarem Himmel je Sonnenhöhe und -richtung, aus Messwerten gelernt"))}
+            <p>${t("Kräftig, wo die Fläche bei klarem Himmel deutlich weniger liefert als üblich. Liegen die kräftigen Felder dort, wo das Modell Schatten zeigt, passt die Szene; sonst fehlt ein Schattenwerfer oder er steht anders.")}</p>`
+        : array.plane
+          ? html`<p>${t("Für diese Prognosefläche hat Sunflow noch keine Korrektur nach Sonnenstand gelernt, mit der sich das Modell vergleichen ließe.")}</p>`
+          : html`<p>${t("Das PV-Feld gehört zu keiner Prognosefläche; ein Vergleich mit Messwerten braucht die Zuordnung.")}</p>`}`;
+  }
+
+  /** The sun's cell at the moment the scene shows, as degrees of its lower edges; null below the horizon. */
+  _sunMarker() {
+    const place = this._location;
+    const cell = place ? sunCell(this._previewMoment() ?? new Date(), place.latitude, place.longitude) : null;
+    return cell ? { elevation: cell.elevation * ELEVATION_STEP, azimuth: cell.azimuth * AZIMUTH_STEP } : null;
+  }
+
+  /** A map over the sky: to the right the sun's direction, upwards its height; each cell as dark as its shade (null: hatched). */
+  _cellMap(cells, label, marker = null) {
+    if (!cells.length) return nothing;
+    const size = 12;
+    const left = 26;
+    const minA = Math.min(...cells.map((cell) => cell.azimuth));
+    const maxA = Math.max(...cells.map((cell) => cell.azimuth)) + AZIMUTH_STEP;
+    const maxE = Math.max(...cells.map((cell) => cell.elevation)) + ELEVATION_STEP;
+    const width = left + ((maxA - minA) / AZIMUTH_STEP) * size + 8;
+    const height = (maxE / ELEVATION_STEP) * size + 16;
+    const x = (azimuth) => left + ((azimuth - minA) / AZIMUTH_STEP) * size;
+    const y = (elevation) => ((maxE - elevation - ELEVATION_STEP) / ELEVATION_STEP) * size;
+    const winds = [[90, t("O")], [135, t("SO")], [180, t("S")], [225, t("SW")], [270, t("W")]].filter(([azimuth]) => azimuth >= minA && azimuth <= maxA);
+    return html`<svg class="map" viewBox="0 0 ${width} ${height}" width=${width} height=${height} role="img" aria-label=${label}>
+      <defs><pattern id="behind" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="4" height="4" fill="var(--sf-neutral-bg)"></rect><line x1="0" y1="0" x2="0" y2="4" stroke="var(--sf-border-strong)" stroke-width="1.5"></line></pattern></defs>
+      ${cells.map((cell) => svg`<rect x=${x(cell.azimuth) + 1} y=${y(cell.elevation) + 1} width=${size - 2} height=${size - 2} rx="2"
+        fill=${cell.shade === null ? "url(#behind)" : `color-mix(in oklab, var(--sf-shade-low) ${Math.round(cell.shade * 100)}%, var(--sf-subtle))`}><title>${cell.title}</title></rect>`)}
+      ${marker && marker.azimuth >= minA && marker.azimuth < maxA && marker.elevation < maxE
+        ? svg`<rect class="now" x=${x(marker.azimuth)} y=${y(marker.elevation)} width=${size} height=${size} rx="3"><title>${t("Sonnenstand zum gewählten Zeitpunkt")}</title></rect>`
+        : nothing}
+      ${[0, 20, 40, 60].filter((elevation) => elevation < maxE).map((elevation) => svg`<text x=${left - 4} y=${y(elevation) + size - 2} text-anchor="end">${elevation}°</text>`)}
+      ${winds.map(([azimuth, wind]) => svg`<text x=${x(azimuth)} y=${height - 3} text-anchor="middle">${wind}</text>`)}
+    </svg>`;
+  }
+
+  _renderHelp() {
+    const view = [
+      t("Leere Fläche ziehen verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen."),
+    ];
+    const editing = [
+      t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
+      t("Ein Objekt anklicken wählt es aus, ziehen verschiebt es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
+      t("Pfeiltasten schieben um 25 cm (mit Umschalt um 1 m), Strg+D dupliziert, Entf löscht."),
+      t("Strg+Z nimmt zurück, Strg+Y wiederholt. Alt beim Ziehen setzt frei statt im Raster, Esc bricht ab."),
+    ];
+    return html`<div class="help" role="dialog" aria-label=${t("Bedienung")}>
+      <ul>${[...(this._editing ? editing : []), ...view].map((line) => html`<li>${line}</li>`)}</ul>
+    </div>`;
+  }
+}
+
+customElements.define("sunflow-site", SunflowSite);

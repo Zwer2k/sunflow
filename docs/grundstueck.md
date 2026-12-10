@@ -1,0 +1,229 @@
+# Grundstück
+
+**Deutsch** · [English](en/property.md)
+
+Die Ansicht **Grundstück** zeigt dein Haus mit Dächern und PV-Feldern, Garage, Carport, Zäunen,
+Bäumen und Geräten als 3D-Szene in echten Maßen und echter Himmelsrichtung. Darüber liegen die
+Live-Werte: was jede Dachfläche gerade liefert, wohin die Energie fließt, wie voll Speicher und
+Auto sind. Licht, Schatten und Himmel folgen dem wirklichen Sonnenstand am Ort. Aus derselben
+Szene rechnet Sunflow, was die Module im Lauf des Jahres verschattet, und schätzt den Ertrag,
+auch für PV-Felder, die du erst planst.
+
+![Grundstück](images/property.png)
+
+> Die Seite ist ein Prototyp. Die Bilder hier zeigen ein Beispielgrundstück. Wer die Seite nicht
+> braucht, blendet sie unter [Einstellungen → Anzeige](einstellungen.md#anzeige) aus; die Szene
+> bleibt gespeichert.
+
+## Ansehen
+
+Beim ersten Öffnen schlägt Sunflow eine Szene aus deiner Konfiguration vor: ein Haus mit den
+Dachflächen deiner PV-Prognose, dazu Speicher und Wallboxen. Gespeichert ist sie erst, wenn du
+sie unter „Bearbeiten“ anpasst und speicherst.
+
+- **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
+  Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
+  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
+- **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt.
+- **Ansicht bewegen**: Leere Fläche ziehen verschiebt, die rechte Maustaste dreht und neigt, das
+  Mausrad oder zwei Finger zoomen.
+
+Die Werkzeugleiste unter der Szene, von links:
+
+| Knopf | Wirkung |
+|---|---|
+| Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
+| Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
+| Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
+| Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
+| Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Alt beim Ziehen setzt frei |
+| Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
+| Verschattung der Module | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) |
+| Bedienung | die Maus- und Tastenbefehle in Kürze |
+
+### Sonnenstand an einem anderen Tag
+
+„Sonnenstand: Tag und Uhrzeit“ öffnet ein Feld mit Datum, Uhrzeit-Regler und den vier Tagen
+20. März, 21. Juni, 23. September und 21. Dezember. „Tag abspielen“ lässt die Sonne über den Tag
+laufen, „Zurück zu jetzt“ kehrt zur Gegenwart zurück. Schatten, Licht und das Laub der Bäume
+folgen dem gewählten Tag; darunter stehen Höhe und Richtung der Sonne sowie Auf- und Untergang.
+Gespeichert wird die Wahl nicht.
+
+## Bearbeiten
+
+![Editor](images/property-edit.png)
+
+„Bearbeiten“ oben rechts öffnet links die Palette und rechts die Einstellungen.
+
+1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
+   Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
+   hintereinander setzen. Esc bricht ab.
+2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus, ziehen verschiebt es.
+3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
+   dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
+4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
+   Grundstück selbst.
+5. **Speichern**: „Speichern“ sichert die Szene, „Verwerfen“ kehrt zur gespeicherten zurück,
+   „Fertig“ schließt den Editor. „Frühere Fassung“ holt die Fassung vor der zuletzt gespeicherten
+   zurück; Sunflow hebt bis zu 20 auf.
+
+| Taste | Wirkung |
+|---|---|
+| Pfeiltasten | schieben das gewählte Objekt um 25 cm, mit Umschalt um 1 m |
+| Strg+D | dupliziert |
+| Entf | löscht |
+| Strg+Z, Strg+Y | nimmt zurück, wiederholt |
+| Alt beim Ziehen | setzt frei statt im Raster |
+| Esc | bricht ab |
+
+### Objekte
+
+| Gruppe | Was es gibt |
+|---|---|
+| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus |
+| Energie | Speicher, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
+| Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
+| Umgebung | Straße, Nachbarhaus, Hindernis |
+
+Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
+
+- **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wallbox,
+  Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort treffen sich
+  die Linien der Energie.
+- **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Wege und Flächen
+  können ein Vieleck oder eine Linie sein; ihre Punkte ziehst du in der Szene, das Plus dazwischen
+  fügt einen ein, ein Doppelklick entfernt ihn.
+- **Höhe und Gefälle** (Wege und Flächen): eigene Höhe über dem Boden ringsum, eigenes Gefälle
+  und die Kante (Böschung, Natursteinmauer, Betonmauer, Holzpalisade). So entstehen Geländestufen,
+  Hänge und Senken; was auf der Fläche steht, steht auf ihrer Höhe.
+- **Aussehen**: Farben, Wandoberfläche und fertige Stile (Modern, Klassisch, Klinker,
+  Schwedenhaus, Landhaus, Sichtbeton).
+- **Dach**: Form, Firstrichtung, Neigungen und Dachdeckung.
+- **PV-Felder**: siehe unten.
+- **Anbauten**, **Gauben, Dachfenster, Schornsteine**, **Fenster und Türen**: Gebäudeteile mit
+  eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
+  Schornsteine bleiben die Module frei.
+- **Schild**: ob das Objekt ein Schild hat und auf welcher Seite es steht.
+- **Erweitert (alle Einstellungen)**: alles als JSON, geprüft vom Backend.
+
+### PV-Felder
+
+Ein PV-Feld liegt auf einer Fläche seines Objekts: einer Dachseite, einer Fassade oder einem
+Zaun; auf Flachdächern aufgeständert mit eigener Neigung und Richtung. Mehrere Felder je Fläche
+sind möglich.
+
+- **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
+  Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
+  neben denen „laut Prognose“; weichen sie ab, stimmt die Nordrichtung, die Drehung oder die
+  Dachneigung nicht, oder die Angabe bei der Prognose.
+- **Module**: Typ aus der Liste (z. B. 54 Zellen, 425 Wp) oder eigene Maße und Leistung, hochkant
+  oder quer, Anzahl, Reihen und Module je Reihe. „Anzahl und Strings aus der Konfiguration“
+  übernimmt, was Sunflow von der Anlage schon weiß.
+- **Lage**: Der blaue Anfasser auf dem Feld verschiebt den Block der Module auf seiner Fläche.
+- **Strings**: Abschnitte ordnen die Module Strings zu. Gezählt wird reihenweise von unten links;
+  ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.
+- **geplant (noch nicht installiert)**: Das Feld gibt es noch nicht. Es wird heller gezeichnet,
+  nimmt nicht an den Live-Werten teil und bekommt mit der Verschattung eine Ertragsschätzung. So
+  lässt sich eine Anlage oder Erweiterung vor dem Kauf durchspielen.
+
+### Das Grundstück
+
+Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
+
+- **Himmelsrichtung**: wohin die Rückseite des Grundstücks zeigt (0 Nord, 90 Ost, 180 Süd,
+  270 West). Danach richten sich Sonne, Schatten und die Ausrichtung aller PV-Felder.
+- **Standort (GPS)**: „Wie Home Assistant“, „Aus einer Zone“, „Eigener Standort“ mit Breiten- und
+  Längengrad, oder der Standort des Geräts in deiner Hand. Dazu die Höhe über dem Meer, der
+  Ertrag einer optimalen Anlage am Ort, die [Klimadaten von PVGIS](#klimadaten-von-pvgis) und der
+  **Horizont in der Ferne**: je Himmelsrichtung, wie viele Grad Berge, Wald oder Häuser außerhalb
+  der Szene über den Horizont ragen.
+- **Form und Größe**: Rechteck mit Breite und Tiefe oder freie Form, deren Ecken du in der Szene
+  ziehst (Plus fügt eine Ecke ein, Doppelklick entfernt sie). Jede Kante bekommt ihren Rand:
+  Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge.
+- **Gelände**: Belag des Bodens, ein gleichmäßiges Gefälle in Prozent mit Richtung, und **freies
+  Gelände** aus Höhenpunkten: Ein Klick in die Szene setzt einen Punkt, ziehen verschiebt ihn,
+  Umschalt+Ziehen hebt und senkt ihn, ein Doppelklick entfernt ihn. Der Boden geht durch alle
+  Punkte und verläuft dazwischen weich. Ränder, Wege und Gebäude folgen ihm; Gebäude stehen
+  waagerecht auf einem Sockel.
+- **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
+  Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
+  **Bewegung der Energie**: „flüssig“ zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt
+  die Linien ohne Bewegung und belastet Rechner und Tablet nicht.
+- **Objekte**: alle Objekte der Szene zum Auswählen.
+
+Darunter:
+
+- **Neu vorschlagen aus der Konfiguration** ersetzt die Szene durch einen frischen Vorschlag.
+- **Als Datei sichern** lädt das Grundstück mit allen Objekten als JSON-Datei herunter, zum
+  Aufheben oder Weitergeben. Die Datei enthält auch den Standort, wenn einer eingetragen ist.
+- **Aus Datei laden …** ersetzt die Szene dieses Grundstücks durch die aus einer solchen Datei.
+  Sunflow prüft sie vorher; passt etwas nicht, bleibt alles, wie es ist, und die Meldung nennt die
+  Stelle. Gespeichert wird erst mit „Speichern“, und „Rückgängig“ holt die vorige Szene zurück.
+
+### Mehrere Grundstücke
+
+Stehen die Geräte auf mehreren Grundstücken (Haus und Gartengrundstück, zweites Gebäude), bekommt
+jedes seine eigene Szene mit eigener Himmelsrichtung und eigenem Standort. Das Plus neben dem
+Namen legt ein weiteres an (höchstens 12), die Reiter wechseln zwischen ihnen, „Dieses Grundstück
+löschen …“ entfernt eines.
+
+## Verschattung und Ertrag
+
+![Verschattung](images/property-shading.png)
+
+„Verschattung der Module“ → „Berechnen“ schickt von jedem Modul Strahlen zur Sonne, für jeden
+Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht: Gebäude, Gauben, Zäune, Mauern,
+andere Module, Gelände, der Horizont und Bäume, mit Laub (Mai bis Oktober) und ohne. Gerechnet
+wird im Browser; das dauert je nach Szene und Gerät von Sekunden bis zu ein paar Minuten. Das
+Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu rechnen ist.
+
+- **Module einfärben**: „Verlust im Jahr“ färbt jedes Modul nach dem Anteil des direkten Lichts,
+  den es übers Jahr verliert; „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
+  gewählten Uhrzeit.
+- **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
+  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes.
+- **Strings: Ertragsverlust durch Schatten**: was der Schatten elektrisch kostet. In Reihe bremst
+  das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind
+  davon frei. Die Spalten zeigen den Verlust nur nach dem Licht, wie der String verschaltet ist,
+  ohne Optimierer und mit Optimierern an jedem Modul. So siehst du, ob sich Optimierer lohnen.
+- **Karte je PV-Feld**: der Schattenanteil je Sonnenhöhe und -richtung aus der Szene, daneben,
+  was Sunflow für dieselbe Prognosefläche aus den Messwerten gelernt hat. Liegen die kräftigen
+  Felder an denselben Stellen, passt die Szene; sonst fehlt ein Schattenwerfer oder er steht anders.
+
+Der **Jahresertrag** ist eine Schätzung: der Ertrag je kWp einer optimal ausgerichteten Anlage am
+Ort, umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine
+Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden zurückgeworfene
+Licht mit. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
+Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
+
+### Klimadaten von PVGIS
+
+Für eine bessere Schätzung kann Sunflow den Dienst PVGIS der Europäischen Kommission (Joint
+Research Centre) fragen: den Ertrag je kWp für jede deiner PV-Flächen aus langjährigen
+Satellitendaten und den Horizont aus dem Geländemodell.
+
+Das geschieht nur, wenn du es freigibst, und nur auf deinen Klick („Freigeben und Klimadaten
+abrufen …“ unter „Standort (GPS)“). Gesendet werden der Standort des Grundstücks, auf etwa einen
+Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche. Die Freigabe ziehst du dort oder
+unter [Einstellungen → Anzeige](einstellungen.md#anzeige) zurück. „Horizont aus den Klimadaten
+übernehmen“ trägt den Horizont von PVGIS in die Szene ein.
+
+### Vergleich mit den Messwerten
+
+Was Sunflow aus den Messwerten lernt ([PV nach Sonnenstand](bedienung.md#analyse)), kennt einen
+Sonnenstand erst, wenn die Sonne dort an einem klaren Tag stand: Seit Herbst gelernt, weiß es
+nichts über die hohe Sommersonne. Die Szene dagegen kennt die Schattenwerfer aus jeder Richtung.
+
+Sunflow prüft deshalb im Schattenbetrieb, ob die Szene diese Lücke füllen kann: Es hält die
+tiefsten und die höchsten Sonnenstände testweise aus dem Lernen heraus und sagt sie aus dem Rest
+vorher, einmal mit dem üblichen Faktor der Fläche und einmal mit der Verschattung aus der Szene.
+Unter Analyse → „PV nach Sonnenstand (Test)“ zeigt die Kachel **Grundstücksmodell für nie
+gemessene Sonnenstände** die Abweichung je Stunde für beide. Geplant wird damit noch nicht; die
+Kachel erscheint, sobald die Verschattung berechnet ist, das PV-Feld einer Prognosefläche
+zugeordnet ist und genug klare Stunden vorliegen.
+
+## Mit einem Assistenten bearbeiten
+
+Ein KI-Assistent kann die Szene über den [MCP-Server](mcp.md#grundstück-bearbeiten) lesen und,
+wenn du es dort ausdrücklich freigibst, auch ändern: „stell eine Garage neben das Haus“, „leg ein
+zweites Grundstück für den Garten an“. Jede Änderung lässt sich zurücknehmen.

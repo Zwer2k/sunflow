@@ -793,7 +793,18 @@ class SunflowAnalysis extends LitElement {
                 ? html`<div class="small muted">${t("nach Sonnenstand {sun} · mit Unsicherheit {spread}", { sun: wh(b.by_sun), spread: wh(b.by_spread) })}</div>`
                 : nothing}</div>`
           : nothing}
+        ${plane.scene
+          ? html`<div class="tile ${plane.scene.scene < plane.scene.fallback ? "now" : ""}">
+              <div class="small muted">${t("Grundstücksmodell für nie gemessene Sonnenstände")}</div>
+              <div class="value">${wh(plane.scene.scene)}</div>
+              <div class="small muted">${t("ohne Modell {fallback} · {hours} klare Stunden im Test", { fallback: wh(plane.scene.fallback), hours: plane.scene.hours })}</div></div>`
+          : nothing}
       </div>
+      ${plane.scene
+        ? html`<p class="small muted help">${plane.scene.scene < plane.scene.fallback
+          ? t("Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Mit der Verschattung aus der 3D-Szene des Grundstücks liegt die Abweichung je Stunde niedriger als mit dem üblichen Faktor der Fläche. Geplant wird damit noch nicht.")
+          : t("Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Die Verschattung aus der 3D-Szene des Grundstücks trifft sie nicht besser als der übliche Faktor der Fläche – vermutlich fehlt in der Szene ein Schattenwerfer, oder er steht anders.")}</p>`
+        : nothing}
       ${weights["0"] !== undefined
         ? html`<p class="small muted help">${t("Ist Solcast sehr unsicher (p10 unter 30 % des Mittelwerts), kommt erfahrungsgemäß p10 plus {pct} % des Abstands zum Mittelwert an; die Planung rechnet so.", { pct: Math.round(weights["0"] * 100) })}</p>`
         : nothing}
