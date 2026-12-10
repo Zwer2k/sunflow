@@ -189,11 +189,20 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Kappung am Wechselrichter, Alterung, Strings mit unterschiedlichen Modultypen.*
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
-   *Vorbereitet auf dem Branch: der Belag an jeder Stelle und sein Rückstrahlwert stehen im Modell
-   (`ground_cover`, `albedo`); gerechnet wird damit noch nicht.*
+   *Umgesetzt auf dem Branch: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt
+   in der Verschattung; die Ertragsschätzung rechnet das vom Boden zurückgeworfene Licht und bei
+   einem bifazialen PV-Zaun die Rückseite mit (deren Verschattung noch nicht); Schnee liegt nur
+   auf den Feldern der Flächen, für die Sunflow ihn erkennt. Offen: Horizont aus gelernten Daten,
+   Rückseite aufgeständerter Module, Belag je Stelle statt des Grundstücks insgesamt.*
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
    *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
    Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern.*
-8. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
+8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
+   *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
+   Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
+   Verschattung je Feld kWp und eine grobe Ertragsschätzung in kWh, getrennt nach vorhanden und
+   geplant. Offen: Schätzung mit Klimadaten des Orts statt eines Bezugswerts, Eigenverbrauch und
+   Wirtschaftlichkeit aus den gemessenen Verbräuchen, Wechselrichter und Speicher auslegen.*
+9. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.

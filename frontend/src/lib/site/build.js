@@ -227,7 +227,9 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
     const fit = Math.floor((free + gap) / (mw + gap));
     const cols = Math.max(0, Math.min(fit, array.columns ?? Infinity));
     const used = cols * (mw + gap) - gap;
-    const left = (W - used) / 2 + (array.offset ?? 0);
+    // Shifted sideways as asked, but not beyond the surface
+    const room = Math.max((W - used) / 2 - margin - inset * (top / H), 0);
+    const left = (W - used) / 2 + Math.min(Math.max(array.offset ?? 0, -room), room);
     for (let col = 0; col < cols; col++) {
       if (array.count && places.length >= array.count) return places;
       const x = left + col * (mw + gap) + mw / 2;
@@ -245,9 +247,13 @@ function panels(count, array, look) {
   const landscape = module.orientation === "landscape";
   const mw = landscape ? module.height ?? 1.722 : module.width ?? 1.134;
   const mh = landscape ? module.width ?? 1.134 : module.height ?? 1.722;
+  // Snow lies where Sunflow found it: on the arrays of those planes, or on all when it tells no planes
+  const snowy = look.snow && (!look.snowPlanes || !array.plane || look.snowPlanes.has(array.plane));
   const mat = new THREE.MeshStandardMaterial({
-    color: look.snow ? SNOW : module.color ?? "#1b2a4c", map: look.snow ? null : cells(), emissiveMap: cells(),
+    color: snowy ? SNOW : module.color ?? "#1b2a4c", map: snowy ? null : cells(), emissiveMap: cells(),
     emissive: new THREE.Color("#5b8cff"), emissiveIntensity: 0, roughness: 0.5, metalness: 0.2,
+    // Planned modules are not there yet: one sees through them
+    ...(array.planned ? { transparent: true, opacity: 0.5 } : {}),
   });
   const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(mw, 0.04, mh), mat, count);
   instanced.castShadow = true;
@@ -274,6 +280,14 @@ function flushArray(target, array, look) {
     const at = target.p0.clone().addScaledVector(u, x).addScaledVector(v, y).addScaledVector(target.normal, 0.06);
     instanced.setMatrixAt(index, matrix.copy(basis).setPosition(at));
   });
+  // Where the block lies on its surface, for dragging it there: the surface's frame, the block's middle and its lower edge over the eave
+  const xs = places.map(([x]) => x);
+  const ys = places.map(([, y]) => y);
+  instanced.userData.block = {
+    origin: target.p0.clone(), across: u, up: v, normal: target.normal.clone(),
+    centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
+    offset: array.offset ?? 0, bottom: Math.min(...ys) - probe.mh / 2,
+  };
   return instanced;
 }
 
@@ -339,6 +353,7 @@ function addArrays(group, object, surfaces, look) {
     modules.userData.plane = array.plane;
     modules.userData.modules = modules.count;
     modules.userData.wp = array.module?.power_wp ?? 425;
+    modules.userData.planned = Boolean(array.planned);
     group.add(modules);
     arrays.push(modules);
   });

@@ -431,8 +431,14 @@ SHADING = {
         {
             "object": "house", "wing": None, "index": 0, "plane": "solcast:se-ref", "modules": 2,
             "leaf_on": [[40, 100, 100], [0, 100, -1]], "leaf_off": [[80, 100, 100], [60, 100, -1]], "lost": [12, 30],
+            "kwp": 0.85, "yield_kwh": 760.0, "unshaded_kwh": 850.0,
+        },
+        {
+            "object": "house", "wing": None, "index": 1, "plane": None, "modules": 1, "planned": True,
+            "leaf_on": [[100, 100, 100]], "leaf_off": [[100, 100, 100]], "lost": [0], "kwp": 0.425, "yield_kwh": 400.0, "unshaded_kwh": 400.0,
         },
     ],
+    "specific_yield": 1000.0,
     "strings": [
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
@@ -480,7 +486,11 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     assert client.get("/api/v1/scene/shading").json()["computed"] is None
     client.put("/api/v1/scene/shading", json=SHADING)
 
-    array = client.get("/api/v1/scene/shading").json()["arrays"][0]
+    summary = client.get("/api/v1/scene/shading").json()
+    # What stands and what is only planned are summed apart: a plant can be tried before it is bought
+    assert summary["yield_kwh"] == {"installed": 760, "planned": 400}
+    assert [(entry["planned"], entry["kwp"], entry["yield_kwh"]) for entry in summary["arrays"]] == [(False, 0.85, 760.0), (True, 0.425, 400.0)]
+    array = summary["arrays"][0]
     assert (array["mean_lost_pct"], array["lost_pct"]) == (21.0, [12, 30])
     assert array["cells"][0] == {"elevation": 10, "azimuth": 130, "leaf_on": 0.2, "leaf_off": 0.7, "behind": False}
     # One module with the sun behind it: no direct light there, but no shade either

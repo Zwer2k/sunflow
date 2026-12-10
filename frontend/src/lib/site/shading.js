@@ -18,6 +18,31 @@ const SOLAR_CONSTANT = 1361;
 const FENCE_LIGHT = { metal: 0.8, chain_link: 0.9, planted: 0.1 };
 // Light from the sky without the sun, against the direct light on a face turned to it (a clear day)
 const DIFFUSE = 0.12;
+// Share of the light the ground throws back, by its cover (as ALBEDO in config/site.py)
+const ALBEDO = {
+  lawn: 0.23, meadow: 0.2, soil: 0.15, bed: 0.15, bark: 0.12, gravel: 0.25, sand: 0.35, paving: 0.25, stone: 0.3, concrete: 0.3, asphalt: 0.1, wood: 0.2, water: 0.07,
+};
+
+/** A rough yield per kWp of the best unshaded array at a latitude (kWh a year), where the scene gives none: about 1000 at 50 degrees. */
+export function usualYield(latitude) {
+  return Math.round(Math.min(Math.max(2600 - 32 * Math.abs(latitude), 600), 1900) / 10) * 10;
+}
+
+/**
+ * The light of a year on a face against the light on level ground: its direct part by the sun's
+ * path under a clear sky, the sky's own light by how much sky the face sees, and what the ground
+ * throws back. direct: the part that shade can take.
+ */
+function yearlyLight(normal, cells, suns, diffuse, albedo) {
+  let onFace = 0;
+  let onGround = 0;
+  cells.forEach((cell, at) => {
+    onFace += (cell.on + cell.off) * Math.max(normal.dot(suns[at].vector), 0);
+    onGround += (cell.on + cell.off) * suns[at].vector.y;
+  });
+  const direct = onGround ? ((1 - diffuse) * onFace) / onGround : 0;
+  return { direct, total: direct + (diffuse * (1 + normal.y)) / 2 + (albedo * (1 - normal.y)) / 2 };
+}
 const BLOCKED = { on: 0, off: 0 };
 
 /**
@@ -252,6 +277,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
   const matrix = new THREE.Matrix4();
   const normal = new THREE.Vector3();
   const arrays = [];
+  const yields = [];
   const members = new Map();
   let done = 0;
   let last = performance.now();
@@ -262,11 +288,18 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const spec = (wing === null ? object : object.wings?.[wing])?.pv?.[modules.userData.array];
     const plane = planes.find((entry) => entry.key === spec?.plane);
     const halfCut = spec?.module?.half_cut !== false;
-    const result = { object: id, wing, index: modules.userData.array, plane: modules.userData.plane ?? null, modules: modules.count, leaf_on: [], leaf_off: [], lost: [] };
+    const result = {
+      object: id, wing, index: modules.userData.array, plane: modules.userData.plane ?? null, modules: modules.count, leaf_on: [], leaf_off: [], lost: [],
+      planned: Boolean(spec?.planned), kwp: Math.round(modules.count * (spec?.module?.power_wp ?? 425)) / 1000,
+    };
+    // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
+    const facts = { strings: [], rear: object.kind === "fence" && spec?.module?.bifacial ? spec.module.bifaciality ?? 0.7 : 0 };
+    yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);
       matrix.premultiply(modules.matrixWorld);
       normal.setFromMatrixColumn(matrix, 1).normalize();
+      facts.normal ??= normal.clone();
       // Just above the glass, so a module does not shade itself
       const points = samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, 0.07, z).applyMatrix4(matrix));
       const on = [];
@@ -306,6 +339,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
       result.leaf_off.push(off);
       result.lost.push(all ? Math.round((lost / all) * 100) : 0);
       const string = stringOf(spec, index, plane, `array:${id}/${wing ?? ""}/${modules.userData.array}`);
+      facts.strings.push(string);
       if (!members.has(string)) members.set(string, []);
       members.get(string).push({ ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)) });
       done += 1;
@@ -318,7 +352,29 @@ export async function computeShading({ site, groups, ground, location, planes = 
     arrays.push(result);
   }
   progress(1);
-  return { computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings: stringLosses(members, cells) };
+  const strings = stringLosses(members, cells);
+  // A year's yield of each array, roughly: the place's yield per kWp, scaled by how much light the array's face gets against the best
+  // face there, less what shade costs its strings as wired, which only counts for the direct part of the light
+  const diffuse = site.diffuse_share ?? 0.5;
+  const albedo = ALBEDO[site.ground ?? "lawn"] ?? 0.2;
+  const specific = site.specific_yield ?? usualYield(location.latitude);
+  const south = sceneDirection(location.latitude >= 0 ? 180 : 0, site.north ?? 0);
+  const best = Math.max(...Array.from({ length: 13 }, (_, step) => {
+    const tilt = step * 5 * RAD;
+    return yearlyLight(new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt)), cells, suns, diffuse, albedo).total;
+  }));
+  const lostBy = new Map(strings.map((string) => [string.string, string.lost_wired / 100]));
+  for (const [result, facts] of yields) {
+    if (!facts.normal) continue;
+    const front = yearlyLight(facts.normal, cells, suns, diffuse, albedo);
+    // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
+    const rear = facts.rear ? facts.rear * yearlyLight(facts.normal.clone().negate(), cells, suns, diffuse, albedo).total : 0;
+    const lost = facts.strings.reduce((sum, string) => sum + (lostBy.get(string) ?? 0), 0) / facts.strings.length;
+    const perLight = (result.kwp * specific) / best;
+    result.unshaded_kwh = Math.round(perLight * (front.total + rear));
+    result.yield_kwh = Math.round(perLight * (front.total - front.direct * lost + rear));
+  }
+  return { computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, specific_yield: specific };
 }
 
 /** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */

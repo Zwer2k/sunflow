@@ -43,7 +43,8 @@ const STARS = (() => {
  * Events: "select" {id|null}, "move" {id, x, z}, "rotate" {id, rotation}, "resize" {id, width, depth, x, z},
  * "place" {x, z} (while placing), "corner-move" {index, x, z}, "corner-add" {index, x, z}, "corner-remove" {index} for the
  * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
- * (in the object's own frame). While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
+ * (in the object's own frame), "array-move" {id, wing, index, offset, offset_up} for a block of modules dragged on its
+ * surface. While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
  * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}.
  *
  * Mouse: drag moves (objects while editing, else the view), Shift+drag turns an object, the right
@@ -57,6 +58,8 @@ export class SfSiteScene extends LitElement {
     planes: { attribute: false },
     location: { attribute: false },
     snow: { type: Boolean },
+    // With snow: the forecast planes it lies on (their keys); null: on everything
+    snowPlanes: { attribute: false },
     editing: { type: Boolean },
     selected: { type: String },
     // For trying the light: a moment other than now
@@ -111,6 +114,7 @@ export class SfSiteScene extends LitElement {
     .handle.rotate { background: #ffffff; }
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
+    .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
     .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
       font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .handle.hidden { display: none; }
@@ -137,6 +141,7 @@ export class SfSiteScene extends LitElement {
     this.planes = [];
     this.location = null;
     this.snow = false;
+    this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
     this.moment = null;
@@ -303,7 +308,7 @@ export class SfSiteScene extends LitElement {
 
   _currentLookKey() {
     const look = this._look();
-    return `${look.season}|${look.snow}|${this.site?.quality ?? "high"}`;
+    return `${look.season}|${look.snow}|${[...(look.snowPlanes ?? [])].join(",")}|${this.site?.quality ?? "high"}`;
   }
 
   _look() {
@@ -311,6 +316,7 @@ export class SfSiteScene extends LitElement {
     return {
       season: effects.seasons === false ? "summer" : season(this._now(), this.location?.latitude ?? 50),
       snow: effects.snow !== false && this.snow,
+      snowPlanes: this.snowPlanes ? new Set(this.snowPlanes) : null,
       glass: this._glass,
     };
   }
@@ -404,7 +410,7 @@ export class SfSiteScene extends LitElement {
     if (!hub) return;
     for (const object of this.site.objects) {
       if (object.id === hub.id) continue;
-      const kind = (object.pv ?? []).some((array) => array.plane) ? "pv"
+      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned) ? "pv"
         : object.kind === "battery" ? "battery"
         : object.kind === "grid" ? "grid"
         : object.kind === "wallbox" ? "vehicle"
@@ -463,10 +469,12 @@ export class SfSiteScene extends LitElement {
     const planeModules = {};
     for (const group of this._objects.values()) {
       for (const modules of group.userData.arrays ?? []) {
-        if (modules.userData.plane) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
+        // Planned modules are not there yet: the measured power belongs to the others
+        if (modules.userData.plane && !modules.userData.planned) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
       }
     }
-    const arrayPower = (modules) => (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1));
+    const arrayPower = (modules) => (modules.userData.planned ? 0
+      : (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1)));
     const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
     const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
     const load = live?.load_w ?? 0;
@@ -485,8 +493,13 @@ export class SfSiteScene extends LitElement {
         // Glowing by the share of the modules' rated power
         modules.material.emissiveIntensity = this._look().snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * modules.userData.wp), 1);
       }
-      if (arrays.length && show) {
+      const standing = arrays.filter((modules) => !modules.userData.planned);
+      if (standing.length && show) {
         labels.push({ id, side, title: `${object.name ?? ""} · PV`.replace(/^ · /, ""), value: formatPower(pv), color: "#f5c542" });
+      } else if (arrays.length && show) {
+        // Only planned so far: what is to come instead of a power
+        const kwp = arrays.reduce((sum, modules) => sum + modules.userData.modules * modules.userData.wp, 0) / 1000;
+        labels.push({ id, side, title: `${object.name ?? ""} · ${t("PV geplant")}`.replace(/^ · /, ""), value: `${kwp.toLocaleString(undefined, { maximumFractionDigits: 2 })} kWp`, color: "#9fb4d8" });
       }
       if (object.kind === "battery") {
         const battery = batteries.get(object.device) ?? live?.batteries?.[0];
@@ -895,6 +908,12 @@ export class SfSiteScene extends LitElement {
     if (!group) return [];
     const object = group.userData.object;
     const handles = [{ key: "rotate", type: "rotate", icon: "rotate", title: t("Drehen") }];
+    // Every block of modules lying flush on a surface is dragged along it
+    for (const mesh of group.userData.arrays ?? []) {
+      if (mesh.userData.block) {
+        handles.push({ key: `array-${mesh.userData.wing ?? "own"}-${mesh.userData.array}`, type: "array", icon: "move", mesh, title: t("Module auf der Fläche verschieben") });
+      }
+    }
     if (pointed(object)) {
       // A polygon's corners or a line's points are dragged; a new one goes in on the plus between two
       const points = object.points ?? [];
@@ -921,6 +940,10 @@ export class SfSiteScene extends LitElement {
 
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
+    if (handle.type === "array") {
+      const { origin, across, up, normal, centre } = handle.mesh.userData.block;
+      return handle.mesh.localToWorld(origin.clone().addScaledVector(across, centre[0]).addScaledVector(up, centre[1]).addScaledVector(normal, 0.2));
+    }
     if (handle.type === "height") {
       const drag = this._heightDrag;
       const point = drag?.index === handle.index ? drag : this.site.terrain?.points?.[handle.index];
@@ -1015,6 +1038,16 @@ export class SfSiteScene extends LitElement {
       const point = this.site.terrain.points[handle.index];
       drag.start = { y: event.clientY, x: point.x, z: point.z, height: point.height ?? 0 };
     }
+    if (handle.type === "array") {
+      // The block moves in the plane of its surface: where the pointer's ray meets it, in the frame the block had at the start
+      const mesh = handle.mesh;
+      mesh.updateMatrixWorld(true);
+      drag.inverse = mesh.matrixWorld.clone().invert();
+      const { normal } = mesh.userData.block;
+      drag.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.clone().transformDirection(mesh.matrixWorld), this._handlePoint(handle));
+      drag.at = (moved) => this._groundAt(moved).ray.ray.intersectPlane(drag.plane, new THREE.Vector3())?.applyMatrix4(drag.inverse) ?? null;
+      drag.from = drag.at(event);
+    }
     if (handle.type === "size") {
       group.updateMatrixWorld(true);
       drag.matrix = group.matrixWorld.clone();
@@ -1035,6 +1068,21 @@ export class SfSiteScene extends LitElement {
 
   _handleMove(event, drag) {
     this._invalidate(true);
+    if (drag.handle.type === "array") {
+      const here = drag.at(event);
+      if (!here || !drag.from) return;
+      const { across, up, offset, bottom } = drag.handle.mesh.userData.block;
+      const moved = here.sub(drag.from);
+      const step = event.altKey ? 0.01 : 0.05;
+      // Not below the eave; sideways as far as wanted, the layout drops what no longer fits
+      const dx = Math.round(moved.dot(across) / step) * step;
+      const dy = Math.max(Math.round(moved.dot(up) / step) * step, -bottom);
+      drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
+      drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
+      drag.moved = true;
+      this._readout(event, `${length(drag.value.offset)} · ${length(drag.value.offset_up)}`);
+      return;
+    }
     if (drag.handle.type === "height") {
       const { start } = drag;
       if (event.shiftKey) {
@@ -1094,6 +1142,14 @@ export class SfSiteScene extends LitElement {
   _handleEnd(drag) {
     this._hideReadout();
     const handle = drag.handle;
+    if (handle.type === "array") {
+      handle.mesh.position.set(0, 0, 0);
+      if (drag.moved) {
+        const { wing = null, array: index } = handle.mesh.userData;
+        this.dispatchEvent(new CustomEvent("array-move", { detail: { id: this.selected, wing, index, ...drag.value } }));
+      }
+      return;
+    }
     if (handle.type === "height") {
       const moved = this._heightDrag;
       this._heightDrag = null;
@@ -1372,6 +1428,7 @@ const SHADE_FULL = new THREE.Color("#b23a0a");
 const SHADE_UNKNOWN = "#8d96a0";
 
 const HANDLE_ICONS = {
+  move: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>`,
   plus: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
   rotate: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>`,
 };

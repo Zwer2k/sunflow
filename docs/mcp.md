@@ -102,6 +102,14 @@ Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sin
 Assistent kann die Szene ändern, die Verschattung aber nicht selbst neu rechnen: das geschieht
 beim nächsten Öffnen der Seite durch den Nutzer.
 
+**Planen vor dem Kauf:** Ein PV-Feld mit `planned: true` gibt es noch nicht. Es wird heller
+gezeichnet, nimmt nicht an den Live-Werten teil und bekommt mit der Verschattung eine grobe
+Ertragsschätzung (`kwp`, `yield_kwh`, ohne Schatten `unshaded_kwh`); die Summen nennt
+`get_site_shading` getrennt für Vorhandenes und Geplantes. Modulmaße und Leistung (`module`),
+Anzahl, Reihen, Spalten und Lage auf der Fläche (`count`, `rows`, `columns`, `offset`,
+`offset_up`) bestimmen die Belegung. Der Bezugswert der Schätzung ist `specific_yield` der Szene
+(kWh je kWp einer optimalen Anlage am Ort).
+
 Dafür muss unter **Einstellungen → Integrationen → MCP-Server** bei „Darf ändern“ der Bereich
 „Grundstück (3D-Szene) bearbeiten“ angehakt sein, und „Konfiguration und Geräte“ unter
 „Darf lesen“. Die Szene ändert nur die Darstellung und die Grundlage künftiger Ertragsrechnung,

@@ -69,9 +69,9 @@ class Roof(Strict):
 class Module(Strict):
     """One PV module as mounted."""
 
-    width: float = setting(1.134, description="Short side of the module in metres.", gt=0.2, le=3)
-    height: float = setting(1.722, description="Long side of the module in metres.", gt=0.2, le=3)
-    power_wp: float = setting(425.0, description="Rated power in watt peak, for yield estimates.", gt=0, le=1500)
+    width: float = setting(1.134, description="Short side of the module in metres.", level="basic", gt=0.2, le=3)
+    height: float = setting(1.722, description="Long side of the module in metres.", level="basic", gt=0.2, le=3)
+    power_wp: float = setting(425.0, description="Rated power in watt peak, for yield estimates.", level="basic", gt=0, le=1500)
     orientation: Literal["portrait", "landscape"] = setting("portrait", description="Long side up the slope (portrait) or along it (landscape).", level="basic")
     color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
     bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")
@@ -116,13 +116,20 @@ class PvArray(Strict):
         default_factory=list,
         description="Strings the modules are wired to, in order (e.g. 10 to one, the rest to another); empty: those of the plane.",
     )
+    planned: bool = setting(
+        False,
+        description="Planned, not installed yet (before buying, or an extension): drawn lighter, takes no part in the live values, and gets a yield estimate with the shading.",
+        level="basic",
+    )
     module: Module = setting(default_factory=Module, description="The modules used.")
-    rows: int | None = setting(None, description="Rows of modules; none: as many as fit.", ge=1, le=60)
-    columns: int | None = setting(None, description="Modules per row; none: as many as fit.", ge=1, le=100)
+    rows: int | None = setting(None, description="Rows of modules; none: as many as fit.", level="basic", ge=1, le=60)
+    columns: int | None = setting(None, description="Modules per row; none: as many as fit.", level="basic", ge=1, le=100)
     margin: float | None = setting(None, description="Free edge around the block on the surface, in metres; none: 0.3 on roofs and facades, 0.05 on a fence.", ge=0, le=5)
     gap: float = setting(0.02, description="Gap between neighbouring modules, in metres.", ge=0, le=1)
-    offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", ge=-50, le=50)
-    offset_up: float | None = setting(None, description="Distance of the block's lower edge from the surface's lower edge (eave), in metres; none: from the margin.", ge=0, le=50)
+    offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", level="basic", ge=-50, le=50)
+    offset_up: float | None = setting(
+        None, description="Distance of the block's lower edge from the surface's lower edge (eave), in metres; none: from the margin.", level="basic", ge=0, le=50
+    )
     tilt: float = setting(0.0, description="On a flat roof: tilt of the mounting racks in degrees (0 flat).", ge=0, le=60)
     facing: float = setting(0.0, description="On a flat roof: direction of the racks in degrees clockwise from the object's front.", ge=-180, le=360)
     optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
@@ -619,6 +626,17 @@ class SiteScene(Strict):
     width: float = setting(30.0, description="Width of the plot in metres.", level="basic", gt=2, le=500)
     depth: float = setting(24.0, description="Depth of the plot in metres.", level="basic", gt=2, le=500)
     altitude: float | None = setting(None, description="Height above sea level in metres; none: from Home Assistant.", level="basic", ge=-500, le=9000)
+    specific_yield: float | None = setting(
+        None,
+        description=(
+            "Yearly yield of an unshaded array here that faces the equator at its best tilt, in kWh per kWp (from a yield map or an installer); "
+            "the estimates for planned and installed arrays scale with it. None: a rough value from the latitude."
+        ),
+        level="basic", ge=300, le=2500,
+    )
+    diffuse_share: float = setting(
+        0.5, description="Share of a year's light that comes from the sky without direct sun (about 0.5 in central Europe, less in sunny climates); shade costs only the rest.", ge=0.2, le=0.8
+    )
     ground: GroundCover = setting(
         "lawn", description=f"The plot's cover where no area lies: {GROUND_COVERS_TEXT}. Also how much light it reflects.", level="basic"
     )

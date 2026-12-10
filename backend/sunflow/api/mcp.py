@@ -203,6 +203,8 @@ TOOLS = [
             "besonnte Anteil je Sonnenzelle mit und ohne Laub (cells: elevation und azimuth als untere Kanten, wie in get_pv_sun, "
             "zum Vergleich mit der gelernten Korrektur). Je String (strings), was der Schatten elektrisch kostet: lost_light (wenn die Leistung "
             "nur dem Licht folgte), lost_wired (wie verschaltet), lost_series (ohne Optimierer), lost_optimized (Optimierer an jedem Modul). "
+            "Je PV-Feld auch kwp und eine grobe Schätzung des Jahresertrags (yield_kwh, unshaded_kwh), auch für geplante Felder (planned), "
+            "die es noch nicht gibt: so lässt sich eine Anlage vor dem Kauf durchspielen. "
             "stale: die Szene wurde seither geändert. Mit modules=true auch jede Zelle je Modul und String."
         ),
         path="/scene/shading", params={"id": SITE_ID, "modules": {"type": "boolean", "description": "auch die Karte jedes einzelnen Moduls"}},

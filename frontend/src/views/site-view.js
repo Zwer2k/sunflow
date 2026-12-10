@@ -13,6 +13,7 @@ import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
 const REFRESH_MS = 10 * 1000;
+const number = (value, digits = 0) => value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const CHECK_DELAY_MS = 250;
 const SNAP = 0.25;
 const SCENES_MAX = 12;
@@ -41,6 +42,7 @@ class SunflowSite extends LitElement {
     _orientations: { state: true },
     _live: { state: true },
     _snow: { state: true },
+    _snowPlanes: { state: true },
     _editing: { state: true },
     _selected: { state: true },
     _errors: { state: true },
@@ -151,6 +153,7 @@ class SunflowSite extends LitElement {
       .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
       .shade td:not(:first-child) { white-space: nowrap; }
       .shade tr.chosen td { background: var(--sf-primary-bg); }
+      .shade tfoot td { font-weight: 600; border-bottom: 0; }
       .shade tbody tr { cursor: pointer; }
       .shade .link { border: 0; background: none; padding: 0; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
       .shade .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--sf-muted); }
@@ -196,6 +199,7 @@ class SunflowSite extends LitElement {
     this._orientations = [];
     this._live = null;
     this._snow = false;
+    this._snowPlanes = null;
     this._editing = false;
     this._selected = null;
     this._errors = [];
@@ -328,9 +332,13 @@ class SunflowSite extends LitElement {
 
   async _refreshSnow() {
     try {
-      this._snow = Boolean((await api.plan())?.snow?.planes?.length);
+      // The plan names the planes with snow on their modules: only their arrays turn white
+      const names = (await api.plan())?.snow?.planes ?? [];
+      this._snow = names.length > 0;
+      this._snowPlanes = this._planes.filter((plane) => names.includes(plane.name)).map((plane) => plane.key);
     } catch {
       this._snow = false;
+      this._snowPlanes = null;
     }
   }
 
@@ -804,7 +812,7 @@ class SunflowSite extends LitElement {
         ${this._editing ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
-            ?snow=${this._snow} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
+            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
             .shading=${this._tintData()} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
@@ -817,6 +825,11 @@ class SunflowSite extends LitElement {
             @corner-move=${(event) => this._cornerMove(event.detail)}
             @corner-add=${(event) => this._cornerAdd(event.detail)}
             @corner-remove=${(event) => this._cornerRemove(event.detail)}
+            @array-move=${(event) => this._change((site) => {
+              const { id, wing, index, offset, offset_up } = event.detail;
+              const object = site.objects.find((entry) => entry.id === id);
+              Object.assign((wing === null ? object : object?.wings?.[wing])?.pv?.[index] ?? {}, { offset, offset_up });
+            })}
             @point-move=${(event) => this._pointMove(event.detail)}
             @point-add=${(event) => this._pointAdd(event.detail)}
             @point-remove=${(event) => this._pointRemove(event.detail)}
@@ -960,12 +973,25 @@ class SunflowSite extends LitElement {
                   <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
               : nothing}
             <table>
-              <thead><tr><th>${t("PV-Feld")}</th><th>${t("Module")}</th><th>${t("Verlust")}</th><th>${t("stärkstes")}</th></tr></thead>
+              <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
-                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button></td><td>${array.modules}</td>
+                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button><br />
+                  <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
+                <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
                 <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
+              <tfoot>${[[t("vorhanden"), false], [t("geplant"), true]].map(([label, planned]) => {
+                const part = arrays.filter((array) => Boolean(array.planned) === planned);
+                return part.length && arrays.some((array) => array.planned)
+                  ? html`<tr><td>${label}</td><td>${number(part.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
+                      <td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr>`
+                  : nothing;
+              })}
+                <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
+                  <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr></tfoot>
             </table>
-            <p>${t("Verlust: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module wegen Schatten nicht erreicht (Laub von Mai bis Oktober). Der Ertrag sinkt meist weniger, weil auch Himmelslicht Strom bringt – in einem String ohne Optimierer aber mehr, wenn einzelne Module im Schatten liegen.")}</p>
+            <p>${t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
             ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
             ${chosen ? this._renderShadeMaps(shading, chosen, state, set) : nothing}`
         : shading

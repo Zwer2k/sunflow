@@ -5,6 +5,7 @@ import { heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
+import { usualYield } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -73,6 +74,11 @@ const FIELDS = {
   ground: t("Boden"),
   edge: t("Kante"),
   form: t("Art"),
+  rows: t("Reihen"),
+  columns: t("Module je Reihe"),
+  power_wp: t("Leistung"),
+  planned: t("geplant (noch nicht installiert)"),
+  specific_yield: t("Ertrag einer optimalen Anlage hier"),
   rise: t("Höhenunterschied"),
   railing: t("Geländer"),
 };
@@ -82,7 +88,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%",
 };
 // Angles get a slider beside their number: [from, to, step]
@@ -153,6 +159,14 @@ const PARTS = {
   },
   openings: { def: "Opening", icon: "window", title: t("Fenster und Türen"), item: t("Öffnung {number}"), add: t("Öffnung hinzufügen"), create: () => ({ facade: "front", type: "window" }) },
 };
+// Common module sizes to start from: short side, long side (m), power (Wp)
+const MODULES = [
+  [t("54 Zellen, 425 Wp (1,13 × 1,72 m)"), 1.134, 1.722, 425],
+  [t("54 Zellen, 450 Wp (1,13 × 1,76 m)"), 1.134, 1.762, 450],
+  [t("72 Zellen, 580 Wp (1,13 × 2,28 m)"), 1.134, 2.278, 580],
+  [t("Großformat, 700 Wp (1,30 × 2,38 m)"), 1.303, 2.384, 700],
+  [t("Älteres Modul, 300 Wp (0,99 × 1,65 m)"), 0.992, 1.65, 300],
+];
 const BORDERS = ["none", "hedge", "wood", "picket", "metal", "chain_link", "wall", "gabion", "planted"];
 const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t("links")], ["right", t("rechts")]];
 
@@ -235,6 +249,8 @@ export class SfSiteInspector extends LitElement {
         border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); font: inherit; }
       .num { position: relative; display: block; }
       .num input { padding-right: 26px; }
+      .num.wide-unit input { padding-right: 70px; }
+      .part.horizon { grid-template-columns: 1fr 1fr 26px; }
       .num .unit { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--sf-muted); font-size: 12px; pointer-events: none; }
       .angle { display: grid; grid-template-columns: 1fr 86px; gap: 8px; align-items: center; }
       input[type="range"] { width: 100%; margin: 0; }
@@ -570,6 +586,7 @@ export class SfSiteInspector extends LitElement {
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`, (key) => key !== "strings")}
+        ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
         ${this._renderOrientation(object, index, wing)}
@@ -578,6 +595,20 @@ export class SfSiteInspector extends LitElement {
           : nothing}
       </div>`)}
       <button class="secondary wide" @click=${() => this._addArray(object, wing)}>${icon("plus", 16)}${t("PV-Feld hinzufügen")}</button>`;
+  }
+
+  /** The module's size and power from a list of common ones; its own values stay free in the fields below. */
+  _renderModuleType(array, target) {
+    const module = array.module ?? {};
+    const current = MODULES.findIndex(([, width, height, power]) => width === (module.width ?? 1.134) && height === (module.height ?? 1.722) && power === (module.power_wp ?? 425));
+    return html`<label class="field"><span>${t("Modul")}</span>
+      <select @change=${(event) => {
+        const preset = MODULES[Number(event.target.value)];
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3] }; });
+      }}>
+        ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
+        ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
+      </select></label>`;
   }
 
   _renderStrings(array, path, target) {
@@ -752,7 +783,34 @@ export class SfSiteInspector extends LitElement {
             : t("Home Assistant nennt keinen Standort.")}</p>`}
       ${place
         ? this._renderSun(place)
-        : html`<div class="orientation warn">${t("Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.")}</div>`}`;
+        : html`<div class="orientation warn">${t("Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.")}</div>`}
+      <label class="field"><span>${FIELDS.specific_yield}</span>
+        <span class="num wide-unit"><input type="number" step="10" min="300" max="2500" placeholder=${place ? String(usualYield(place.latitude)) : ""}
+          .value=${(site.specific_yield ?? null) === null ? "" : String(site.specific_yield)} aria-label=${FIELDS.specific_yield}
+          @change=${(event) => this._set("specific_yield", event.target.value === "" ? null : Number(event.target.value))} /><span class="unit">kWh/kWp</span></span></label>
+      <p>${t("Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit einem groben Wert nach dem Breitengrad. Daran hängen die Ertragsschätzungen der PV-Felder.")}</p>
+      ${this._renderHorizon(site)}`;
+  }
+
+  /** The far horizon: how high hills, woods or houses beyond the plot stand in each direction; below it the sun does not reach the modules. */
+  _renderHorizon(site) {
+    const points = site.horizon ?? [];
+    const change = (mutate) => this._edit((scene) => {
+      const list = (scene.horizon ?? []).map(([direction, height]) => [direction, height]);
+      mutate(list);
+      scene.horizon = list.sort((a, b) => a[0] - b[0]);
+    });
+    return html`
+      <h4>${t("Horizont in der Ferne")}</h4>
+      ${points.map(([direction, height], index) => html`<div class="part horizon">
+        <label class="field"><span>${t("Richtung")}</span><span class="num"><input type="number" min="0" max="359" step="5" .value=${String(direction)}
+          @change=${(event) => change((list) => { list[index][0] = Number(event.target.value); })} /><span class="unit">°</span></span></label>
+        <label class="field"><span>${t("Höhe")}</span><span class="num"><input type="number" min="0" max="60" step="1" .value=${String(height)}
+          @change=${(event) => change((list) => { list[index][1] = Number(event.target.value); })} /><span class="unit">°</span></span></label>
+        <button class="icon-button small" aria-label=${t("Entfernen")} title=${t("Entfernen")} @click=${() => change((list) => list.splice(index, 1))}>${icon("close", 14)}</button>
+      </div>`)}
+      <button class="secondary wide" @click=${() => change((list) => list.push([180, 5]))}>${icon("plus", 16)}${t("Richtung hinzufügen")}</button>
+      <p>${t("Berge, Wald oder Häuser außerhalb der Szene: je Himmelsrichtung (0 Nord, 90 Ost, 180 Süd), wie viele Grad sie über den Horizont ragen. Dazwischen wird gemittelt; steht die Sonne tiefer, zählt sie in der Verschattung als verdeckt.")}</p>`;
   }
 
   /** Where the sun stands there now (or at the moment chosen for the scene) and when it rises and sets that day: to check the place by eye. */

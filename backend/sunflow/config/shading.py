@@ -37,6 +37,13 @@ class ArrayShading(Strict):
     leaf_on: list[list[int]] = Field(description="Per module and sun cell: percent of the direct light arriving with leaves on the trees; -1: the sun stands behind the module.")
     leaf_off: list[list[int]] = Field(description="The same without leaves on deciduous trees.")
     lost: list[int] = Field(description="Per module: percent of a year's direct light under a clear sky lost to shade (leaves on from May to October).")
+    planned: bool = Field(default=False, description="The array is planned, not installed.")
+    kwp: float = Field(default=0, ge=0, le=1000, description="Rated power of the array in kWp: its modules times their watt peak.")
+    yield_kwh: float | None = Field(
+        default=None, ge=0,
+        description="Estimated yield of a year in kWh: the place's yield per kWp, scaled by the array's direction and tilt and by what shade costs its strings as wired. A rough estimate, not a forecast.",
+    )
+    unshaded_kwh: float | None = Field(default=None, ge=0, description="The same estimate without any shade.")
 
     @model_validator(mode="after")
     def _one_row_per_module(self) -> ArrayShading:
@@ -78,6 +85,7 @@ class SiteShading(Strict):
     )
     arrays: list[ArrayShading] = Field(max_length=200)
     strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
+    specific_yield: float | None = Field(default=None, description="The yield per kWp of the best unshaded array at the place (kWh per kWp and year) the estimates were scaled with.")
 
     @model_validator(mode="after")
     def _one_value_per_cell(self) -> SiteShading:
@@ -150,11 +158,17 @@ def summary(shading: SiteShading) -> dict[str, Any]:
         ]
         arrays.append({
             "object": array.object, "wing": array.wing, "index": array.index, "plane": array.plane, "modules": array.modules,
+            "planned": array.planned, "kwp": array.kwp, "yield_kwh": array.yield_kwh, "unshaded_kwh": array.unshaded_kwh,
             "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1), "cells": cells,
         })
     strings = [string.model_dump(exclude={"leaf_on", "leaf_off"}) for string in shading.strings]
     return {
         "key": shading.key, "computed": shading.computed.isoformat(), "elevation_step": ELEVATION_STEP, "azimuth_step": AZIMUTH_STEP,
-        "arrays": arrays, "strings": strings,
+        "specific_yield": shading.specific_yield, "arrays": arrays, "strings": strings,
+        # Estimates of a year's yield in kWh: what stands, and what is only planned
+        "yield_kwh": {
+            "installed": round(sum(array.yield_kwh or 0 for array in shading.arrays if not array.planned)),
+            "planned": round(sum(array.yield_kwh or 0 for array in shading.arrays if array.planned)),
+        },
     }
 

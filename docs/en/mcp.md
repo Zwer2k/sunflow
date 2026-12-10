@@ -102,6 +102,13 @@ of that. `get_site_shading` returns the result; `stale` tells whether the scene 
 assistant can change the scene but cannot compute the shading anew: that happens when the user
 next opens the page.
 
+**Planning before buying:** a PV array with `planned: true` is not there yet. It is drawn
+lighter, takes no part in the live values and gets a rough yield estimate with the shading (`kwp`,
+`yield_kwh`, without shade `unshaded_kwh`); `get_site_shading` sums what is installed and what is
+planned apart. The modules' size and power (`module`), their number, rows, columns and place on
+the surface (`count`, `rows`, `columns`, `offset`, `offset_up`) decide the layout. The estimate
+scales with the scene's `specific_yield` (kWh per kWp of an optimal array at the place).
+
 For this, tick "Edit the property (3D scene)" under "May change" in **Settings → Integrations →
 MCP server**, and "Configuration and devices" under "May read". The scene changes only the
 picture and the basis of future yield calculations, no devices, control or planning.
