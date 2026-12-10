@@ -96,7 +96,9 @@ second property for the garden":
 The **shading** is computed by the browser on the page "Property" from the scene (a button in the
 toolbar): from every module rays to the sun for each place it reaches over the year, against
 buildings, dormers, fences, walls, other modules, the terrain and trees (with and without leaves).
-`get_site_shading` returns the result; `stale` tells whether the scene was changed since. An
+From that it computes per string what the shade costs electrically: in series the weakest group
+of cells holds all back until its bypass diode passes it by; modules with an optimizer are free
+of that. `get_site_shading` returns the result; `stale` tells whether the scene was changed since. An
 assistant can change the scene but cannot compute the shading anew: that happens when the user
 next opens the page.
 

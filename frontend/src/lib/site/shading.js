@@ -16,8 +16,8 @@ const RAD = Math.PI / 180;
 const SOLAR_CONSTANT = 1361;
 // Light passing through a fence by its kind, where the scene tells nothing else
 const FENCE_LIGHT = { metal: 0.8, chain_link: 0.9, planted: 0.1 };
-// Six points on each module: left and right of its middle, at a third, half and two thirds of its length
-const SAMPLES = [-1 / 3, 0, 1 / 3].flatMap((along) => [[-0.25, along], [0.25, along]]);
+// Light from the sky without the sun, against the direct light on a face turned to it (a clear day)
+const DIFFUSE = 0.12;
 const BLOCKED = { on: 0, off: 0 };
 
 /**
@@ -169,13 +169,76 @@ function light(origin, direction, world) {
   return { on, off };
 }
 
+/** Six points on a module of width by depth: its three bypass groups (strips along its long side), each at its two halves. */
+function samplePoints(width, depth) {
+  const upright = depth >= width;
+  return [-1 / 3, 0, 1 / 3].flatMap((group) => [-0.25, 0.25].map((half) => (upright ? [group * width, half * depth] : [half * width, group * depth])));
+}
+
 /**
- * The shading of all PV arrays of a scene as it is built: {computed, cells, arrays}, in the form the
- * backend keeps (config/shading.py). groups: the objects' groups by id, each with its arrays'
- * meshes; ground: the ground's group with the borders. Works in slices and tells how far it is
- * (0 to 1), so the page stays alive.
+ * The most power that groups of cells in series give, as a current times the number of groups
+ * carrying it: every group has its bypass diode, so a weak group is either followed by all or passed by.
  */
-export async function computeShading({ site, groups, ground, location }, progress = () => {}) {
+function seriesPower(currents) {
+  const sorted = [...currents].sort((a, b) => b - a);
+  return sorted.reduce((best, current, index) => Math.max(best, current * (index + 1)), 0);
+}
+
+/** The string a module of an array hangs on: by the array's parts in order, else the plane's one string, else a key of its own. */
+function stringOf(spec, index, plane, fallback) {
+  const parts = spec?.strings ?? [];
+  let left = index;
+  for (const part of parts) {
+    if ((part.count ?? null) === null || left < part.count) return part.string;
+    left -= part.count;
+  }
+  if (parts.length) return parts.at(-1).string;
+  if (plane?.strings?.length === 1) return plane.strings[0];
+  return spec?.plane ? `plane:${spec.plane}` : fallback;
+}
+
+/**
+ * What shade costs each string electrically over a clear year, from its modules' groups of cells
+ * per sun cell: as wired (in series, modules with an optimizer on their own), without any
+ * optimizer, with one on every module, and if the power followed the light alone.
+ */
+function stringLosses(members, cells) {
+  return [...members.entries()].map(([string, modules]) => {
+    const sums = { light: 0, wired: 0, series: 0, optimized: 0, free: 0 };
+    const share = { on: [], off: [] };
+    cells.forEach((cell, at) => {
+      const free = modules.reduce((sum, module) => sum + 3 * module.free[at], 0);
+      for (const leaves of ["on", "off"]) {
+        const groups = modules.map((module) => Array.from(module[leaves].subarray(at * 3, at * 3 + 3)));
+        const alone = groups.map(seriesPower);
+        const power = {
+          light: groups.flat().reduce((sum, current) => sum + current, 0),
+          series: seriesPower(groups.flat()),
+          optimized: alone.reduce((sum, value) => sum + value, 0),
+          wired: seriesPower(groups.filter((_, index) => !modules[index].optimizer).flat())
+            + alone.reduce((sum, value, index) => sum + (modules[index].optimizer ? value : 0), 0),
+        };
+        for (const key of Object.keys(power)) sums[key] += cell[leaves] * power[key];
+        sums.free += cell[leaves] * free;
+        share[leaves].push(Math.round((power.wired / free) * 100));
+      }
+    });
+    const lost = (key) => Math.min(Math.max(Math.round((1 - sums[key] / sums.free) * 100), 0), 100);
+    return {
+      string, plane: modules[0].plane, modules: modules.length, optimizers: modules.filter((module) => module.optimizer).length,
+      lost_light: lost("light"), lost_wired: lost("wired"), lost_series: lost("series"), lost_optimized: lost("optimized"),
+      leaf_on: share.on, leaf_off: share.off,
+    };
+  });
+}
+
+/**
+ * The shading of all PV arrays of a scene as it is built: {computed, cells, arrays, strings}, in the
+ * form the backend keeps (config/shading.py). groups: the objects' groups by id, each with its
+ * arrays' meshes; ground: the ground's group with the borders; planes: the forecast planes with
+ * their strings. Works in slices and tells how far it is (0 to 1), so the page stays alive.
+ */
+export async function computeShading({ site, groups, ground, location, planes = [] }, progress = () => {}) {
   const cells = sunCells(location.latitude, location.longitude);
   const suns = cells.map((cell) => {
     const elevation = (cell.elevation + 0.5) * ELEVATION_STEP;
@@ -184,48 +247,57 @@ export async function computeShading({ site, groups, ground, location }, progres
     return { vector: new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize(), hidden: elevation < horizonAt(site, azimuth) };
   });
   const world = occluders(site, groups, ground);
-  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? []).map((modules) => [id, modules]));
-  const total = meshes.reduce((sum, [, modules]) => sum + modules.count, 0);
+  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? []).map((modules) => [id, group.userData.object, modules]));
+  const total = meshes.reduce((sum, [, , modules]) => sum + modules.count, 0);
   const matrix = new THREE.Matrix4();
   const normal = new THREE.Vector3();
   const arrays = [];
+  const members = new Map();
   let done = 0;
   let last = performance.now();
-  for (const [id, modules] of meshes) {
+  for (const [id, object, modules] of meshes) {
     modules.updateMatrixWorld(true);
     const { width, depth } = modules.geometry.parameters;
-    const result = {
-      object: id, wing: modules.userData.wing ?? null, index: modules.userData.array, plane: modules.userData.plane ?? null,
-      modules: modules.count, leaf_on: [], leaf_off: [], lost: [],
-    };
+    const wing = modules.userData.wing ?? null;
+    const spec = (wing === null ? object : object.wings?.[wing])?.pv?.[modules.userData.array];
+    const plane = planes.find((entry) => entry.key === spec?.plane);
+    const halfCut = spec?.module?.half_cut !== false;
+    const result = { object: id, wing, index: modules.userData.array, plane: modules.userData.plane ?? null, modules: modules.count, leaf_on: [], leaf_off: [], lost: [] };
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);
       matrix.premultiply(modules.matrixWorld);
       normal.setFromMatrixColumn(matrix, 1).normalize();
       // Just above the glass, so a module does not shade itself
-      const points = SAMPLES.map(([across, along]) => new THREE.Vector3(across * width, 0.07, along * depth).applyMatrix4(matrix));
+      const points = samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, 0.07, z).applyMatrix4(matrix));
       const on = [];
       const off = [];
+      // For the strings: the light on each of its three groups of cells per sun cell, and what it would be unshaded
+      const electric = { on: new Float32Array(cells.length * 3), off: new Float32Array(cells.length * 3), free: new Float32Array(cells.length) };
       let lost = 0;
       let all = 0;
       suns.forEach((sun, at) => {
         const facing = normal.dot(sun.vector);
+        electric.free[at] = DIFFUSE + Math.max(facing, 0);
         if (facing <= 0.02) {
+          // The sun behind the module: only the sky's light, on all groups alike
           on.push(-1);
           off.push(-1);
+          electric.on.fill(DIFFUSE, at * 3, at * 3 + 3);
+          electric.off.fill(DIFFUSE, at * 3, at * 3 + 3);
           return;
         }
-        let shareOn = 0;
-        let shareOff = 0;
-        if (!sun.hidden) {
-          for (const point of points) {
-            const reaching = light(point, sun.vector, world);
-            shareOn += reaching.on / points.length;
-            shareOff += reaching.off / points.length;
-          }
-        }
+        const reaching = sun.hidden ? points.map(() => BLOCKED) : points.map((point) => light(point, sun.vector, world));
+        const shareOn = reaching.reduce((sum, value) => sum + value.on, 0) / points.length;
+        const shareOff = reaching.reduce((sum, value) => sum + value.off, 0) / points.length;
         on.push(Math.round(shareOn * 100));
         off.push(Math.round(shareOff * 100));
+        for (let group = 0; group < 3; group++) {
+          const [a, b] = [reaching[group * 2], reaching[group * 2 + 1]];
+          // Half-cut cells: the two halves of a group work side by side; full cells: its darker half holds the group back
+          const lit = (key) => (halfCut ? (a[key] + b[key]) / 2 : Math.min(a[key], b[key]));
+          electric.on[at * 3 + group] = DIFFUSE + facing * lit("on");
+          electric.off[at * 3 + group] = DIFFUSE + facing * lit("off");
+        }
         // Weighed by what a clear sky brings from the cell onto the module's face
         all += facing * (cells[at].on + cells[at].off);
         lost += facing * (cells[at].on * (1 - shareOn) + cells[at].off * (1 - shareOff));
@@ -233,6 +305,9 @@ export async function computeShading({ site, groups, ground, location }, progres
       result.leaf_on.push(on);
       result.leaf_off.push(off);
       result.lost.push(all ? Math.round((lost / all) * 100) : 0);
+      const string = stringOf(spec, index, plane, `array:${id}/${wing ?? ""}/${modules.userData.array}`);
+      if (!members.has(string)) members.set(string, []);
+      members.get(string).push({ ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)) });
       done += 1;
       if (performance.now() - last > 40) {
         progress(done / total);
@@ -243,7 +318,15 @@ export async function computeShading({ site, groups, ground, location }, progres
     arrays.push(result);
   }
   progress(1);
-  return { computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays };
+  return { computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings: stringLosses(members, cells) };
+}
+
+/** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */
+export function sunCell(moment, latitude, longitude) {
+  const { elevation, azimuth } = sunPosition(moment, latitude, longitude);
+  if (elevation <= 0) return null;
+  const month = (moment.getMonth() + (latitude < 0 ? 6 : 0)) % 12;
+  return { elevation: Math.floor(elevation / ELEVATION_STEP), azimuth: Math.floor((azimuth % 360) / AZIMUTH_STEP), leaves: month >= 4 && month <= 9 };
 }
 
 /** The mean of an array's modules per cell: the share of direct light (0 to 1), null where the sun stands behind all of them. */

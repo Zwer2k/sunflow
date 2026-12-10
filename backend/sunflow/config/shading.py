@@ -47,6 +47,26 @@ class ArrayShading(Strict):
         return self
 
 
+class StringShading(Strict):
+    """One string of modules in series: what shade costs it electrically, beyond the light it takes.
+
+    A module has three groups of cells, each with a bypass diode. In a string the weakest group
+    sets the current for all, unless its diode lets the current pass it by (its group then gives
+    nothing) or an optimizer frees its module from the others.
+    """
+
+    string: str = Field(description="The measured string (\"<device id>:<index>\"); for modules bound to no string a key of their plane or array.")
+    plane: str | None = Field(default=None, description="The forecast plane its modules belong to (the first, when they lie on several).")
+    modules: int = Field(ge=1, le=500, description="Number of modules in the string.")
+    optimizers: int = Field(ge=0, le=500, description="How many of them have an optimizer.")
+    lost_light: int = Field(ge=0, le=100, description="Percent of a clear year's yield lost if the power followed the light on each module alone.")
+    lost_wired: int = Field(ge=0, le=100, description="Percent lost as the string is wired: in series, with the optimizers it has.")
+    lost_series: int = Field(ge=0, le=100, description="Percent lost without any optimizer.")
+    lost_optimized: int = Field(ge=0, le=100, description="Percent lost with an optimizer on every module.")
+    leaf_on: list[int] = Field(description="Per sun cell: percent of its unshaded power the string delivers as wired, with leaves on the trees.")
+    leaf_off: list[int] = Field(description="The same without leaves on deciduous trees.")
+
+
 class SiteShading(Strict):
     """The shading of a scene's PV arrays, as computed in the browser."""
 
@@ -57,6 +77,7 @@ class SiteShading(Strict):
         description=f"The sun's cells covered, as [elevation index, azimuth index]: lower edges are index times {ELEVATION_STEP} and {AZIMUTH_STEP} degrees (azimuth from north, clockwise).",
     )
     arrays: list[ArrayShading] = Field(max_length=200)
+    strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
 
     @model_validator(mode="after")
     def _one_value_per_cell(self) -> SiteShading:
@@ -65,6 +86,8 @@ class SiteShading(Strict):
             raise ValueError("every module needs one value per cell")
         if 2 * cells * sum(array.modules for array in self.arrays) > MAX_VALUES:
             raise ValueError("too many modules and cells")
+        if any(len(row) != cells for string in self.strings for row in (string.leaf_on, string.leaf_off)):
+            raise ValueError("every string needs one value per cell")
         return self
 
 
@@ -103,8 +126,17 @@ def plane_light(shading: SiteShading, plane: str, elevation: float, azimuth: flo
     return _mean(values) if values else None
 
 
+def string_power(shading: SiteShading, string: str, elevation: float, azimuth: float, leaves: bool) -> float | None:
+    """Share of its unshaded power (0 to 1) a string delivers as wired with the sun at a place in the sky; None when unknown."""
+    cell = (int(elevation // ELEVATION_STEP), int(azimuth % 360 // AZIMUTH_STEP))
+    found = next((entry for entry in shading.strings if entry.string == string), None)
+    if found is None or cell not in shading.cells:
+        return None
+    return (found.leaf_on if leaves else found.leaf_off)[shading.cells.index(cell)] / 100
+
+
 def summary(shading: SiteShading) -> dict[str, Any]:
-    """The shading per array without the single modules' maps: each module's yearly loss, and the array's mean light per sun cell."""
+    """The shading per array without the single modules' maps: each module's yearly loss, and the array's mean light per sun cell; per string its yearly losses."""
     arrays = []
     for array in shading.arrays:
         cells = [
@@ -120,5 +152,9 @@ def summary(shading: SiteShading) -> dict[str, Any]:
             "object": array.object, "wing": array.wing, "index": array.index, "plane": array.plane, "modules": array.modules,
             "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1), "cells": cells,
         })
-    return {"key": shading.key, "computed": shading.computed.isoformat(), "elevation_step": ELEVATION_STEP, "azimuth_step": AZIMUTH_STEP, "arrays": arrays}
+    strings = [string.model_dump(exclude={"leaf_on", "leaf_off"}) for string in shading.strings]
+    return {
+        "key": shading.key, "computed": shading.computed.isoformat(), "elevation_step": ELEVATION_STEP, "azimuth_step": AZIMUTH_STEP,
+        "arrays": arrays, "strings": strings,
+    }
 

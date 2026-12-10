@@ -5,7 +5,7 @@ import { heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
-import { sunPosition } from "../lib/site/sun.js";
+import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
 export const KINDS = {
@@ -170,7 +170,7 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  * The owner keeps the scene: changes go out as events.
  *
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
- * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "preview" {minutes|null},
+ * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "sun" (open the sun's day and time),
  * "json" {id|null, value}, "propose", "delete-scene".
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
@@ -186,7 +186,8 @@ export class SfSiteInspector extends LitElement {
     errors: { attribute: false },
     plotEdit: { type: Boolean },
     terrainEdit: { type: Boolean },
-    preview: { attribute: false },
+    // The day and time the scene shows instead of now; null: now
+    moment: { attribute: false },
     // More than one property: this one may be deleted
     several: { type: Boolean },
     home: { attribute: false },
@@ -294,7 +295,7 @@ export class SfSiteInspector extends LitElement {
     this.errors = [];
     this.plotEdit = false;
     this.terrainEdit = false;
-    this.preview = null;
+    this.moment = null;
     this.several = false;
     this.home = null;
     this.zones = [];
@@ -668,7 +669,7 @@ export class SfSiteInspector extends LitElement {
         ${this._renderHeights(site)}`, { badge: site.terrain?.points?.length || undefined })}
       ${this._section("light", "sun", t("Licht und Darstellung"), html`
         ${only("night_brightness", "day_brightness")}
-        ${this._renderTime()}
+        <button class="secondary wide" @click=${() => this._emit("sun")}>${icon("sun", 16)}${t("Sonnenstand: Tag und Uhrzeit wählen")}</button>
         ${only("quality")}
         ${Object.entries({ stars: t("Sterne und Mond in der Nacht"), seasons: t("Jahreszeiten an Bäumen und Rasen"), snow: t("Schnee, wenn Sunflow Schnee auf den Modulen erkennt") }).map(([key, label]) => html`
           <label class="check"><input type="checkbox" .checked=${site.effects?.[key] !== false} @change=${(event) => this._set(`effects.${key}`, event.target.checked)} /> ${label}</label>`)}
@@ -754,24 +755,11 @@ export class SfSiteInspector extends LitElement {
         : html`<div class="orientation warn">${t("Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.")}</div>`}`;
   }
 
-  /** Where the sun stands there now (or at the previewed time) and when it rises and sets today: to check the place by eye. */
+  /** Where the sun stands there now (or at the moment chosen for the scene) and when it rises and sets that day: to check the place by eye. */
   _renderSun(place) {
-    const moment = new Date();
-    if (this.preview !== null) moment.setHours(0, this.preview, 0, 0);
-    const at = (time) => sunPosition(time, place.latitude, place.longitude);
-    const sun = at(moment);
-    const day = new Date(moment);
-    day.setHours(0, 0, 0, 0);
-    let rise = null;
-    let set = null;
-    let before = at(day).elevation;
-    for (let minute = 5; minute <= 1440; minute += 5) {
-      const time = new Date(day.getTime() + minute * 60_000);
-      const { elevation } = at(time);
-      if (before <= 0 && elevation > 0 && !rise) rise = time;
-      if (before > 0 && elevation <= 0) set = time;
-      before = elevation;
-    }
+    const moment = this.moment ?? new Date();
+    const sun = sunPosition(moment, place.latitude, place.longitude);
+    const { rise, set } = sunTimes(moment, place.latitude, place.longitude);
     return html`<div class="orientation">
       ${sun.elevation > 0
         ? t("Sonne um {time}: Richtung {azimuth}° ({wind}), {elevation}° über dem Horizont", {
@@ -877,18 +865,6 @@ export class SfSiteInspector extends LitElement {
       site.outline = [];
     });
     this._emit("plot-edit", { on: false });
-  }
-
-  _renderTime() {
-    const minutes = this.preview ?? new Date().getHours() * 60 + new Date().getMinutes();
-    const clock = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-    return html`
-      <label class="field"><span>${t("Vorschau Uhrzeit: {time}", { time: clock })}</span>
-        <input type="range" min="0" max="1439" step="10" .value=${String(minutes)} @input=${(event) => this._emit("preview", { minutes: Number(event.target.value) })} /></label>
-      ${this.preview !== null
-        ? html`<button class="secondary wide" @click=${() => this._emit("preview", { minutes: null })}>${t("Zurück zu jetzt")}</button>`
-        : nothing}
-      <p>${t("Die Vorschau zeigt das Licht zu einer anderen Uhrzeit heute; sie wird nicht gespeichert.")}</p>`;
   }
 
   /** All settings of the selected object (or of the scene) as JSON; the owner checks and applies them. */

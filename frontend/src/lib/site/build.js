@@ -665,15 +665,23 @@ function carport(object, look) {
   const { width: w, depth: d } = object;
   const h = object.height ?? 2.6;
   const wood = material(object.color ?? "#6b5440");
-  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) {
-    for (const z of [-d / 2 + 0.15, d / 2 - 0.15]) group.add(box(0.14, h, 0.14, wood, x, 0, z));
-  }
-  const tp = Math.tan((object.pitch ?? 5) * RAD);
+  const pitch = (object.pitch ?? 5) * RAD;
+  const tp = Math.tan(pitch);
   const W = w / 2 + 0.2;
   const D = d / 2 + 0.2;
+  // The roof rises to the back: how high it is over a place along the depth
+  const roofAt = (z) => h + (D - z) * tp;
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) {
+    // Every post reaches up to the rafter over it, the rafter runs under the roof from front to back
+    for (const z of [-d / 2 + 0.15, d / 2 - 0.15]) group.add(box(0.14, roofAt(z) - 0.12, 0.14, wood, x, 0, z));
+    const rafter = box(0.1, 0.16, (2 * D) / Math.cos(pitch), wood, x, roofAt(0) - 0.19, 0);
+    rafter.rotation.x = pitch;
+    group.add(rafter);
+  }
   const a = [v3(-W, h, D), v3(W, h, D), v3(W, h + 2 * D * tp, -D), v3(-W, h + 2 * D * tp, -D)];
   group.add(polygons([a], look.snow ? material(SNOW) : material(object.roof_color ?? "#55595f", { side: THREE.DoubleSide })));
   group.add(box(w + 0.4, 0.18, 0.12, wood, 0, h - 0.18, D - 0.05));
+  group.add(box(w + 0.4, 0.18, 0.12, wood, 0, roofAt(-D) - 0.18, -D + 0.05));
   const arrays = addArrays(group, object, { roof_front: surface(a[0], a[1], a[3]) }, look);
   return result(group, h + 3, { arrays });
 }

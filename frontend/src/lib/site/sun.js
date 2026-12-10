@@ -69,6 +69,23 @@ export function sceneDirection(azimuth, north) {
   return { x: Math.sin(d), z: -Math.cos(d) };
 }
 
+/** When the sun rises and sets on the day of a moment at a place (to five minutes); null for one that does not happen that day. */
+export function sunTimes(moment, latitude, longitude) {
+  const day = new Date(moment);
+  day.setHours(0, 0, 0, 0);
+  let rise = null;
+  let set = null;
+  let before = sunPosition(day, latitude, longitude).elevation;
+  for (let minute = 5; minute <= 1440; minute += 5) {
+    const time = new Date(day.getTime() + minute * 60_000);
+    const { elevation } = sunPosition(time, latitude, longitude);
+    if (before <= 0 && elevation > 0 && !rise) rise = time;
+    if (before > 0 && elevation <= 0) set = time;
+    before = elevation;
+  }
+  return { rise, set };
+}
+
 /** Season by month and hemisphere: "winter", "spring", "summer" or "autumn". */
 export function season(moment, latitude) {
   const month = (moment.getMonth() + (latitude < 0 ? 6 : 0)) % 12;

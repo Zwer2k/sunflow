@@ -96,6 +96,8 @@ Assistent kann dieselben Szenen über MCP bearbeiten, z. B. „setz eine Gaube a
 Die **Verschattung** rechnet der Browser auf der Seite „Grundstück“ aus der Szene (Knopf in der
 Werkzeugleiste): von jedem Modul Strahlen zur Sonne für jeden Stand, den sie im Jahr erreicht,
 gegen Gebäude, Gauben, Zäune, Mauern, andere Module, Gelände und Bäume (mit und ohne Laub).
+Daraus rechnet er je String, was der Schatten elektrisch kostet: in Reihe bremst das schwächste
+Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei.
 `get_site_shading` liefert das Ergebnis; `stale` sagt, ob die Szene seither geändert wurde. Ein
 Assistent kann die Szene ändern, die Verschattung aber nicht selbst neu rechnen: das geschieht
 beim nächsten Öffnen der Seite durch den Nutzer.

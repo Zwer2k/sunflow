@@ -433,6 +433,13 @@ SHADING = {
             "leaf_on": [[40, 100, 100], [0, 100, -1]], "leaf_off": [[80, 100, 100], [60, 100, -1]], "lost": [12, 30],
         },
     ],
+    "strings": [
+        {
+            "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11,
+            "leaf_on": [35, 100, 100], "leaf_off": [70, 100, 100],
+        },
+    ],
 }
 
 
@@ -466,7 +473,7 @@ def test_shading_is_kept_with_its_scene_and_goes_stale(tmp_path: Path) -> None:
 
 def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     """Per array the yearly loss per module and the mean light per sun cell; a plane's light at a place in the sky for later planning."""
-    from sunflow.config.shading import SiteShading, plane_light
+    from sunflow.config.shading import SiteShading, plane_light, string_power
 
     client = _site_client(tmp_path)
     client.put("/api/v1/scene", json=SITE)
@@ -485,6 +492,12 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     assert plane_light(shading, "solcast:se-ref", 12.0, 134.0, leaves=False) == pytest.approx(0.7)
     assert plane_light(shading, "solcast:se-ref", 60.0, 180.0, leaves=True) is None
     assert plane_light(shading, "solcast:other", 12.0, 134.0, leaves=True) is None
+    # A string loses more than the light it misses; the summary tells how much and what optimizers would save
+    assert client.get("/api/v1/scene/shading").json()["strings"] == [
+        {"string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0, "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11}
+    ]
+    assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
+    assert string_power(shading, "inv:2", 12.0, 134.0, leaves=True) is None
 
 
 @pytest.mark.parametrize(

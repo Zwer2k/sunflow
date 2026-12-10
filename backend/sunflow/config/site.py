@@ -76,6 +76,10 @@ class Module(Strict):
     color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
     bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")
     bifaciality: float = setting(0.7, description="Yield of the rear side as a share of the front side's (bifacial modules).", ge=0, le=1)
+    half_cut: bool = setting(
+        True,
+        description="Half-cut cells: each of the module's three bypass groups has an upper and a lower half working side by side, so shade on one half costs half. False: full cells, where shade on part of a group stops the whole group.",
+    )
 
 
 FenceStyle = Literal["wood", "picket", "metal", "chain_link", "wall", "gabion", "hedge", "planted", "pv"]

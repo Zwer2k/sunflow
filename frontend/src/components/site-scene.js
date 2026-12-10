@@ -72,7 +72,7 @@ export class SfSiteScene extends LitElement {
     grid: { type: Boolean },
     // The dashed lines from the labels to their objects
     leaders: { type: Boolean },
-    // The modules' shading as computed ({arrays: [{object, wing, index, lost}]}): they are coloured by the light they lose
+    // Shade to show on the modules: {arrays: [{object, wing, index, modules, values}]}, a value per module from 0 (none) to 1 (full), null unknown
     shading: { attribute: false },
     _labels: { state: true },
     _handles: { state: true },
@@ -547,10 +547,10 @@ export class SfSiteScene extends LitElement {
   async computeShading(progress) {
     if (!this.site || !this.location) return null;
     this._scene.updateMatrixWorld(true);
-    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location }, progress);
+    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes }, progress);
   }
 
-  /** With a shading to show: every module in the colour of the direct light it loses over the year, light for none to dark from 40 percent. */
+  /** With shade to show: every module in the colour of its value, light for none to dark for full, grey where nothing is known. */
   _tint() {
     const color = new THREE.Color();
     for (const [id, group] of this._objects) {
@@ -564,7 +564,8 @@ export class SfSiteScene extends LitElement {
           material.color.set("#ffffff");
           material.emissiveIntensity = 0;
           for (let index = 0; index < modules.count; index++) {
-            modules.setColorAt(index, color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(found.lost[index] / 40, 1)));
+            const value = found.values[index];
+            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(Math.max(value, 0), 1)));
           }
           modules.instanceColor.needsUpdate = true;
           material.needsUpdate = true;
@@ -1368,6 +1369,7 @@ function dotMaterial(color, still) {
 // Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
 const SHADE_NONE = new THREE.Color("#f6eee4");
 const SHADE_FULL = new THREE.Color("#b23a0a");
+const SHADE_UNKNOWN = "#8d96a0";
 
 const HANDLE_ICONS = {
   plus: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,

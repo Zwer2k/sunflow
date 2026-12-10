@@ -201,7 +201,9 @@ TOOLS = [
             "Verschattung der PV-Module eines Grundstücks, im Browser aus der 3D-Szene berechnet (Strahlen von jedem Modul zur Sonne "
             "gegen Gebäude, Zäune, Bäume, Gelände): je PV-Feld der im Jahr verlorene Anteil am direkten Licht je Modul (lost_pct) und der "
             "besonnte Anteil je Sonnenzelle mit und ohne Laub (cells: elevation und azimuth als untere Kanten, wie in get_pv_sun, "
-            "zum Vergleich mit der gelernten Korrektur). stale: die Szene wurde seither geändert. Mit modules=true auch jede Zelle je Modul."
+            "zum Vergleich mit der gelernten Korrektur). Je String (strings), was der Schatten elektrisch kostet: lost_light (wenn die Leistung "
+            "nur dem Licht folgte), lost_wired (wie verschaltet), lost_series (ohne Optimierer), lost_optimized (Optimierer an jedem Modul). "
+            "stale: die Szene wurde seither geändert. Mit modules=true auch jede Zelle je Modul und String."
         ),
         path="/scene/shading", params={"id": SITE_ID, "modules": {"type": "boolean", "description": "auch die Karte jedes einzelnen Moduls"}},
     ),

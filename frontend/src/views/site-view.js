@@ -8,7 +8,8 @@ import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
 import { PALETTE } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
-import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight } from "../lib/site/shading.js";
+import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, sunCell } from "../lib/site/shading.js";
+import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
 const REFRESH_MS = 10 * 1000;
@@ -46,6 +47,9 @@ class SunflowSite extends LitElement {
     _error: { state: true },
     _busy: { state: true },
     _preview: { state: true },
+    _day: { state: true },
+    _sun: { state: true },
+    _playing: { state: true },
     _placing: { state: true },
     _variants: { state: true },
     _plotEdit: { state: true },
@@ -114,6 +118,24 @@ class SunflowSite extends LitElement {
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
       .shade > * { flex-shrink: 0; }
+      .shade .note { color: var(--sf-muted); font-size: 11px; }
+      .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
+      .shade svg.map rect.now { fill: none; stroke: var(--sf-text); stroke-width: 2; }
+      .sunpanel { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: min(520px, calc(100% - 24px)); padding: 12px 14px;
+        border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px;
+        display: flex; flex-direction: column; gap: 10px; }
+      .sunpanel h3 { margin: 0; font-size: 14px; display: flex; align-items: center; }
+      .sunpanel h3 span { flex: 1; }
+      .sunpanel .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      .sunpanel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+      .sunpanel .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--sf-muted); }
+      .sunpanel input[type="range"] { width: 100%; margin: 0; }
+      .sunpanel input[type="date"] { min-height: 32px; padding: 2px 8px; border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); font: inherit; }
+      .sunpanel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .sunpanel .chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font-size: 12px; cursor: pointer; }
+      .sunpanel .chip[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
+      .sunpanel .secondary { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 12px; }
+      .sunpanel p { margin: 0; font-size: 12px; color: var(--sf-muted); }
       .shade h3 { margin: 0; font-size: 14px; display: flex; align-items: center; }
       .shade h3 span { flex: 1; }
       .shade h4 { margin: 6px 0 0; font-size: 13px; }
@@ -127,6 +149,7 @@ class SunflowSite extends LitElement {
       .shade th { text-align: left; font-weight: 600; color: var(--sf-muted); padding: 3px 4px; border-bottom: 1px solid var(--sf-border); }
       .shade td { padding: 4px; border-bottom: 1px solid var(--sf-border); }
       .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
+      .shade td:not(:first-child) { white-space: nowrap; }
       .shade tr.chosen td { background: var(--sf-primary-bg); }
       .shade tbody tr { cursor: pointer; }
       .shade .link { border: 0; background: none; padding: 0; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
@@ -178,7 +201,11 @@ class SunflowSite extends LitElement {
     this._errors = [];
     this._error = null;
     this._busy = false;
+    // The scene shows now, or another time of day (minutes) on another day ("YYYY-MM-DD")
     this._preview = null;
+    this._day = null;
+    this._sun = false;
+    this._playing = false;
     this._placing = null;
     this._variants = null;
     this._plotEdit = false;
@@ -192,7 +219,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, array: 0, leaves: true };
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true };
     this._learned = null;
     this._sliding = false;
     this._history = [];
@@ -210,6 +237,7 @@ class SunflowSite extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopPolling?.();
+    clearInterval(this._playTimer);
     clearTimeout(this._checkTimer);
     window.removeEventListener("keydown", this._keys);
   }
@@ -686,11 +714,61 @@ class SunflowSite extends LitElement {
     return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface].filter(Boolean).join(" · ");
   }
 
+  /** The moment the scene shows instead of now: the chosen day at the chosen time; null for now. The same object while nothing changes. */
   _previewMoment() {
-    if (this._preview === null) return null;
-    const moment = new Date();
-    moment.setHours(0, this._preview, 0, 0);
-    return moment;
+    if (this._preview === null && this._day === null) return null;
+    const key = `${this._day}|${this._preview}`;
+    if (this._momentKey !== key) {
+      const now = new Date();
+      const moment = this._day ? new Date(`${this._day}T12:00:00`) : now;
+      moment.setHours(0, this._preview ?? now.getHours() * 60 + now.getMinutes(), 0, 0);
+      this._momentKey = key;
+      this._moment = moment;
+    }
+    return this._moment;
+  }
+
+  /** Run through the chosen day from before sunrise to after sunset, again and again, until stopped. */
+  _togglePlay() {
+    clearInterval(this._playTimer);
+    this._playing = !this._playing;
+    if (!this._playing) return;
+    const place = this._location;
+    const { rise, set } = place ? sunTimes(this._previewMoment() ?? new Date(), place.latitude, place.longitude) : {};
+    const minutes = (time, fallback) => (time ? time.getHours() * 60 + time.getMinutes() : fallback);
+    const [from, to] = [Math.max(minutes(rise, 360) - 30, 0), Math.min(minutes(set, 1080) + 30, 1430)];
+    this._playTimer = setInterval(() => {
+      const next = (this._preview ?? from) + 10;
+      this._preview = next > to || next < from ? from : next;
+    }, 160);
+  }
+
+  /** What the modules are coloured by: each one's loss over the year (dark from 40 percent), or its shade at the moment shown. */
+  _tintData() {
+    const shading = this._shading;
+    const state = this._shade;
+    if (!state.tint || !shading) return null;
+    const moment = this._previewMoment() ?? null;
+    const place = this._location;
+    const cell = state.mode === "moment" && place ? sunCell(moment ?? new Date(), place.latitude, place.longitude) : null;
+    const key = `${shading.computed}|${state.mode}|${state.mode === "moment" ? `${cell?.elevation}|${cell?.azimuth}|${cell?.leaves}` : ""}`;
+    if (this._tintKey !== key) {
+      const at = cell ? shading.cells.findIndex(([elevation, azimuth]) => elevation === cell.elevation && azimuth === cell.azimuth) : -1;
+      const values = (array) => (state.mode === "moment"
+        ? (cell?.leaves ? array.leaf_on : array.leaf_off).map((row) => (at < 0 || row[at] < 0 ? null : 1 - row[at] / 100))
+        : array.lost.map((lost) => lost / 40));
+      this._tintKey = key;
+      this._tint = { arrays: shading.arrays.map((array) => ({ object: array.object, wing: array.wing, index: array.index, modules: array.modules, values: values(array) })) };
+    }
+    return this._tint;
+  }
+
+  /** How a string of the shading is called: its plane's name and its number; modules bound to none by their plane. */
+  _stringName(string) {
+    const plane = this._planes.find((entry) => entry.key === string.plane);
+    if (string.string.startsWith("plane:")) return plane?.name ?? string.plane;
+    if (string.string.startsWith("array:")) return t("ohne String");
+    return `${plane?.name ?? ""} · ${t("String {index}", { index: string.string.split(":").at(-1) })}`.replace(/^ · /, "");
   }
 
   _toggleTop() {
@@ -727,7 +805,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._shade.tint ? this._shading : null} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -750,12 +828,13 @@ class SunflowSite extends LitElement {
           ${this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
           ${this._shade.open ? this._renderShade() : nothing}
+          ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
         </div>
         ${this._editing
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
-                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .preview=${this._preview} ?several=${several && Boolean(this._saved)}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones}
                 @edit=${(event) => this._change(event.detail.mutate)}
                 @slide=${(event) => this._slide(event.detail.mutate)}
@@ -765,7 +844,7 @@ class SunflowSite extends LitElement {
                 @remove=${(event) => this._remove(event.detail.id)}
                 @plot-edit=${(event) => { this._plotEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._terrainEdit = false; } }}
                 @terrain-edit=${(event) => { this._terrainEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._plotEdit = false; } }}
-                @preview=${(event) => { this._preview = event.detail.minutes; }}
+                @sun=${() => { this._sun = true; this._help = false; }}
                 @json=${(event) => this._applyJson(event.detail)}
                 @propose=${() => this._propose()}
                 @delete-scene=${() => this._deleteScene()}></sf-site-inspector>
@@ -843,8 +922,9 @@ class SunflowSite extends LitElement {
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid) : nothing}
+      ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
-      ${tool("info", t("Bedienung"), () => { this._help = !this._help; }, this._help)}
+      ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help)}
     </div>`;
   }
 
@@ -869,8 +949,16 @@ class SunflowSite extends LitElement {
             ${icon("shade", 16)}${shading ? t("Neu berechnen") : t("Berechnen")}</button>`}
       ${arrays.length
         ? html`
-            <label class="check"><input type="checkbox" .checked=${state.tint} @change=${(event) => set({ tint: event.target.checked })} /> ${t("Module nach Verlust einfärben")}</label>
-            <div class="legend"><span>0 %</span>${[0, 10, 20, 30, 40].map((lost) => html`<i title=${`${lost} %`} style="background: color-mix(in oklab, #b23a0a ${lost * 2.5}%, #f6eee4)"></i>`)}<span>${t("ab 40 % Verlust")}</span></div>
+            <label class="check"><input type="checkbox" .checked=${state.tint} @change=${(event) => set({ tint: event.target.checked })} /> ${t("Module einfärben")}</label>
+            ${state.tint
+              ? html`<div class="seg text">
+                  <button aria-pressed=${state.mode !== "moment"} @click=${() => set({ mode: "year" })}>${t("Verlust im Jahr")}</button>
+                  <button aria-pressed=${state.mode === "moment"} @click=${() => set({ mode: "moment" })}>${t("Schatten zum Zeitpunkt")}</button>
+                </div>
+                ${state.mode === "moment" ? this._renderMoment() : nothing}
+                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: color-mix(in oklab, #b23a0a ${share}%, #f6eee4)"></i>`)}
+                  <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
+              : nothing}
             <table>
               <thead><tr><th>${t("PV-Feld")}</th><th>${t("Module")}</th><th>${t("Verlust")}</th><th>${t("stärkstes")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
@@ -878,11 +966,77 @@ class SunflowSite extends LitElement {
                 <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
             </table>
             <p>${t("Verlust: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module wegen Schatten nicht erreicht (Laub von Mai bis Oktober). Der Ertrag sinkt meist weniger, weil auch Himmelslicht Strom bringt – in einem String ohne Optimierer aber mehr, wenn einzelne Module im Schatten liegen.")}</p>
+            ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
             ${chosen ? this._renderShadeMaps(shading, chosen, state, set) : nothing}`
         : shading
           ? html`<p>${t("Die Szene hat keine PV-Felder.")}</p>`
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
+    </div>`;
+  }
+
+  /** The moment the modules' shade is shown for, with the way to choose another. */
+  _renderMoment() {
+    const moment = this._previewMoment() ?? new Date();
+    const place = this._location;
+    const sun = place ? sunPosition(moment, place.latitude, place.longitude) : null;
+    const when = moment.toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    return html`<p>${!sun
+      ? t("Ohne Standort ist der Sonnenstand unbekannt.")
+      : sun.elevation > 0
+        ? t("{when}: Sonne {elevation}° hoch in Richtung {azimuth}°.", { when, elevation: Math.round(sun.elevation), azimuth: Math.round(sun.azimuth) })
+        : t("{when}: die Sonne steht unter dem Horizont.", { when })}
+      <button class="link under" @click=${() => { this._sun = true; this._help = false; }}>${t("Tag und Uhrzeit wählen")}</button></p>`;
+  }
+
+  /** Per string what shade costs it over a clear year: by the light alone, as wired, without and with optimizers everywhere. */
+  _renderStrings(strings) {
+    return html`
+      <h4>${t("Strings: Ertragsverlust durch Schatten")}</h4>
+      <table>
+        <thead><tr><th>${t("String")}</th><th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
+          <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
+        <tbody>${strings.map((string) => html`<tr>
+          <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
+            ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
+            : t("{modules} Module in Reihe", { modules: string.modules })}</span></td>
+          <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
+      </table>
+      <p>${t("Bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
+  }
+
+  /** The sun's day and time for the scene: any day of the year, the time of day, a run through the day. */
+  _renderSunPanel() {
+    const moment = this._previewMoment() ?? new Date();
+    const place = this._location;
+    const minutes = moment.getHours() * 60 + moment.getMinutes();
+    const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const sun = place ? sunPosition(moment, place.latitude, place.longitude) : null;
+    const { rise, set } = place ? sunTimes(moment, place.latitude, place.longitude) : {};
+    const clock = (time) => time.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    const days = [["03-20", t("20. März")], ["06-21", t("21. Juni")], ["09-23", t("23. September")], ["12-21", t("21. Dezember")]];
+    const stop = () => { if (this._playing) this._togglePlay(); };
+    return html`<div class="sunpanel" role="dialog" aria-label=${t("Sonnenstand")}>
+      <h3><span>${t("Sonnenstand")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => { this._sun = false; }}>${icon("close", 16)}</button></h3>
+      <div class="row">
+        <label class="field"><span>${t("Tag")}</span>
+          <input type="date" .value=${iso(moment)} @change=${(event) => { this._day = event.target.value || null; }} /></label>
+        <div class="chips">${days.map(([day, label]) => html`<button class="chip" aria-pressed=${this._day?.endsWith(day) ?? false}
+          @click=${() => { this._day = `${moment.getFullYear()}-${day}`; }}>${label}</button>`)}</div>
+      </div>
+      <label class="field"><span>${t("Uhrzeit: {time}", { time: clock(moment) })}</span>
+        <input type="range" min="0" max="1439" step="10" .value=${String(minutes)} @input=${(event) => { stop(); this._preview = Number(event.target.value); }} /></label>
+      <div class="row">
+        <button class="secondary" @click=${() => this._togglePlay()}>${icon(this._playing ? "pause" : "play", 16)}${this._playing ? t("Anhalten") : t("Tag abspielen")}</button>
+        <button class="secondary" ?disabled=${this._preview === null && this._day === null} @click=${() => { stop(); this._preview = null; this._day = null; }}>${t("Zurück zu jetzt")}</button>
+      </div>
+      <p>${!sun
+        ? t("Ohne Standort ist der Sonnenstand unbekannt.")
+        : html`${sun.elevation > 0
+          ? t("Sonne {elevation}° hoch in Richtung {azimuth}°.", { elevation: Math.round(sun.elevation), azimuth: Math.round(sun.azimuth) })
+          : t("Die Sonne steht unter dem Horizont.")}
+          ${rise && set ? t("Aufgang {rise} · Untergang {set}", { rise: clock(rise), set: clock(set) }) : nothing}`}
+        <br />${t("Schatten, Licht und das Laub der Bäume folgen dem gewählten Tag; gespeichert wird er nicht.")}</p>
     </div>`;
   }
 
@@ -909,7 +1063,7 @@ class SunflowSite extends LitElement {
         <button aria-pressed=${!state.leaves} @click=${() => set({ leaves: false })}>${t("ohne Laub")}</button>
       </div>
       <h5>${t("Modell: Schatten nach Sonnenstand")}</h5>
-      ${this._cellMap(model, t("Schattenanteil der Module je Sonnenhöhe und -richtung, aus der Szene berechnet"))}
+      ${this._cellMap(model, t("Schattenanteil der Module je Sonnenhöhe und -richtung, aus der Szene berechnet"), this._sunMarker())}
       <div class="legend"><span>${t("frei")}</span>${[0, 25, 50, 75, 100].map((shade) => html`<i title=${`${shade} %`} style="background: color-mix(in oklab, var(--sf-shade-low) ${shade}%, var(--sf-subtle))"></i>`)}
         <span>${t("im Schatten")}</span><i class="behind"></i><span>${t("Sonne hinter den Modulen")}</span></div>
       ${learned.length
@@ -921,8 +1075,15 @@ class SunflowSite extends LitElement {
           : html`<p>${t("Das PV-Feld gehört zu keiner Prognosefläche; ein Vergleich mit Messwerten braucht die Zuordnung.")}</p>`}`;
   }
 
+  /** The sun's cell at the moment the scene shows, as degrees of its lower edges; null below the horizon. */
+  _sunMarker() {
+    const place = this._location;
+    const cell = place ? sunCell(this._previewMoment() ?? new Date(), place.latitude, place.longitude) : null;
+    return cell ? { elevation: cell.elevation * ELEVATION_STEP, azimuth: cell.azimuth * AZIMUTH_STEP } : null;
+  }
+
   /** A map over the sky: to the right the sun's direction, upwards its height; each cell as dark as its shade (null: hatched). */
-  _cellMap(cells, label) {
+  _cellMap(cells, label, marker = null) {
     if (!cells.length) return nothing;
     const size = 12;
     const left = 26;
@@ -939,6 +1100,9 @@ class SunflowSite extends LitElement {
         <rect width="4" height="4" fill="var(--sf-neutral-bg)"></rect><line x1="0" y1="0" x2="0" y2="4" stroke="var(--sf-border-strong)" stroke-width="1.5"></line></pattern></defs>
       ${cells.map((cell) => svg`<rect x=${x(cell.azimuth) + 1} y=${y(cell.elevation) + 1} width=${size - 2} height=${size - 2} rx="2"
         fill=${cell.shade === null ? "url(#behind)" : `color-mix(in oklab, var(--sf-shade-low) ${Math.round(cell.shade * 100)}%, var(--sf-subtle))`}><title>${cell.title}</title></rect>`)}
+      ${marker && marker.azimuth >= minA && marker.azimuth < maxA && marker.elevation < maxE
+        ? svg`<rect class="now" x=${x(marker.azimuth)} y=${y(marker.elevation)} width=${size} height=${size} rx="3"><title>${t("Sonnenstand zum gewählten Zeitpunkt")}</title></rect>`
+        : nothing}
       ${[0, 20, 40, 60].filter((elevation) => elevation < maxE).map((elevation) => svg`<text x=${left - 4} y=${y(elevation) + size - 2} text-anchor="end">${elevation}°</text>`)}
       ${winds.map(([azimuth, wind]) => svg`<text x=${x(azimuth)} y=${height - 3} text-anchor="middle">${wind}</text>`)}
     </svg>`;
