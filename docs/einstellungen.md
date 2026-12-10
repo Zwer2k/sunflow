@@ -206,6 +206,8 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 
 - **Wetter in der Live-Ansicht**: für Handy und für Tablet/Computer getrennt ausblendbar. Ist es
   überall aus, fragt Sunflow die Wettervorhersage dafür nicht ab.
+- **Seite „Grundstück“**: die Seite mit dem Grundstück als 3D-Szene im Menü zeigen oder ausblenden.
+  Ausgeblendet bleibt die Szene gespeichert.
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.

@@ -1,6 +1,8 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import * as THREE from "../../vendor/three/three.module.js";
-import { buildGround, buildObject, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds } from "../lib/site/build.js";
+import {
+  buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
+} from "../lib/site/build.js";
 import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -15,6 +17,7 @@ const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
 const MIN_SIZE = { building: 2, garage: 2, carport: 2, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
 const length = (value) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
 // Colours of the energy by where it comes from or goes
 const FLOW = { pv: "#f5c542", battery: "#2ed3c6", import: "#ff5a5a", export: "#3ddc84", vehicle: "#a78bfa", load: "#ff9f43" };
 const ACTIVE_W = 20;
@@ -39,7 +42,8 @@ const STARS = (() => {
  * Events: "select" {id|null}, "move" {id, x, z}, "rotate" {id, rotation}, "resize" {id, width, depth, x, z},
  * "place" {x, z} (while placing), "corner-move" {index, x, z}, "corner-add" {index, x, z}, "corner-remove" {index} for the
  * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
- * (in the object's own frame).
+ * (in the object's own frame). While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
+ * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}.
  *
  * Mouse: drag moves (objects while editing, else the view), Shift+drag turns an object, the right
  * button turns and tilts the view, the wheel zooms; two fingers zoom and move the view. A selected
@@ -60,6 +64,8 @@ export class SfSiteScene extends LitElement {
     placing: { attribute: false },
     // While editing: the plot's corners are dragged instead of objects
     plotEdit: { type: Boolean },
+    // While editing: the height points of free terrain are set and dragged
+    terrainEdit: { type: Boolean },
     // Grid in metres that moving and sizing snap to; 0 free
     snap: { type: Number },
     grid: { type: Boolean },
@@ -102,7 +108,10 @@ export class SfSiteScene extends LitElement {
     .handle.rotate { background: #ffffff; }
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
+    .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
+      font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .handle.hidden { display: none; }
+    :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
     .readout { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff;
@@ -130,6 +139,7 @@ export class SfSiteScene extends LitElement {
     this.moment = null;
     this.placing = null;
     this.plotEdit = false;
+    this.terrainEdit = false;
     this.snap = SNAP;
     this.grid = false;
     this.leaders = true;
@@ -165,7 +175,7 @@ export class SfSiteScene extends LitElement {
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
       <div class="handles">
         ${this._handles.map((handle) => html`<button class="handle ${handle.type}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
-          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
+          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
     `;
@@ -235,12 +245,13 @@ export class SfSiteScene extends LitElement {
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment")) this._apply();
-    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("site")) this._highlight();
+    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
       this._ghost();
     }
-    if (changed.has("grid") || changed.has("editing")) this._gridLines();
+    if (changed.has("grid") || changed.has("editing") || changed.has("terrainEdit")) this._gridLines();
   }
 
   /** The view from above (a plan, the plot's back at the top) or back to the slanted one. */
@@ -809,7 +820,7 @@ export class SfSiteScene extends LitElement {
       this._scene.remove(this._box);
       this._box = null;
     }
-    const group = this.editing && !this.plotEdit && this.selected ? this._objects.get(this.selected) : null;
+    const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
     if (group) {
       this._box = new THREE.BoxHelper(group, "#ffd34d");
       this._box.userData.siteContent = true;
@@ -821,6 +832,14 @@ export class SfSiteScene extends LitElement {
   /** The handles shown: of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
   _handleList(group) {
     if (!this.editing || !this.site) return [];
+    if (this.terrainEdit) {
+      // Each height point shows its height; dragging moves it, with Shift up and down
+      const drag = this._heightDrag;
+      return (this.site.terrain?.points ?? []).map((point, index) => ({
+        key: `height-${index}`, type: "height", index, text: signed(drag?.index === index ? drag.height : point.height ?? 0),
+        title: t("Höhenpunkt: ziehen verschiebt, Umschalt+Ziehen hebt und senkt, ein Doppelklick entfernt ihn"),
+      }));
+    }
     if (this.plotEdit) {
       return plotCorners(this.site).flatMap((corner, index) => [
         { key: `corner-${index}`, type: "corner", index, title: t("Ecke ziehen; ein Doppelklick entfernt sie") },
@@ -856,6 +875,11 @@ export class SfSiteScene extends LitElement {
 
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
+    if (handle.type === "height") {
+      const drag = this._heightDrag;
+      const point = drag?.index === handle.index ? drag : this.site.terrain?.points?.[handle.index];
+      return point ? new THREE.Vector3(point.x, (drag?.index === handle.index ? drag.height : heightAt(this.site, point.x, point.z)) + 0.1, point.z) : null;
+    }
     if (handle.own) {
       const group = this._objects.get(this.selected);
       const points = group?.userData.object.points ?? [];
@@ -898,7 +922,8 @@ export class SfSiteScene extends LitElement {
       element.classList.toggle("hidden", !point);
       if (!point) continue;
       const [x, y] = project(point);
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      // A height point's label is centred on its place whatever its width
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" ? " translate(-50%, -50%)" : ""}`;
     }
     const polygon = this.renderRoot.querySelector(".outline polygon");
     if (polygon) {
@@ -940,6 +965,10 @@ export class SfSiteScene extends LitElement {
     element.setPointerCapture(event.pointerId);
     const group = this._objects.get(this.selected);
     const drag = { handle, group, moved: false };
+    if (handle.type === "height") {
+      const point = this.site.terrain.points[handle.index];
+      drag.start = { y: event.clientY, x: point.x, z: point.z, height: point.height ?? 0 };
+    }
     if (handle.type === "size") {
       group.updateMatrixWorld(true);
       drag.matrix = group.matrixWorld.clone();
@@ -960,6 +989,22 @@ export class SfSiteScene extends LitElement {
 
   _handleMove(event, drag) {
     this._invalidate(true);
+    if (drag.handle.type === "height") {
+      const { start } = drag;
+      if (event.shiftKey) {
+        // Up and down: two centimetres a pixel, in steps of five
+        const height = Math.round((start.height - (event.clientY - start.y) * 0.02) * 20) / 20;
+        this._heightDrag = { index: drag.handle.index, x: start.x, z: start.z, height, set: true };
+      } else {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        this._heightDrag = { index: drag.handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event), height: start.height };
+      }
+      drag.moved = true;
+      this._readout(event, this._heightDrag.set ? signed(this._heightDrag.height) : `${length(this._heightDrag.x)} · ${length(this._heightDrag.z)}`);
+      this._handles = this._handleList(null);
+      return;
+    }
     const { ground } = this._groundAt(event);
     if (!ground) return;
     const handle = drag.handle;
@@ -1003,6 +1048,15 @@ export class SfSiteScene extends LitElement {
   _handleEnd(drag) {
     this._hideReadout();
     const handle = drag.handle;
+    if (handle.type === "height") {
+      const moved = this._heightDrag;
+      this._heightDrag = null;
+      if (drag.moved && moved) {
+        const detail = moved.set ? { index: moved.index, height: moved.height } : { index: moved.index, x: moved.x, z: moved.z };
+        this.dispatchEvent(new CustomEvent(moved.set ? "height-set" : "height-move", { detail }));
+      }
+      return;
+    }
     if (handle.own) {
       const moved = this._pointDrag;
       this._pointDrag = null;
@@ -1026,7 +1080,8 @@ export class SfSiteScene extends LitElement {
   }
 
   _handleDouble(handle) {
-    if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
+    if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
+    else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
   }
 
@@ -1056,15 +1111,28 @@ export class SfSiteScene extends LitElement {
       this._gridMesh.geometry.dispose();
       this._gridMesh = null;
     }
-    if (!this.editing || !this.grid || !this.site || !this._scene) return;
+    if (!this.editing || !(this.grid || this.terrainEdit) || !this.site || !this._scene) return;
     const bounds = this._bounds ?? siteBounds(this.site);
-    const size = 2 * Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 + 2);
-    const lines = new THREE.GridHelper(size, size, "#ffffff", "#ffffff");
+    let lines;
+    if (evenGround(this.site)) {
+      const size = 2 * Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 + 2);
+      lines = new THREE.GridHelper(size, size, "#ffffff", "#ffffff");
+      lines.position.copy(this._onGround(Math.round((bounds.minX + bounds.maxX) / 2), Math.round((bounds.minZ + bounds.maxZ) / 2), 0.05));
+      lines.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), groundNormal(this.site));
+    } else {
+      // Ground that is not even: the lines lie on it metre by metre and show its form
+      const positions = [];
+      const [x0, x1, z0, z1] = [Math.floor(bounds.minX) - 1, Math.ceil(bounds.maxX) + 1, Math.floor(bounds.minZ) - 1, Math.ceil(bounds.maxZ) + 1];
+      const at = (x, z) => [x, heightAt(this.site, x, z) + 0.06, z];
+      for (let x = x0; x <= x1; x++) for (let z = z0; z < z1; z++) positions.push(...at(x, z), ...at(x, z + 1));
+      for (let z = z0; z <= z1; z++) for (let x = x0; x < x1; x++) positions.push(...at(x, z), ...at(x + 1, z));
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: "#ffffff" }));
+    }
     lines.material.transparent = true;
-    lines.material.opacity = 0.16;
+    lines.material.opacity = this.terrainEdit ? 0.3 : 0.16;
     lines.material.depthWrite = false;
-    lines.position.copy(this._onGround(Math.round((bounds.minX + bounds.maxX) / 2), Math.round((bounds.minZ + bounds.maxZ) / 2), 0.05));
-    lines.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), groundNormal(this.site));
     this._gridMesh = lines;
     this._scene.add(lines);
   }
@@ -1076,7 +1144,7 @@ export class SfSiteScene extends LitElement {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, this._camera);
     let ground = ray.ray.intersectPlane(new THREE.Plane(groundNormal(this.site), 0), new THREE.Vector3());
-    for (let attempt = 0; attempt < 3 && ground; attempt++) {
+    for (let attempt = 0; attempt < 5 && ground; attempt++) {
       const height = heightAt(this.site, ground.x, ground.z);
       if (Math.abs(height - ground.y) < 0.02) break;
       // An area lies higher or lower here: meet the level at its height instead
@@ -1110,7 +1178,7 @@ export class SfSiteScene extends LitElement {
         return;
       }
       const pan = { pan: true, x: event.clientX, y: event.clientY, target: this._target.clone() };
-      if (this.editing && this.placing) {
+      if (this.editing && (this.placing || this.terrainEdit)) {
         this._drag = { ...pan, pan: false, place: true };
         return;
       }
@@ -1211,7 +1279,11 @@ export class SfSiteScene extends LitElement {
       this._hideReadout();
       if (drag?.place && event.type === "pointerup") {
         const { ground } = this._groundAt(event);
-        if (ground) this.dispatchEvent(new CustomEvent("place", { detail: { x: this._round(ground.x, event), z: this._round(ground.z, event) } }));
+        if (!ground) return;
+        const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
+        // On the terrain a click sets a height point at the ground's height there; else it places the object picked
+        if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
+        else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {

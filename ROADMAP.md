@@ -162,7 +162,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: Umriss mit Rand je Kante, ein gleichmäßiges Gefälle, Straße mit
    Gehwegen, Wege als Linienzug, Terrasse, Teich, Beet. Flächen mit eigenem Belag, eigener Höhe und
    eigenem Gefälle formen das Gelände: Geländestufen mit Stützmauer oder Böschung, Hänge, Senken.
-   Offen: Treppen und Rampen als eigene Objekte, frei geformtes Gelände aus Höhenpunkten.*
+   Treppen und Rampen verbinden zwei Höhen von selbst. Freies Gelände aus Höhenpunkten: der Boden
+   geht durch alle Punkte und verläuft dazwischen weich (Thin-Plate-Spline), gleich gerechnet in
+   Backend und Oberfläche. Offen: Höhen aus einem Geländemodell (DGM) oder GPS-Spur übernehmen.*
 3. **Mehrere Grundstücke**: Stehen die Geräte auf mehreren Grundstücken, hat jedes seine Szene
    mit eigenem Standort.
    *Umgesetzt auf dem Branch: bis zu 12 Szenen als Reiter, auch über MCP; Standort (GPS) je

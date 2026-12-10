@@ -8,7 +8,7 @@ from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
 from sunflow.config.models import DisplaySettings, ForecastPlane
-from sunflow.config.site import SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
+from sunflow.config.site import Ground, SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
@@ -242,6 +242,42 @@ def test_areas_shape_and_cover_the_ground(x: float, z: float, height: float, cov
     assert ground_cover(scene, x, z) == cover
 
 
+@pytest.mark.parametrize(
+    ("points", "slope", "x", "z", "height"),
+    [
+        pytest.param([[5, 5, 1.0]], 0, -8, 3, 1.0, id="one-point-lifts-the-level-ground"),
+        pytest.param([[0, 0, 1.0]], 10, 0, 10, 0.0, id="one-point-lifts-the-even-slope"),
+        pytest.param([[0, 0, 0.0], [10, 0, 2.0]], 0, 5, 7, 1.0, id="two-points-a-slope-along-their-line"),
+        pytest.param([[0, 0, 0.0], [10, 0, 1.0], [0, 10, 2.0]], 0, 10, 10, 3.0, id="three-points-a-plane"),
+        pytest.param([[0, 0, 0.0], [10, 0, 1.0], [0, 10, 2.0], [10, 10, 3.0], [5, 5, 1.5]], 0, 2, 7, 1.6, id="points-on-a-plane-stay-a-plane"),
+        pytest.param([[0, 0, 0.0], [5, 0, 1.0], [10, 0, 0.0]], 0, 5, 0, 1.0, id="points-in-a-line-are-met"),
+    ],
+)
+def test_free_terrain_through_height_points(points: list[list[float]], slope: float, x: float, z: float, height: float) -> None:
+    """The ground passes through its height points: one or two move the even slope, three and more give a smooth free form."""
+    scene = SiteScene.model_validate({"terrain": {"slope": slope, "points": [{"x": px, "z": pz, "height": h} for px, pz, h in points]}})
+
+    assert ground_height(scene, x, z) == pytest.approx(height, abs=1e-6)
+
+
+def test_free_terrain_is_smooth_and_carries_the_areas() -> None:
+    """A hill between level corners: the ground meets every point, rises smoothly towards the hill, and an area lies on it as the ground does."""
+    corners = [[-10, -10, 0.0], [10, -10, 0.0], [10, 10, 0.0], [-10, 10, 0.0]]
+    scene = SiteScene.model_validate({
+        "terrain": {"points": [{"x": x, "z": z, "height": h} for x, z, h in [*corners, [0, 0, 2.0]]]},
+        "objects": [{"id": "bed", "kind": "path", "x": 4, "z": 0, "width": 2, "depth": 2, "material": "bed", "height": 0.3}],
+    })
+    ground = Ground(scene)
+
+    assert [ground.height(x, z) for x, z, _ in corners] == pytest.approx([0.0] * 4, abs=1e-6)
+    assert ground.height(0, 0) == pytest.approx(2.0)
+    assert 0 < ground.height(-6, 0) < ground.height(-3, 0) < 2
+    # The raised bed follows the hill's flank: 0.3 above the free ground at each of its places
+    free = SiteScene.model_validate({"terrain": scene.terrain.model_dump()})
+    assert ground.height(4.5, 0.5) == pytest.approx(ground_height(free, 4.5, 0.5) + 0.3)
+    assert not _valid({"terrain": {"points": [{"x": 1, "z": 1, "height": 0}, {"x": 1.01, "z": 1, "height": 2}]}})
+
+
 def test_albedo_by_the_cover() -> None:
     """Light sand throws back more light than a meadow; snow most of all."""
     scene = SiteScene.model_validate(TERRACED)
@@ -302,6 +338,8 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "openings": [{"facade": "left", "type": "french_door"}]}, True, id="opening"),
         pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
         pytest.param({"kind": "street", "sidewalks": "both", "markings": "solid"}, True, id="street"),
+        pytest.param({"kind": "stairs", "form": "ramp", "rise": 0.8, "material": "wood", "railing": "both"}, True, id="ramp"),
+        pytest.param({"kind": "stairs", "width": 0.1}, False, id="stairs-too-narrow"),
         pytest.param({"kind": "path", "shape": "ellipse", "material": "water"}, True, id="pond"),
         pytest.param({"kind": "path", "width": 1.2, "points": [[0, 0], [2, 3], [2, 8]]}, True, id="winding-path"),
         pytest.param({"kind": "path", "points": [[0, 0]]}, False, id="path-of-one-point"),

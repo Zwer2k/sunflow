@@ -905,13 +905,71 @@ function offsetOutline(outline, distance) {
   });
 }
 
-/** A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres. */
-function sheet(outline, heightOf, mat, options) {
-  const triangles = THREE.ShapeUtils.triangulateShape(outline.map(([x, z]) => new THREE.Vector2(x, z)), []);
+/** Corners added along an outline's edges so none is longer than a limit (0: as it is). */
+function densify(outline, limit) {
+  if (!limit) return outline;
+  return outline.flatMap((a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limit));
+    return Array.from({ length: parts }, (_, part) => [a[0] + ((b[0] - a[0]) * part) / parts, a[1] + ((b[1] - a[1]) * part) / parts]);
+  });
+}
+
+/**
+ * Triangles split at the middle of their longest edge until none is longer than a limit. An edge is
+ * split by its length alone, so the triangles at both its sides split it alike and no gap opens.
+ */
+function refine(points, triangles, limit) {
+  const vertices = points.map(([x, z]) => [x, z]);
+  const middles = new Map();
+  const middle = (a, b) => {
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    if (!middles.has(key)) {
+      vertices.push([(vertices[a][0] + vertices[b][0]) / 2, (vertices[a][1] + vertices[b][1]) / 2]);
+      middles.set(key, vertices.length - 1);
+    }
+    return middles.get(key);
+  };
+  const square = (a, b) => (vertices[a][0] - vertices[b][0]) ** 2 + (vertices[a][1] - vertices[b][1]) ** 2;
+  const done = [];
+  const open = triangles.map((triangle) => [...triangle]);
+  while (open.length) {
+    const [a, b, c] = open.pop();
+    const [ab, bc, ca] = [square(a, b), square(b, c), square(c, a)];
+    const longest = Math.max(ab, bc, ca);
+    if (longest <= limit * limit) {
+      done.push([a, b, c]);
+    } else if (longest === ab) {
+      const m = middle(a, b);
+      open.push([a, m, c], [m, b, c]);
+    } else if (longest === bc) {
+      const m = middle(b, c);
+      open.push([a, b, m], [a, m, c]);
+    } else {
+      const m = middle(c, a);
+      open.push([a, b, m], [m, b, c]);
+    }
+  }
+  return { vertices, triangles: done };
+}
+
+/** Triangles over an outline of [x, z] points with holes, as fine as asked (0: as few as there can be): the corners, the triangles, and the outline as it was split. */
+function triangulate(outline, holes, fine) {
+  const contour = densify(outline, fine);
+  const cut = holes.map((hole) => densify(hole, fine));
+  const flat = (list) => list.map(([x, z]) => new THREE.Vector2(x, z));
+  const triangles = THREE.ShapeUtils.triangulateShape(flat(contour), cut.map(flat));
+  const vertices = [...contour, ...cut.flat()];
+  return { ...(fine ? refine(vertices, triangles, fine) : { vertices, triangles }), contour };
+}
+
+/** A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres; fine for ground that is not even. */
+function sheet(outline, heightOf, mat, options, fine = 0) {
+  const { vertices, triangles } = triangulate(outline, [], fine);
   const positions = [];
   const uvs = [];
   for (const [a, b, c] of triangles) {
-    const [p, q, r] = [outline[a], outline[b], outline[c]];
+    const [p, q, r] = [vertices[a], vertices[b], vertices[c]];
     const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) >= 0;
     for (const [x, z] of up ? [p, q, r] : [p, r, q]) {
       positions.push(x, heightOf([x, z]), z);
@@ -925,8 +983,25 @@ function sheet(outline, heightOf, mat, options) {
   return mesh(geometry, mat, options);
 }
 
-/** A band between two outlines with the same number of corners, each at its heights (walls, banks, rims). */
-function band(upper, upperHeight, lower, lowerHeight, mat, options) {
+/** A band between two outlines with the same number of corners, each at its heights (walls, banks, rims); fine for ground that is not even. */
+function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options, fine = 0) {
+  let upper = upperOutline;
+  let lower = lowerOutline;
+  if (fine) {
+    // Both outlines split alike, so every piece of the upper one keeps its partner below
+    upper = [];
+    lower = [];
+    upperOutline.forEach((point, index) => {
+      const next = (index + 1) % upperOutline.length;
+      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / fine));
+      for (let part = 0; part < parts; part++) {
+        const share = part / parts;
+        const between = (outline) => [outline[index][0] + (outline[next][0] - outline[index][0]) * share, outline[index][1] + (outline[next][1] - outline[index][1]) * share];
+        upper.push(between(upperOutline));
+        lower.push(between(lowerOutline));
+      }
+    });
+  }
   const positions = [];
   const uvs = [];
   let along = 0;
@@ -970,18 +1045,20 @@ function area(group, object, look, site) {
   if (outline.length < 3) return;
   const kind = object.material ?? "paving";
   const both = { side: THREE.DoubleSide };
+  // On free terrain what follows the ground is drawn fine enough to follow it
+  const { fine } = terrainOf(site);
   // The group stands at the ground's height at the area's centre
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const below = (point) => groundBelow(site, object, ...toWorld(object, ...point)) - origin;
   if (shapesGround(object)) {
     const top = (point) => areaSurface(site, object, ...toWorld(object, ...point)) - origin + 0.02;
-    group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }));
+    group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, (object.slope ?? null) === null ? fine : 0));
     if ((object.edge ?? "none") === "embankment") {
       const outer = offsetOutline(outline, bankReach(site, object, outline));
-      group.add(band(outline, top, outer, (point) => below(point) + 0.02, areaMaterial(site?.ground ?? "lawn", look, both), { cast: false }));
+      group.add(band(outline, top, outer, (point) => below(point) + 0.02, areaMaterial(site?.ground ?? "lawn", look, both), { cast: false }, fine));
     } else {
       const [color, pattern] = WALLS[object.edge ?? "none"] ?? WALLS.none;
-      group.add(band(outline, top, outline, (point) => below(point) - 0.05, look.snow ? material("#b9c0c7", both) : surfaceMaterial(color, pattern, both)));
+      group.add(band(outline, top, outline, (point) => below(point) - 0.05, look.snow ? material("#b9c0c7", both) : surfaceMaterial(color, pattern, both), undefined, fine));
     }
     return;
   }
@@ -990,14 +1067,14 @@ function area(group, object, look, site) {
   if (kind === "water") {
     const rim = offsetOutline(outline, 0.2);
     const stone = material(look.snow ? "#d7dde3" : "#a8a39a", both);
-    group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }));
-    group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }));
+    group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
+    group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
   }
-  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }));
-  group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }));
+  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine));
+  group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
 }
 
-/** A path or area: a strip along its points as a line, else an area by its shape. */
+/** A path or area: a strip along its points as a line, laid on the ground metre by metre, else an area by its shape. */
 function path(object, look, site) {
   const group = new THREE.Group();
   const points = object.points ?? [];
@@ -1008,16 +1085,67 @@ function path(object, look, site) {
   }
   const mat = areaMaterial(object.material ?? "paving", look);
   const width = object.width ?? 2;
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  const onGround = (x, z) => v3(x, heightAt(site, ...toWorld(object, x, z)) - origin, z);
   points.forEach(([x, z], index) => {
-    group.add(disc(width, width, 0.04, mat).translateX(x).translateZ(z));
+    group.add(disc(width, width, 0.04, mat, onGround(x, z).y).translateX(x).translateZ(z));
     const next = points[index + 1];
     if (!next) return;
-    const length = Math.hypot(next[0] - x, next[1] - z);
-    const strip = box(length, 0.04, width, mat, (x + next[0]) / 2, 0, (z + next[1]) / 2, { cast: false });
-    strip.rotation.y = -Math.atan2(next[1] - z, next[0] - x);
-    group.add(strip);
+    const parts = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - z)));
+    for (let part = 0; part < parts; part++) {
+      const from = onGround(x + ((next[0] - x) * part) / parts, z + ((next[1] - z) * part) / parts);
+      const to = onGround(x + ((next[0] - x) * (part + 1)) / parts, z + ((next[1] - z) * (part + 1)) / parts);
+      const middle = from.clone().lerp(to, 0.5);
+      // A little longer than its piece, so the pieces close where the ground bends
+      const strip = box(width, 0.04, from.distanceTo(to) + 0.06, mat, middle.x, middle.y, middle.z, { cast: false });
+      strip.lookAt(to.x, to.y + 0.02, to.z);
+      group.add(strip);
+    }
   });
   return result(group, 0.5);
+}
+
+/** Steps or a ramp between the ground at its front end and at its back end (or as high as its rise says). */
+function stairs(object, look, site) {
+  const group = new THREE.Group();
+  const w = object.width ?? 1.2;
+  const d = object.depth ?? 2;
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  const groundAt = (z) => heightAt(site, ...toWorld(object, 0, z)) - origin;
+  // Just beyond its ends, where the levels it joins lie
+  const front = groundAt(d / 2 + 0.05);
+  const back = (object.rise ?? null) !== null ? front + object.rise : groundAt(-d / 2 - 0.05);
+  const rise = back - front;
+  const low = Math.min(front, back) - 0.3;
+  const mat = areaMaterial(object.material ?? "stone", look, { side: THREE.DoubleSide });
+  if ((object.form ?? "steps") === "ramp" || Math.abs(rise) < 0.08) {
+    const corner = (x, y, z) => v3((x * w) / 2, y, (z * d) / 2);
+    group.add(polygons([
+      [corner(-1, front, 1), corner(1, front, 1), corner(1, back, -1), corner(-1, back, -1)],
+      [corner(-1, low, 1), corner(-1, front, 1), corner(-1, back, -1), corner(-1, low, -1)],
+      [corner(1, low, -1), corner(1, back, -1), corner(1, front, 1), corner(1, low, 1)],
+      [corner(-1, low, -1), corner(-1, back, -1), corner(1, back, -1), corner(1, low, -1)],
+      [corner(1, low, 1), corner(1, front, 1), corner(-1, front, 1), corner(-1, low, 1)],
+    ], mat));
+  } else {
+    // Steps of about 17 cm, from the front end to the back end
+    const count = Math.max(1, Math.round(Math.abs(rise) / 0.17));
+    const tread = d / count;
+    const step = rise / count;
+    for (let index = 0; index < count; index++) {
+      const top = front + step * (rise > 0 ? index + 1 : index);
+      group.add(box(w, top - low, tread, mat, 0, low, d / 2 - (index + 0.5) * tread));
+    }
+  }
+  const rails = { none: [], left: [-1], right: [1], both: [-1, 1] }[object.railing ?? "none"] ?? [];
+  const metal = material("#3a3f45");
+  for (const side of rails) {
+    const x = (side * w) / 2 - side * 0.04;
+    const rail = box(0.05, 0.05, Math.hypot(d, rise), metal, x, (front + back) / 2 + 0.9, 0);
+    rail.rotation.x = Math.atan2(rise, d);
+    group.add(rail, box(0.05, 0.95, 0.05, metal, x, front, d / 2 - 0.05), box(0.05, 0.95, 0.05, metal, x, back, -d / 2 + 0.05));
+  }
+  return result(group, Math.max(front, back) + 1.5);
 }
 
 /** A street: carriageway with its centre line, sidewalks with kerbs. */
@@ -1058,10 +1186,10 @@ function consumer(object) {
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, street, consumer };
+const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, street, stairs, consumer };
 const UP = new THREE.Vector3(0, 1, 0);
 // These lie on the ground and follow its slope; everything else stands upright
-const LYING = new Set(["path", "street", "fence"]);
+const LYING = new Set(["street", "fence"]);
 // Upright objects that get a foundation down to the ground on a slope
 const FOUNDED = new Set(["building", "garage", "carport", "obstacle"]);
 
@@ -1086,7 +1214,7 @@ export function footprint(object) {
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
   building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
-  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6],
+  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
 };
 
 /** A path's shape; before shapes were told a path with points was a line. */
@@ -1126,13 +1254,82 @@ function holds(object, x, z) {
   return shape === "polygon" && inside((object.points ?? []).map(([px, pz]) => ({ x: px, z: pz })), lx, lz);
 }
 
+/** The solution of a system of linear equations (Gauss with pivoting); null when it has none of its own. */
+function solve(matrix, values) {
+  const size = values.length;
+  const rows = matrix.map((row, index) => [...row, values[index]]);
+  for (let column = 0; column < size; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < size; row++) if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+    if (Math.abs(rows[pivot][column]) < 1e-9) return null;
+    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+    for (let row = column + 1; row < size; row++) {
+      const factor = rows[row][column] / rows[column][column];
+      for (let at = column; at <= size; at++) rows[row][at] -= factor * rows[column][at];
+    }
+  }
+  const solution = new Array(size).fill(0);
+  for (let row = size - 1; row >= 0; row--) {
+    let rest = rows[row][size];
+    for (let at = row + 1; at < size; at++) rest -= rows[row][at] * solution[at];
+    solution[row] = rest / rows[row][row];
+  }
+  return solution;
+}
+
+/** The thin plate's kernel: how a point bends the surface at a distance. */
+const plate = (distance) => (distance > 1e-9 ? distance * distance * Math.log(distance) : 0);
+
+/**
+ * A smooth surface through points [x, z, value], the same as smooth_surface in config/site.py: one
+ * point gives its value everywhere, two a slope along their line, three or more a thin-plate spline;
+ * points in one line count by their nearness instead.
+ */
+function smoothSurface(points) {
+  if (!points.length) return () => 0;
+  if (points.length === 1) return () => points[0][2];
+  if (points.length === 2) {
+    const [[ax, az, a], [bx, bz, b]] = points;
+    const span = (bx - ax) ** 2 + (bz - az) ** 2;
+    return (x, z) => a + ((b - a) * ((x - ax) * (bx - ax) + (z - az) * (bz - az))) / span;
+  }
+  const matrix = [
+    ...points.map(([px, pz]) => [...points.map(([qx, qz]) => plate(Math.hypot(px - qx, pz - qz))), 1, px, pz]),
+    [...points.map(() => 1), 0, 0, 0],
+    [...points.map(([px]) => px), 0, 0, 0],
+    [...points.map(([, pz]) => pz), 0, 0, 0],
+  ];
+  const solution = solve(matrix, [...points.map(([, , value]) => value), 0, 0, 0]);
+  if (!solution) {
+    return (x, z) => {
+      const weights = points.map(([px, pz]) => 1 / Math.max((x - px) ** 2 + (z - pz) ** 2, 1e-9));
+      return weights.reduce((sum, weight, index) => sum + weight * points[index][2], 0) / weights.reduce((sum, weight) => sum + weight, 0);
+    };
+  }
+  const [level, alongX, alongZ] = solution.slice(points.length);
+  return (x, z) => points.reduce((sum, [px, pz], index) => sum + solution[index] * plate(Math.hypot(x - px, z - pz)), level + alongX * x + alongZ * z);
+}
+
 const terrains = new WeakMap();
-/** The ground of a site: its general slope and the areas shaping it in order, each with the height its own is measured from (as ground_levels). */
+/**
+ * The ground of a site (as Ground in config/site.py): its even slope, its free form through the
+ * height points, and the areas shaping it in order, each with the height its own is measured from.
+ * fine: how small the pieces of the ground are drawn where it is not even (0: it is).
+ */
 function terrainOf(site) {
-  if (!site) return { slope: 0, direction: 0, levels: [] };
+  if (!site) return { slope: 0, direction: 0, levels: [], free: null, fine: 0 };
   let terrain = terrains.get(site);
   if (!terrain) {
-    terrain = { slope: site.terrain?.slope ?? 0, direction: site.terrain?.direction ?? 0, levels: [] };
+    terrain = { slope: site.terrain?.slope ?? 0, direction: site.terrain?.direction ?? 0, levels: [], free: null, fine: 0 };
+    const points = site.terrain?.points ?? [];
+    if (points.length) {
+      // The height points bend the even slope: the surface runs through what each lies above or below it
+      terrain.free = smoothSurface(points.map((point) => [point.x, point.z, (point.height ?? 0) + fall(terrain.slope, terrain.direction, point.x, point.z)]));
+    }
+    if (points.length >= 3) {
+      const bounds = siteBounds(site);
+      terrain.fine = Math.min(Math.max(Math.sqrt(((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)) / 2500), 1), 3);
+    }
     for (const object of site.objects ?? []) {
       if (shapesGround(object)) terrain.levels.push({ area: object, reference: heightWith(terrain, terrain.levels.length, object.x ?? 0, object.z ?? 0) });
     }
@@ -1143,7 +1340,7 @@ function terrainOf(site) {
 
 /** The ground's height from the general slope and the first areas of a terrain. */
 function heightWith(terrain, count, x, z) {
-  let height = -fall(terrain.slope, terrain.direction, x, z);
+  let height = (terrain.free ? terrain.free(x, z) : 0) - fall(terrain.slope, terrain.direction, x, z);
   for (let index = 0; index < count; index++) {
     const { area: level, reference } = terrain.levels[index];
     if (!holds(level, x, z)) continue;
@@ -1179,18 +1376,30 @@ function areaSurface(site, object, x, z) {
   return reference + (level.height ?? 0) - fall(level.slope, level.direction ?? 0, x - (level.x ?? 0), z - (level.z ?? 0));
 }
 
-/** The ground's normal at a place (of the general slope without one): straight up on level ground. */
+/** Whether the ground is one even plane: no free form and no area with a height or slope of its own. */
+export function evenGround(site) {
+  const terrain = terrainOf(site);
+  return !terrain.fine && !terrain.levels.length;
+}
+
+/** The ground's normal at a place (of the even slope without one): straight up on level ground. */
 export function groundNormal(site, x = null, z = null) {
   const terrain = terrainOf(site);
   let { slope, direction } = terrain;
   if (x !== null) {
     // The topmost area there with a slope of its own decides
-    for (let index = terrain.levels.length - 1; index >= 0; index--) {
+    let own = false;
+    for (let index = terrain.levels.length - 1; index >= 0 && !own; index--) {
       const level = terrain.levels[index].area;
       if ((level.slope ?? null) !== null && holds(level, x, z)) {
         ({ slope, direction = 0 } = level);
-        break;
+        own = true;
       }
+    }
+    if (!own && terrain.free) {
+      // Free terrain: how the smooth ground rises around the place
+      const height = (px, pz) => heightWith(terrain, 0, px, pz);
+      return new THREE.Vector3(height(x - 0.25, z) - height(x + 0.25, z), 0.5, height(x, z - 0.25) - height(x, z + 0.25)).normalize();
     }
   }
   const turn = direction * RAD;
@@ -1256,9 +1465,8 @@ export function placeObject(group, object, site, at = {}) {
   const z = at.z ?? object.z ?? 0;
   group.position.set(x, heightAt(site, x, z) + (object.base ?? 0), z);
   const yaw = new THREE.Quaternion().setFromAxisAngle(UP, -(at.rotation ?? object.rotation ?? 0) * RAD);
-  // An area is draped over the ground corner by corner; only lines, streets and fences tilt as a whole
-  const lying = LYING.has(object.kind) && (object.kind !== "path" || isLine(object));
-  if (lying) group.quaternion.setFromUnitVectors(UP, groundNormal(site, x, z)).multiply(yaw);
+  // Areas, paths and stairs are laid on the ground piece by piece; streets and fences tilt as a whole
+  if (LYING.has(object.kind)) group.quaternion.setFromUnitVectors(UP, groundNormal(site, x, z)).multiply(yaw);
   else group.quaternion.copy(yaw);
 }
 
@@ -1316,15 +1524,13 @@ function groundHoles(site, corners) {
 }
 
 /** A solid over an outline of [x, z] points, with holes cut out: its top and bottom at the heights the functions give. */
-function prism(points, top, bottom, mat, options, holes = []) {
-  const flat = (list) => list.map(([x, z]) => new THREE.Vector2(x, z));
-  const triangles = THREE.ShapeUtils.triangulateShape(flat(points), holes.map(flat));
-  const all = [...points, ...holes.flat()];
+function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
+  const { vertices: all, triangles, contour } = triangulate(points, holes, fine);
   const positions = [];
   const at = ([x, z], height) => [x, height(x, z), z];
   for (const [a, b, c] of triangles) positions.push(...at(all[a], top), ...at(all[b], top), ...at(all[c], top));
-  points.forEach((point, index) => {
-    const next = points[(index + 1) % points.length];
+  contour.forEach((point, index) => {
+    const next = contour[(index + 1) % contour.length];
     positions.push(...at(point, top), ...at(next, top), ...at(next, bottom), ...at(point, top), ...at(next, bottom), ...at(point, bottom));
   });
   const geometry = new THREE.BufferGeometry();
@@ -1350,30 +1556,45 @@ export function buildGround(site, look) {
     [bounds.minX - margin, bounds.minZ - margin], [bounds.maxX + margin, bounds.minZ - margin],
     [bounds.maxX + margin, bounds.maxZ + margin], [bounds.minX - margin, bounds.maxZ + margin],
   ];
-  const low = Math.min(...base.map(([x, z]) => height(x, z))) - step - 0.5;
+  const { fine } = terrain;
+  // The base's flat underside lies below the lowest ground: on free terrain that may be anywhere
+  const probes = [...base];
+  if (fine) {
+    for (let x = base[0][0]; x <= base[1][0]; x += 2) for (let z = base[0][1]; z <= base[2][1]; z += 2) probes.push([x, z]);
+  }
+  const low = Math.min(...probes.map(([x, z]) => height(x, z))) - step - 0.5;
   const both = { side: THREE.DoubleSide };
   const holes = groundHoles(site, corners);
   const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
-  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes)));
+  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), fine));
   const ground = look.snow ? material(SNOW, both) : areaMaterial(site.ground ?? "lawn", look, both);
-  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within))));
+  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), fine));
   // Borders stand a little inside their edge; which side is inside follows from the outline's sense of rotation
   const area = corners.reduce((sum, a, i) => sum + a.x * corners[(i + 1) % corners.length].z - corners[(i + 1) % corners.length].x * a.z, 0);
-  corners.forEach((a, index) => {
-    if (!a.border || a.border === "none") return;
-    const b = corners[(index + 1) % corners.length];
-    const from = v3(a.x, height(a.x, a.z), a.z);
-    const along = v3(b.x, height(b.x, b.z), b.z).sub(from);
-    const length = along.length();
-    if (length < 0.3) return;
-    along.normalize();
-    const upright = UP.clone().addScaledVector(along, -UP.dot(along)).normalize();
-    const inward = v3(-along.z, 0, along.x).multiplyScalar(Math.sign(area) || 1);
-    const part = new THREE.Group();
-    fenceMeshes(part, a.border, length, a.border_height ?? 0.8, 0.5, a.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
-    part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
-    part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
-    group.add(part);
+  corners.forEach((corner, index) => {
+    if (!corner.border || corner.border === "none") return;
+    const end = corners[(index + 1) % corners.length];
+    // On free terrain a border follows the ground in pieces of a few metres
+    const pieces = fine ? Math.max(1, Math.ceil(Math.hypot(end.x - corner.x, end.z - corner.z) / 3)) : 1;
+    for (let piece = 0; piece < pieces; piece++) {
+      const place = (share) => {
+        const x = corner.x + (end.x - corner.x) * share;
+        const z = corner.z + (end.z - corner.z) * share;
+        return v3(x, height(x, z), z);
+      };
+      const from = place(piece / pieces);
+      const along = place((piece + 1) / pieces).sub(from);
+      const length = along.length();
+      if (length < 0.3) continue;
+      along.normalize();
+      const upright = UP.clone().addScaledVector(along, -UP.dot(along)).normalize();
+      const inward = v3(-along.z, 0, along.x).multiplyScalar(Math.sign(area) || 1);
+      const part = new THREE.Group();
+      fenceMeshes(part, corner.border, length, corner.border_height ?? 0.8, 0.5, corner.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
+      part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
+      part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
+      group.add(part);
+    }
   });
   return group;
 }

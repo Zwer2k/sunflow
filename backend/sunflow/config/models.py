@@ -733,6 +733,8 @@ class DisplaySettings(BaseModel):
     # Consumers with quick controls in the live view, in this order
     live_controls: list[str] = Field(default_factory=list)
     scene: SceneSettings = Field(default_factory=SceneSettings)
+    # The page "Grundstück" in the menu; off for those who do not use it
+    site_page: bool = True
     # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration
     sites: list[SiteScene] = Field(default_factory=list, max_length=12)
 

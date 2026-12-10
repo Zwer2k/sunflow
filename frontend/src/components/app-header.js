@@ -50,6 +50,8 @@ class SunflowAppHeader extends LitElement {
     haConnected: { attribute: false },
     takeover: { attribute: false },
     badge: { type: Number },
+    // Pages left out of the menu (switched off in the settings)
+    hidden: { attribute: false },
   };
 
   constructor() {
@@ -59,6 +61,7 @@ class SunflowAppHeader extends LitElement {
     this.haConnected = null;
     this.takeover = null;
     this.badge = 0;
+    this.hidden = [];
   }
 
   _go(view) {
@@ -97,7 +100,7 @@ class SunflowAppHeader extends LitElement {
     return html`
       ${this.embedded ? nothing : this._renderBrand()}
       <nav class="tabs" aria-label=${t("Hauptmenü")}>
-        ${VIEWS.map(
+        ${VIEWS.filter(([view]) => !this.hidden.includes(view)).map(
           ([view, label, icon]) => html`<button class="tab ${this.view === view ? "active" : ""}" title=${label}
             aria-current=${this.view === view ? "page" : "false"} @click=${() => this._go(view)}>
             <span class="tab-mark">

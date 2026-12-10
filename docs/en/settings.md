@@ -203,6 +203,8 @@ Assistant.
 
 - **Weather in the Live view**: can be hidden separately for phones and for tablets/computers. If
   it is off everywhere, Sunflow does not fetch the weather forecast for it.
+- **Page "Property"**: show or hide the page with the property as a 3D scene in the menu. Hidden,
+  the scene stays saved.
 - **Language**: "Same as Home Assistant" (default: German if Home Assistant is set to German, English
   otherwise), "Deutsch" or "English". Applies to the interface and to messages such as plan notices
   and recommendations. The page reloads afterwards.

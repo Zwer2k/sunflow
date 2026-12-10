@@ -48,6 +48,7 @@ class SunflowSite extends LitElement {
     _placing: { state: true },
     _variants: { state: true },
     _plotEdit: { state: true },
+    _terrainEdit: { state: true },
     _grid: { state: true },
     _top: { state: true },
     _steps: { state: true },
@@ -148,6 +149,7 @@ class SunflowSite extends LitElement {
     this._placing = null;
     this._variants = null;
     this._plotEdit = false;
+    this._terrainEdit = false;
     this._grid = true;
     this._top = false;
     // Steps that can be taken back and done again, counted for the buttons
@@ -245,6 +247,7 @@ class SunflowSite extends LitElement {
     this._placing = null;
     this._variants = null;
     this._plotEdit = false;
+    this._terrainEdit = false;
   }
 
   async _refresh() {
@@ -357,9 +360,11 @@ class SunflowSite extends LitElement {
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (event.key === "Escape") {
-      if (this._placing || this._variants) {
+      if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
         this._placing = null;
         this._variants = null;
+        this._terrainEdit = false;
+        this._plotEdit = false;
       } else {
         this._selected = null;
       }
@@ -402,6 +407,7 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._placing = this._placing?.key === item.key ? null : { ...item, size: footprint(item.object) };
     this._plotEdit = false;
+    this._terrainEdit = false;
   }
 
   _place({ x, z }) {
@@ -448,6 +454,13 @@ class SunflowSite extends LitElement {
   _outline(site) {
     if (!(site.outline?.length >= 3)) site.outline = plotCorners(site).map(({ x, z, border, border_height }) => ({ x, z, border, border_height }));
     return site.outline;
+  }
+
+  /** The height points of free terrain, changed as a list. */
+  _heights(change) {
+    this._change((site) => {
+      site.terrain = { ...(site.terrain ?? {}), points: change((site.terrain?.points ?? []).map((point) => ({ ...point }))) };
+    });
   }
 
   /** The points of a polygon or line, changed in the object's own frame. */
@@ -637,7 +650,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -651,7 +664,11 @@ class SunflowSite extends LitElement {
             @corner-remove=${(event) => this._cornerRemove(event.detail)}
             @point-move=${(event) => this._pointMove(event.detail)}
             @point-add=${(event) => this._pointAdd(event.detail)}
-            @point-remove=${(event) => this._pointRemove(event.detail)}></sf-site-scene>
+            @point-remove=${(event) => this._pointRemove(event.detail)}
+            @height-add=${(event) => this._heights((points) => [...points, event.detail])}
+            @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
+            @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
+            @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}></sf-site-scene>
           ${this._variants ? this._renderVariants() : nothing}
           ${this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
@@ -660,7 +677,7 @@ class SunflowSite extends LitElement {
         ${this._editing
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
-                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} .preview=${this._preview} ?several=${several && Boolean(this._saved)}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .preview=${this._preview} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones}
                 @edit=${(event) => this._change(event.detail.mutate)}
                 @slide=${(event) => this._slide(event.detail.mutate)}
@@ -668,7 +685,8 @@ class SunflowSite extends LitElement {
                 @select=${(event) => { this._selected = event.detail.id; }}
                 @duplicate=${(event) => this._duplicate(event.detail.id)}
                 @remove=${(event) => this._remove(event.detail.id)}
-                @plot-edit=${(event) => { this._plotEdit = event.detail.on; this._placing = null; if (event.detail.on) this._selected = null; }}
+                @plot-edit=${(event) => { this._plotEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._terrainEdit = false; } }}
+                @terrain-edit=${(event) => { this._terrainEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._plotEdit = false; } }}
                 @preview=${(event) => { this._preview = event.detail.minutes; }}
                 @json=${(event) => this._applyJson(event.detail)}
                 @propose=${() => this._propose()}
@@ -720,6 +738,10 @@ class SunflowSite extends LitElement {
         ? t("„{name}“: in die Szene klicken, auch mehrmals", { name: this._placing.label })
         : t("„{name}“: in die Szene klicken zum Platzieren", { name: this._placing.label })}
         <button @click=${() => { this._placing = null; }}>${t("Abbrechen (Esc)")}</button></div>`;
+    }
+    if (this._terrainEdit) {
+      return html`<div class="hint" role="status">${t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt")}
+        <button @click=${() => { this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
     }
     if (this._plotEdit) {
       return html`<div class="hint" role="status">${t("Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie")}

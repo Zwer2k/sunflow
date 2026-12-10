@@ -616,4 +616,7 @@ export default {
   "Seite, Inhalt, Einstellung oder Gerät suchen …": "Search for a page, content, setting or device …",
   "Experteneinstellungen zeigen": "Show expert settings",
   "Zeigt in den Einstellungen zusätzlich, was selten gebraucht wird, z. B. je Rolle Entität, Einheit, Faktor und Vorzeichen. Gilt nur für diesen Browser; auch über „Suchen und springen“ umschaltbar.": "Additionally shows in the settings what is rarely needed, e.g. entity, unit, factor and sign per role. Applies to this browser only; can also be switched through “Search and jump”.",
+  "Seite „Grundstück“": "Page \"Property\"",
+  "im Menü zeigen": "show in the menu",
+  "Das Grundstück als 3D-Szene mit den Live-Werten. Ausgeblendet bleibt die Szene gespeichert; hier schaltest du die Seite jederzeit wieder ein.": "The property as a 3D scene with the live values. Hidden, the scene stays saved; you switch the page back on here any time.",
 };

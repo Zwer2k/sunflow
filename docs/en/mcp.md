@@ -106,11 +106,12 @@ Everything that can be set is in the schema; the most important parts:
 
 | Part | Content |
 |---|---|
-| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (general slope in percent and where it falls to); `ground` (the cover where no area lies) |
+| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through); `ground` (the cover where no area lies) |
 | Location | `latitude`, `longitude` (GPS in degrees, north and east positive) and `altitude` for the sun's position; without them Home Assistant's location applies. `get_site_scene` names the one in force (`location`), Home Assistant's (`home`) and its zones with coordinates (`zones`) |
 | `building` | walls, floors, `roof` (gable, hip, shed, flat; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
 | `garage`, `carport`, `fence` | like small buildings; a fence carries modules on its sides as a PV fence |
 | `tree`, `obstacle` | trees with crown sizes and light transmittance, neighbouring houses and other things casting shade |
 | `path` | a path or area: `shape` (rectangle, ellipse, polygon or line along `points`) and `material` (lawn, meadow, soil, bed, bark mulch, gravel, sand, paving, stone slabs, concrete, asphalt, wooden deck, water). With `height` (above the ground around it, negative: a hollow), `slope` and `direction` it shapes the terrain: a raised level, a bank, a dip; `edge` holds it with an embankment or a retaining wall. What stands on it stands at its height; later areas lie on earlier ones |
 | `street` | a street with sidewalks and centre line |
+| `stairs` | steps or a ramp (`form`) between two levels: without `rise` from the ground at its front end to the ground at its back end |
 | `battery`, `wallbox`, `grid`, `consumer` | devices, bound to a Sunflow device by `device` |

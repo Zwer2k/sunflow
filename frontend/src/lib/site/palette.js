@@ -71,6 +71,8 @@ export const PALETTE = [
       { key: "pond", icon: "pond", label: t("Teich/Pool"), object: { kind: "path", width: 4, depth: 2.5, shape: "ellipse", material: "water" } },
       { key: "bed", icon: "bed", label: t("Beet"), object: { kind: "path", width: 3, depth: 1.2, material: "bed" } },
       { key: "level", icon: "levels", label: t("Geländestufe"), object: { kind: "path", width: 6, depth: 4, material: "lawn", height: 0.6, edge: "stone" } },
+      { key: "stairs", icon: "stairs", label: t("Treppe"), object: { kind: "stairs" } },
+      { key: "ramp", icon: "ramp", label: t("Rampe"), object: { kind: "stairs", form: "ramp", width: 1.5, depth: 4, material: "paving" } },
       { key: "bank", icon: "terrain", label: t("Hang"), object: { kind: "path", width: 6, depth: 4, material: "lawn", slope: 20, direction: 0, edge: "embankment" } },
     ],
   },

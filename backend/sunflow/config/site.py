@@ -10,6 +10,7 @@ front, y up. rotation turns it clockwise seen from above. The scene's north says
 direction its back (-z) faces; so the front of an object turned by r faces north + 180 + r.
 """
 
+from collections.abc import Callable
 import math
 from typing import Annotated, Any, Literal
 
@@ -500,8 +501,24 @@ class Street(ObjectBase):
     markings: Literal["none", "dashed", "solid"] = setting("dashed", description="The centre line.", level="basic")
 
 
+class Stairs(ObjectBase):
+    """Steps or a ramp from one level of the ground to another: between the ground at its front end and at its back end."""
+
+    kind: Literal["stairs"] = "stairs"
+    form: Literal["steps", "ramp"] = setting("steps", description="Steps or a ramp.", level="basic")
+    width: float = setting(1.2, description="Width in metres.", level="basic", gt=0.3, le=30)
+    depth: float = setting(2.0, description="Its length on the ground from its front end to its back end, in metres.", level="basic", gt=0.3, le=60)
+    rise: float | None = setting(
+        None,
+        description="How far its back end lies above its front end, in metres (negative: below); none: as the ground does at both ends, so it joins two levels by itself.",
+        level="basic", ge=-10, le=10,
+    )
+    material: Literal["stone", "concrete", "wood", "paving", "gravel"] = setting("stone", description="What it is made of.", level="basic")
+    railing: Literal["none", "left", "right", "both"] = setting("none", description="Handrails at its sides, seen from its front.", level="basic")
+
+
 SiteObject = Annotated[
-    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Consumer | Path | Street,
+    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Consumer | Path | Street | Stairs,
     Field(discriminator="kind"),
 ]
 
@@ -533,8 +550,16 @@ class Corner(Strict):
     border_height: float = setting(0.8, description="Height of that border in metres.", ge=0.1, le=5)
 
 
+class HeightPoint(Strict):
+    """A place where the ground's height is known; the ground passes through it."""
+
+    x: float = setting(description="Position along the plot's width, in metres.", level="basic", ge=-500, le=500)
+    z: float = setting(description="Position along the plot's depth, in metres (towards the street positive).", level="basic", ge=-500, le=500)
+    height: float = setting(0.0, description="Height of the ground there over the plot's zero level, in metres.", level="basic", ge=-50, le=100)
+
+
 class Terrain(Strict):
-    """The lie of the land: one even slope over the plot and its surroundings."""
+    """The lie of the land: one even slope, or a free form through points of known height."""
 
     slope: float = setting(0.0, description="How much the ground falls, in percent (metres per 100 metres); 0 level.", level="basic", ge=0, le=60)
     direction: float = setting(
@@ -542,6 +567,23 @@ class Terrain(Strict):
         description="Where the ground falls towards, in degrees clockwise seen from above: 0 the front (street), 90 the left seen from the street, 180 the back, 270 the right.",
         level="basic", ge=0, lt=360,
     )
+    points: list[HeightPoint] = setting(
+        default_factory=list,
+        description=(
+            "Free terrain: places where the ground's height was measured (the plot's corners, the terrace, the garden's low end). "
+            "The ground passes through them and runs smoothly between (a thin-plate surface; three points give a plane, "
+            "one or two keep the even slope and move it). Empty: the even slope alone."
+        ),
+        level="basic", max_length=60,
+    )
+
+    @model_validator(mode="after")
+    def _points_apart(self) -> Terrain:
+        for index, point in enumerate(self.points):
+            for other in self.points[:index]:
+                if math.hypot(point.x - other.x, point.z - other.z) < 0.05:
+                    raise ValueError(f"points[{index}]: another height point lies at the same place")
+        return self
 
 
 class Effects(Strict):
@@ -676,40 +718,117 @@ def _fall(slope: float, direction: float, x: float, z: float) -> float:
     return slope / 100 * (-math.sin(turn) * x + math.cos(turn) * z)
 
 
-def ground_levels(scene: SiteScene) -> list[tuple[Path, float]]:
-    """The areas that shape the ground, in order (later ones lie on earlier ones), each with the height its own is measured from."""
-    levels: list[tuple[Path, float]] = []
-    for obj in scene.objects:
-        if isinstance(obj, Path) and obj.shapes_ground():
-            levels.append((obj, _height(scene, levels, obj.x, obj.z)))
-    return levels
+def _solve(matrix: list[list[float]], values: list[float]) -> list[float] | None:
+    """The solution of a system of linear equations (Gauss with pivoting); None when it has none of its own."""
+    size = len(values)
+    rows = [[*row, value] for row, value in zip(matrix, values, strict=True)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda row: abs(rows[row][column]))
+        if abs(rows[pivot][column]) < 1e-9:
+            return None
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        for row in range(column + 1, size):
+            factor = rows[row][column] / rows[column][column]
+            for at in range(column, size + 1):
+                rows[row][at] -= factor * rows[column][at]
+    solution = [0.0] * size
+    for row in range(size - 1, -1, -1):
+        solution[row] = (rows[row][size] - sum(rows[row][at] * solution[at] for at in range(row + 1, size))) / rows[row][row]
+    return solution
 
 
-def _height(scene: SiteScene, levels: list[tuple[Path, float]], x: float, z: float) -> float:
-    height = -_fall(scene.terrain.slope, scene.terrain.direction, x, z)
-    for area, reference in levels:
-        if not area.holds(x, z):
-            continue
-        if area.slope is None:
-            # It lies as the ground below it does, only higher or lower
-            height += area.height
-        else:
-            height = reference + area.height - _fall(area.slope, area.direction, x - area.x, z - area.z)
-    return height
+def _plate(distance: float) -> float:
+    """The thin plate's kernel: how a point bends the surface at a distance."""
+    return distance * distance * math.log(distance) if distance > 1e-9 else 0.0
+
+
+def smooth_surface(points: list[tuple[float, float, float]]) -> Callable[[float, float], float]:
+    """A smooth surface through points (x, z, value), as the frontend computes it too (lib/site/build.js).
+
+    One point gives its value everywhere, two a slope along their line, three or more a thin-plate
+    spline (the surface a thin sheet takes when pinned at the points). Points in one line have no
+    such surface: nearer points then count more (inverse distance weighting).
+    """
+    if not points:
+        return lambda x, z: 0.0
+    if len(points) == 1:
+        return lambda x, z: points[0][2]
+    if len(points) == 2:
+        (ax, az, a), (bx, bz, b) = points
+        span = (bx - ax) ** 2 + (bz - az) ** 2
+        return lambda x, z: a + (b - a) * ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / span
+    count = len(points)
+    matrix = [
+        *([*(_plate(math.hypot(px - qx, pz - qz)) for qx, qz, _ in points), 1.0, px, pz] for px, pz, _ in points),
+        [*(1.0 for _ in points), 0.0, 0.0, 0.0],
+        [*(px for px, _, _ in points), 0.0, 0.0, 0.0],
+        [*(pz for _, pz, _ in points), 0.0, 0.0, 0.0],
+    ]
+    solution = _solve(matrix, [*(value for _, _, value in points), 0.0, 0.0, 0.0])
+    if solution is None:
+
+        def weighted(x: float, z: float) -> float:
+            weights = [1 / max((x - px) ** 2 + (z - pz) ** 2, 1e-9) for px, pz, _ in points]
+            return sum(weight * value for weight, (_, _, value) in zip(weights, points, strict=True)) / sum(weights)
+
+        return weighted
+    weights, (level, along_x, along_z) = solution[:count], solution[count:]
+
+    def surface(x: float, z: float) -> float:
+        return level + along_x * x + along_z * z + sum(weight * _plate(math.hypot(x - px, z - pz)) for weight, (px, pz, _) in zip(weights, points, strict=True))
+
+    return surface
+
+
+class Ground:
+    """The ground of a scene, prepared once to ask many places: its even slope, its free form through the height points, and the areas shaping it."""
+
+    def __init__(self, scene: SiteScene) -> None:
+        """Prepare the free form and the areas in their order."""
+        self._scene = scene
+        terrain = scene.terrain
+        # The height points bend the even slope: the surface runs through what each lies above or below it
+        self._free = smooth_surface([(p.x, p.z, p.height + _fall(terrain.slope, terrain.direction, p.x, p.z)) for p in terrain.points])
+        # Areas that shape the ground, later ones on earlier ones, each with the height its own is measured from
+        self.levels: list[tuple[Path, float]] = []
+        for obj in scene.objects:
+            if isinstance(obj, Path) and obj.shapes_ground():
+                self.levels.append((obj, self._height(len(self.levels), obj.x, obj.z)))
+
+    def _height(self, count: int, x: float, z: float) -> float:
+        terrain = self._scene.terrain
+        height = self._free(x, z) - _fall(terrain.slope, terrain.direction, x, z)
+        for area, reference in self.levels[:count]:
+            if not area.holds(x, z):
+                continue
+            if area.slope is None:
+                # It lies as the ground below it does, only higher or lower
+                height += area.height
+            else:
+                height = reference + area.height - _fall(area.slope, area.direction, x - area.x, z - area.z)
+        return height
+
+    def height(self, x: float, z: float) -> float:
+        """Height of the ground at a place over the plot's zero level, in metres."""
+        return self._height(len(self.levels), x, z)
+
+    def cover(self, x: float, z: float) -> str:
+        """What covers the ground at a place: the topmost area there, else the plot's own cover."""
+        cover: str = self._scene.ground
+        for obj in self._scene.objects:
+            if isinstance(obj, Path) and obj.holds(x, z):
+                cover = obj.material
+        return cover
 
 
 def ground_height(scene: SiteScene, x: float, z: float) -> float:
-    """Height of the ground at a place over the plot's centre, in metres: the general slope, shaped by the areas with their own height or slope."""
-    return _height(scene, ground_levels(scene), x, z)
+    """Height of the ground at a place over the plot's zero level, in metres: the even slope or free terrain, shaped by the areas with their own height or slope."""
+    return Ground(scene).height(x, z)
 
 
 def ground_cover(scene: SiteScene, x: float, z: float) -> str:
     """What covers the ground at a place: the topmost area there, else the plot's own cover."""
-    cover: str = scene.ground
-    for obj in scene.objects:
-        if isinstance(obj, Path) and obj.holds(x, z):
-            cover = obj.material
-    return cover
+    return Ground(scene).cover(x, z)
 
 
 def albedo(scene: SiteScene, x: float, z: float, snow: bool = False) -> float:

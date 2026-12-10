@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
-import { plotCorners } from "../lib/site/build.js";
+import { heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
@@ -21,6 +21,7 @@ export const KINDS = {
   obstacle: t("Hindernis/Nachbarhaus"),
   path: t("Weg/Fläche"),
   street: t("Straße"),
+  stairs: t("Treppe/Rampe"),
 };
 // Names of the settings in the editor (the schema's descriptions explain them in the JSON view and to an assistant)
 const FIELDS = {
@@ -71,6 +72,9 @@ const FIELDS = {
   direction: t("Fällt nach"),
   ground: t("Boden"),
   edge: t("Kante"),
+  form: t("Art"),
+  rise: t("Höhenunterschied"),
+  railing: t("Geländer"),
 };
 // What covers the ground: of the plot and of paths and areas
 const COVERS = {
@@ -78,7 +82,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%",
 };
 // Angles get a slider beside their number: [from, to, step]
@@ -118,6 +122,8 @@ const OPTIONS = {
   sidewalks: { none: t("keine"), back: t("hinten (zum Grundstück)"), front: t("vorn"), both: t("beidseitig") },
   markings: { none: t("keine"), dashed: t("gestrichelt"), solid: t("durchgezogen") },
   ground: COVERS,
+  form: { steps: t("Stufen"), ramp: t("Rampe") },
+  railing: { none: t("keins"), left: t("links"), right: t("rechts"), both: t("beidseitig") },
 };
 // Choices shown as buttons with a drawing instead of a list
 const DRAWN = {
@@ -127,10 +133,11 @@ const DRAWN = {
   },
   ridge: { width: "ridgeWidth", depth: "ridgeDepth" },
   orientation: { portrait: "portrait", landscape: "landscape" },
+  form: { steps: "stairs", ramp: "ramp" },
 };
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
-const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "floors", "doors", "crown_diameter", "pitch"]);
+const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "floors", "doors", "crown_diameter", "pitch", "rise"]);
 const GENERAL = new Set(["device", "hub"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
@@ -163,7 +170,7 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  * The owner keeps the scene: changes go out as events.
  *
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
- * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "preview" {minutes|null},
+ * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "preview" {minutes|null},
  * "json" {id|null, value}, "propose", "delete-scene".
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
@@ -178,6 +185,7 @@ export class SfSiteInspector extends LitElement {
     orientations: { attribute: false },
     errors: { attribute: false },
     plotEdit: { type: Boolean },
+    terrainEdit: { type: Boolean },
     preview: { attribute: false },
     // More than one property: this one may be deleted
     several: { type: Boolean },
@@ -255,6 +263,7 @@ export class SfSiteInspector extends LitElement {
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
+      .corner.head { font-size: 11px; color: var(--sf-muted); }
       .corner .n { width: 20px; height: 20px; border-radius: 50%; background: var(--sf-primary-bg); color: var(--sf-primary-text); font-size: 11px;
         font-weight: 600; display: grid; place-items: center; }
       .orientation { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); }
@@ -284,6 +293,7 @@ export class SfSiteInspector extends LitElement {
     this.orientations = [];
     this.errors = [];
     this.plotEdit = false;
+    this.terrainEdit = false;
     this.preview = null;
     this.several = false;
     this.home = null;
@@ -652,9 +662,10 @@ export class SfSiteInspector extends LitElement {
         </div>
         ${free ? this._renderCorners(site) : html`${only("width", "depth")}${this._renderBorders(site)}`}`, { open: true })}
       ${this._section("terrain", "terrain", t("Gelände"), html`
+        ${only("ground")}
         ${this._fields(resolve(this.schema, props.terrain), site.terrain ?? {}, "terrain.")}
         <p>${t("0° fällt zur Straße (vorn), 90° nach links von der Straße gesehen, 180° nach hinten, 270° nach rechts. Gebäude stehen waagerecht auf einem Sockel.")}</p>
-        ${only("ground")}`)}
+        ${this._renderHeights(site)}`, { badge: site.terrain?.points?.length || undefined })}
       ${this._section("light", "sun", t("Licht und Darstellung"), html`
         ${only("night_brightness", "day_brightness")}
         ${this._renderTime()}
@@ -806,6 +817,44 @@ export class SfSiteInspector extends LitElement {
           @click=${() => this._edit((scene) => scene.outline.splice(index, 1))}>${icon("close", 14)}</button>
       </div>`)}
       <p>${t("In der Szene: Ecken ziehen, das Plus auf einer Kante fügt eine Ecke ein, ein Doppelklick entfernt sie.")}</p>`;
+  }
+
+  /** Free terrain: the places where the ground's height is known, set in the scene or typed here. */
+  _renderHeights(site) {
+    const points = site.terrain?.points ?? [];
+    const set = (index, key, value) => this._set(`terrain.points.${index}.${key}`, Number(value));
+    return html`
+      <h4>${t("Freies Gelände: Höhenpunkte")}</h4>
+      <label class="check"><input type="checkbox" .checked=${this.terrainEdit} @change=${(event) => this._emit("terrain-edit", { on: event.target.checked })} /> ${t("Höhenpunkte in der Szene setzen")}</label>
+      ${points.length
+        ? html`<div class="corner head"><span></span><span>x</span><span>z</span><span>${t("Höhe (m)")}</span><span></span></div>`
+        : nothing}
+      ${points.map((point, index) => html`<div class="corner">
+        <span class="n">${index + 1}</span>
+        <input type="number" step="0.25" aria-label=${t("x von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
+        <input type="number" step="0.25" aria-label=${t("z von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
+        <input type="number" step="0.05" aria-label=${t("Höhe von Punkt {number}", { number: index + 1 })} .value=${String(point.height ?? 0)} @change=${(event) => set(index, "height", event.target.value)} />
+        <button class="icon-button small" title=${t("Höhenpunkt entfernen")} aria-label=${t("Höhenpunkt entfernen")}
+          @click=${() => this._edit((scene) => scene.terrain.points.splice(index, 1))}>${icon("close", 14)}</button>
+      </div>`)}
+      <button class="secondary wide" @click=${() => this._cornerHeights()}>${icon("outline", 16)}${t("Ecken des Grundstücks als Höhenpunkte")}</button>
+      ${points.length
+        ? html`<button class="secondary wide" @click=${() => this._edit((scene) => { scene.terrain.points = []; })}>${icon("trash", 16)}${t("Alle Höhenpunkte entfernen")}</button>`
+        : nothing}
+      <p>${t("Höhenpunkte sind Stellen, an denen du die Höhe des Bodens kennst (über dem Nullpunkt des Grundstücks). Der Boden geht durch alle Punkte und verläuft dazwischen weich. Ein oder zwei Punkte verschieben das gleichmäßige Gefälle, drei ergeben eine Ebene, mehr formen Kuppen und Mulden.")}</p>`;
+  }
+
+  /** A height point at each corner of the plot that has none yet, at the ground's height there now. */
+  _cornerHeights() {
+    const taken = this.site.terrain?.points ?? [];
+    const fresh = plotCorners(this.site)
+      .filter((corner) => !taken.some((point) => Math.hypot(point.x - corner.x, point.z - corner.z) < 0.5))
+      .map((corner) => ({ x: corner.x, z: corner.z, height: Math.round(heightAt(this.site, corner.x, corner.z) * 20) / 20 }));
+    if (!fresh.length) return;
+    this._edit((scene) => {
+      scene.terrain = { ...(scene.terrain ?? {}), points: [...(scene.terrain?.points ?? []), ...fresh] };
+    });
+    this._emit("terrain-edit", { on: true });
   }
 
   /** From the rectangle to a free outline: its four corners with the borders of its sides, ready to drag. */

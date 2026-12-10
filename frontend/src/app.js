@@ -292,6 +292,7 @@ class SunflowApp extends LitElement {
     _mcp: { state: true },
     _integrationSettings: { state: true },
     _display: { state: true },
+    _sitePage: { state: true },
     _manualEditId: { state: true },
     _tests: { state: true },
     _testConfirm: { state: true },
@@ -350,6 +351,8 @@ class SunflowApp extends LitElement {
     this._mcp = null;
     this._integrationSettings = null;
     this._display = null;
+    // The page "Grundstück" can be switched off under Anzeige
+    this._sitePage = true;
     // Sunflow device id -> device test state
     this._tests = {};
     this._testConfirm = new Set();
@@ -422,8 +425,13 @@ class SunflowApp extends LitElement {
   }
 
   /** The address changed (back, forward, a link): open that page, or put the address back when leaving is refused. */
+  /** The pages of the menu: without those switched off in the settings. */
+  _views() {
+    return VIEWS.filter(([view]) => view !== "site" || this._sitePage);
+  }
+
   async _followRoute({ view, step }) {
-    if (!VIEWS.some(([key]) => key === view)) return;
+    if (!this._views().some(([key]) => key === view)) return;
     await this._setView(view, STEPS.some(([key]) => key === step) ? step : undefined);
     await this.updateComplete;
     this._syncRoute(true);
@@ -465,10 +473,11 @@ class SunflowApp extends LitElement {
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
       // Completed setups open on Live, new ones in the wizard
       this._setupCompleted = config.setup_completed;
+      this._sitePage = config.display?.site_page !== false;
       if (!this._view) {
         // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
         const route = currentRoute();
-        const linked = config.setup_completed && VIEWS.some(([key]) => key === route.view);
+        const linked = config.setup_completed && this._views().some(([key]) => key === route.view);
         this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
         if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
       }
@@ -1221,6 +1230,7 @@ class SunflowApp extends LitElement {
   render() {
     return html`
       <sf-app-header .view=${this._view} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
+        .hidden=${this._sitePage ? [] : ["site"]}
         .badge=${this._suggestions ? this._recommendationCount ?? 0 : 0}>
         ${this._displayToggles("header")}
       </sf-app-header>
@@ -1245,7 +1255,7 @@ class SunflowApp extends LitElement {
     const go = (view, step) => () => this._setView(view, step);
     const help = shown("help");
     const fixed = [
-      ...VIEWS.map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
+      ...this._views().map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
       ...STEPS.map(([step, label]) => ({
         label, hint: t("Einstellungen"), icon: VIEWS.at(-1)[2], group: t("Einstellungen"), keywords: `einstellungen settings ${step}`, run: go("setup", step),
       })),
@@ -1570,6 +1580,11 @@ class SunflowApp extends LitElement {
         <p class="small muted help">${t("Ausgeblendet bleibt mehr Platz für den Energiefluss. Ist es überall aus, fragt Sunflow die Wettervorhersage für die Live-Ansicht gar nicht erst ab.")}</p>
       </section>
       <section class="device compact">
+        <div class="device-title">${t("Seite „Grundstück“")}</div>
+        <span class="choices">${option("site_page", t("im Menü zeigen"))}</span>
+        <p class="small muted help">${t("Das Grundstück als 3D-Szene mit den Live-Werten. Ausgeblendet bleibt die Szene gespeichert; hier schaltest du die Seite jederzeit wieder ein.")}</p>
+      </section>
+      <section class="device compact">
         <div class="device-title">${t("Sprache")}</div>
         <select aria-label=${t("Sprache")} @change=${(e) => this._setLanguage(e.target.value)}>
           ${[["auto", t("Wie Home Assistant")], ["de", "Deutsch"], ["en", "English"]].map(
@@ -1599,9 +1614,10 @@ class SunflowApp extends LitElement {
 
   async _setDisplay(changes) {
     try {
-      // The scene has its own card and endpoint; a stale copy here must not undo it
-      const { scene: _scene, ...display } = { ...this._display, ...changes };
+      // The scene and the properties have their own editors and endpoints; a stale copy here must not undo them
+      const { scene: _scene, sites: _sites, ...display } = { ...this._display, ...changes };
       this._display = await api.setDisplay(display);
+      this._sitePage = this._display.site_page !== false;
       return true;
     } catch (err) {
       this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
