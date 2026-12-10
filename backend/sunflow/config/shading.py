@@ -9,7 +9,7 @@ and later to plan with. It belongs to the scene it was computed for: a changed s
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, Field, model_validator
 
@@ -86,6 +86,10 @@ class SiteShading(Strict):
     arrays: list[ArrayShading] = Field(max_length=200)
     strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
     specific_yield: float | None = Field(default=None, description="The yield per kWp of the best unshaded array at the place (kWh per kWp and year) the estimates were scaled with.")
+    yield_source: Literal["pvgis", "reference"] = Field(
+        default="reference",
+        description="Where the yields come from: pvgis (climate data of the place from PVGIS, European Commission Joint Research Centre) or reference (the scene's or the latitude's yield per kWp).",
+    )
 
     @model_validator(mode="after")
     def _one_value_per_cell(self) -> SiteShading:
@@ -164,7 +168,7 @@ def summary(shading: SiteShading) -> dict[str, Any]:
     strings = [string.model_dump(exclude={"leaf_on", "leaf_off"}) for string in shading.strings]
     return {
         "key": shading.key, "computed": shading.computed.isoformat(), "elevation_step": ELEVATION_STEP, "azimuth_step": AZIMUTH_STEP,
-        "specific_yield": shading.specific_yield, "arrays": arrays, "strings": strings,
+        "specific_yield": shading.specific_yield, "yield_source": shading.yield_source, "arrays": arrays, "strings": strings,
         # Estimates of a year's yield in kWh: what stands, and what is only planned
         "yield_kwh": {
             "installed": round(sum(array.yield_kwh or 0 for array in shading.arrays if not array.planned)),

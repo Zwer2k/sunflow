@@ -261,9 +261,10 @@ function stringLosses(members, cells) {
  * The shading of all PV arrays of a scene as it is built: {computed, cells, arrays, strings}, in the
  * form the backend keeps (config/shading.py). groups: the objects' groups by id, each with its
  * arrays' meshes; ground: the ground's group with the borders; planes: the forecast planes with
- * their strings. Works in slices and tells how far it is (0 to 1), so the page stays alive.
+ * their strings; climate: yields per kWp of the place's faces from PVGIS, where the user had them
+ * fetched. Works in slices and tells how far it is (0 to 1), so the page stays alive.
  */
-export async function computeShading({ site, groups, ground, location, planes = [] }, progress = () => {}) {
+export async function computeShading({ site, groups, ground, location, planes = [], climate = null }, progress = () => {}) {
   const cells = sunCells(location.latitude, location.longitude);
   const suns = cells.map((cell) => {
     const elevation = (cell.elevation + 0.5) * ELEVATION_STEP;
@@ -357,7 +358,18 @@ export async function computeShading({ site, groups, ground, location, planes = 
   // face there, less what shade costs its strings as wired, which only counts for the direct part of the light
   const diffuse = site.diffuse_share ?? 0.5;
   const albedo = ALBEDO[site.ground ?? "lawn"] ?? 0.2;
-  const specific = site.specific_yield ?? usualYield(location.latitude);
+  // Climate data of this place, unless the scene names its own yield per kWp
+  const here = climate && Math.abs(climate.latitude - location.latitude) < 0.02 && Math.abs(climate.longitude - location.longitude) < 0.02;
+  const measured = here && (site.specific_yield ?? null) === null ? climate : null;
+  const specific = site.specific_yield ?? (here ? climate.optimal.yield : usualYield(location.latitude));
+  /** PVGIS's yield per kWp of the face a normal looks from, when it was fetched for that tilt and direction. */
+  const fetched = (normal) => {
+    if (!measured) return null;
+    const tilt = Math.acos(Math.min(Math.max(normal.y, -1), 1)) / RAD;
+    const azimuth = ((site.north ?? 0) + Math.atan2(normal.x, -normal.z) / RAD + 720) % 360;
+    const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.yield ?? null;
+  };
   const south = sceneDirection(location.latitude >= 0 ? 180 : 0, site.north ?? 0);
   const best = Math.max(...Array.from({ length: 13 }, (_, step) => {
     const tilt = step * 5 * RAD;
@@ -367,14 +379,20 @@ export async function computeShading({ site, groups, ground, location, planes = 
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
     const front = yearlyLight(facts.normal, cells, suns, diffuse, albedo);
+    const behind = facts.normal.clone().negate();
+    // Per kWp: the face's own yield from the climate data, else the place's yield scaled by the light the face gets
+    const frontYield = fetched(facts.normal) ?? (specific * front.total) / best;
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
-    const rear = facts.rear ? facts.rear * yearlyLight(facts.normal.clone().negate(), cells, suns, diffuse, albedo).total : 0;
+    const rearYield = facts.rear ? facts.rear * (fetched(behind) ?? (specific * yearlyLight(behind, cells, suns, diffuse, albedo).total) / best) : 0;
     const lost = facts.strings.reduce((sum, string) => sum + (lostBy.get(string) ?? 0), 0) / facts.strings.length;
-    const perLight = (result.kwp * specific) / best;
-    result.unshaded_kwh = Math.round(perLight * (front.total + rear));
-    result.yield_kwh = Math.round(perLight * (front.total - front.direct * lost + rear));
+    result.unshaded_kwh = Math.round(result.kwp * (frontYield + rearYield));
+    // Shade takes from the direct part of the front's light only
+    result.yield_kwh = Math.round(result.kwp * (frontYield * (1 - (front.direct / front.total) * lost) + rearYield));
   }
-  return { computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, specific_yield: specific };
+  return {
+    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings,
+    specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
+  };
 }
 
 /** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */

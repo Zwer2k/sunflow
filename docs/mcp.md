@@ -110,6 +110,12 @@ Anzahl, Reihen, Spalten und Lage auf der Fläche (`count`, `rows`, `columns`, `o
 `offset_up`) bestimmen die Belegung. Der Bezugswert der Schätzung ist `specific_yield` der Szene
 (kWh je kWp einer optimalen Anlage am Ort).
 
+**Klimadaten:** Hat der Nutzer es freigegeben und abgerufen, enthält `get_site_scene` unter
+`climate` die Daten des Standorts von PVGIS (Europäische Kommission, Joint Research Centre): den
+Ertrag je kWp der optimalen und jeder PV-Fläche und den Horizont. `pvgis` sagt, ob die Abfrage
+freigegeben ist. Freigeben und abrufen kann nur der Nutzer selbst in der Oberfläche; ein
+Assistent hat dafür kein Werkzeug.
+
 Dafür muss unter **Einstellungen → Integrationen → MCP-Server** bei „Darf ändern“ der Bereich
 „Grundstück (3D-Szene) bearbeiten“ angehakt sein, und „Konfiguration und Geräte“ unter
 „Darf lesen“. Die Szene ändert nur die Darstellung und die Grundlage künftiger Ertragsrechnung,

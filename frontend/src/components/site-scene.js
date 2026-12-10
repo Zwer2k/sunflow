@@ -75,6 +75,8 @@ export class SfSiteScene extends LitElement {
     grid: { type: Boolean },
     // The dashed lines from the labels to their objects
     leaders: { type: Boolean },
+    // Climate data of the place (yields per kWp of faces), for the yield estimates of the shading
+    climate: { attribute: false },
     // Shade to show on the modules: {arrays: [{object, wing, index, modules, values}]}, a value per module from 0 (none) to 1 (full), null unknown
     shading: { attribute: false },
     _labels: { state: true },
@@ -152,6 +154,7 @@ export class SfSiteScene extends LitElement {
     this.grid = false;
     this.leaders = true;
     this.shading = null;
+    this.climate = null;
     this._handles = [];
     this._pointers = new Map();
     this._labels = [];
@@ -560,7 +563,7 @@ export class SfSiteScene extends LitElement {
   async computeShading(progress) {
     if (!this.site || !this.location) return null;
     this._scene.updateMatrixWorld(true);
-    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes }, progress);
+    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes, climate: this.climate }, progress);
   }
 
   /** With shade to show: every module in the colour of its value, light for none to dark for full, grey where nothing is known. */

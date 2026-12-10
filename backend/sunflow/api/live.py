@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
-from sunflow import i18n
+from sunflow import i18n, pvgis
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
 from sunflow.config.shading import SiteShading, shading_key, summary as shading_summary
 from sunflow.config.site import SiteScene, deviation, orientations, placed
@@ -44,6 +44,7 @@ SITE_HISTORY_FILE = "site_history.json"
 # Earlier scenes kept, so a change by hand or by an assistant can be taken back
 SITE_HISTORY_SIZE = 20
 SITE_SHADING_FILE = "site_shading.json"
+SITE_CLIMATE_FILE = "site_climate.json"
 SITE_MAX = 12
 
 
@@ -372,6 +373,9 @@ async def get_site_scene(request: Request, id: str | None = None) -> dict[str, A
         # The shading of the modules as last computed, and the key of the scene as it is: another key in the shading means it is stale
         "shading": _stored_shading(request).get(site.id) if site else None,
         "shading_key": shading_key(site, _scene_location(site, home)) if site else None,
+        # Climate data from PVGIS, where the user allowed asking for it (pvgis) and did
+        "pvgis": config.display.pvgis,
+        "climate": _stored_climate(request).get(site.id) if site else None,
         "schema": SiteScene.model_json_schema(),
         "earlier": len(_site_history(request)[1].get(site.id, [])) if site else 0,
     }
@@ -437,6 +441,9 @@ async def delete_site_scene(request: Request, site_id: str) -> dict[str, Any]:
     path, shadings = _shading_file(request)
     if shadings.pop(site_id, None) is not None:
         path.write_text(json.dumps(shadings))
+    path, climates = _climate_file(request)
+    if climates.pop(site_id, None) is not None:
+        path.write_text(json.dumps(climates))
     return {"scenes": [{"id": other.id, "name": other.name} for other in config.display.sites]}
 
 
@@ -500,6 +507,52 @@ async def get_site_shading(request: Request, id: str | None = None, modules: boo
     shading = SiteShading.model_validate(stored)
     stale = shading.key != shading_key(site, _scene_location(site, await _home_location(request)))
     return (stored if modules else shading_summary(shading)) | {"stale": stale}
+
+
+def _climate_file(request: Request) -> tuple[Path, dict[str, Any]]:
+    path = request.app.state.store.data_dir / SITE_CLIMATE_FILE
+    stored = load_json(path, {})
+    return path, stored if isinstance(stored, dict) else {}
+
+
+def _stored_climate(request: Request) -> dict[str, Any]:
+    """The climate data fetched per property id."""
+    return _climate_file(request)[1]
+
+
+@router.put("/scene/climate/consent")
+async def set_climate_consent(request: Request, body: dict[str, bool]) -> dict[str, Any]:
+    """Allow or forbid asking PVGIS for climate data: the user's own decision, never taken for them."""
+    store = request.app.state.store
+    config = store.load()
+    config.display.pvgis = bool(body.get("allowed"))
+    store.save(config)
+    _LOGGER.info("Asking PVGIS for climate data is %s", "allowed" if config.display.pvgis else "no longer allowed")
+    return {"pvgis": config.display.pvgis}
+
+
+@router.post("/scene/climate")
+async def fetch_site_climate(request: Request, body: SiteScene) -> dict[str, Any]:
+    """Fetch the climate data of a property's place from PVGIS for the scene as it is edited, and keep it.
+
+    Only when the user allowed it. Sent are the place, rounded to about a kilometre, and the tilt
+    and direction of each PV face; nothing else leaves the home network.
+    """
+    if not request.app.state.store.load().display.pvgis:
+        raise HTTPException(status_code=403, detail=i18n.t("Klimadaten von PVGIS sind nicht freigegeben"))
+    location = _scene_location(body, await _home_location(request))
+    if location is None:
+        raise HTTPException(status_code=422, detail=i18n.t("Ohne Standort gibt es keine Klimadaten"))
+    try:
+        climate = await pvgis.fetch(location["latitude"], location["longitude"], pvgis.faces_of(body))
+    except pvgis.PvgisError as err:
+        _LOGGER.warning("Climate data from PVGIS not available: %s", err)
+        raise HTTPException(status_code=502, detail=i18n.t("PVGIS antwortet nicht wie erwartet: {error}", error=str(err))) from err
+    path, climates = _climate_file(request)
+    climates[body.id] = climate
+    path.write_text(json.dumps(climates))
+    _LOGGER.info("Climate data fetched from PVGIS for property %s (%d faces)", body.id, len(climate["faces"]))
+    return climate
 
 
 @router.get("/language")

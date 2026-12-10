@@ -523,3 +523,79 @@ def test_shading_must_fit_together(tmp_path: Path, change: dict[str, object]) ->
     body = SHADING | {"arrays": [SHADING["arrays"][0] | change]}
 
     assert _site_client(tmp_path).put("/api/v1/scene/shading", json=body).status_code == 422
+
+
+PVCALC = {
+    "inputs": {
+        "mounting_system": {"fixed": {"slope": {"value": 39, "optimal": True}, "azimuth": {"value": 3, "optimal": True}}},
+        "meteo_data": {"radiation_db": "PVGIS-SARAH3", "year_min": 2005, "year_max": 2023},
+    },
+    "outputs": {"totals": {"fixed": {"E_y": 1369.16}}, "monthly": {"fixed": [{"month": month, "E_m": 100.0 + month} for month in range(1, 13)]}},
+}
+HORIZON = {"outputs": {"horizon_profile": [{"A": -180.0, "H_hor": 1.1}, {"A": -90.0, "H_hor": 4.0}, {"A": 0.0, "H_hor": 2.5}, {"A": 180.0, "H_hor": 1.1}]}}
+
+
+def _pvgis(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, object]]]:
+    """PVGIS stood in by fixed answers; what it was asked is kept."""
+    from sunflow import pvgis
+
+    asked: list[tuple[str, dict[str, object]]] = []
+
+    async def answer(session: object, tool: str, params: dict[str, object]) -> dict[str, object]:
+        asked.append((tool, params))
+        return HORIZON if tool == "printhorizon" else PVCALC
+
+    monkeypatch.setattr(pvgis, "_get", answer)
+    monkeypatch.setattr(pvgis, "PAUSE_S", 0)
+    return asked
+
+
+def test_climate_data_only_after_the_user_allowed_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PVGIS is asked only once the user allowed it; an assistant editing the scene cannot allow it for them."""
+    asked = _pvgis(monkeypatch)
+    client = _site_client(tmp_path)
+
+    assert client.post("/api/v1/scene/climate", json=SITE).status_code == 403
+    assert asked == []
+    assert client.get("/api/v1/scene").json()["pvgis"] is False
+    # The scene itself carries no such switch: saving one with it is refused
+    assert client.put("/api/v1/scene", json=SITE | {"pvgis": True}).status_code == 422
+
+
+def test_climate_data_from_pvgis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Allowed, PVGIS gets the place rounded to a kilometre and each face's tilt and direction; yields and horizon are kept with the property."""
+    asked = _pvgis(monkeypatch)
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    assert client.put("/api/v1/scene/climate/consent", json={"allowed": True}).json() == {"pvgis": True}
+
+    site = SITE | {"latitude": 50.123456, "longitude": 8.654321}
+    climate = client.post("/api/v1/scene/climate", json=site).json()
+
+    # North at 315: the front slope faces 135 (south-east, PVGIS -45), the back one 315 (north-west, 135)
+    assert [tool for tool, _ in asked] == ["PVcalc", "PVcalc", "PVcalc", "printhorizon"]
+    assert all((params["lat"], params["lon"]) == (50.12, 8.65) for _, params in asked)
+    assert asked[0][1] | {"optimalangles": 1, "usehorizon": 0, "loss": 14} == asked[0][1]
+    assert [(params["angle"], params["aspect"]) for _, params in asked[1:3]] == [(10, -45), (20, 135)]
+    assert climate["optimal"] == {"tilt": 39, "azimuth": 183, "yield": 1369.2, "monthly": [101.0 + month for month in range(12)]}
+    assert [(face["tilt"], face["azimuth"], face["yield"]) for face in climate["faces"]] == [(10, 135, 1369.2), (20, 315, 1369.2)]
+    # The horizon around the compass from north, each direction once
+    assert climate["horizon"] == [[0.0, 1.1], [90.0, 4.0], [180.0, 2.5]]
+    assert (climate["latitude"], climate["longitude"]) == (50.12, 8.65)
+    assert "European Union" in climate["source"]
+    assert client.get("/api/v1/scene").json()["climate"]["optimal"]["yield"] == 1369.2
+
+    client.put("/api/v1/scene/climate/consent", json={"allowed": False})
+    assert client.post("/api/v1/scene/climate", json=site).status_code == 403
+
+
+def test_bifacial_fence_asks_for_both_its_sides() -> None:
+    """A bifacial fence's rear side looks the other way and gets its own yield."""
+    from sunflow.pvgis import aspect, faces_of
+
+    fence = {"id": "f", "kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}
+    flat = {"id": "g", "kind": "garage", "pv": [{"surface": "roof_top"}]}
+    scene = SiteScene.model_validate({"north": 0, "objects": [fence, flat]})
+
+    assert faces_of(scene) == [(0, 180), (90, 0), (90, 180)]
+    assert [aspect(azimuth) for azimuth in (180, 270, 90, 0)] == [0, 90, -90, -180]

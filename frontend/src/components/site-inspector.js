@@ -185,7 +185,8 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  *
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
  * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "sun" (open the sun's day and time),
- * "json" {id|null, value}, "propose", "delete-scene".
+ * "json" {id|null, value}, "propose", "delete-scene", "climate-fetch" (ask PVGIS, after the owner made sure the user allows it),
+ * "climate-consent" {allowed}.
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
@@ -206,6 +207,10 @@ export class SfSiteInspector extends LitElement {
     several: { type: Boolean },
     home: { attribute: false },
     zones: { attribute: false },
+    // Climate data of the place from PVGIS, whether the user allowed asking for it, and whether a request runs
+    climate: { attribute: false },
+    pvgis: { type: Boolean },
+    fetching: { type: Boolean },
     _geoError: { state: true },
     _open: { state: true },
     _json: { state: true },
@@ -315,6 +320,9 @@ export class SfSiteInspector extends LitElement {
     this.several = false;
     this.home = null;
     this.zones = [];
+    this.climate = null;
+    this.pvgis = false;
+    this.fetching = false;
     this._geoError = null;
     this._open = {};
     this._json = null;
@@ -785,11 +793,52 @@ export class SfSiteInspector extends LitElement {
         ? this._renderSun(place)
         : html`<div class="orientation warn">${t("Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.")}</div>`}
       <label class="field"><span>${FIELDS.specific_yield}</span>
-        <span class="num wide-unit"><input type="number" step="10" min="300" max="2500" placeholder=${place ? String(usualYield(place.latitude)) : ""}
+        <span class="num wide-unit"><input type="number" step="10" min="300" max="2500" placeholder=${this._usualYield(place)}
           .value=${(site.specific_yield ?? null) === null ? "" : String(site.specific_yield)} aria-label=${FIELDS.specific_yield}
           @change=${(event) => this._set("specific_yield", event.target.value === "" ? null : Number(event.target.value))} /><span class="unit">kWh/kWp</span></span></label>
-      <p>${t("Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit einem groben Wert nach dem Breitengrad. Daran hängen die Ertragsschätzungen der PV-Felder.")}</p>
+      <p>${t("Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit den Klimadaten des Standorts, wenn du sie abgerufen hast, sonst mit einem groben Wert nach dem Breitengrad.")}</p>
+      ${this._renderClimate(site, place)}
       ${this._renderHorizon(site)}`;
+  }
+
+  /** What Sunflow reckons with where the scene names no yield per kWp: the climate data fetched for this place, else a rough value by the latitude. */
+  _usualYield(place) {
+    if (!place) return "";
+    const climate = this.climate;
+    const here = climate && Math.abs(climate.latitude - place.latitude) < 0.02 && Math.abs(climate.longitude - place.longitude) < 0.02;
+    return String(here ? Math.round(climate.optimal.yield) : usualYield(place.latitude));
+  }
+
+  /** Climate data of the place from PVGIS: asked only when the user allows it, with what is sent told before. */
+  _renderClimate(site, place) {
+    const climate = this.climate;
+    const when = climate ? new Date(climate.fetched).toLocaleDateString(locale(), { dateStyle: "medium" }) : null;
+    // Fetched for another place (the property moved): the data no longer counts
+    const moved = climate && place && (Math.abs(climate.latitude - place.latitude) >= 0.02 || Math.abs(climate.longitude - place.longitude) >= 0.02);
+    return html`
+      <h4>${t("Klimadaten des Standorts (PVGIS)")}</h4>
+      ${climate
+        ? html`<div class="orientation ${moved ? "warn" : ""}">
+            ${t("Abgerufen am {date}: eine optimale Anlage ({tilt}° geneigt, Richtung {azimuth}°) liefert hier {yield} kWh je kWp im Jahr.", {
+              date: when, tilt: Math.round(climate.optimal.tilt), azimuth: Math.round(climate.optimal.azimuth), yield: Math.round(climate.optimal.yield).toLocaleString(locale()),
+            })}
+            ${moved ? html`<br />${t("Der Standort wurde seither geändert – neu abrufen.")}` : nothing}
+          </div>`
+        : nothing}
+      ${this.pvgis
+        ? html`
+            <button class="secondary wide" ?disabled=${this.fetching || !place} @click=${() => this._emit("climate-fetch")}>
+              ${icon("sun", 16)}${this.fetching ? t("Rufe ab …") : climate ? t("Klimadaten neu abrufen") : t("Klimadaten abrufen")}</button>
+            ${climate?.horizon?.length
+              ? html`<button class="secondary wide" @click=${() => this._edit((scene) => { scene.horizon = climate.horizon.map(([direction, height]) => [direction, height]); })}>
+                  ${icon("terrain", 16)}${t("Horizont aus den Klimadaten übernehmen")}</button>`
+              : nothing}
+            <button class="secondary wide" @click=${() => this._emit("climate-consent", { allowed: false })}>${t("Freigabe zurückziehen")}</button>`
+        : html`<button class="secondary wide" ?disabled=${this.fetching || !place} @click=${() => this._emit("climate-fetch")}>
+            ${icon("sun", 16)}${t("Freigeben und Klimadaten abrufen …")}</button>`}
+      <p>${t("Statt des groben Werts nach dem Breitengrad: der Ertrag je kWp für jede deiner PV-Flächen aus langjährigen Satellitendaten, und der Horizont aus dem Geländemodell. Dafür fragt Sunflow den Dienst PVGIS der Europäischen Kommission – nur wenn du es freigibst, und nur auf deinen Klick. Gesendet werden der Standort, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche.")}</p>
+      ${climate ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}
+        <a href=${climate.link} target="_blank" rel="noopener noreferrer">pvgis</a></p>` : nothing}`;
   }
 
   /** The far horizon: how high hills, woods or houses beyond the plot stand in each direction; below it the sun does not reach the modules. */

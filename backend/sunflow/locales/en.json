@@ -275,5 +275,8 @@
   "genug Wechsel für heute – Wärmepumpe entscheidet": "enough changes for today – heat pump decides",
   "Haus unter dem Komfortband – Wärmepumpe reicht nicht": "house below the comfort band – heat pump not enough",
   "kein aktueller Plan – Wärmepumpe entscheidet": "no current plan – heat pump decides",
-  "Pause geplant, aber keine Raumtemperatur": "pause planned, but no room temperature"
+  "Pause geplant, aber keine Raumtemperatur": "pause planned, but no room temperature",
+  "Klimadaten von PVGIS sind nicht freigegeben": "Climate data from PVGIS is not allowed",
+  "Ohne Standort gibt es keine Klimadaten": "Without a location there is no climate data",
+  "PVGIS antwortet nicht wie erwartet: {error}": "PVGIS does not answer as expected: {error}"
 }

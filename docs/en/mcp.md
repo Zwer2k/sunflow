@@ -109,6 +109,11 @@ planned apart. The modules' size and power (`module`), their number, rows, colum
 the surface (`count`, `rows`, `columns`, `offset`, `offset_up`) decide the layout. The estimate
 scales with the scene's `specific_yield` (kWh per kWp of an optimal array at the place).
 
+**Climate data:** once the user allowed and fetched it, `get_site_scene` carries under `climate`
+the data of the place from PVGIS (European Commission, Joint Research Centre): the yield per kWp
+of the best and of each PV face, and the horizon. `pvgis` tells whether asking is allowed. Only
+the user can allow and fetch it in the interface; an assistant has no tool for it.
+
 For this, tick "Edit the property (3D scene)" under "May change" in **Settings → Integrations →
 MCP server**, and "Configuration and devices" under "May read". The scene changes only the
 picture and the basis of future yield calculations, no devices, control or planning.

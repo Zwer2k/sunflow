@@ -202,7 +202,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
    Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
    Verschattung je Feld kWp und eine grobe Ertragsschätzung in kWh, getrennt nach vorhanden und
-   geplant. Offen: Schätzung mit Klimadaten des Orts statt eines Bezugswerts, Eigenverbrauch und
-   Wirtschaftlichkeit aus den gemessenen Verbräuchen, Wechselrichter und Speicher auslegen.*
+   geplant. Klimadaten des Standorts von PVGIS (Europäische Kommission), wenn der Nutzer es
+   ausdrücklich freigibt: Ertrag je kWp jeder Fläche und der Horizont aus dem Geländemodell.
+   Offen: Monatswerte zeigen, Eigenverbrauch und Wirtschaftlichkeit aus den gemessenen
+   Verbräuchen, Wechselrichter und Speicher auslegen.*
 9. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.

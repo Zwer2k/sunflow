@@ -65,6 +65,9 @@ class SunflowSite extends LitElement {
     _shadingKey: { state: true },
     _shade: { state: true },
     _learned: { state: true },
+    _climate: { state: true },
+    _pvgis: { state: true },
+    _fetching: { state: true },
   };
 
   static styles = [
@@ -225,6 +228,10 @@ class SunflowSite extends LitElement {
     this._shadingKey = null;
     this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true };
     this._learned = null;
+    // Climate data of the place from PVGIS, and whether the user allowed asking for it
+    this._climate = null;
+    this._pvgis = false;
+    this._fetching = false;
     this._sliding = false;
     this._history = [];
     this._future = [];
@@ -298,6 +305,8 @@ class SunflowSite extends LitElement {
       this._earlier = scene.earlier ?? 0;
       this._shading = scene.shading ?? null;
       this._shadingKey = scene.shading_key ?? null;
+      this._climate = scene.climate ?? null;
+      this._pvgis = Boolean(scene.pvgis);
       this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
       this._error = null;
       this._reset();
@@ -686,6 +695,41 @@ class SunflowSite extends LitElement {
     }
   }
 
+  /**
+   * Fetch the climate data of the property's place from PVGIS. The first time the user is told what
+   * leaves the house and asked; only their yes allows it, for this and later requests.
+   */
+  async _fetchClimate() {
+    const place = this._location;
+    if (!place) return;
+    if (!this._pvgis) {
+      const asked = t("Sunflow fragt dafür den Dienst PVGIS der Europäischen Kommission (Joint Research Centre) ab.\n\nGesendet werden:\n• der Standort dieses Grundstücks, auf etwa einen Kilometer gerundet ({latitude}, {longitude})\n• Neigung und Richtung jeder PV-Fläche\n\nDie Anfrage geht von der Internet-Adresse deines Home Assistant aus. Die Freigabe gilt, bis du sie zurückziehst (hier oder unter Einstellungen → Anzeige); abgefragt wird nur auf deinen Klick.\n\nFreigeben und jetzt abrufen?", {
+        latitude: place.latitude.toFixed(2), longitude: place.longitude.toFixed(2),
+      });
+      if (!confirm(asked)) return;
+    }
+    this._fetching = true;
+    try {
+      if (!this._pvgis) this._pvgis = (await api.setClimateConsent(true)).pvgis;
+      this._climate = await api.fetchSiteClimate(this._site);
+      this._error = null;
+      // The yields of a shading already there change with the data
+      if (this._shading) await this._computeShading();
+    } catch (err) {
+      this._error = t("Klimadaten nicht abgerufen: {error}", { error: err.message });
+    } finally {
+      this._fetching = false;
+    }
+  }
+
+  async _setClimateConsent(allowed) {
+    try {
+      this._pvgis = (await api.setClimateConsent(allowed)).pvgis;
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+    }
+  }
+
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
     this._shade = { ...this._shade, open: !this._shade.open };
@@ -813,7 +857,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -848,7 +892,9 @@ class SunflowSite extends LitElement {
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
-                .home=${this._home} .zones=${this._zones}
+                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
+                @climate-fetch=${() => this._fetchClimate()}
+                @climate-consent=${(event) => this._setClimateConsent(event.detail.allowed)}
                 @edit=${(event) => this._change(event.detail.mutate)}
                 @slide=${(event) => this._slide(event.detail.mutate)}
                 @slide-end=${() => this._slideEnd()}
@@ -990,7 +1036,10 @@ class SunflowSite extends LitElement {
                 <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
                   <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr></tfoot>
             </table>
-            <p>${t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            <p>${shading.yield_source === "pvgis"
+              ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
+              : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
             <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
             ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
             ${chosen ? this._renderShadeMaps(shading, chosen, state, set) : nothing}`

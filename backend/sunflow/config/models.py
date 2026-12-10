@@ -735,6 +735,8 @@ class DisplaySettings(BaseModel):
     scene: SceneSettings = Field(default_factory=SceneSettings)
     # The page "Grundstück" in the menu; off for those who do not use it
     site_page: bool = True
+    # The user allowed asking PVGIS (European Commission) for climate data of the properties' places: off until they say so
+    pvgis: bool = False
     # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration
     sites: list[SiteScene] = Field(default_factory=list, max_length=12)
 

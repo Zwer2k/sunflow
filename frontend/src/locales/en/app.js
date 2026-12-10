@@ -619,4 +619,7 @@ export default {
   "Seite „Grundstück“": "Page \"Property\"",
   "im Menü zeigen": "show in the menu",
   "Das Grundstück als 3D-Szene mit den Live-Werten. Ausgeblendet bleibt die Szene gespeichert; hier schaltest du die Seite jederzeit wieder ein.": "The property as a 3D scene with the live values. Hidden, the scene stays saved; you switch the page back on here any time.",
+  "Klimadaten von PVGIS": "Climate data from PVGIS",
+  "Abfrage erlauben": "allow the request",
+  "Für die Ertragsschätzung auf der Seite „Grundstück“ kann Sunflow den Dienst PVGIS der Europäischen Kommission fragen: Gesendet werden der Standort des Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche – und nur, wenn du dort auf „Klimadaten abrufen“ klickst. Ohne Haken fragt Sunflow nichts ab.": "For the yield estimate on the page \"Property\" Sunflow can ask the PVGIS service of the European Commission: sent are the property's location, rounded to about a kilometre, and the tilt and direction of every PV face – and only when you click \"Fetch climate data\" there. Without the tick Sunflow asks nothing.",
 };

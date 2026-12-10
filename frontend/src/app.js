@@ -1585,6 +1585,11 @@ class SunflowApp extends LitElement {
         <p class="small muted help">${t("Das Grundstück als 3D-Szene mit den Live-Werten. Ausgeblendet bleibt die Szene gespeichert; hier schaltest du die Seite jederzeit wieder ein.")}</p>
       </section>
       <section class="device compact">
+        <div class="device-title">${t("Klimadaten von PVGIS")}</div>
+        <span class="choices">${option("pvgis", t("Abfrage erlauben"))}</span>
+        <p class="small muted help">${t("Für die Ertragsschätzung auf der Seite „Grundstück“ kann Sunflow den Dienst PVGIS der Europäischen Kommission fragen: Gesendet werden der Standort des Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche – und nur, wenn du dort auf „Klimadaten abrufen“ klickst. Ohne Haken fragt Sunflow nichts ab.")}</p>
+      </section>
+      <section class="device compact">
         <div class="device-title">${t("Sprache")}</div>
         <select aria-label=${t("Sprache")} @change=${(e) => this._setLanguage(e.target.value)}>
           ${[["auto", t("Wie Home Assistant")], ["de", "Deutsch"], ["en", "English"]].map(
