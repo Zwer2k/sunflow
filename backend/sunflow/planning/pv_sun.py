@@ -437,6 +437,8 @@ class PlaneSun:
     orientation: dict[str, float] | None = None
     # Degrees the measured power lies further west (east: negative) over the sun's course than the forecast
     sun_shift: float | None = None
+    # The property scene's shading as a stand-in for sun heights never measured, against the usual fallback (pv_scene.compare)
+    scene: dict[str, Any] | None = None
 
     @property
     def plannable(self) -> bool:
@@ -461,6 +463,8 @@ class PlaneSun:
             result["orientation"] = self.orientation
         if self.sun_shift is not None:
             result["sun_shift"] = round(self.sun_shift, 1)
+        if self.scene is not None:
+            result["scene"] = self.scene
         if self.correction is not None:
             result |= {
                 "correction": self.correction.as_dict(),
@@ -578,13 +582,18 @@ async def learn_planes(
     states: dict[str, PlaneState] | None = None,
     optimizer_power: dict[str, list[str]] | None = None,
     frost: set[date] | None = None,
+    scene: dict[str, dict[tuple[int, int], tuple[float, float]]] | None = None,
 ) -> tuple[list[PlaneSun], SoilingHistory]:
     """Learn every plane in use from its history (minutes on a Raspberry Pi: run in the background).
 
     states: soiled days per plane key from the comparison with the other planes; a short history leaves them out.
     Also returns the soiled periods found in the whole history. optimizer_power: power entities
-    of the optimizers by string key, for strings without a power entity of their own.
+    of the optimizers by string key, for strings without a power entity of their own. scene: per
+    plane key the property scene's shading per sun cell, compared with the learning in shadow mode.
     """
+    # Imported here: pv_scene builds on this module
+    from .pv_scene import compare as compare_scene  # noqa: PLC0415
+
     ha_config = await client.command("get_config")
     latitude, longitude = ha_config["latitude"], ha_config["longitude"]
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
@@ -632,6 +641,8 @@ async def learn_planes(
             result.correction.spread_weights = {}
         result.first = min(s.start for s in samples) if samples else None
         result.sun_shift = sun_shift(samples)
+        if (model := (scene or {}).get(plane.key)) is not None:
+            result.scene = await asyncio.to_thread(compare_scene, samples, model, latitude)
         ratios[plane.key] = dict(await asyncio.to_thread(daily_ratios, recent, result.correction, tz))
     learned = {p.key: p.correction for p in planes if p.correction is not None and p.correction.days >= MIN_DAYS_TO_PLAN}
     return planes, await _episodes(client, config, history, ratios, now, tz, learned)

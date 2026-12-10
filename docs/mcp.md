@@ -48,7 +48,7 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_plan_timing` | Dauer der letzten Planungen gesamt und je Abschnitt, Median und Maximum |
 | `get_learning_sources`, `get_learning_source_quality` | gewählte Lernquellen und wie plausibel ihre Werte sind |
 | `get_consumer_stats` | Statistik der Verbraucher wie bei evcc: Ladevorgänge, Sonnenanteil, Preis, Kosten je Monat, Verbraucher und Fahrzeug |
-| `get_pv_sun` | PV-Korrektur nach Sonnenstand je Fläche mit Backtest, Verschmutzung in der Historie, Erwartung nach Jahreszeit mit Vergleich, Schnee auf den Modulen jetzt oder voraus (wie die Planung ihn verfolgt) und laut Wetterprognose, Ausrichtung aus Solcast |
+| `get_pv_sun` | PV-Korrektur nach Sonnenstand je Fläche mit Backtest, Verschmutzung in der Historie, Erwartung nach Jahreszeit mit Vergleich, Schnee auf den Modulen jetzt oder voraus (wie die Planung ihn verfolgt) und laut Wetterprognose, Ausrichtung aus Solcast; `scene`: wie gut die Verschattung aus der 3D-Szene Sonnenstände ohne Messung trifft, gegen den üblichen Faktor der Fläche (Schattenbetrieb) |
 | `get_appliances` | nur gemessene Verbraucher: Verbrauch je Tag, aktive Tage, übliche Stunden |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | Konfiguration |
 | `get_site_scene`, `check_site_scene` | ein Grundstück als 3D-Szene (bei mehreren mit `id`) mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from sunflow import i18n, pvgis
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
-from sunflow.config.shading import SiteShading, shading_key, summary as shading_summary
+from sunflow.config.shading import SHADING_FILE, SiteShading, shading_key, summary as shading_summary
 from sunflow.config.site import SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
@@ -43,7 +43,6 @@ router = APIRouter()
 SITE_HISTORY_FILE = "site_history.json"
 # Earlier scenes kept, so a change by hand or by an assistant can be taken back
 SITE_HISTORY_SIZE = 20
-SITE_SHADING_FILE = "site_shading.json"
 SITE_CLIMATE_FILE = "site_climate.json"
 SITE_MAX = 12
 
@@ -470,7 +469,7 @@ async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, 
 
 
 def _shading_file(request: Request) -> tuple[Path, dict[str, Any]]:
-    path = request.app.state.store.data_dir / SITE_SHADING_FILE
+    path = request.app.state.store.data_dir / SHADING_FILE
     stored = load_json(path, {})
     return path, stored if isinstance(stored, dict) else {}
 

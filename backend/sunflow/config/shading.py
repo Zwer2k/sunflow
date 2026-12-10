@@ -7,13 +7,23 @@ terrain. What it finds is kept here, to show, to compare with what was learned f
 and later to plan with. It belongs to the scene it was computed for: a changed scene makes it stale.
 """
 
+from collections.abc import Iterable
 import hashlib
 import json
+import logging
+from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, ValidationError, model_validator
+
+from sunflow.log_state import load_json
 
 from .site import SiteScene, Strict
+
+_LOGGER = logging.getLogger(__name__)
+
+# Where the shadings are kept, per property id
+SHADING_FILE = "site_shading.json"
 
 # The sun's cells, as in planning/pv_sun.py: lower edges in degrees are index times step
 ELEVATION_STEP = 5
@@ -145,6 +155,44 @@ def string_power(shading: SiteShading, string: str, elevation: float, azimuth: f
     if found is None or cell not in shading.cells:
         return None
     return (found.leaf_on if leaves else found.leaf_off)[shading.cells.index(cell)] / 100
+
+
+def load_shadings(data_dir: Path) -> dict[str, SiteShading]:
+    """The shadings kept per property id; one that no longer reads is left out."""
+    stored = load_json(data_dir / SHADING_FILE, {})
+    shadings = {}
+    for site_id, raw in (stored if isinstance(stored, dict) else {}).items():
+        try:
+            shadings[site_id] = SiteShading.model_validate(raw)
+        except ValidationError as err:
+            _LOGGER.warning("Shading of property %s cannot be read and is left out: %s", site_id, err.errors()[0]["msg"])
+    return shadings
+
+
+def plane_power(shadings: Iterable[SiteShading], plane: str) -> dict[tuple[int, int], tuple[float, float]] | None:
+    """Per sun cell the share of its unshaded power (0 to 1) a forecast plane delivers under a clear sky, by the scenes' shading.
+
+    Each value with leaves on the trees and without. By the plane's strings as they are wired,
+    weighted by their modules; where the scene knows no strings, by the light on the plane's
+    modules. None when no scene holds the plane.
+    """
+    sums: dict[tuple[int, int], list[float]] = {}
+    for shading in shadings:
+        strings = [(entry.modules, entry.leaf_on, entry.leaf_off) for entry in shading.strings if entry.plane == plane]
+        if not strings:
+            # No strings: every module of the plane's arrays by the light it gets
+            strings = [
+                (1, [max(value, 0) for value in on], [max(value, 0) for value in off])
+                for array in shading.arrays if array.plane == plane
+                for on, off in zip(array.leaf_on, array.leaf_off, strict=True)
+            ]
+        for modules, on, off in strings:
+            for at, cell in enumerate(shading.cells):
+                total = sums.setdefault(cell, [0.0, 0.0, 0.0])
+                total[0] += modules * on[at] / 100
+                total[1] += modules * off[at] / 100
+                total[2] += modules
+    return {cell: (on / weight, off / weight) for cell, (on, off, weight) in sums.items()} or None
 
 
 def summary(shading: SiteShading) -> dict[str, Any]:

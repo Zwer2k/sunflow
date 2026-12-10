@@ -22,6 +22,7 @@ from sunflow.analysis.review import (
     review_settings,
 )
 from sunflow.config.models import DeviceConfig, SunflowConfig
+from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
 from sunflow.control.controller import PlanController
@@ -812,9 +813,12 @@ class ShadowRunner:
             snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
             config = self._store.load()
             tz = await local_timezone(self._client)
+            # The property scenes' shading per plane, where one was computed: compared with the learning, not planned with
+            shadings = (await asyncio.to_thread(load_shadings, self._store.data_dir)).values()
+            scene = {plane.key: model for plane in config.forecast_planes if (model := plane_power(shadings, plane.key)) is not None}
             self.sun_planes, self.soiling = await learn_sun_planes(
                 self._client, config, self._library.profiles, snapshot, tz, self.plane_states,
-                power_by_string(config, self._library, snapshot), await self._frost_days(tz),
+                power_by_string(config, self._library, snapshot), await self._frost_days(tz), scene,
             )
             self.seasons = season_profile(self.soiling, datetime.now(tz).date())
             location = await self._client.command("get_config")
