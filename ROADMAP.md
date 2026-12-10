@@ -145,3 +145,28 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Englisch.
 5. **CI**: Image bei jedem Push probeweise bauen (ohne Veröffentlichung); GitHub Actions auf
    Node.js 24 heben.
+
+## 8. Grundstück als 3D-Modell
+
+Die Seite „Grundstück“ (Branch `site-scene`, Prototyp) zeigt das Haus mit Dächern, PV-Feldern,
+Zäunen, Bäumen und Geräten in echten Maßen und echter Ausrichtung. Ziel ist, dass das Modell
+später auch Ertrag und Verschattung nach Sonnenstand mitrechnet. Alle Einstellungen kommen aus
+einem Schema mit Beschreibung und Ebene (Regler im Editor oder „Erweitert“). Ein Assistent
+bearbeitet die Szene über den bestehenden MCP-Server, wenn der Nutzer das unter „Darf ändern“
+freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt denselben Weg.
+
+1. **Gebäudeteile**: Gauben, Anbauten und Winkelhäuser, Fenster und Türen frei setzbar,
+   Vorlagen für Materialien und Baustile.
+2. **Grundstück**: freie Umrissform statt Rechteck, Straße und Einfahrt, Gelände mit Gefälle.
+3. **Verschattung je Modul**: aus der Szene im Browser (Strahlen gegen alle Objekte) eine Karte
+   je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
+   PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
+   Backend für die Prognose.
+4. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
+   Kappung am Wechselrichter, Alterung der Module.
+5. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
+   bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
+6. **Bedienung**: Gesten auf Touch-Geräten, einklappbare Beschriftungen, Szene exportieren und
+   importieren, Dokumentation der Seite.
+7. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
+   Szene klein in der Live-Ansicht.

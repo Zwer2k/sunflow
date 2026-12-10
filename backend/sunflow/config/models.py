@@ -660,11 +660,12 @@ class IntegrationSettings(BaseModel):
     forecast_kinds: list[ForecastKind] = Field(default_factory=lambda: ["total", "plant", "plane"])
 
 
-McpArea = Literal["live", "history", "config", "control", "log"]
+# site_edit lets an assistant change the property scene; never on by default
+McpArea = Literal["live", "history", "config", "control", "log", "site_edit"]
 
 
 class McpSettings(BaseModel):
-    """What the MCP server may read, per area."""
+    """What the MCP server may read (and change), per area."""
 
     areas: list[McpArea] = Field(default_factory=lambda: ["live", "history", "config", "control", "log"])
 

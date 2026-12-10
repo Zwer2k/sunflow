@@ -156,6 +156,7 @@ export const api = {
   siteScene: () => request("GET", "/scene"),
   setSiteScene: (body) => request("PUT", "/scene", body),
   checkSiteScene: (body) => request("POST", "/scene/check", body),
+  undoSiteScene: () => request("POST", "/scene/undo"),
   heatingSeason: () => request("GET", "/config/heating-season"),
   setHeatingSeason: (body) => request("PUT", "/config/heating-season", body),
   house: () => request("GET", "/config/house"),

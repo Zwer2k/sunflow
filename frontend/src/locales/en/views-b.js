@@ -566,4 +566,8 @@ export default {
   "Erweitert (alle Einstellungen als JSON)": "Advanced (all settings as JSON)",
   "Alle Einstellungen mit ihren Werten; was jede bedeutet, steht in der Beschreibung des Schemas (auch für einen Assistenten). Fehler zeigt Sunflow mit ihrer Stelle.": "All settings with their values; what each means is in the schema's description (also for an assistant). Sunflow shows errors with their place.",
   "Kein gültiges JSON: {error}": "Not valid JSON: {error}",
+  "Die zuletzt gespeicherte Fassung wird durch die davor ersetzt. Fortfahren?": "The last saved version is replaced by the one before it. Continue?",
+  "Frühere Fassung nicht wiederhergestellt: {error}": "Earlier version not restored: {error}",
+  "{count} frühere Fassungen gespeichert": "{count} earlier versions saved",
+  "Frühere Fassung": "Earlier version",
 };

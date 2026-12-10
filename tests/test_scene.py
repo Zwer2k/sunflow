@@ -114,6 +114,22 @@ def test_site_scene_is_kept_apart_from_the_display(tmp_path: Path) -> None:
     assert stored["objects"][0]["pv"][0]["module"]["orientation"] == "portrait"
 
 
+def test_saved_scenes_can_be_taken_back(tmp_path: Path) -> None:
+    """Every saved change keeps the scene before it; undo brings them back one by one until none is left."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    client.put("/api/v1/scene", json=SITE | {"north": 90.0})
+    client.put("/api/v1/scene", json=SITE | {"north": 90.0})
+    client.put("/api/v1/scene", json=SITE | {"north": 180.0})
+
+    assert client.get("/api/v1/scene").json()["earlier"] == 2
+    first = client.post("/api/v1/scene/undo").json()
+    assert (first["site"]["north"], first["earlier"]) == (90.0, 1)
+    assert client.post("/api/v1/scene/undo").json()["site"]["north"] == 315.0
+    assert client.post("/api/v1/scene/undo").status_code == 409
+    assert client.get("/api/v1/scene").json()["site"]["north"] == 315.0
+
+
 def test_orientation_of_the_arrays_against_solcast(tmp_path: Path) -> None:
     """North at 315: the front slope faces 135 (south-east) as at Solcast; the back slope has no plane known there."""
     client = _site_client(tmp_path)

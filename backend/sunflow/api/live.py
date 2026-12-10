@@ -2,10 +2,12 @@
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from sunflow import i18n
@@ -25,6 +27,7 @@ from sunflow.devices.site import (
 )
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAError
+from sunflow.log_state import load_json
 from sunflow.planning.plan import weather_entity
 from sunflow.planning.pv_sun import site_orientation
 from sunflow.planning.vehicle_soc import estimator
@@ -35,6 +38,10 @@ from .common import _library, _local_tz, _snapshot
 _LOGGER = logging.getLogger(__name__)
 
 router = APIRouter()
+
+SITE_HISTORY_FILE = "site_history.json"
+# Earlier scenes kept, so a change by hand or by an assistant can be taken back
+SITE_HISTORY_SIZE = 20
 
 
 @router.get("/live")
@@ -330,6 +337,7 @@ async def get_site_scene(request: Request) -> dict[str, Any]:
         "site": site.model_dump() if site else None,
         "orientations": _scene_orientations(site, planes),
         "schema": SiteScene.model_json_schema(),
+        "earlier": len(_site_history(request)[1]),
     }
 
 
@@ -344,14 +352,39 @@ async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, 
     return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "errors": []}
 
 
+def _site_history(request: Request) -> tuple[Path, list[dict[str, Any]]]:
+    path = request.app.state.store.data_dir / SITE_HISTORY_FILE
+    history = load_json(path, [])
+    return path, history if isinstance(history, list) else []
+
+
 @router.put("/scene")
 async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
-    """Keep the property scene as edited."""
+    """Keep the property scene as edited (in the editor or by an assistant); the one before stays restorable."""
     store = request.app.state.store
     config = store.load()
+    previous = config.display.site
+    if previous is not None and previous != body:
+        path, history = _site_history(request)
+        path.write_text(json.dumps([*history, previous.model_dump()][-SITE_HISTORY_SIZE:]))
     config.display.site = body
     store.save(config)
     return body.model_dump()
+
+
+@router.post("/scene/undo")
+async def undo_site_scene(request: Request) -> dict[str, Any]:
+    """Bring back the scene stored before the last change."""
+    path, history = _site_history(request)
+    if not history:
+        raise HTTPException(status_code=409, detail="No earlier scene stored")
+    site = SiteScene.model_validate(history.pop())
+    store = request.app.state.store
+    config = store.load()
+    config.display.site = site
+    store.save(config)
+    path.write_text(json.dumps(history))
+    return {"site": site.model_dump(), "earlier": len(history)}
 
 
 @router.get("/language")

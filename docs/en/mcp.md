@@ -7,8 +7,10 @@ An AI assistant such as Claude Code can use it to read the data of your Sunflow 
 e.g. to explain why the plan looks the way it does, why the wallbox did not charge, or where a
 forecast was off.
 
-**It only reads.** No tool can change the configuration, control devices or send anything to Home
-Assistant. The SQL query opens the recording read-only and only allows reading statements.
+**It only reads unless you allow changes.** No tool can control devices or send anything to Home
+Assistant. The SQL query opens the recording read-only and only allows reading statements. An
+assistant may change only what you allow under "May change", for now the property (see
+[Editing the property](#editing-the-property)).
 
 ## Setup
 
@@ -48,18 +50,48 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast |
 | `get_appliances` | consumers that are only measured: energy per day, active days, usual hours |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
+| `get_site_scene`, `check_site_scene` | the property as a 3D scene with the schema of all settings; check a scene without saving it |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | prices and PV forecast |
 | `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | single devices |
 | `get_recommendations`, `get_integration_state` | recommendations, data for the integration |
 | `get_log` | errors, warnings and notices of the App since the last start, with traceback |
+| `set_site_scene`, `undo_site_scene` | save the property and take changes back (only when allowed under "May change") |
 
 ## Permissions
 
 Under "May read" you decide per area what the assistant may see: live, plan, prices
 and forecasts · history, recording and analysis (with SQL) · configuration and devices · control
-and control log · errors and warnings of the App. Version and connection are always readable. A
+and control log · errors and warnings of the App. Version and connection are always readable.
+"May change" lists what it may change; at first nothing. A
 disabled area is missing from the tool list and refused; some assistants only reload the list on
 their next start.
 
 The plan over 96 hours is large. If Claude Code truncates the answer, the environment variable
 `MAX_MCP_OUTPUT_TOKENS=50000` helps, or targeted queries via `query_shadow_db`.
+
+## Editing the property
+
+The page **Property** shows house, roofs, PV arrays, fences, trees and devices as a 3D scene.
+The model also serves the later calculation of yield and shading by the sun's position, so sizes
+and orientation should be right. The editor has the important settings as sliders and switches,
+all others in its "Advanced" view. An assistant can edit the same scene over MCP, e.g. "put a
+dormer on the back" or "split string 2 between garage and carport":
+
+1. `get_site_scene` returns the scene (`site`), the **schema** of all settings with description
+   and level (`basic`: a control in the editor, `advanced`: only "Advanced"), the forecast planes
+   with strings and optimizers (`planes`) and each PV array's orientation against its forecast
+   plane (`orientations`).
+2. `check_site_scene` checks a changed scene without saving it and names errors with their path
+   (`loc`), e.g. `objects.0.building.pv.1.surface`.
+3. `set_site_scene` saves it (always the whole scene). The previous version is kept;
+   `undo_site_scene` brings back up to 20 versions, as does the button in the editor.
+
+For this, tick "Edit the property (3D scene)" under "May change" in **Settings → Integrations →
+MCP server**, and "Configuration and devices" under "May read". The scene changes only the
+picture and the basis of future yield calculations, no devices, control or planning.
+
+Frame of the scene: sizes in metres; every object has its centre (`x` to the right, `z` towards
+the street) and `rotation` clockwise; `north` is the compass direction the back of the plot
+faces. PV arrays lie on a surface of their object (`roof_front`, `roof_left`, `facade_back` …),
+several per surface; their modules are counted row by row from the lower left and split over
+`strings`.

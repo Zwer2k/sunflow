@@ -212,3 +212,38 @@ def test_query_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sql: 
 
     with pytest.raises(mcp.ToolError):
         mcp.query_shadow(path, sql)
+
+
+SCENE = {"north": 180.0, "objects": [{"id": "house", "kind": "building", "pv": [{"surface": "roof_front"}]}]}
+
+
+def test_scene_editing_is_off_until_allowed(client: TestClient) -> None:
+    """Changing the property scene is a write area of its own: not in the defaults, listed and usable once allowed."""
+    names = {t["name"] for t in _rpc(client, "tools/list")["result"]["tools"]}
+    assert "get_site_scene" in names
+    assert not names & {"set_site_scene", "undo_site_scene"}
+    refused = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": SCENE}})["result"]
+    assert refused["isError"]
+
+
+def test_assistant_edits_the_scene(app: FastAPI, client: TestClient) -> None:
+    """Allowed, the assistant stores a checked scene and can take it back; a wrong one is refused with where it is wrong."""
+    ingress = TestClient(app, client=("172.30.32.2", 50000))
+    ingress.put("/api/v1/config/mcp", json={"areas": ["config", "site_edit"]})
+    tools = {t["name"]: t for t in _rpc(client, "tools/list")["result"]["tools"]}
+    assert tools["set_site_scene"]["annotations"] == {"readOnlyHint": False, "openWorldHint": False, "destructiveHint": False}
+
+    wrong = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": {"objects": [{"id": "h", "kind": "building", "widht": 9}]}}})
+    assert wrong["result"]["isError"]
+    assert "widht" in wrong["result"]["content"][0]["text"]
+    missing = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {}})["result"]
+    assert missing["isError"]
+
+    for north in (180.0, 90.0):
+        stored = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": SCENE | {"north": north}}})["result"]
+        assert "isError" not in stored
+    assert json.loads(stored["content"][0]["text"])["objects"][0]["roof"]["shape"] == "gable"
+
+    undone = _rpc(client, "tools/call", {"name": "undo_site_scene", "arguments": {}})["result"]
+    assert json.loads(undone["content"][0]["text"])["site"]["north"] == 180.0
+    assert app.state.store.load().display.site.north == 180.0

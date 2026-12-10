@@ -58,6 +58,10 @@ const MCP_AREAS = [
   ["control", t("Steuerung und Steuerungsprotokoll")],
   ["log", t("Fehler und Warnungen der App")],
 ];
+/** What the MCP server may change; off until the user allows it. Never devices. */
+const MCP_WRITE_AREAS = [
+  ["site_edit", t("Grundstück (3D-Szene) bearbeiten, mit Rückgängig")],
+];
 
 // Inside Home Assistant (Ingress panel) HA's own toolbar already shows name and icon
 const EMBEDDED = window.self !== window.top || window.location.pathname.includes("/api/hassio_ingress/");
@@ -1657,7 +1661,7 @@ class SunflowApp extends LitElement {
     const created = mcp?.key_created ? new Date(mcp.key_created).toLocaleString(locale()) : null;
     return html`<section class="device compact">
       <div class="device-title">${t("MCP-Server für KI-Assistenten")}</div>
-      <p class="small muted help">${t("Damit kann ein KI-Assistent (z. B. Claude Code) Plan, Verlauf, Aufzeichnung, Steuerungsprotokoll und Konfiguration lesen, um Fragen zu beantworten oder Fehler zu finden. Er kann nichts ändern oder steuern. Von außen erreichbar erst, wenn in der App unter „Konfiguration → Netzwerk“ ein Port eingetragen ist und ein Schlüssel erzeugt wurde.")}</p>
+      <p class="small muted help">${t("Damit kann ein KI-Assistent (z. B. Claude Code) Plan, Verlauf, Aufzeichnung, Steuerungsprotokoll und Konfiguration lesen, um Fragen zu beantworten oder Fehler zu finden. Er steuert nichts und ändert nur, was unter „Darf ändern“ freigegeben ist. Von außen erreichbar erst, wenn in der App unter „Konfiguration → Netzwerk“ ein Port eingetragen ist und ein Schlüssel erzeugt wurde.")}</p>
       ${mcp
         ? html`<div class="fields">
               <label class="field"><span class="field-label">${t("Adresse")}</span>
@@ -1675,6 +1679,11 @@ class SunflowApp extends LitElement {
                 <input type="checkbox" .checked=${mcp.areas.includes(area)} @change=${(e) => this._setMcpArea(area, e.target.checked)}>
                 ${label}</label>`)}</span>
               <span class="small muted help">${t("Version und Verbindung sind immer lesbar. Nicht freigegebene Bereiche fehlen in der Werkzeugliste des Assistenten.")}</span></div>
+            <div class="field"><span class="field-label">${t("Darf ändern")}</span>
+              <span class="choices">${MCP_WRITE_AREAS.map(([area, label]) => html`<label class="inline">
+                <input type="checkbox" .checked=${mcp.areas.includes(area)} @change=${(e) => this._setMcpArea(area, e.target.checked)}>
+                ${label}</label>`)}</span>
+              <span class="small muted help">${t("Geprüft wie eine Änderung im Editor; die vorige Fassung bleibt erhalten. Geräte, Steuerung und Planung kann der Assistent nicht ändern.")}</span></div>
             ${mcp.key
               ? html`<p class="small">${t("Der Schlüssel wird nur jetzt angezeigt. Sunflow speichert ihn nicht, nur eine Prüfsumme.")}</p>
                   <label class="field"><span class="field-label">${t("Einrichten in Claude Code")}</span>

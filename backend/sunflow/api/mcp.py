@@ -1,9 +1,11 @@
-"""A read-only MCP server (Model Context Protocol), so an AI assistant can analyse what Sunflow sees and plans.
+"""The MCP server (Model Context Protocol), so an AI assistant can analyse what Sunflow sees and plans.
 
 Streamable HTTP without sessions: every JSON-RPC request is one POST to /mcp, answered as
-JSON. The tools only read: they call the GET endpoints of the API inside the process, the
-SQL tool opens the shadow database read only, and the log tool reads the App's recent log.
-Nothing can be configured or controlled. Which areas are readable is set in the settings.
+JSON. The tools call the endpoints of the API inside the process, the SQL tool opens the
+shadow database read only, and the log tool reads the App's recent log. Which areas are
+readable is set in the settings. Writing is a separate area, off until the user allows it, and
+limited to configuration such as the property scene, validated like an edit in the UI and
+restorable; no tool controls a device.
 """
 
 import asyncio
@@ -36,27 +38,47 @@ LOG_LEVELS = {"error": logging.ERROR, "warning": logging.WARNING, "info": loggin
 HOURS = {"type": "integer", "minimum": 1, "description": "Stunden zurück"}
 DAYS = {"type": "integer", "minimum": 1, "description": "Tage zurück"}
 DEVICE = {"type": "string", "description": "Geräte-ID aus get_config"}
+SITE = {
+    "type": "object",
+    "description": (
+        "Die ganze Grundstücks-Szene im Format von get_site_scene (Feld site); "
+        "jede Einstellung ist in dessen Feld schema beschrieben (description, level basic/advanced)."
+    ),
+}
+# Allowed only when the user switches them on; never part of the defaults
+WRITE_AREAS = frozenset({"site_edit"})
 
 
 @dataclass(frozen=True, kw_only=True)
 class Tool:
-    """An MCP tool answered by one GET endpoint; {name} in the path is taken from the arguments."""
+    """An MCP tool answered by one endpoint; {name} in the path is taken from the arguments."""
 
     name: str
     description: str
     path: str
-    # Readable when this area is allowed in the settings; None: always
+    # Usable when this area is allowed in the settings; None: always
     area: str | None
     params: dict[str, Any] = field(default_factory=dict)
     required: tuple[str, ...] = ()
+    method: str = "GET"
+    # The argument sent as the JSON body
+    body: str | None = None
+
+    @property
+    def writes(self) -> bool:
+        """Whether it changes something (its area must be a write area)."""
+        return self.area in WRITE_AREAS
 
     def schema(self) -> dict[str, Any]:
         """The tool as tools/list describes it."""
+        annotations = {"readOnlyHint": not self.writes, "openWorldHint": False}
+        if self.writes:
+            annotations |= {"destructiveHint": False}
         return {
             "name": self.name,
             "description": self.description,
             "inputSchema": {"type": "object", "properties": self.params, "required": list(self.required)},
-            "annotations": {"readOnlyHint": True, "openWorldHint": False},
+            "annotations": annotations,
         }
 
 
@@ -155,6 +177,42 @@ TOOLS = [
     Tool(name="get_vehicles", area="config", description="Fahrzeuge und Ladeeinstellungen.", path="/config/vehicles"),
     Tool(name="get_batteries", area="config", description="Speicher mit Kapazität und Modulen.", path="/config/batteries"),
     Tool(name="get_site", area="config", description="Standort und Anlage.", path="/site"),
+    Tool(
+        name="get_site_scene", area="config",
+        description=(
+            "Grundstück als 3D-Szene: Gebäude mit Dächern und PV-Feldern, Zäune, Bäume, Hindernisse, Geräte. "
+            "Mit schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
+            "planes (Prognoseflächen mit Strings, Optimierern, Ausrichtung), orientations (Ausrichtung jedes "
+            "PV-Felds in der Szene und Abweichung zur Prognosefläche) und earlier (Zahl gespeicherter früherer Fassungen). "
+            "Maße in Metern; Rahmen eines Objekts: x Breite, z Tiefe mit +z vorn, Drehung im Uhrzeigersinn; "
+            "north ist die Himmelsrichtung der Grundstücks-Rückseite."
+        ),
+        path="/scene",
+    ),
+    Tool(
+        name="check_site_scene", area="config",
+        description=(
+            "Prüft eine Grundstücks-Szene, ohne sie zu speichern: die Szene mit ergänzten Standardwerten und der "
+            "Ausrichtung ihrer PV-Felder, oder errors mit loc (Pfad zur Einstellung) und message."
+        ),
+        path="/scene/check", method="POST", body="site",
+        params={"site": SITE}, required=("site",),
+    ),
+    Tool(
+        name="set_site_scene", area="site_edit",
+        description=(
+            "Speichert die Grundstücks-Szene (ganz, nicht nur Änderungen), geprüft wie im Editor. "
+            "Vorher check_site_scene verwenden. Die vorige Fassung bleibt erhalten (undo_site_scene). "
+            "Ändert nur die Darstellung des Grundstücks, keine Geräte und keine Planung."
+        ),
+        path="/scene", method="PUT", body="site",
+        params={"site": SITE}, required=("site",),
+    ),
+    Tool(
+        name="undo_site_scene", area="site_edit",
+        description="Holt die Grundstücks-Szene vor der letzten gespeicherten Änderung zurück (bis zu 20 Schritte).",
+        path="/scene/undo", method="POST",
+    ),
     Tool(name="get_integration_state", area="live", description="Was die HA-Integration bekommt (Sensoren, Kalender).", path="/integration/state"),
     Tool(name="get_direct_status", area="config", description="Zustand direkt angebundener Geräte (Modbus TCP, HTTP).", path="/direct/status"),
     Tool(
@@ -208,11 +266,12 @@ class ToolError(Exception):
     """A tool call that failed; reported to the client as a tool result with isError."""
 
 
-async def call_get(app: Any, path: str, query: dict[str, Any]) -> tuple[int, bytes]:
-    """GET an API path inside the process, through the same middleware as from outside."""
+async def call_api(app: Any, path: str, query: dict[str, Any], method: str = "GET", payload: Any = None) -> tuple[int, bytes]:
+    """Call an API path inside the process, through the same middleware as from outside."""
     body = bytearray()
     status = 500
     sent = False
+    request_body = b"" if payload is None else json.dumps(payload).encode()
 
     async def receive() -> dict[str, Any]:
         nonlocal sent
@@ -220,7 +279,7 @@ async def call_get(app: Any, path: str, query: dict[str, Any]) -> tuple[int, byt
             # Only read once the response is complete
             await asyncio.Event().wait()
         sent = True
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": request_body, "more_body": False}
 
     async def send(message: dict[str, Any]) -> None:
         nonlocal status
@@ -233,13 +292,13 @@ async def call_get(app: Any, path: str, query: dict[str, Any]) -> tuple[int, byt
         "type": "http",
         "asgi": {"version": "3.0"},
         "http_version": "1.1",
-        "method": "GET",
+        "method": method,
         "scheme": "http",
         "path": path,
         "raw_path": path.encode(),
         "root_path": "",
         "query_string": urlencode({k: v for k, v in query.items() if v is not None}).encode(),
-        "headers": [(b"host", b"localhost")],
+        "headers": [(b"host", b"localhost"), (b"content-type", b"application/json"), (b"content-length", str(len(request_body)).encode())],
         "client": ("127.0.0.1", 0),
         "server": ("127.0.0.1", 0),
     }
@@ -319,12 +378,17 @@ async def call_tool(request: Request, name: str, arguments: dict[str, Any]) -> s
         return read_log(arguments)
     tool = TOOLS_BY_NAME[name]
     query = {k: v for k, v in arguments.items() if k in tool.params}
+    payload = query.pop(tool.body, None) if tool.body else None
+    if tool.body and not isinstance(payload, dict):
+        raise ToolError(f"{tool.body} fehlt oder ist kein Objekt")
     path = tool.path
     for key in tool.required:
+        if key == tool.body:
+            continue
         if not isinstance(value := query.pop(key, None), str) or not value:
             raise ToolError(f"{key} fehlt")
         path = path.replace(f"{{{key}}}", quote(value, safe=""))
-    status, body = await call_get(request.app, f"/api/v1{path}", query)
+    status, body = await call_api(request.app, f"/api/v1{path}", query, tool.method, payload)
     text = body.decode(errors="replace")
     if status >= 400:
         raise ToolError(f"HTTP {status}: {text}")
@@ -357,8 +421,9 @@ async def handle(request: Request, message: Any) -> dict[str, Any] | None:
                 "serverInfo": {"name": "sunflow", "version": __version__},
                 "instructions": (
                     "Sunflow ist ein Energiemanagement für Home Assistant (PV, Speicher, Wallbox, Warmwasser, "
-                    "dynamische Tarife). Alle Werkzeuge lesen nur. Zeiten sind UTC (ISO 8601), Leistungen in W, "
-                    "Energie in Wh."
+                    "dynamische Tarife). Die Werkzeuge lesen nur, außer denen eines Bereichs, den der Nutzer zum "
+                    "Ändern freigegeben hat (Grundstücks-Szene); auch die steuern keine Geräte. Zeiten sind UTC "
+                    "(ISO 8601), Leistungen in W, Energie in Wh."
                 ),
             },
         )

@@ -95,6 +95,7 @@ class SunflowSite extends LitElement {
   static properties = {
     _site: { state: true },
     _saved: { state: true },
+    _earlier: { state: true },
     _planes: { state: true },
     _location: { state: true },
     _schema: { state: true },
@@ -151,6 +152,7 @@ class SunflowSite extends LitElement {
   constructor() {
     super();
     this._site = null;
+    this._earlier = 0;
     this._saved = null;
     this._planes = [];
     this._location = null;
@@ -193,6 +195,7 @@ class SunflowSite extends LitElement {
       this._orientations = scene.orientations;
       this._live = live;
       this._saved = scene.site;
+      this._earlier = scene.earlier ?? 0;
       this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
       this._error = null;
       // A proposal gets the model's defaults before it is shown
@@ -319,11 +322,34 @@ class SunflowSite extends LitElement {
   async _save() {
     this._busy = true;
     try {
+      const before = this._saved;
       this._saved = await api.setSiteScene(this._site);
+      if (before) this._earlier = Math.min((this._earlier ?? 0) + 1, 20);
       this._site = structuredClone(this._saved);
       this._error = null;
     } catch (err) {
       this._error = t("Grundstück konnte nicht gespeichert werden: {error}", { error: err.message });
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Bring back the scene saved before the last save (also one an assistant saved over MCP). */
+  async _restore() {
+    if (!confirm(t("Die zuletzt gespeicherte Fassung wird durch die davor ersetzt. Fortfahren?"))) return;
+    this._busy = true;
+    try {
+      const result = await api.undoSiteScene();
+      this._saved = result.site;
+      this._earlier = result.earlier;
+      this._site = structuredClone(result.site);
+      this._history = [];
+      this._selected = null;
+      this._json = null;
+      this._error = null;
+      this._check();
+    } catch (err) {
+      this._error = t("Frühere Fassung nicht wiederhergestellt: {error}", { error: err.message });
     } finally {
       this._busy = false;
     }
@@ -360,6 +386,10 @@ class SunflowSite extends LitElement {
           ? html`
               <button class="secondary" ?disabled=${!this._history.length} @click=${() => this._undo()}>${t("Rückgängig")}</button>
               <button class="secondary" ?disabled=${!this._dirty || this._busy} @click=${() => this._discard()}>${t("Verwerfen")}</button>
+              ${this._earlier && !this._dirty
+                ? html`<button class="secondary" ?disabled=${this._busy} title=${t("{count} frühere Fassungen gespeichert", { count: this._earlier })}
+                    @click=${() => this._restore()}>${t("Frühere Fassung")}</button>`
+                : nothing}
               <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} @click=${() => this._save()}>${t("Speichern")}</button>
               <button class="secondary" @click=${() => { this._editing = false; this._selected = null; this._json = null; }}>${t("Fertig")}</button>`
           : html`<button class="secondary" @click=${() => { this._editing = true; }}>${t("Bearbeiten")}</button>`}
