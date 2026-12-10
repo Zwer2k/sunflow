@@ -185,7 +185,9 @@ TOOLS = [
         description=(
             "Ein Grundstück als 3D-Szene: Umriss und Gefälle, Gebäude mit Dächern, Anbauten, Gauben und PV-Feldern, "
             "Zäune, Bäume, Wege, Straße, Hindernisse, Geräte. Es kann mehrere Grundstücke geben (scenes: id und Name aller); "
-            "ohne id kommt das erste. Mit schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
+            "ohne id kommt das erste. Mit location (Standort für den Sonnenstand: der eigene des Grundstücks aus latitude/longitude, "
+            "sonst der von Home Assistant, home), zones (Zonen aus Home Assistant mit Koordinaten), "
+            "schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
             "planes (Prognoseflächen mit Strings, Optimierern, Ausrichtung), orientations (Ausrichtung jedes "
             "PV-Felds in der Szene und Abweichung zur Prognosefläche) und earlier (Zahl gespeicherter früherer Fassungen). "
             "Maße in Metern; Rahmen eines Objekts: x Breite, z Tiefe mit +z vorn, Drehung im Uhrzeigersinn; "

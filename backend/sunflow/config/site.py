@@ -395,32 +395,95 @@ class Consumer(ObjectBase):
     figure: Literal["box", "tank"] = setting("box", description="Its shape.", level="basic")
 
 
-PathMaterial = Literal["paving", "gravel", "concrete", "asphalt", "wood", "stone", "water", "bed", "lawn"]
+GroundCover = Literal["lawn", "meadow", "soil", "bed", "bark", "gravel", "sand", "paving", "stone", "concrete", "asphalt", "wood", "water"]
+GROUND_COVERS_TEXT = (
+    "lawn, meadow, soil (bare earth), bed (planted), bark (mulch), gravel, sand, paving, stone (slabs), concrete, asphalt, wood (deck), water (pond, pool)"
+)
+# Share of the light the ground throws back (for the rear side of bifacial modules and for facades); typical values
+ALBEDO: dict[str, float] = {
+    "lawn": 0.23, "meadow": 0.2, "soil": 0.15, "bed": 0.15, "bark": 0.12, "gravel": 0.25, "sand": 0.35, "paving": 0.25,
+    "stone": 0.3, "concrete": 0.3, "asphalt": 0.1, "wood": 0.2, "water": 0.07,
+}
+SNOW_ALBEDO = 0.8
 
 
 class Path(ObjectBase):
-    """A path or an area on the ground: a driveway, a terrace, a pond or pool, a flower bed."""
+    """A path or an area of ground: its cover, and where wanted its own height and slope (a terrace level, a bank, a hollow)."""
 
     kind: Literal["path"] = "path"
-    width: float = setting(2.0, description="Width in metres (of the path itself when it runs along points).", level="basic", gt=0.1, le=200)
-    depth: float = setting(6.0, description="Depth in metres (unused when it runs along points).", level="basic", gt=0.1, le=200)
-    shape: Literal["rectangle", "ellipse"] = setting("rectangle", description="A rectangle or an ellipse (ponds, round beds).", level="basic")
-    material: PathMaterial = setting(
-        "paving",
-        description="Its surface: paving, gravel, concrete, asphalt, wood (terrace deck), stone (slabs), water (pond, pool), bed (planted) or lawn. Also how much light it reflects.",
+    shape: Literal["rectangle", "ellipse", "polygon", "line"] = setting(
+        "rectangle",
+        description="A rectangle or an ellipse of width by depth, a polygon through its points, or a line: a path of its width along its points.",
         level="basic",
+    )
+    width: float = setting(2.0, description="Width in metres (of the path itself for a line; unused for a polygon).", level="basic", gt=0.1, le=200)
+    depth: float = setting(6.0, description="Depth in metres (unused for a polygon or line).", level="basic", gt=0.1, le=200)
+    material: GroundCover = setting(
+        "paving", description=f"Its cover: {GROUND_COVERS_TEXT}. Also how much light it reflects.", level="basic"
     )
     points: list[tuple[float, float]] = setting(
         default_factory=list,
-        description="A winding path: [x, z] points in the object's own frame (metres from its centre) the path runs along with its width; empty: a plain area of width by depth.",
-        max_length=30,
+        description="For a polygon its corners in order, for a line the points it runs along: [x, z] in the object's own frame (metres from its centre).",
+        max_length=40,
+    )
+    height: float = setting(
+        0.0,
+        description="How far its surface lies above the ground around it, measured at its centre, in metres (negative: a hollow, which must lie within the plot); 0 flush.",
+        level="basic", ge=-5, le=10,
+    )
+    slope: float | None = setting(
+        None,
+        description="Its own slope in percent, falling towards its direction; none: it lies as the ground below it does.",
+        level="basic", ge=0, le=100,
+    )
+    direction: float = setting(
+        0.0,
+        description="Where its own slope falls towards, in degrees clockwise seen from above: 0 the front (street), 90 the left seen from the street, 180 the back, 270 the right.",
+        level="basic", ge=0, lt=360,
+    )
+    edge: Literal["none", "embankment", "stone", "concrete", "gabion", "wood"] = setting(
+        "none",
+        description="What holds a raised or sunken area at its sides: nothing (a plain step), an embankment sloping to the ground, or a retaining wall of stone, concrete, gabions or wood.",
+        level="basic",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _points_made_a_line(cls, data: Any) -> Any:
+        """Before polygons there were only paths along points."""
+        if isinstance(data, dict) and data.get("points") and "shape" not in data:
+            return {**data, "shape": "line"}
+        return data
+
     @model_validator(mode="after")
-    def _line_has_two_points(self) -> Path:
-        if len(self.points) == 1:
-            raise ValueError("points: a path along points needs at least two")
+    def _points_fit_the_shape(self) -> Path:
+        needed = {"polygon": 3, "line": 2}.get(self.shape, 0)
+        if len(self.points) < needed:
+            raise ValueError(f"points: a {self.shape} needs at least {needed}")
         return self
+
+    def shapes_ground(self) -> bool:
+        """Whether it changes the ground's height or slope instead of only covering it."""
+        return self.shape != "line" and (self.height != 0 or self.slope is not None)
+
+    def holds(self, x: float, z: float) -> bool:
+        """Whether a place of the plot lies on it (not for lines)."""
+        if self.shape == "line":
+            return False
+        turn = math.radians(self.rotation)
+        dx, dz = x - self.x, z - self.z
+        # Into its own frame: its centre, turned back
+        lx, lz = dx * math.cos(turn) + dz * math.sin(turn), -dx * math.sin(turn) + dz * math.cos(turn)
+        if self.shape == "rectangle":
+            return abs(lx) <= self.width / 2 and abs(lz) <= self.depth / 2
+        if self.shape == "ellipse":
+            return (2 * lx / self.width) ** 2 + (2 * lz / self.depth) ** 2 <= 1
+        inside = False
+        for index, (ax, az) in enumerate(self.points):
+            bx, bz = self.points[index - 1]
+            if (az > lz) != (bz > lz) and lx < (bx - ax) * (lz - az) / (bz - az) + ax:
+                inside = not inside
+        return inside
 
 
 class Street(ObjectBase):
@@ -495,20 +558,29 @@ class SiteScene(Strict):
     version: int = Field(default=SITE_VERSION, description="Version of this format.")
     id: str = Field(default="main", pattern=r"^[a-z0-9_-]{1,40}$", description="Unique id of this property among several (lower-case letters, digits, - and _).")
     name: str | None = setting(None, description="Name of the property, shown on its tab (e.g. Home, Garden plot).", level="basic", max_length=40)
-    latitude: float | None = setting(None, description="Latitude of this property for the sun's position; none: Home Assistant's location.", ge=-90, le=90)
-    longitude: float | None = setting(None, description="Longitude of this property; none: Home Assistant's location.", ge=-180, le=180)
+    latitude: float | None = setting(
+        None, description="Latitude of this property in degrees (GPS, north positive) for the sun's position; none: Home Assistant's location.", level="basic", ge=-90, le=90
+    )
+    longitude: float | None = setting(
+        None, description="Longitude of this property in degrees (GPS, east positive); none: Home Assistant's location.", level="basic", ge=-180, le=180
+    )
     north: float = setting(0.0, description="Compass direction (degrees, 0 north, 90 east) the plot's back faces; sun and shadows follow it.", level="basic", ge=0, lt=360)
     width: float = setting(30.0, description="Width of the plot in metres.", level="basic", gt=2, le=500)
     depth: float = setting(24.0, description="Depth of the plot in metres.", level="basic", gt=2, le=500)
-    altitude: float | None = setting(None, description="Height above sea level in metres; none: from Home Assistant.", ge=-500, le=9000)
-    ground: Literal["lawn", "gravel", "paving"] = setting("lawn", description="The plot's surface (also how much light it reflects).", level="basic")
+    altitude: float | None = setting(None, description="Height above sea level in metres; none: from Home Assistant.", level="basic", ge=-500, le=9000)
+    ground: GroundCover = setting(
+        "lawn", description=f"The plot's cover where no area lies: {GROUND_COVERS_TEXT}. Also how much light it reflects.", level="basic"
+    )
     borders: Borders = setting(default_factory=Borders, description="Hedges, fences or walls along the sides of a rectangular plot (with an outline its corners tell).")
     outline: list[Corner] = setting(
         default_factory=list,
         description="The plot's outline as corners in order, for plots that are no rectangle; empty: a rectangle of width by depth around the centre.",
         max_length=40,
     )
-    terrain: Terrain = setting(default_factory=Terrain, description="The slope of the ground; objects stand at its height plus their own base.")
+    terrain: Terrain = setting(
+        default_factory=Terrain,
+        description="The general slope of the ground. Areas (objects of kind path) with a height or slope of their own shape it further; objects stand at the ground's height plus their own base.",
+    )
     horizon: list[tuple[float, float]] = setting(
         default_factory=list,
         description="The far horizon (hills, buildings beyond the plot) as [compass degrees, elevation degrees] pairs.",
@@ -593,10 +665,51 @@ def placed(scene: SiteScene) -> dict[str, list[str]]:
     return {"planes": sorted(planes), "devices": sorted(devices)}
 
 
+def _fall(slope: float, direction: float, x: float, z: float) -> float:
+    """How far a slope (percent, falling towards a direction) has fallen at a place from its origin."""
+    turn = math.radians(direction)
+    return slope / 100 * (-math.sin(turn) * x + math.cos(turn) * z)
+
+
+def ground_levels(scene: SiteScene) -> list[tuple[Path, float]]:
+    """The areas that shape the ground, in order (later ones lie on earlier ones), each with the height its own is measured from."""
+    levels: list[tuple[Path, float]] = []
+    for obj in scene.objects:
+        if isinstance(obj, Path) and obj.shapes_ground():
+            levels.append((obj, _height(scene, levels, obj.x, obj.z)))
+    return levels
+
+
+def _height(scene: SiteScene, levels: list[tuple[Path, float]], x: float, z: float) -> float:
+    height = -_fall(scene.terrain.slope, scene.terrain.direction, x, z)
+    for area, reference in levels:
+        if not area.holds(x, z):
+            continue
+        if area.slope is None:
+            # It lies as the ground below it does, only higher or lower
+            height += area.height
+        else:
+            height = reference + area.height - _fall(area.slope, area.direction, x - area.x, z - area.z)
+    return height
+
+
 def ground_height(scene: SiteScene, x: float, z: float) -> float:
-    """Height of the ground at a place over the plot's centre, in metres, by the terrain's slope."""
-    direction = math.radians(scene.terrain.direction)
-    return -scene.terrain.slope / 100 * (-math.sin(direction) * x + math.cos(direction) * z)
+    """Height of the ground at a place over the plot's centre, in metres: the general slope, shaped by the areas with their own height or slope."""
+    return _height(scene, ground_levels(scene), x, z)
+
+
+def ground_cover(scene: SiteScene, x: float, z: float) -> str:
+    """What covers the ground at a place: the topmost area there, else the plot's own cover."""
+    cover: str = scene.ground
+    for obj in scene.objects:
+        if isinstance(obj, Path) and obj.holds(x, z):
+            cover = obj.material
+    return cover
+
+
+def albedo(scene: SiteScene, x: float, z: float, snow: bool = False) -> float:
+    """Share of the light the ground throws back at a place (for bifacial modules and facades)."""
+    return SNOW_ALBEDO if snow else ALBEDO[ground_cover(scene, x, z)]
 
 
 def _object_from_prototype(old: Any) -> Any:

@@ -70,6 +70,8 @@ export const PALETTE = [
       { key: "terrace", icon: "terrace", label: t("Terrasse"), object: { kind: "path", name: t("Terrasse"), width: 5, depth: 3.5, material: "wood" } },
       { key: "pond", icon: "pond", label: t("Teich/Pool"), object: { kind: "path", width: 4, depth: 2.5, shape: "ellipse", material: "water" } },
       { key: "bed", icon: "bed", label: t("Beet"), object: { kind: "path", width: 3, depth: 1.2, material: "bed" } },
+      { key: "level", icon: "levels", label: t("Geländestufe"), object: { kind: "path", width: 6, depth: 4, material: "lawn", height: 0.6, edge: "stone" } },
+      { key: "bank", icon: "terrain", label: t("Hang"), object: { kind: "path", width: 6, depth: 4, material: "lawn", slope: 20, direction: 0, edge: "embankment" } },
     ],
   },
   {

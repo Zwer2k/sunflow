@@ -319,17 +319,31 @@ def _scene_orientations(site: SiteScene | None, planes: list[dict[str, Any]]) ->
     ]
 
 
-async def _scene_location(request: Request, site: SiteScene | None) -> dict[str, Any] | None:
-    """Where the sun stands for a property: its own place, else Home Assistant's."""
+async def _home_location(request: Request) -> dict[str, Any] | None:
+    """Where Home Assistant is; None when it does not tell."""
     try:
         ha_config = await request.app.state.ha.command("get_config")
-        location = {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"], "elevation": ha_config.get("elevation")}
+        return {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"], "elevation": ha_config.get("elevation")}
     except (HAError, KeyError, TypeError) as err:
         _LOGGER.debug("Location unavailable for the property scene: %s", err)
-        location = None
-    if site is not None and site.latitude is not None and site.longitude is not None:
-        location = {"latitude": site.latitude, "longitude": site.longitude, "elevation": site.altitude if site.altitude is not None else (location or {}).get("elevation")}
-    return location
+        return None
+
+
+def _scene_location(site: SiteScene | None, home: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Where the sun stands for a property: its own place, else Home Assistant's."""
+    if site is None or site.latitude is None or site.longitude is None:
+        return home
+    return {"latitude": site.latitude, "longitude": site.longitude, "elevation": site.altitude if site.altitude is not None else (home or {}).get("elevation")}
+
+
+def _zones(snapshot: Snapshot) -> list[dict[str, Any]]:
+    """Home Assistant's zones with their place, to take a property's location from."""
+    zones = []
+    for entity_id, state in snapshot.states.items():
+        attributes = state.get("attributes") or {}
+        if entity_id.startswith("zone.") and attributes.get("latitude") is not None and attributes.get("longitude") is not None:
+            zones.append({"name": attributes.get("friendly_name") or entity_id.removeprefix("zone."), "latitude": attributes["latitude"], "longitude": attributes["longitude"]})
+    return sorted(zones, key=lambda zone: zone["name"].lower())
 
 
 @router.get("/scene")
@@ -341,8 +355,12 @@ async def get_site_scene(request: Request, id: str | None = None) -> dict[str, A
     if id is not None and site is None:
         raise HTTPException(status_code=404, detail=f"No property {id}")
     planes = _scene_planes(request, config, snapshot)
+    home = await _home_location(request)
     return {
-        "location": await _scene_location(request, site),
+        # The property's own place where it has one, else Home Assistant's (home); zones to choose a place from
+        "location": _scene_location(site, home),
+        "home": home,
+        "zones": _zones(snapshot),
         "planes": planes,
         "scenes": [{"id": other.id, "name": other.name} for other in config.display.sites],
         # What each property shows already: a further one proposes the rest

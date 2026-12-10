@@ -8,7 +8,7 @@ from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
 from sunflow.config.models import DisplaySettings, ForecastPlane
-from sunflow.config.site import SiteScene, ground_height, plot_outline, surface_orientation
+from sunflow.config.site import SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
@@ -68,7 +68,10 @@ def _site_client(tmp_path: Path) -> TestClient:
 
     class Snapshots:
         async def get(self, fresh: bool = False) -> Snapshot:
-            states = {"sensor.solcast_se": {"entity_id": "sensor.solcast_se", "attributes": {"resource_id": "se-ref", "azimuth": -135, "tilt": 10, "capacity": 6.8}}}
+            states = {
+                "sensor.solcast_se": {"entity_id": "sensor.solcast_se", "attributes": {"resource_id": "se-ref", "azimuth": -135, "tilt": 10, "capacity": 6.8}},
+                "zone.garden": {"entity_id": "zone.garden", "attributes": {"friendly_name": "Garten", "latitude": 50.2, "longitude": 8.9, "radius": 50}},
+            }
             return Snapshot(entries=[], devices=[], entities=[], states=states, energy_prefs=None)
 
     async def command(name: str, **_: object) -> dict[str, float]:
@@ -144,6 +147,9 @@ def test_several_properties(tmp_path: Path) -> None:
     second = client.get("/api/v1/scene", params={"id": "garden"}).json()
     assert second["site"]["objects"][0]["id"] == "shed"
     assert second["location"] == {"latitude": 48.0, "longitude": 11.0, "elevation": 120}
+    # Home Assistant's own place and its zones stay on offer to take a location from
+    assert second["home"] == {"latitude": 50.1, "longitude": 8.7, "elevation": 120}
+    assert second["zones"] == [{"name": "Garten", "latitude": 50.2, "longitude": 8.9}]
     assert client.get("/api/v1/scene", params={"id": "nowhere"}).status_code == 404
 
     assert client.delete("/api/v1/scene/garden").json() == {"scenes": [{"id": "main", "name": None}]}
@@ -198,6 +204,50 @@ def test_ground_height_on_a_slope(direction: float, x: float, z: float, height: 
     scene = SiteScene.model_validate({"terrain": {"slope": 10, "direction": direction}})
 
     assert ground_height(scene, x, z) == pytest.approx(height)
+
+
+TERRACED = {
+    "terrain": {"slope": 10, "direction": 0},
+    "ground": "meadow",
+    "objects": [
+        {"id": "terrace", "kind": "path", "x": 0, "z": 5, "width": 6, "depth": 4, "material": "stone", "height": 1, "slope": 0, "edge": "stone"},
+        {"id": "bed", "kind": "path", "x": 1, "z": 5, "width": 1, "depth": 1, "material": "bed", "height": 0.3},
+        {"id": "ramp", "kind": "path", "x": 10, "z": 0, "width": 4, "depth": 4, "rotation": 45, "material": "gravel", "slope": 20, "direction": 90},
+        {"id": "pit", "kind": "path", "x": -10, "z": 0, "shape": "polygon", "points": [[-2, -2], [2, -2], [2, 2], [0, 0], [-2, 2]], "material": "sand", "height": -0.5},
+        {"id": "way", "kind": "path", "x": -10, "z": 8, "shape": "line", "points": [[0, 0], [3, 0]], "material": "gravel", "height": 2},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("x", "z", "height", "cover"),
+    [
+        pytest.param(0, 8, -0.8, "meadow", id="general-slope"),
+        pytest.param(2.5, 6.5, 0.5, "stone", id="level-terrace-above-its-centre"),
+        pytest.param(1, 5, 0.8, "bed", id="bed-on-the-terrace"),
+        pytest.param(10, 0, 0.0, "gravel", id="ramp-centre"),
+        pytest.param(9, 0, -0.2, "gravel", id="ramp-falls-to-the-left"),
+        pytest.param(12.5, 0, 0.5, "gravel", id="ramp-corner-of-the-turned-square"),
+        pytest.param(12.5, 1.5, -0.15, "meadow", id="beside-the-turned-ramp"),
+        pytest.param(-11.8, 1.5, -0.65, "sand", id="hollow-follows-the-ground"),
+        pytest.param(-10, 1.5, -0.15, "meadow", id="notch-of-the-polygon"),
+        pytest.param(-9, 8, -0.8, "meadow", id="a-line-shapes-nothing"),
+    ],
+)
+def test_areas_shape_and_cover_the_ground(x: float, z: float, height: float, cover: str) -> None:
+    """Areas raise, lower or tilt the ground where they lie (turned, as polygons, on each other) and give it their cover."""
+    scene = SiteScene.model_validate(TERRACED)
+
+    assert ground_height(scene, x, z) == pytest.approx(height)
+    assert ground_cover(scene, x, z) == cover
+
+
+def test_albedo_by_the_cover() -> None:
+    """Light sand throws back more light than a meadow; snow most of all."""
+    scene = SiteScene.model_validate(TERRACED)
+
+    assert albedo(scene, -11.8, 1.5) > albedo(scene, 0, 8)
+    assert albedo(scene, 0, 8, snow=True) == 0.8
 
 
 def test_orientation_of_the_arrays_against_solcast(tmp_path: Path) -> None:
@@ -255,6 +305,8 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "path", "shape": "ellipse", "material": "water"}, True, id="pond"),
         pytest.param({"kind": "path", "width": 1.2, "points": [[0, 0], [2, 3], [2, 8]]}, True, id="winding-path"),
         pytest.param({"kind": "path", "points": [[0, 0]]}, False, id="path-of-one-point"),
+        pytest.param({"kind": "path", "shape": "polygon", "points": [[0, 0], [4, 0], [4, 3]], "height": 0.8, "edge": "embankment"}, True, id="raised-polygon"),
+        pytest.param({"kind": "path", "shape": "polygon", "points": [[0, 0], [4, 0]]}, False, id="polygon-of-two-corners"),
     ],
 )
 def test_pv_only_on_surfaces_the_object_has(obj: dict[str, object], valid: bool) -> None:

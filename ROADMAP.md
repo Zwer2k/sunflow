@@ -160,10 +160,15 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: Anbauten, Dachaufbauten, Öffnungen, Materialien, Vorlagen, Stile.*
 2. **Grundstück**: freie Umrissform statt Rechteck, Straße und Einfahrt, Gelände mit Gefälle.
    *Umgesetzt auf dem Branch: Umriss mit Rand je Kante, ein gleichmäßiges Gefälle, Straße mit
-   Gehwegen, Wege als Linienzug, Terrasse, Teich, Beet. Offen: Geländestufen und Stützmauern.*
+   Gehwegen, Wege als Linienzug, Terrasse, Teich, Beet. Flächen mit eigenem Belag, eigener Höhe und
+   eigenem Gefälle formen das Gelände: Geländestufen mit Stützmauer oder Böschung, Hänge, Senken.
+   Offen: Treppen und Rampen als eigene Objekte, frei geformtes Gelände aus Höhenpunkten.*
 3. **Mehrere Grundstücke**: Stehen die Geräte auf mehreren Grundstücken, hat jedes seine Szene
    mit eigenem Standort.
-   *Umgesetzt auf dem Branch: bis zu 12 Szenen als Reiter, auch über MCP.*
+   *Umgesetzt auf dem Branch: bis zu 12 Szenen als Reiter, auch über MCP; Standort (GPS) je
+   Grundstück aus Home Assistant, einer Zone, eigenen Koordinaten oder vom Gerät in der Hand.
+   Offen: Lernen und Planung rechnen den Sonnenstand weiter mit dem Standort von Home Assistant;
+   Flächen auf einem weit entfernten Grundstück sollten den Standort ihrer Szene nehmen.*
 4. **Verschattung je Modul**: aus der Szene im Browser (Strahlen gegen alle Objekte) eine Karte
    je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
    PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
@@ -172,6 +177,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Kappung am Wechselrichter, Alterung der Module.
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
+   *Vorbereitet auf dem Branch: der Belag an jeder Stelle und sein Rückstrahlwert stehen im Modell
+   (`ground_cover`, `albedo`); gerechnet wird damit noch nicht.*
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
    *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für

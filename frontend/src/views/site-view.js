@@ -31,7 +31,8 @@ class SunflowSite extends LitElement {
     _saved: { state: true },
     _earlier: { state: true },
     _planes: { state: true },
-    _location: { state: true },
+    _home: { state: true },
+    _zones: { state: true },
     _schema: { state: true },
     _orientations: { state: true },
     _live: { state: true },
@@ -129,7 +130,8 @@ class SunflowSite extends LitElement {
     this._earlier = 0;
     this._saved = null;
     this._planes = [];
-    this._location = null;
+    this._home = null;
+    this._zones = [];
     this._schema = null;
     this._orientations = [];
     this._live = null;
@@ -196,7 +198,8 @@ class SunflowSite extends LitElement {
       }
       const live = await api.live();
       this._planes = scene.planes;
-      this._location = scene.location;
+      this._home = scene.home ?? null;
+      this._zones = scene.zones ?? [];
       this._schema = scene.schema;
       this._orientations = scene.orientations;
       this._scenes = scene.scenes;
@@ -245,6 +248,13 @@ class SunflowSite extends LitElement {
 
   get _dirty() {
     return JSON.stringify(this._site) !== JSON.stringify(this._saved);
+  }
+
+  /** Where the sun stands for the property shown: its own coordinates, else Home Assistant's. */
+  get _location() {
+    const site = this._site;
+    if ((site?.latitude ?? null) !== null && (site?.longitude ?? null) !== null) return { latitude: site.latitude, longitude: site.longitude };
+    return this._home;
   }
 
   get _scene() {
@@ -421,6 +431,26 @@ class SunflowSite extends LitElement {
   _outline(site) {
     if (!(site.outline?.length >= 3)) site.outline = plotCorners(site).map(({ x, z, border, border_height }) => ({ x, z, border, border_height }));
     return site.outline;
+  }
+
+  /** The points of a polygon or line, changed in the object's own frame. */
+  _points(id, change) {
+    this._change((site) => {
+      const object = site.objects.find((entry) => entry.id === id);
+      if (object) object.points = change(object.points.map(([x, z]) => [x, z]), object.shape === "polygon" ? 3 : 2);
+    });
+  }
+
+  _pointMove({ id, index, x, z }) {
+    this._points(id, (points) => points.map((point, at) => (at === index ? [x, z] : point)));
+  }
+
+  _pointAdd({ id, index, x, z }) {
+    this._points(id, (points) => [...points.slice(0, index + 1), [x, z], ...points.slice(index + 1)]);
+  }
+
+  _pointRemove({ id, index }) {
+    this._points(id, (points, least) => (points.length > least ? points.filter((_, at) => at !== index) : points));
   }
 
   _cornerMove({ index, x, z }) {
@@ -601,7 +631,10 @@ class SunflowSite extends LitElement {
             @place=${(event) => this._place(event.detail)}
             @corner-move=${(event) => this._cornerMove(event.detail)}
             @corner-add=${(event) => this._cornerAdd(event.detail)}
-            @corner-remove=${(event) => this._cornerRemove(event.detail)}></sf-site-scene>
+            @corner-remove=${(event) => this._cornerRemove(event.detail)}
+            @point-move=${(event) => this._pointMove(event.detail)}
+            @point-add=${(event) => this._pointAdd(event.detail)}
+            @point-remove=${(event) => this._pointRemove(event.detail)}></sf-site-scene>
           ${this._variants ? this._renderVariants() : nothing}
           ${this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
@@ -611,6 +644,7 @@ class SunflowSite extends LitElement {
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} .preview=${this._preview} ?several=${several && Boolean(this._saved)}
+                .home=${this._home} .zones=${this._zones}
                 @edit=${(event) => this._change(event.detail.mutate)}
                 @slide=${(event) => this._slide(event.detail.mutate)}
                 @slide-end=${() => this._slideEnd()}

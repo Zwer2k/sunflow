@@ -107,9 +107,11 @@ Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
 
 | Teil | Inhalt |
 |---|---|
-| Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (Gefälle in Prozent und wohin es fällt); `latitude`/`longitude` für einen eigenen Standort |
+| Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (allgemeines Gefälle in Prozent und wohin es fällt); `ground` (Belag, wo keine Fläche liegt) |
+| Standort | `latitude`, `longitude` (GPS in Grad, Nord und Ost positiv) und `altitude` für den Sonnenstand; ohne sie gilt der Standort von Home Assistant. `get_site_scene` nennt den geltenden (`location`), den von Home Assistant (`home`) und dessen Zonen mit Koordinaten (`zones`) |
 | `building` | Wände, Geschosse, `roof` (Sattel-, Walm-, Pult-, Flachdach, Eindeckung), `wings` (Anbauten mit eigenem Dach und PV), `roof_parts` (Gauben, Dachfenster, Schornsteine), `openings` (Fenster, Türen), `pv` |
 | `garage`, `carport`, `fence` | wie Gebäude in klein; ein Zaun trägt als PV-Zaun Module auf seinen Seiten |
 | `tree`, `obstacle` | Bäume mit Kronenmaßen und Lichtdurchlass, Nachbarhäuser und andere Schattenwerfer |
-| `path`, `street` | Wege (auch als Linienzug über `points`), Terrassen, Teiche, Beete; Straße mit Gehwegen |
+| `path` | Weg oder Fläche: `shape` (Rechteck, Oval, Vieleck oder Linie über `points`) und `material` (Rasen, Wiese, Erde, Beet, Rindenmulch, Kies, Sand, Pflaster, Steinplatten, Beton, Asphalt, Holzdeck, Wasser). Mit `height` (über dem Boden ringsum, negativ: Senke), `slope` und `direction` formt sie das Gelände: Geländestufe, Hang, Mulde; `edge` hält sie mit Böschung oder Stützmauer. Was darauf steht, steht auf ihrer Höhe; spätere Flächen liegen auf früheren |
+| `street` | Straße mit Gehwegen und Mittellinie |
 | `battery`, `wallbox`, `grid`, `consumer` | Geräte, über `device` an ein Sunflow-Gerät gebunden |

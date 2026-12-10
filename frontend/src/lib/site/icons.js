@@ -29,6 +29,8 @@ const ICONS = {
   pond: `<ellipse ${F} cx="12" cy="13" rx="9" ry="5.5"/><ellipse cx="12" cy="13" rx="9" ry="5.5"/><path d="M7.5 12.5c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0"/>`,
   bed: `<path ${F} d="M12 13c-3 0-4.5-2-4.5-5.2L9.8 9.3 12 5.5l2.2 3.8 2.3-1.5C16.5 11 15 13 12 13z"/><path d="M12 13c-3 0-4.5-2-4.5-5.2L9.8 9.3 12 5.5l2.2 3.8 2.3-1.5C16.5 11 15 13 12 13z"/><path d="M12 13v8M12 18.5c-2.2 0-3.7-1-4.2-3M12 18.5c2.2 0 3.7-1 4.2-3"/>`,
   street: `<path ${F} d="M7.5 3h9l3.5 18H4z"/><path d="M7.5 3 4 21M16.5 3 20 21"/><path d="M12 4.5v2.8M12 10.5v3M12 17v3.5"/>`,
+  levels: `<path ${F} d="M3 20v-3h6v-5h6V7h6v13z"/><path d="M3 17h6v-5h6V7h6"/><path d="M3 20h18"/>`,
+  pin: `<path ${F} d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>`,
   // Tools
   undo: `<path d="M8.5 5 4 9.5 8.5 14"/><path d="M4 9.5h10a5.5 5.5 0 0 1 0 11h-4"/>`,
   redo: `<path d="M15.5 5 20 9.5 15.5 14"/><path d="M20 9.5H10a5.5 5.5 0 0 0 0 11h4"/>`,
@@ -93,7 +95,12 @@ export function icon(name, size = 20) {
 export function objectIcon(object) {
   if (object.kind === "tree") return object.type === "conifer" ? "conifer" : "tree";
   if (object.kind === "fence") return object.style === "pv" ? "pvfence" : object.style === "hedge" || object.style === "planted" ? "hedge" : "fence";
-  if (object.kind === "path") return { water: "pond", bed: "bed", wood: "terrace", stone: "terrace" }[object.material] ?? "path";
+  if (object.kind === "path") {
+    // An area with its own slope or height first, then by its cover
+    if (object.shape !== "line" && (object.slope ?? null) !== null) return "terrain";
+    if (object.shape !== "line" && object.height) return "levels";
+    return { water: "pond", bed: "bed", wood: "terrace", stone: "terrace" }[object.material] ?? "path";
+  }
   if (object.kind === "obstacle") return object.shape === "house" ? "neighbour" : "obstacle";
   return ICONS[object.kind] ? object.kind : "cube";
 }

@@ -5,7 +5,8 @@ import { plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
-import { t } from "../lib/i18n.js";
+import { sunPosition } from "../lib/site/sun.js";
+import { locale, t } from "../lib/i18n.js";
 
 export const KINDS = {
   building: t("Gebäude"),
@@ -69,6 +70,12 @@ const FIELDS = {
   slope: t("Gefälle"),
   direction: t("Fällt nach"),
   ground: t("Boden"),
+  edge: t("Kante"),
+};
+// What covers the ground: of the plot and of paths and areas
+const COVERS = {
+  lawn: t("Rasen"), meadow: t("Wiese"), soil: t("Erde"), bed: t("Beet"), bark: t("Rindenmulch"), gravel: t("Kies"), sand: t("Sand"),
+  paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m",
@@ -79,7 +86,7 @@ const ANGLES = { rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345,
 const OPTIONS = {
   shape: {
     gable: t("Satteldach"), hip: t("Walmdach"), shed: t("Pultdach"), flat: t("Flachdach"), box: t("Quader"), cylinder: t("Zylinder"),
-    house: t("Haus"), rectangle: t("Rechteck"), ellipse: t("Oval"),
+    house: t("Haus"), rectangle: t("Rechteck"), ellipse: t("Oval"), polygon: t("Vieleck"), line: t("Linie"),
   },
   ridge: { width: t("der Breite"), depth: t("der Tiefe") },
   orientation: { portrait: t("hochkant"), landscape: t("quer") },
@@ -98,9 +105,10 @@ const OPTIONS = {
   },
   figure: { box: t("Kasten"), tank: t("Speicher/Kessel") },
   material: {
-    paving: t("Pflaster"), gravel: t("Kies"), concrete: t("Beton"), tiles: t("Ziegel"), slate: t("Schiefer"), metal: t("Blech (Stehfalz)"),
-    bitumen: t("Bitumen"), green: t("Gründach"), asphalt: t("Asphalt"), wood: t("Holzdeck"), stone: t("Steinplatten"), water: t("Wasser"),
-    bed: t("Beet"), lawn: t("Rasen"),
+    ...COVERS, tiles: t("Ziegel"), slate: t("Schiefer"), metal: t("Blech (Stehfalz)"), bitumen: t("Bitumen"), green: t("Gründach"),
+  },
+  edge: {
+    none: t("keine (einfache Stufe)"), embankment: t("Böschung"), stone: t("Natursteinmauer"), concrete: t("Betonmauer"), gabion: t("Gabionen"), wood: t("Holzpalisade"),
   },
   wall_material: { plaster: t("Putz"), brick: t("Klinker"), wood: t("Holz"), concrete: t("Beton") },
   roof: { shed: t("Schleppdach"), gable: t("Satteldach"), flat: t("Flachdach") },
@@ -109,11 +117,14 @@ const OPTIONS = {
   quality: { high: t("hoch"), medium: t("mittel"), low: t("niedrig (schwache Geräte)") },
   sidewalks: { none: t("keine"), back: t("hinten (zum Grundstück)"), front: t("vorn"), both: t("beidseitig") },
   markings: { none: t("keine"), dashed: t("gestrichelt"), solid: t("durchgezogen") },
-  ground: { lawn: t("Rasen"), gravel: t("Kies"), paving: t("Pflaster") },
+  ground: COVERS,
 };
 // Choices shown as buttons with a drawing instead of a list
 const DRAWN = {
-  shape: { gable: "roofGable", hip: "roofHip", shed: "roofShed", flat: "roofFlat", rectangle: "rectangle", ellipse: "ellipse", box: "obstacle", cylinder: "ellipse", house: "neighbour" },
+  shape: {
+    gable: "roofGable", hip: "roofHip", shed: "roofShed", flat: "roofFlat", rectangle: "rectangle", ellipse: "ellipse", polygon: "outline", line: "path",
+    box: "obstacle", cylinder: "ellipse", house: "neighbour",
+  },
   ridge: { width: "ridgeWidth", depth: "ridgeDepth" },
   orientation: { portrait: "portrait", landscape: "landscape" },
 };
@@ -121,6 +132,10 @@ const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
 const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "floors", "doors", "crown_diameter", "pitch"]);
 const GENERAL = new Set(["device", "hub"]);
+// An area's own height and slope have their section
+const GROUND = new Set(["height", "slope", "direction", "edge"]);
+const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
+const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings"]);
 // Parts of a building edited as lists: the definition of an item, its symbol and title, and a new one
 const PARTS = {
@@ -150,6 +165,8 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
  * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "preview" {minutes|null},
  * "json" {id|null, value}, "propose", "delete-scene".
+ *
+ * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
 export class SfSiteInspector extends LitElement {
   static properties = {
@@ -164,6 +181,9 @@ export class SfSiteInspector extends LitElement {
     preview: { attribute: false },
     // More than one property: this one may be deleted
     several: { type: Boolean },
+    home: { attribute: false },
+    zones: { attribute: false },
+    _geoError: { state: true },
     _open: { state: true },
     _json: { state: true },
     _jsonError: { state: true },
@@ -266,6 +286,9 @@ export class SfSiteInspector extends LitElement {
     this.plotEdit = false;
     this.preview = null;
     this.several = false;
+    this.home = null;
+    this.zones = [];
+    this._geoError = null;
     this._open = {};
     this._json = null;
     this._jsonError = null;
@@ -299,6 +322,13 @@ export class SfSiteInspector extends LitElement {
       target = target[key];
     }
     target[keys.at(-1)] = value;
+    // A polygon or a line needs its points: they start from the rectangle it was
+    if (path === "shape" && target.kind === "path") {
+      const w = (target.width ?? 2) / 2;
+      const d = (target.depth ?? 6) / 2;
+      if (value === "polygon" && (target.points?.length ?? 0) < 3) target.points = [[-w, -d], [w, -d], [w, d], [-w, d]];
+      if (value === "line" && (target.points?.length ?? 0) < 2) target.points = [[0, -d], [0, d]];
+    }
     // One building is where the lines meet
     if (path === "hub" && value) {
       for (const other of site.objects) if (other.kind === "building" && other.id !== this.selected) other.hub = false;
@@ -450,7 +480,12 @@ export class SfSiteInspector extends LitElement {
     const definition = this._definition(object.kind);
     const props = definition?.properties ?? {};
     const general = this._fields(definition, object, "", (key) => GENERAL.has(key));
-    const look = this._fields(definition, object, "", (key) => !PLACE.has(key) && !GENERAL.has(key));
+    // An area's height belongs to its ground, a line has none; its size comes from its points where it has them
+    const area = object.kind === "path";
+    const ground = area && object.shape !== "line" ? this._fields(definition, object, "", (key) => GROUND.has(key)) : [];
+    const sized = (key) => !(area && ((object.shape === "polygon" && (key === "width" || key === "depth")) || (object.shape === "line" && key === "depth")));
+    const placeable = (key) => PLACE.has(key) && !(area && GROUND.has(key)) && sized(key);
+    const look = this._fields(definition, object, "", (key) => !PLACE.has(key) && !GENERAL.has(key) && !(area && GROUND.has(key)));
     const arrays = [...(object.pv ?? []), ...(object.wings ?? []).flatMap((wing) => wing.pv ?? [])].length;
     return html`
       <div class="head">
@@ -464,7 +499,15 @@ export class SfSiteInspector extends LitElement {
         <button class="icon-button danger" title=${t("Entfernen (Entf)")} aria-label=${t("Entfernen (Entf)")} @click=${() => this._emit("remove", { id: object.id })}>${icon("trash")}</button>
       </div>
       ${general.length ? this._section("general", "bolt", t("Gerät und Energie"), general, { open: true }) : nothing}
-      ${this._section("place", "move", t("Lage und Größe"), this._fields(definition, object, "", (key) => PLACE.has(key)), { open: true })}
+      ${this._section("place", "move", t("Lage und Größe"), html`${this._fields(definition, object, "", placeable)}
+        ${area && (object.shape === "polygon" || object.shape === "line")
+          ? html`<p>${t("In der Szene: Punkte ziehen, das Plus dazwischen fügt einen ein, ein Doppelklick entfernt ihn.")}</p>`
+          : nothing}`, { open: true })}
+      ${ground.length
+        ? this._section("ground", "levels", t("Höhe und Gefälle"), html`${ground}
+            <p>${t("Die Höhe gilt über dem Boden ringsum, in der Mitte der Fläche gemessen; negativ wird es eine Senke. Ohne eigenes Gefälle liegt die Fläche wie der Boden darunter. Was auf ihr steht, steht auf ihrer Höhe.")}</p>`,
+          { open: Boolean(object.height) || (object.slope ?? null) !== null })
+        : nothing}
       ${look.length || props.wall_material
         ? this._section("look", "style", t("Aussehen"), html`
             ${props.wall_material
@@ -601,6 +644,7 @@ export class SfSiteInspector extends LitElement {
         <div class="compass">${this._compass(site.north ?? 0)}
           <p>${t("Die Rückseite des Grundstücks (in der Draufsicht oben) zeigt in diese Richtung: 0 Nord, 90 Ost, 180 Süd, 270 West. Sonne und Schatten richten sich danach.")}</p></div>
         ${only("north")}`, { open: true })}
+      ${this._section("location", "pin", t("Standort (GPS)"), this._renderLocation(site), { open: !this._place(site) })}
       ${this._section("shape", "outline", t("Form und Größe"), html`
         <div class="seg text">
           <button aria-pressed=${!free} @click=${() => this._rectangle()}>${t("Rechteck")}</button>
@@ -625,6 +669,101 @@ export class SfSiteInspector extends LitElement {
       <button class="secondary wide" @click=${() => this._emit("propose")}>${icon("templates", 16)}${t("Neu vorschlagen aus der Konfiguration")}</button>
       ${this.several ? html`<button class="secondary wide danger" @click=${() => this._emit("delete-scene")}>${icon("trash", 16)}${t("Dieses Grundstück löschen …")}</button>` : nothing}
     `;
+  }
+
+  /** Where the property is for the sun: its own coordinates, else Home Assistant's; null when neither is known. */
+  _place(site) {
+    if ((site.latitude ?? null) !== null && (site.longitude ?? null) !== null) return { latitude: site.latitude, longitude: site.longitude };
+    return this.home ?? null;
+  }
+
+  _moveTo({ latitude, longitude, elevation }) {
+    this._edit((site) => {
+      site.latitude = Math.round(latitude * 1e6) / 1e6;
+      site.longitude = Math.round(longitude * 1e6) / 1e6;
+      if ((elevation ?? null) !== null) site.altitude = Math.round(elevation);
+    });
+  }
+
+  /** The place of the device the page is open on (a phone on the plot), where the browser tells it. */
+  _locate() {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        this._geoError = null;
+        this._moveTo({ latitude: position.coords.latitude, longitude: position.coords.longitude, elevation: position.coords.altitude });
+      },
+      (error) => {
+        this._geoError = t("Der Standort dieses Geräts ist nicht verfügbar: {error}", { error: error.message });
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  }
+
+  /** The property's place on earth: Home Assistant's, or its own coordinates (typed, from a zone, or of this device). */
+  _renderLocation(site) {
+    const own = (site.latitude ?? null) !== null && (site.longitude ?? null) !== null;
+    const place = this._place(site);
+    const coordinate = (key, label, unit, step) => html`<label class="field half"><span>${label}</span>
+      <span class="num"><input type="number" step=${step} .value=${(site[key] ?? null) === null ? "" : String(site[key])} aria-label=${label}
+        @change=${(event) => this._set(key, event.target.value === "" ? null : Number(event.target.value))} /><span class="unit">${unit}</span></span></label>`;
+    return html`
+      <div class="seg text">
+        <button aria-pressed=${!own} @click=${() => this._edit((scene) => Object.assign(scene, { latitude: null, longitude: null, altitude: null }))}>${t("Wie Home Assistant")}</button>
+        <button aria-pressed=${own} @click=${() => own || this._moveTo(this.home ?? { latitude: 50, longitude: 10 })}>${t("Eigener Standort")}</button>
+      </div>
+      ${own
+        ? html`
+            ${coordinate("latitude", t("Breitengrad"), "°", 0.000001)}
+            ${coordinate("longitude", t("Längengrad"), "°", 0.000001)}
+            ${coordinate("altitude", t("Höhe über dem Meer"), "m", 1)}
+            ${this.zones?.length
+              ? html`<label class="field half"><span>${t("Aus einer Zone")}</span>
+                  <select @change=${(event) => { const zone = this.zones[Number(event.target.value)]; if (zone) this._moveTo(zone); event.target.value = ""; }}>
+                    <option value="">${t("Zone wählen …")}</option>
+                    ${this.zones.map((zone, index) => html`<option value=${index}>${zone.name}</option>`)}
+                  </select></label>`
+              : nothing}
+            ${navigator.geolocation && window.isSecureContext
+              ? html`<button class="secondary wide" @click=${() => this._locate()}>${icon("pin", 16)}${t("Standort dieses Geräts übernehmen")}</button>`
+              : nothing}
+            ${this._geoError ? html`<div class="orientation warn">${this._geoError}</div>` : nothing}
+            <p>${t("Koordinaten in Grad mit Dezimalstellen (Nord und Ost positiv), wie sie Karten-Apps anzeigen, z. B. 50,110922 und 8,682127.")}</p>`
+        : html`<p>${this.home
+            ? t("Home Assistant steht bei {latitude}°, {longitude}°. Liegt dieses Grundstück woanders, trage seinen eigenen Standort ein.", {
+              latitude: this.home.latitude.toFixed(4), longitude: this.home.longitude.toFixed(4),
+            })
+            : t("Home Assistant nennt keinen Standort.")}</p>`}
+      ${place
+        ? this._renderSun(place)
+        : html`<div class="orientation warn">${t("Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.")}</div>`}`;
+  }
+
+  /** Where the sun stands there now (or at the previewed time) and when it rises and sets today: to check the place by eye. */
+  _renderSun(place) {
+    const moment = new Date();
+    if (this.preview !== null) moment.setHours(0, this.preview, 0, 0);
+    const at = (time) => sunPosition(time, place.latitude, place.longitude);
+    const sun = at(moment);
+    const day = new Date(moment);
+    day.setHours(0, 0, 0, 0);
+    let rise = null;
+    let set = null;
+    let before = at(day).elevation;
+    for (let minute = 5; minute <= 1440; minute += 5) {
+      const time = new Date(day.getTime() + minute * 60_000);
+      const { elevation } = at(time);
+      if (before <= 0 && elevation > 0 && !rise) rise = time;
+      if (before > 0 && elevation <= 0) set = time;
+      before = elevation;
+    }
+    return html`<div class="orientation">
+      ${sun.elevation > 0
+        ? t("Sonne um {time}: Richtung {azimuth}° ({wind}), {elevation}° über dem Horizont", {
+          time: clock(moment), azimuth: Math.round(sun.azimuth), wind: WINDS[Math.round(sun.azimuth / 45) % 8], elevation: Math.round(sun.elevation),
+        })
+        : t("Sonne um {time}: unter dem Horizont", { time: clock(moment) })}
+      ${rise && set ? html`<br />${t("Aufgang {rise} · Untergang {set}", { rise: clock(rise), set: clock(set) })}` : nothing}
+    </div>`;
   }
 
   /** The plot seen from above with where north is: its back at the top faces the given compass direction. */
