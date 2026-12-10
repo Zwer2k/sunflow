@@ -21,8 +21,8 @@ const ACTIVE_W = 20;
 // From this width the labels stand in columns at both sides, the scene between them
 const COLUMNS_FROM = 640;
 const GAP = 6;
-// Moving energy dots are drawn at this rate; a still scene only when something changes
-const ANIMATION_MS = 1000 / 30;
+// Moving energy dots are drawn at the site's rate; a still scene only when something changes
+const ANIMATION_MS = { smooth: 1000 / 30, calm: 1000 / 12 };
 
 /** Stars as one shadow list: scattered once, the same on every page. */
 const STARS = (() => {
@@ -545,9 +545,11 @@ export class SfSiteScene extends LitElement {
       flow.power = power > ACTIVE_W ? power : 0;
       flow.out = out;
       flow.dotMat.uniforms.color.value.set(color);
+      // Without motion the line itself tells where energy flows
+      const still = (this.site?.effects?.flow ?? "calm") === "off";
       flow.trackMat.color.set(flow.power ? color : "#7d8796");
-      flow.trackMat.opacity = flow.power ? 0.45 : 0.25;
-      flow.dots.count = flow.power ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
+      flow.trackMat.opacity = flow.power ? (still ? 0.85 : 0.45) : 0.25;
+      flow.dots.count = flow.power && !still ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
     }
   }
 
@@ -660,8 +662,10 @@ export class SfSiteScene extends LitElement {
     const tick = (time) => {
       this._frame = requestAnimationFrame(tick);
       if (document.hidden || this._visible === false || !this._renderer) return;
-      const moving = this._flows.some((flow) => flow.dots.count > 0);
-      const due = moving && time - last >= ANIMATION_MS;
+      const rate = ANIMATION_MS[this.site?.effects?.flow ?? "calm"];
+      const moving = Boolean(rate) && this._flows.some((flow) => flow.dots.count > 0);
+      // A little early is still in time: the screen's frames do not fall on the rate exactly
+      const due = moving && time - last >= rate - 4;
       if (!this._stale && !due) return;
       last = time;
       if (moving) this._animate(time / 1000);

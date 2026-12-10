@@ -550,6 +550,11 @@ class Effects(Strict):
     stars: bool = setting(True, description="Stars and moon at night.")
     seasons: bool = setting(True, description="Trees and lawn change with the seasons.")
     snow: bool = setting(True, description="Snow on roofs and ground when Sunflow finds snow on the modules.")
+    flow: Literal["smooth", "calm", "off"] = setting(
+        "calm",
+        description="How the energy moves along its lines: smooth (30 frames a second), calm (12, easy on weak devices) or off (coloured lines without motion, no load at all).",
+        level="basic",
+    )
 
 
 class SiteScene(Strict):
