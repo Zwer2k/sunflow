@@ -1,1 +1,0 @@
-The integration names its categories (energy: solar and batteries, EV charging, energy prices), as HACS asks for; the workflows use action versions running on Node.js 24, and the backend package states its licence the way setuptools 77 and later expect.
