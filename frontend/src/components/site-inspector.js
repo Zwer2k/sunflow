@@ -186,7 +186,7 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
  * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "sun" (open the sun's day and time),
  * "json" {id|null, value}, "propose", "delete-scene", "climate-fetch" (ask PVGIS, after the owner made sure the user allows it),
- * "climate-consent" {allowed}.
+ * "climate-consent" {allowed}, "export" (the scene as a file), "import" {text} (a scene from a file).
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
@@ -290,6 +290,7 @@ export class SfSiteInspector extends LitElement {
         font-weight: 600; display: grid; place-items: center; }
       .orientation { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); }
       .orientation.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
+      .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 12px; }
       p { margin: 0; font-size: 12px; color: var(--sf-muted); }
       h4 { margin: 2px 0 0; font-size: 12px; color: var(--sf-muted); font-weight: 600; }
@@ -723,6 +724,12 @@ export class SfSiteInspector extends LitElement {
           ${(object.pv ?? []).length ? html`<span class="badge">PV</span>` : nothing}</button></li>`)}</ul>`, { badge: site.objects.length })}
       ${this._section("json", "code", t("Erweitert (alle Einstellungen)"), this._renderJson(null))}
       <button class="secondary wide" @click=${() => this._emit("propose")}>${icon("templates", 16)}${t("Neu vorschlagen aus der Konfiguration")}</button>
+      <div class="pair">
+        <button class="secondary wide" @click=${() => this._emit("export")}>${icon("save", 16)}${t("Als Datei sichern")}</button>
+        <button class="secondary wide" @click=${() => this.renderRoot.querySelector("#scene-file").click()}>${icon("layers", 16)}${t("Aus Datei laden …")}</button>
+        <input id="scene-file" type="file" hidden accept="application/json,.json" @change=${(event) => this._import(event)} />
+      </div>
+      <p>${t("Die Datei enthält dieses Grundstück mit allen Objekten, auch den Standort, wenn er eingetragen ist. Geladen ersetzt sie die Szene dieses Grundstücks; gespeichert wird erst mit „Speichern“.")}</p>
       ${this.several ? html`<button class="secondary wide danger" @click=${() => this._emit("delete-scene")}>${icon("trash", 16)}${t("Dieses Grundstück löschen …")}</button>` : nothing}
     `;
   }
@@ -875,6 +882,13 @@ export class SfSiteInspector extends LitElement {
         : t("Sonne um {time}: unter dem Horizont", { time: clock(moment) })}
       ${rise && set ? html`<br />${t("Aufgang {rise} · Untergang {set}", { rise: clock(rise), set: clock(set) })}` : nothing}
     </div>`;
+  }
+
+  /** A scene from a file the user picked: its text goes to the owner, who checks it before anything changes. */
+  async _import(event) {
+    const [file] = event.target.files ?? [];
+    event.target.value = "";
+    if (file) this._emit("import", { text: await file.text() });
   }
 
   /** The plot seen from above with where north is: its back at the top faces the given compass direction. */

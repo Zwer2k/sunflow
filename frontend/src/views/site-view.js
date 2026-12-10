@@ -585,6 +585,46 @@ class SunflowSite extends LitElement {
     this._change((site) => this._outline(site).splice(index, 1));
   }
 
+  /** The scene shown as a file to keep or to pass on. */
+  _export() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(this._site, null, 2)], { type: "application/json" }));
+    link.download = `sunflow-grundstueck-${this._site.id}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  /** A scene from a file replaces this property's scene, once the backend found it sound; it keeps this property's id and can be undone. */
+  async _import(text) {
+    let scene;
+    try {
+      scene = JSON.parse(text);
+    } catch (err) {
+      this._error = t("Die Datei ist kein gültiges JSON: {error}", { error: err.message });
+      return;
+    }
+    if (typeof scene !== "object" || scene === null || !Array.isArray(scene.objects)) {
+      this._error = t("Die Datei enthält keine Grundstücks-Szene.");
+      return;
+    }
+    try {
+      const result = await api.checkSiteScene({ ...scene, id: this._site.id });
+      if (result.errors.length) {
+        this._error = t("Die Szene aus der Datei passt nicht: {error}", { error: `${result.errors[0].loc.join(" › ")}: ${result.errors[0].message}` });
+        return;
+      }
+      this._remembering();
+      this._site = result.site;
+      this._orientations = result.orientations;
+      this._shadingKey = result.shading_key ?? this._shadingKey;
+      this._errors = [];
+      this._selected = null;
+      this._error = null;
+    } catch (err) {
+      this._error = t("Die Szene aus der Datei konnte nicht geprüft werden: {error}", { error: err.message });
+    }
+  }
+
   async _applyJson({ id, value }) {
     const candidate = structuredClone(this._site);
     if (id) candidate.objects[candidate.objects.findIndex((object) => object.id === id)] = value;
@@ -893,6 +933,8 @@ class SunflowSite extends LitElement {
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
+                @export=${() => this._export()}
+                @import=${(event) => this._import(event.detail.text)}
                 @climate-fetch=${() => this._fetchClimate()}
                 @climate-consent=${(event) => this._setClimateConsent(event.detail.allowed)}
                 @edit=${(event) => this._change(event.detail.mutate)}

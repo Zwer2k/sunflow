@@ -856,4 +856,11 @@ export default {
   "ohne Modell {fallback} · {hours} klare Stunden im Test": "without the model {fallback} · {hours} clear hours in the test",
   "Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Mit der Verschattung aus der 3D-Szene des Grundstücks liegt die Abweichung je Stunde niedriger als mit dem üblichen Faktor der Fläche. Geplant wird damit noch nicht.": "Shadow mode: Sunflow kept the lowest and the highest sun positions from the learning as a test and predicted them from the rest. With the shading from the property's 3D scene the deviation per hour is lower than with the plane's usual factor. Planning does not use it yet.",
   "Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Die Verschattung aus der 3D-Szene des Grundstücks trifft sie nicht besser als der übliche Faktor der Fläche – vermutlich fehlt in der Szene ein Schattenwerfer, oder er steht anders.": "Shadow mode: Sunflow kept the lowest and the highest sun positions from the learning as a test and predicted them from the rest. The shading from the property's 3D scene does not meet them better than the plane's usual factor – probably something casting shade is missing in the scene, or stands elsewhere.",
+  "Als Datei sichern": "Save as a file",
+  "Aus Datei laden …": "Load from a file …",
+  "Die Datei enthält dieses Grundstück mit allen Objekten, auch den Standort, wenn er eingetragen ist. Geladen ersetzt sie die Szene dieses Grundstücks; gespeichert wird erst mit „Speichern“.": "The file holds this property with all its objects, and its location if one is entered. Loading a file replaces this property's scene; it is stored only with “Save”.",
+  "Die Datei ist kein gültiges JSON: {error}": "The file is not valid JSON: {error}",
+  "Die Datei enthält keine Grundstücks-Szene.": "The file does not hold a property scene.",
+  "Die Szene aus der Datei passt nicht: {error}": "The scene from the file does not fit: {error}",
+  "Die Szene aus der Datei konnte nicht geprüft werden: {error}": "The scene from the file could not be checked: {error}",
 };

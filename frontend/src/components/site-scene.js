@@ -117,6 +117,8 @@ export class SfSiteScene extends LitElement {
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
     .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
+    .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
+      font: 600 11px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: none; }
     .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
       font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .handle.hidden { display: none; }
@@ -903,10 +905,16 @@ export class SfSiteScene extends LitElement {
       }));
     }
     if (this.plotEdit) {
-      return plotCorners(this.site).flatMap((corner, index) => [
-        { key: `corner-${index}`, type: "corner", index, title: t("Ecke ziehen; ein Doppelklick entfernt sie") },
-        { key: `add-${index}`, type: "add", index, icon: "plus", title: t("Ecke einfügen") },
-      ]);
+      const corners = plotCorners(this.site);
+      return corners.flatMap((corner, index) => {
+        const next = corners[(index + 1) % corners.length];
+        return [
+          { key: `corner-${index}`, type: "corner", index, title: t("Ecke ziehen; ein Doppelklick entfernt sie") },
+          { key: `add-${index}`, type: "add", index, icon: "plus", title: t("Ecke einfügen") },
+          // How long the edge is, a third along it
+          { key: `edge-${index}`, type: "dim", index, text: length(Math.hypot(next.x - corner.x, next.z - corner.z)), title: "" },
+        ];
+      });
     }
     if (!group) return [];
     const object = group.userData.object;
@@ -930,6 +938,10 @@ export class SfSiteScene extends LitElement {
     if (RESIZABLE.has(object.kind) && !(object.points?.length >= 2)) {
       for (const sign of [1, -1]) handles.push({ key: `x${sign}`, type: "size", axis: "x", sign, title: t("Breite ziehen") });
       if (object.kind !== "fence") for (const sign of [1, -1]) handles.push({ key: `z${sign}`, type: "size", axis: "z", sign, title: t("Tiefe ziehen") });
+      // Its sizes, beside the handles
+      const { width, depth } = footprint(object);
+      handles.push({ key: "dim-x", type: "dim", axis: "x", text: length(width), title: "" });
+      if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
     }
     return handles;
   }
@@ -943,6 +955,21 @@ export class SfSiteScene extends LitElement {
 
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
+    if (handle.type === "dim" && handle.index !== undefined) {
+      const corners = this._cornerPoints();
+      const a = corners[handle.index];
+      const b = corners[(handle.index + 1) % corners.length];
+      return a && b ? this._onGround(a.x + (b.x - a.x) / 3, a.z + (b.z - a.z) / 3, 0.1) : null;
+    }
+    if (handle.type === "dim") {
+      const group = this._objects.get(this.selected);
+      if (!group) return null;
+      const { width, depth } = footprint(group.userData.object);
+      // Beside the edge that faces the viewer, off the handle in its middle
+      const beside = (side) => group.localToWorld(handle.axis === "x" ? new THREE.Vector3(width / 4, 0.1, side * (depth / 2 + 0.6)) : new THREE.Vector3(side * (width / 2 + 0.6), 0.1, depth / 4));
+      const [near, far] = [beside(1), beside(-1)];
+      return near.clone().project(this._camera).y <= far.clone().project(this._camera).y ? near : far;
+    }
     if (handle.type === "array") {
       const { origin, across, up, normal, centre } = handle.mesh.userData.block;
       return handle.mesh.localToWorld(origin.clone().addScaledVector(across, centre[0]).addScaledVector(up, centre[1]).addScaledVector(normal, 0.2));
@@ -995,7 +1022,7 @@ export class SfSiteScene extends LitElement {
       if (!point) continue;
       const [x, y] = project(point);
       // A height point's label is centred on its place whatever its width
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" ? " translate(-50%, -50%)" : ""}`;
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : ""}`;
     }
     const polygon = this.renderRoot.querySelector(".outline polygon");
     if (polygon) {
