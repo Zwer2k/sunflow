@@ -144,7 +144,7 @@ With no object selected, the right side shows the property:
   smoothly between them. Borders, paths and buildings follow it; buildings stand level on a base.
 - **Light and display**: brightness at night and by day, quality (low for weak devices), stars
   and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
-  "smooth" draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts
+  "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts
   no load on the computer or tablet.
 - **Objects**: all objects of the scene, to select them.
 

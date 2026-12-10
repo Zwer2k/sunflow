@@ -714,7 +714,7 @@ export class SfSiteInspector extends LitElement {
         ${Object.entries({ stars: t("Sterne und Mond in der Nacht"), seasons: t("Jahreszeiten an Bäumen und Rasen"), snow: t("Schnee, wenn Sunflow Schnee auf den Modulen erkennt") }).map(([key, label]) => html`
           <label class="check"><input type="checkbox" .checked=${site.effects?.[key] !== false} @change=${(event) => this._set(`effects.${key}`, event.target.checked)} /> ${label}</label>`)}
         <div class="field"><span>${t("Bewegung der Energie")}</span><div class="seg text">
-          ${[["smooth", t("flüssig")], ["calm", t("sparsam")], ["off", t("aus")]].map(([value, label]) => html`<button aria-pressed=${(site.effects?.flow ?? "calm") === value}
+          ${[["smooth", t("flüssig")], ["calm", t("sparsam")], ["off", t("aus")]].map(([value, label]) => html`<button aria-pressed=${(site.effects?.flow ?? "smooth") === value}
             @click=${() => this._set("effects.flow", value)}>${label}</button>`)}
         </div></div>
         <p>${t("Flüssig zeichnet die Szene 30-mal pro Sekunde, sparsam 12-mal; aus zeigt die Linien in der Farbe der Energie ohne Bewegung und belastet Rechner und Tablet nicht.")}</p>`)}
