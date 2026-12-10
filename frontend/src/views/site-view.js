@@ -857,7 +857,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
