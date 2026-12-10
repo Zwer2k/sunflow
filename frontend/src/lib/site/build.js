@@ -32,21 +32,131 @@ function mesh(geometry, mat, { cast = true, receive = true } = {}) {
 }
 
 function box(w, h, d, mat, x = 0, y = 0, z = 0, options) {
-  const m = mesh(new THREE.BoxGeometry(w, h, d), mat, options);
+  const geometry = new THREE.BoxGeometry(w, h, d);
+  // Texture coordinates in metres, so bricks and tiles keep their size on every wall
+  const uv = geometry.getAttribute("uv");
+  const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let i = 0; i < uv.count; i++) {
+    const [fu, fv] = faces[Math.floor(i / 4)];
+    uv.setXY(i, uv.getX(i) * fu, uv.getY(i) * fv);
+  }
+  const m = mesh(geometry, mat, options);
   m.position.set(x, y + h / 2, z);
   return m;
 }
 
-/** A mesh from polygons given as lists of corners (fanned from the first). */
+/** A mesh from polygons given as lists of corners (fanned from the first), textured in metres along each face's first edge. */
 function polygons(faces, mat) {
   const positions = [];
+  const uvs = [];
   for (const face of faces) {
-    for (let i = 1; i < face.length - 1; i++) positions.push(...face[0], ...face[i], ...face[i + 1]);
+    const origin = face[0];
+    const across = new THREE.Vector3().subVectors(face[1], origin).normalize();
+    const up = new THREE.Vector3().crossVectors(normalOf(face[0], face[1], face[2]), across);
+    const uvOf = (point) => {
+      const local = new THREE.Vector3().subVectors(point, origin);
+      return [local.dot(across), local.dot(up)];
+    };
+    for (let i = 1; i < face.length - 1; i++) {
+      positions.push(...face[0], ...face[i], ...face[i + 1]);
+      uvs.push(...uvOf(face[0]), ...uvOf(face[i]), ...uvOf(face[i + 1]));
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
   return mesh(geometry, mat);
+}
+
+/**
+ * Grey patterns of roofings and walls, tinted by the chosen colour: [metres one picture covers, painter].
+ * Lines are darker than the surface, so a brick wall keeps its colour with its joints.
+ */
+const PATTERNS = {
+  tiles: [1.4, (ctx, n) => {
+    for (let row = 0; row < 4; row++) {
+      ctx.fillStyle = "#b8b8b8";
+      ctx.fillRect(0, row * n / 4 + n / 4 - 5, n, 5);
+      for (let col = 0; col < 5; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 5, row * n / 4, 2, n / 4);
+    }
+  }],
+  slate: [1.2, (ctx, n) => {
+    for (let row = 0; row < 6; row++) {
+      ctx.fillStyle = "#c4c4c4";
+      ctx.fillRect(0, (row * n) / 6, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / 6, 2, n / 6);
+    }
+  }],
+  metal: [1.0, (ctx, n) => {
+    ctx.fillStyle = "#a8a8a8";
+    ctx.fillRect(0, 0, 3, n);
+    ctx.fillRect(n / 2, 0, 3, n);
+  }],
+  bitumen: [2.0, (ctx, n) => speckle(ctx, n, 900, "#cfcfcf")],
+  green: [2.0, (ctx, n) => speckle(ctx, n, 500, "#b0b0b0", 4)],
+  gravel: [1.0, (ctx, n) => speckle(ctx, n, 1400, "#c0c0c0", 2)],
+  brick: [0.9, (ctx, n) => {
+    const rows = 12;
+    ctx.fillStyle = "#d4d4d4";
+    for (let row = 0; row < rows; row++) {
+      ctx.fillRect(0, (row * n) / rows, n, 2);
+      for (let col = 0; col < 4; col++) ctx.fillRect(((col + (row % 2) * 0.5) * n) / 4, (row * n) / rows, 2, n / rows);
+    }
+  }],
+  wood: [1.0, (ctx, n) => {
+    ctx.fillStyle = "#9e9e9e";
+    for (let col = 0; col < 5; col++) ctx.fillRect((col * n) / 5, 0, 2, n);
+  }],
+  concrete: [2.5, (ctx, n) => {
+    speckle(ctx, n, 400, "#e4e4e4");
+    ctx.fillStyle = "#c8c8c8";
+    ctx.fillRect(0, n / 2, n, 1);
+    ctx.fillRect(n / 2, 0, 1, n);
+  }],
+};
+
+function speckle(ctx, n, count, color, size = 2) {
+  ctx.fillStyle = color;
+  // A fixed sequence, so the pattern looks the same after every rebuild
+  let seed = 7;
+  const next = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < count; i++) ctx.fillRect(next() * n, next() * n, size, size);
+}
+
+const textures = new Map();
+function pattern(kind) {
+  if (!textures.has(kind)) {
+    const [metres, paint] = PATTERNS[kind];
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 128, 128);
+    paint(ctx, 128);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1 / metres, 1 / metres);
+    textures.set(kind, texture);
+  }
+  return textures.get(kind);
+}
+
+/** The roofing drawn: tiles and slate do not lie on a flat roof, which shows bitumen then. */
+function roofing(roof, fallback) {
+  const kind = roof.material ?? fallback;
+  return roof.shape === "flat" && (kind === "tiles" || kind === "slate") ? "bitumen" : kind;
+}
+
+/** A material of a roofing or wall surface: its colour with the pattern of its kind (plain for plaster). */
+export function surfaceMaterial(color, kind, options = {}) {
+  if (!PATTERNS[kind]) return material(color, options);
+  const key = `${color}|${kind}|${JSON.stringify(options)}`;
+  if (!materials.has(key)) {
+    materials.set(key, new THREE.MeshStandardMaterial({ color, map: pattern(kind), roughness: kind === "metal" ? 0.5 : 0.9, metalness: kind === "metal" ? 0.3 : 0.02, flatShading: true, ...options }));
+  }
+  return materials.get(key);
 }
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -78,7 +188,7 @@ function cells() {
  * [x, y] of each module's centre in the surface's frame, counted row by row from the lower left.
  * mw, mh: the module's size across and up the surface.
  */
-export function layout(array, W, H, mw, mh, inset = 0) {
+export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
   const gap = array.gap ?? 0.02;
   const margin = array.margin ?? 0.3;
   const start = array.offset_up ?? margin;
@@ -95,7 +205,11 @@ export function layout(array, W, H, mw, mh, inset = 0) {
     const left = (W - used) / 2 + (array.offset ?? 0);
     for (let col = 0; col < cols; col++) {
       if (array.count && places.length >= array.count) return places;
-      places.push([left + col * (mw + gap) + mw / 2, start + row * (mh + gap) + mh / 2]);
+      const x = left + col * (mw + gap) + mw / 2;
+      const y = start + row * (mh + gap) + mh / 2;
+      // Dormers, roof windows and chimneys keep their place free
+      if (blocked.some(([x0, x1, y0, y1]) => x + mw / 2 > x0 && x - mw / 2 < x1 && y + mh / 2 > y0 && y - mh / 2 < y1)) continue;
+      places.push([x, y]);
     }
   }
   return places;
@@ -108,7 +222,7 @@ function panels(count, array, look) {
   const mh = landscape ? module.width ?? 1.134 : module.height ?? 1.722;
   const mat = new THREE.MeshStandardMaterial({
     color: look.snow ? SNOW : module.color ?? "#1b2a4c", map: look.snow ? null : cells(), emissiveMap: cells(),
-    emissive: new THREE.Color("#5b8cff"), emissiveIntensity: 0, roughness: 0.35, metalness: 0.25,
+    emissive: new THREE.Color("#5b8cff"), emissiveIntensity: 0, roughness: 0.5, metalness: 0.2,
   });
   const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(mw, 0.04, mh), mat, count);
   instanced.castShadow = true;
@@ -125,7 +239,7 @@ function flushArray(target, array, look) {
   u.normalize();
   v.normalize();
   const probe = panels(1, array, look);
-  const places = layout(array, W, H, probe.mw, probe.mh, target.inset);
+  const places = layout(array, W, H, probe.mw, probe.mh, target.inset, target.blocked);
   if (!places.length) return null;
   const { instanced } = panels(places.length, array, look);
   // Always right-handed: a mirrored basis would turn the modules inside out
@@ -159,7 +273,8 @@ function rackArray(target, array, look) {
     const local = point.clone().sub(target.p0);
     const x = local.dot(new THREE.Vector3().subVectors(target.p1, target.p0).normalize());
     const y = local.dot(new THREE.Vector3().subVectors(target.p3, target.p0).normalize());
-    return x >= margin && x <= W - margin && y >= margin && y <= D - margin;
+    return x >= margin && x <= W - margin && y >= margin && y <= D - margin
+      && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   };
   const places = [];
   const rows = Math.floor(span / pitch);
@@ -299,8 +414,8 @@ function facades(w, d, y0, y1) {
   };
 }
 
-/** Windows on the facades without PV, per floor; glowing by night through the shared glass material. */
-function windows(group, w, d, floors, floorHeight, plinth, glass, skip) {
+/** Windows on the facades without PV or openings set by hand, per floor; glowing by night through the shared glass material. */
+function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
   const sides = [
     ["facade_front", w, (pane, along, y) => pane.position.set(along, y, d / 2 + 0.03)],
     ["facade_back", w, (pane, along, y) => pane.position.set(along, y, -d / 2 - 0.03)],
@@ -314,11 +429,124 @@ function windows(group, w, d, floors, floorHeight, plinth, glass, skip) {
       for (let i = 0; i < count; i++) {
         const along = -length / 2 + (length / count) * (i + 0.5);
         // The door's place on the ground floor at the front
-        if (name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
+        if (door && name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
         const pane = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glass);
         place(pane, along, plinth + floor * floorHeight + 1.55);
         group.add(pane);
       }
+    }
+  }
+}
+
+// A facade's frame: outward, to the right seen from outside, and half the depth it stands off the centre
+const FACADES = {
+  front: { out: v3(0, 0, 1), along: v3(1, 0, 0), half: (w, d) => d / 2 },
+  back: { out: v3(0, 0, -1), along: v3(-1, 0, 0), half: (w, d) => d / 2 },
+  left: { out: v3(-1, 0, 0), along: v3(0, 0, 1), half: (w) => w / 2 },
+  right: { out: v3(1, 0, 0), along: v3(0, 0, -1), half: (w) => w / 2 },
+};
+const OPENING_SIZE = { window: [1.2, 1.3, 0.9], door: [1.0, 2.1, 0], french_door: [1.8, 2.1, 0], garage_door: [2.5, 2.2, 0] };
+
+/** Windows and doors set by hand: a frame and its pane or leaf, on the facade's outside. */
+function openings(group, list, w, d, plinth, floorHeight, look) {
+  for (const opening of list) {
+    const facade = FACADES[opening.facade ?? "front"];
+    const [dw, dh, dsill] = OPENING_SIZE[opening.type ?? "window"] ?? OPENING_SIZE.window;
+    const width = opening.width ?? dw;
+    const height = opening.height ?? dh;
+    const y = plinth + (opening.floor ?? 0) * floorHeight + (opening.sill ?? dsill);
+    const at = facade.out.clone().multiplyScalar(facade.half(w, d)).addScaledVector(facade.along, opening.offset ?? 0);
+    const turn = Math.atan2(facade.out.x, facade.out.z);
+    const frame = box(width + 0.12, height + 0.12, 0.06, material("#e8e6e1"), 0, -0.06, 0, { cast: false });
+    const leafMat = { window: look.glass, french_door: look.glass, door: material("#4a3426"), garage_door: material("#3d434b") }[opening.type ?? "window"] ?? look.glass;
+    const leaf = box(width, height, 0.08, leafMat, 0, 0, 0.02, { cast: false });
+    const part = new THREE.Group();
+    part.add(frame, leaf);
+    part.position.set(at.x, y, at.z).addScaledVector(facade.out, 0.03);
+    part.rotation.y = turn;
+    group.add(part);
+  }
+}
+
+/**
+ * Dormers, roof windows and chimneys on the roof's slopes. Each one also marks its place on the
+ * slope (in the slope's frame) as blocked, so modules leave it free.
+ */
+function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
+  const up = v3(0, 1, 0);
+  for (const part of parts) {
+    const slope = surfaces[part.surface];
+    if (!slope) continue;
+    const u = new THREE.Vector3().subVectors(slope.p1, slope.p0);
+    const v = new THREE.Vector3().subVectors(slope.p3, slope.p0).normalize();
+    const along = u.length() / 2 + (part.offset ?? 0);
+    u.normalize();
+    const width = part.width ?? 2.4;
+    const height = part.height ?? 1.6;
+    const s0 = part.offset_up ?? 1;
+    const at = (a, s) => slope.p0.clone().addScaledVector(u, a).addScaledVector(v, s);
+    // Horizontal direction into the roof and the slope's rise per metre of it
+    const inward = v3(v.x, 0, v.z);
+    const run = inward.length();
+    const rise = run > 0.01 ? v.y / run : 0;
+    if (run > 0.01) inward.normalize();
+    const block = (s1, margin) => (slope.blocked ??= []).push([along - width / 2 - margin, along + width / 2 + margin, s0 - margin, s1 + margin]);
+    const type = part.type ?? "dormer";
+    const ownWall = part.color ? material(part.color, { side: THREE.DoubleSide }) : wallMat;
+    if (type === "skylight") {
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, height), look.glass);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, 0.05, height + 0.12), material("#3a3d42"));
+      const basis = new THREE.Matrix4().makeBasis(u, slope.normal, new THREE.Vector3().crossVectors(u, slope.normal));
+      for (const [m, lift] of [[frame, 0.03], [pane, 0.06]]) {
+        m.applyMatrix4(basis);
+        m.position.copy(at(along, s0 + height / 2)).addScaledVector(slope.normal, lift);
+        group.add(m);
+      }
+      block(s0 + height, 0.15);
+    } else if (type === "chimney") {
+      const foot = at(along, s0 + width / 2);
+      const sink = 0.4 + width * rise;
+      group.add(box(width, height + sink, width, ownWall === wallMat ? material("#6d5d50") : ownWall, foot.x, foot.y - sink, foot.z));
+      block(s0 + width, 0.3);
+    } else if (rise > 0.05) {
+      const pitch = Math.tan((part.pitch ?? 12) * RAD);
+      const leftFoot = at(along - width / 2, s0);
+      const rightFoot = at(along + width / 2, s0);
+      const top = (point) => point.clone().addScaledVector(up, height);
+      // Where a line rising from the dormer's top meets the main slope, measured horizontally
+      const meet = (extra, slopeOfLine) => (height + extra) / Math.max(rise - slopeOfLine, 0.05);
+      const onSlope = (point, t) => point.clone().addScaledVector(inward, t).addScaledVector(up, t * rise);
+      const roof = part.roof ?? "shed";
+      const dormerRoof = part.color ? material(part.color, { side: THREE.DoubleSide }) : roofMat;
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(width * 0.6, height * 0.55, 0.06), look.glass);
+      let depth;
+      if (roof === "gable") {
+        const ridgeRise = (width / 2) * pitch;
+        const eave = meet(0, 0);
+        const ridge = meet(ridgeRise, 0);
+        const middle = leftFoot.clone().lerp(rightFoot, 0.5);
+        const ridgeFront = top(middle).addScaledVector(up, ridgeRise);
+        const ridgeBack = onSlope(middle, ridge);
+        const backLeft = onSlope(leftFoot, eave);
+        const backRight = onSlope(rightFoot, eave);
+        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [top(leftFoot), top(rightFoot), ridgeFront], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        group.add(polygons([[top(leftFoot), ridgeFront, ridgeBack, backLeft], [ridgeFront, top(rightFoot), backRight, ridgeBack]], dormerRoof));
+        depth = ridge;
+      } else {
+        const t = meet(0, roof === "flat" ? 0 : Math.min(pitch, rise * 0.8));
+        const backLeft = onSlope(leftFoot, t);
+        const backRight = onSlope(rightFoot, t);
+        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        group.add(polygons([[top(leftFoot), top(rightFoot), backRight, backLeft]], dormerRoof));
+        depth = t;
+      }
+      if (part.window !== false) {
+        const centre = leftFoot.clone().lerp(rightFoot, 0.5).addScaledVector(up, height * 0.5).addScaledVector(inward, -0.03);
+        pane.position.copy(centre);
+        pane.lookAt(centre.clone().sub(inward));
+        group.add(pane);
+      }
+      block(s0 + depth * Math.hypot(1, rise), 0.2);
     }
   }
 }
@@ -330,6 +558,9 @@ function result(group, anchorY, extra = {}) {
   return group;
 }
 
+// A wing faces away from the side it is built onto
+const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
+
 function building(object, look) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
@@ -337,19 +568,44 @@ function building(object, look) {
   const floorHeight = object.floor_height ?? 2.8;
   const plinth = object.plinth ?? 0.3;
   const h = plinth + floors * floorHeight;
-  const wallMat = material(object.wall_color ?? "#b48c64");
+  const wallKind = object.wall_material ?? "plaster";
+  const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
   group.add(box(w, plinth, d, material("#6b6560")));
   group.add(box(w, h - plinth, d, wallMat, 0, plinth));
   const roof = object.roof ?? {};
-  const roofMat = look.snow ? material(SNOW) : material(roof.color ?? "#5f646c", { side: THREE.DoubleSide });
+  const roofMat = look.snow ? material(SNOW, { side: THREE.DoubleSide }) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "tiles"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
+  roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
   const all = { ...surfaces, ...facades(w, d, plinth + 0.3, h - 0.3) };
-  const withPv = new Set((object.pv ?? []).map((a) => a.surface));
-  if ((object.windows ?? "auto") === "auto") windows(group, w, d, floors, floorHeight, plinth, look.glass, withPv);
-  if (!withPv.has("facade_front")) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
+  const placed = object.openings ?? [];
+  const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
+  if (object.attached) busy.add("facade_back");
+  const door = !object.attached && !busy.has("facade_front");
+  if ((object.windows ?? "auto") === "auto") windows(group, w, d, floors, floorHeight, plinth, look.glass, busy, door);
+  if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
+  openings(group, placed, w, d, plinth, floorHeight, look);
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
   const arrays = addArrays(group, object, all, look);
+  (object.wings ?? []).forEach((wing, index) => {
+    const side = wing.side ?? "right";
+    const facade = FACADES[side];
+    const wd = wing.depth ?? 4;
+    const part = building({
+      width: wing.width ?? 5, depth: wd, floors: wing.floors ?? floors, floor_height: floorHeight, plinth,
+      wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, roof: wing.roof ?? { ridge: "depth" },
+      pv: wing.pv ?? [], windows: object.windows, chimney: false, attached: true,
+    }, look);
+    // Slightly into the main wall, so no gap shows
+    const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);
+    part.position.copy(at);
+    part.rotation.y = WING_TURN[side];
+    for (const modules of part.userData.arrays) {
+      modules.userData.wing = index;
+      arrays.push(modules);
+    }
+    group.add(part);
+  });
   return result(group, h + 4, { arrays });
 }
 
@@ -357,7 +613,7 @@ function garage(object, look) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
   const h = object.height ?? 2.9;
-  const wallMat = material(object.wall_color ?? "#9a7a5c");
+  const wallMat = surfaceMaterial(object.wall_color ?? "#9a7a5c", object.wall_material ?? "plaster");
   group.add(box(w, h, d, wallMat));
   const doors = Math.max(1, Math.min(4, object.doors ?? 1));
   const doorWidth = Math.min(2.6, (w - 0.6 * (doors + 1)) / doors);
@@ -370,7 +626,7 @@ function garage(object, look) {
     group.add(door);
   }
   const roof = object.roof ?? { shape: "flat" };
-  const roofMat = look.snow ? material(SNOW) : material(roof.color ?? "#5f646c", { side: THREE.DoubleSide });
+  const roofMat = look.snow ? material(SNOW) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "bitumen"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
   const arrays = addArrays(group, object, { ...surfaces, ...facades(w, d, 0.3, h - 0.3) }, look);

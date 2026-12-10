@@ -4,7 +4,7 @@ import "../components/picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
-import { arrayFor, newObject, proposeSite } from "../lib/site/propose.js";
+import { STYLES, TEMPLATES, applyStyle, arrayFor, fromTemplate, newObject, proposeSite, slopesOf } from "../lib/site/propose.js";
 import { t } from "../lib/i18n.js";
 
 const REFRESH_MS = 10 * 1000;
@@ -57,6 +57,14 @@ const FIELDS = {
   count: t("Anzahl Module"),
   orientation: t("Ausrichtung der Module"),
   show: t("Schild zeigen"),
+  wall_material: t("Wandoberfläche"),
+  roof: t("Dachform"),
+  offset: t("Versatz (m)"),
+  offset_up: t("Abstand von der Traufe (m)"),
+  facade: t("Fassade"),
+  side: t("Seite"),
+  floor: t("Geschoss (0 = Erdgeschoss)"),
+  window: t("mit Fenster"),
 };
 const GROUPS = { roof: t("Dach"), module: t("Modul"), labels: t("Schild") };
 const OPTIONS = {
@@ -67,16 +75,32 @@ const OPTIONS = {
     roof_front: t("Dach vorn"), roof_back: t("Dach hinten"), roof_left: t("Dach links"), roof_right: t("Dach rechts"), roof_top: t("Flachdach"),
     facade_front: t("Fassade/Seite vorn"), facade_back: t("Fassade/Seite hinten"), facade_left: t("Fassade links"), facade_right: t("Fassade rechts"),
   },
-  type: { deciduous: t("Laubbaum"), conifer: t("Nadelbaum") },
+  type: {
+    deciduous: t("Laubbaum"), conifer: t("Nadelbaum"), dormer: t("Gaube"), skylight: t("Dachfenster"), chimney: t("Schornstein"),
+    window: t("Fenster"), door: t("Tür"), french_door: t("Terrassentür"), garage_door: t("Tor"),
+  },
   style: {
     wood: t("Holz"), picket: t("Lattenzaun"), metal: t("Stabmatten"), chain_link: t("Maschendraht"), wall: t("Mauer"),
     gabion: t("Gabionen"), hedge: t("Hecke"), planted: t("Bepflanzt"), pv: t("PV-Zaun"), none: t("keiner"),
   },
   figure: { box: t("Kasten"), tank: t("Speicher/Kessel") },
-  material: { paving: t("Pflaster"), gravel: t("Kies"), concrete: t("Beton") },
+  material: {
+    paving: t("Pflaster"), gravel: t("Kies"), concrete: t("Beton"), tiles: t("Ziegel"), slate: t("Schiefer"), metal: t("Blech (Stehfalz)"),
+    bitumen: t("Bitumen"), green: t("Gründach"),
+  },
+  wall_material: { plaster: t("Putz"), brick: t("Klinker"), wood: t("Holz"), concrete: t("Beton") },
+  roof: { shed: t("Schleppdach"), gable: t("Satteldach"), flat: t("Flachdach") },
+  facade: { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") },
+  side: { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") },
   quality: { high: t("hoch"), medium: t("mittel"), low: t("niedrig (schwache Geräte)") },
 };
-const SKIP = new Set(["id", "kind", "version", "pv", "objects"]);
+const SKIP = new Set(["id", "kind", "version", "pv", "objects", "wings", "roof_parts", "openings"]);
+// Parts of a building edited as lists: the definition of an item, its title, and a new one
+const PARTS = {
+  wings: { def: "Wing", title: t("Anbauten"), item: t("Anbau {number}"), add: t("Anbau hinzufügen"), create: () => ({ side: "right" }) },
+  roof_parts: { def: "RoofPart", title: t("Gauben, Dachfenster, Schornsteine"), item: t("Dachaufbau {number}"), add: t("Dachaufbau hinzufügen"), create: (object) => ({ type: "dormer", surface: slopesOf(object.roof).at(-1) }) },
+  openings: { def: "Opening", title: t("Fenster und Türen"), item: t("Öffnung {number}"), add: t("Öffnung hinzufügen"), create: () => ({ facade: "front", type: "window" }) },
+};
 
 /** The schema's own definition behind a property ($ref, or one of anyOf with null). */
 function resolve(schema, prop) {
@@ -302,6 +326,13 @@ class SunflowSite extends LitElement {
     this._json = null;
   }
 
+  _addTemplate(key) {
+    const object = fromTemplate(key);
+    this._change((site) => site.objects.push(object));
+    this._selected = object.id;
+    this._json = null;
+  }
+
   _remove(id) {
     this._change((site) => {
       site.objects = site.objects.filter((o) => o.id !== id);
@@ -424,6 +455,11 @@ class SunflowSite extends LitElement {
       <div class="palette">
         ${Object.entries(KINDS).map(([kind, label]) => html`<button class="secondary" @click=${() => this._add(kind)}>${label}</button>`)}
       </div>
+      <label class="field">${t("Aus Vorlage")}
+        <select @change=${(e) => { if (e.target.value) this._addTemplate(e.target.value); e.target.value = ""; }}>
+          <option value="">${t("Vorlage wählen …")}</option>
+          ${TEMPLATES.map((entry) => html`<option value=${entry.key}>${entry.label}</option>`)}
+        </select></label>
       ${this._errors.length
         ? html`<ul class="errors" role="alert">${this._errors.map((error) => html`<li>${this._where(error.loc)}: ${error.message}</li>`)}</ul>`
         : nothing}
@@ -563,42 +599,79 @@ class SunflowSite extends LitElement {
     const definition = this._definition(object.kind);
     return html`
       <h3>${KINDS[object.kind] ?? object.kind}</h3>
+      ${definition?.properties?.wall_material
+        ? html`<label class="field">${t("Stil übernehmen")}
+            <select @change=${(e) => { if (e.target.value) this._style(object, e.target.value); e.target.value = ""; }}>
+              <option value="">${t("Stil wählen …")}</option>
+              ${STYLES.map((entry) => html`<option value=${entry.key}>${entry.label}</option>`)}
+            </select></label>`
+        : nothing}
       ${this._fields(definition, object)}
       ${definition?.properties?.pv ? this._renderArrays(object) : nothing}
+      ${Object.keys(PARTS).filter((key) => definition?.properties?.[key]).map((key) => this._renderParts(object, key))}
       <button class="secondary" @click=${() => this._remove(object.id)}>${t("Entfernen")}</button>
     `;
   }
 
-  /** The object's PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
-  _renderArrays(object) {
+  /** Settings of the selected object that are lists of parts (wings, roof parts, openings), each with its basic settings. */
+  _renderParts(object, key) {
+    const part = PARTS[key];
+    const definition = this._schema?.$defs?.[part.def];
+    const items = object[key] ?? [];
+    const owner = (site) => site.objects.find((o) => o.id === object.id);
+    return html`
+      <h4>${part.title}</h4>
+      ${items.map((item, index) => html`<div class="array">
+        <div class="head"><span>${item.name || t(part.item, { number: index + 1 })}</span>
+          <button class="secondary small-button" @click=${() => this._change((site) => owner(site)[key].splice(index, 1))}>${t("Entfernen")}</button></div>
+        ${this._fields(definition, item, `${key}.${index}.`)}
+        ${key === "wings" ? this._renderArrays(object, index) : nothing}
+      </div>`)}
+      <button class="secondary small-button" @click=${() => this._change((site) => {
+        const target = owner(site);
+        target[key] = [...(target[key] ?? []), part.create(target)];
+      })}>${part.add}</button>`;
+  }
+
+  _style(object, key) {
+    this._change((site) => applyStyle(site.objects.find((o) => o.id === object.id), key));
+  }
+
+  /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
+  _renderArrays(object, wing = null) {
     const arrayDef = this._schema?.$defs?.PvArray;
     const moduleDef = this._schema?.$defs?.Module;
     const basic = (definition) => Object.entries(definition?.properties ?? {}).filter(([, prop]) => prop.level === "basic" && !prop.$ref);
+    const owner = wing === null ? object : object.wings[wing];
+    const prefix = wing === null ? "" : `wings.${wing}.`;
+    const ownerIn = (site) => {
+      const found = site.objects.find((o) => o.id === object.id);
+      return wing === null ? found : found.wings[wing];
+    };
     return html`
       <h4>${t("PV-Felder")}</h4>
-      ${(object.pv ?? []).map((array, index) => html`<div class="array">
+      ${(owner.pv ?? []).map((array, index) => html`<div class="array">
         <div class="head"><span>${t("Feld {number}", { number: index + 1 })}</span>
-          <button class="secondary small-button" @click=${() => this._change((site) => site.objects.find((o) => o.id === object.id).pv.splice(index, 1))}>${t("Entfernen")}</button></div>
-        ${basic(arrayDef).filter(([key]) => key !== "strings").map(([key, prop]) => this._control(key, prop, array[key], `pv.${index}.${key}`))}
-        ${basic(moduleDef).map(([key, prop]) => this._control(key, prop, array.module?.[key], `pv.${index}.module.${key}`))}
-        ${this._renderStrings(object, array, index)}
-        ${this._renderOrientation(object, index)}
-        ${array.plane ? html`<button class="secondary small-button" @click=${() => this._fromConfig(object, index)}>${t("Anzahl und Strings aus der Konfiguration")}</button>` : nothing}
+          <button class="secondary small-button" @click=${() => this._change((site) => ownerIn(site).pv.splice(index, 1))}>${t("Entfernen")}</button></div>
+        ${basic(arrayDef).filter(([key]) => key !== "strings").map(([key, prop]) => this._control(key, prop, array[key], `${prefix}pv.${index}.${key}`))}
+        ${basic(moduleDef).map(([key, prop]) => this._control(key, prop, array.module?.[key], `${prefix}pv.${index}.module.${key}`))}
+        ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
+        ${this._renderOrientation(object, index, wing)}
+        ${array.plane ? html`<button class="secondary small-button" @click=${() => this._fromConfig(array, (site) => ownerIn(site).pv[index])}>${t("Anzahl und Strings aus der Konfiguration")}</button>` : nothing}
       </div>`)}
-      <button class="secondary small-button" @click=${() => this._addArray(object)}>${t("PV-Feld hinzufügen")}</button>`;
+      <button class="secondary small-button" @click=${() => this._addArray(object, wing)}>${t("PV-Feld hinzufügen")}</button>`;
   }
 
-  _renderStrings(object, array, index) {
+  _renderStrings(array, path, target) {
     const parts = array.strings ?? [];
-    const target = (site) => site.objects.find((o) => o.id === object.id).pv[index];
     return html`
       <h4>${t("Strings")}</h4>
       ${parts.map((part, at) => html`<div class="part">
         <sf-picker label=${t("String")} hide-values .options=${this._stringOptions()} .value=${part.string}
-          @change=${(e) => this._set(`pv.${index}.strings.${at}.string`, e.detail.value)}></sf-picker>
+          @change=${(e) => this._set(`${path}.strings.${at}.string`, e.detail.value)}></sf-picker>
         <label class="field">${t("Module")}
           <input type="number" min="1" step="1" placeholder=${t("Rest")} .value=${part.count ? String(part.count) : ""}
-            @change=${(e) => this._set(`pv.${index}.strings.${at}.count`, e.target.value ? Math.round(Number(e.target.value)) : null)} /></label>
+            @change=${(e) => this._set(`${path}.strings.${at}.count`, e.target.value ? Math.round(Number(e.target.value)) : null)} /></label>
         <button class="secondary small-button" aria-label=${t("Entfernen")} @click=${() => this._change((site) => target(site).strings.splice(at, 1))}>×</button>
       </div>`)}
       <button class="secondary small-button" @click=${() => this._change((site) => {
@@ -607,8 +680,8 @@ class SunflowSite extends LitElement {
       <p>${t("Die Module werden reihenweise von unten links gezählt; ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.")}</p>`;
   }
 
-  _renderOrientation(object, index) {
-    const entry = this._orientations.find((o) => o.object === object.id && o.index === index);
+  _renderOrientation(object, index, wing = null) {
+    const entry = this._orientations.find((o) => o.object === object.id && (o.wing ?? null) === wing && o.index === index);
     if (!entry) return nothing;
     const plane = this._planes.find((p) => p.key === entry.plane);
     const off = entry.deviation && (entry.deviation.azimuth > 15 || entry.deviation.tilt > 5);
@@ -625,27 +698,27 @@ class SunflowSite extends LitElement {
     </div>`;
   }
 
-  _addArray(object) {
-    const used = new Set((object.pv ?? []).map((a) => a.surface));
+  _addArray(object, wing = null) {
+    const owner = wing === null ? object : object.wings[wing];
+    const used = new Set((owner.pv ?? []).map((a) => a.surface));
     const candidates = object.kind === "fence" ? ["facade_front", "facade_back"]
       : object.kind === "carport" ? ["roof_front"]
-      : (object.roof?.shape ?? "gable") === "flat" ? ["roof_top"]
-      : ["roof_front", "roof_back", "roof_left", "roof_right"];
+      : slopesOf(owner.roof ?? (wing === null ? undefined : { ridge: "depth" }));
     const surface = candidates.find((s) => !used.has(s)) ?? candidates[0];
     this._change((site) => {
-      const target = site.objects.find((o) => o.id === object.id);
+      const found = site.objects.find((o) => o.id === object.id);
+      const target = wing === null ? found : found.wings[wing];
       target.pv = [...(target.pv ?? []), { surface }];
     });
   }
 
   /** Number of modules, strings and optimizers of the array from its plane (optimizers on its strings, else its capacity). */
-  _fromConfig(object, index) {
-    const array = object.pv[index];
+  _fromConfig(array, target) {
     const plane = this._planes.find((p) => p.key === array.plane);
     if (!plane) return;
     const proposed = arrayFor(plane, array.surface);
     this._change((site) => {
-      Object.assign(site.objects.find((o) => o.id === object.id).pv[index], { count: proposed.count, strings: proposed.strings, optimizers: proposed.optimizers });
+      Object.assign(target(site), { count: proposed.count, strings: proposed.strings, optimizers: proposed.optimizers });
     });
   }
 

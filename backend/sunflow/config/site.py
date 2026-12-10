@@ -35,6 +35,11 @@ class Strict(BaseModel):
 
 COLOR = r"^#[0-9a-fA-F]{6}$"
 RoofShape = Literal["gable", "hip", "shed", "flat"]
+RoofMaterial = Literal["tiles", "slate", "metal", "bitumen", "green", "gravel"]
+WallMaterial = Literal["plaster", "brick", "wood", "concrete"]
+Side = Literal["front", "back", "left", "right"]
+# Compass turn of a side against the object's front: left is +90, right -90
+SIDE_TURN = {"front": 0, "back": 180, "left": 90, "right": -90}
 Surface = Literal[
     "roof_front", "roof_back", "roof_left", "roof_right", "roof_top",
     "facade_front", "facade_back", "facade_left", "facade_right",
@@ -52,6 +57,11 @@ class Roof(Strict):
     pitch_back: float | None = setting(None, description="Pitch in degrees of the back slope (right); none: as the front.", level="basic", ge=0, le=75)
     overhang: float = setting(0.35, description="How far the roof reaches beyond the walls, in metres.", ge=0, le=2)
     color: str = setting("#5f646c", description="Colour of the roofing.", level="basic", ui="color", pattern=COLOR)
+    material: RoofMaterial = setting(
+        "tiles",
+        description="Roofing: tiles, slate, metal (standing seam), bitumen, green (planted) or gravel (flat roofs). Also how snow slides off and how much light it reflects.",
+        level="basic",
+    )
 
 
 class Module(Strict):
@@ -141,6 +151,69 @@ class ObjectBase(Strict):
     shading: Shading = setting(default_factory=Shading, description="How it shades others.")
 
 
+class RoofPart(Strict):
+    """Something on a roof slope: a dormer, a roof window or a chimney. It shades and takes room from modules."""
+
+    type: Literal["dormer", "skylight", "chimney"] = setting("dormer", description="A dormer, a roof window (flush) or a chimney.", level="basic")
+    surface: Surface = setting("roof_front", description="The roof slope (or flat top for a roof window or chimney) it sits on.", level="basic")
+    offset: float = setting(0.0, description="Position of its centre along the slope (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-50, le=50)
+    offset_up: float = setting(1.0, description="Distance of its lower edge from the eave, along the slope, in metres.", level="basic", ge=0, le=30)
+    width: float = setting(2.4, description="Width in metres.", level="basic", gt=0.2, le=30)
+    height: float = setting(
+        1.6, description="Dormer: height of its front wall; roof window: its length up the slope; chimney: height above the roof; in metres.", level="basic", gt=0.1, le=10
+    )
+    roof: Literal["shed", "gable", "flat"] = setting("shed", description="Dormer: its roof (shed rising to the main roof, gable, or flat).", level="basic")
+    pitch: float = setting(12.0, description="Dormer: pitch of its own roof in degrees (shed: lower than the main roof).", ge=0, le=60)
+    window: bool = setting(True, description="Dormer: a window in its front.")
+    color: str | None = setting(None, description="Colour; none: walls and roof of the building.", ui="color", pattern=COLOR)
+
+
+class Opening(Strict):
+    """A window or door set by hand on a facade."""
+
+    facade: Side = setting("front", description="The facade it is in.", level="basic")
+    type: Literal["window", "door", "french_door", "garage_door"] = setting("window", description="Window, door, glass door to a terrace, or garage door.", level="basic")
+    floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
+    offset: float = setting(0.0, description="Position of its centre along the facade (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
+    width: float | None = setting(None, description="Width in metres; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
+    height: float | None = setting(None, description="Height in metres; none: by type (window 1.3, doors 2.1, garage door 2.2).", gt=0.2, le=10)
+    sill: float | None = setting(None, description="Height of its lower edge over the floor in metres; none: 0.9 for windows, 0 for doors.", ge=0, le=5)
+
+
+class Wing(Strict):
+    """A wing built onto one side of a building: its own walls, roof and PV, facing away from the main building."""
+
+    name: str | None = setting(None, description="Name shown in its label.", level="basic", max_length=60)
+    side: Side = setting("right", description="The side of the building it is built onto; its front faces away from it.", level="basic")
+    offset: float = setting(0.0, description="Shift along that side (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
+    width: float = setting(5.0, description="Its width along the side it is built onto, in metres.", level="basic", gt=1, le=100)
+    depth: float = setting(4.0, description="How far it reaches out from the building, in metres.", level="basic", gt=0.5, le=100)
+    floors: int | None = setting(1, description="Full floors; none: as the building.", level="basic", ge=1, le=20)
+    wall_color: str | None = setting(None, description="Colour of the walls; none: as the building.", ui="color", pattern=COLOR)
+    roof: Roof = setting(
+        default_factory=lambda: Roof(ridge="depth"),
+        description="Its roof; a ridge along its depth meets the building's roof at right angles (L or T shape).",
+    )
+    pv: list[PvArray] = setting(default_factory=list, description="PV arrays on its surfaces (its back facade is built onto the building).", level="basic")
+
+    @model_validator(mode="after")
+    def _surfaces_exist(self) -> Wing:
+        allowed = _pv_surfaces(self.roof.shape, self.roof.ridge) - {"facade_back"}
+        for index, array in enumerate(self.pv):
+            if array.surface not in allowed:
+                raise ValueError(f"pv[{index}]: no surface {array.surface} here; possible: {', '.join(sorted(allowed))}")
+        return self
+
+
+def _check_roof_parts(roof: Roof, parts: list[RoofPart]) -> None:
+    slopes = _pv_surfaces(roof.shape, roof.ridge) - {"facade_front", "facade_back", "facade_left", "facade_right"}
+    for index, part in enumerate(parts):
+        if part.surface not in slopes:
+            raise ValueError(f"roof_parts[{index}]: no roof surface {part.surface} here; possible: {', '.join(sorted(slopes))}")
+        if part.type == "dormer" and part.surface == "roof_top":
+            raise ValueError(f"roof_parts[{index}]: a dormer needs a sloped roof")
+
+
 def _pv_surfaces(shape: RoofShape, ridge: str) -> set[str]:
     """Surfaces a building or garage can carry PV on with its roof."""
     facades = {"facade_front", "facade_back", "facade_left", "facade_right"}
@@ -186,13 +259,28 @@ class Building(WithPv):
     floor_height: float = setting(2.8, description="Height of one floor in metres.", ge=2, le=6)
     plinth: float = setting(0.3, description="Height of the base under the ground floor in metres.", ge=0, le=3)
     wall_color: str = setting("#b48c64", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
+    wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
     roof: Roof = setting(default_factory=Roof, description="Its roof.")
-    windows: Literal["auto", "none"] = setting("auto", description="Windows spread over the facades, or none.")
-    chimney: bool = setting(True, description="A chimney on the roof.")
+    windows: Literal["auto", "none"] = setting(
+        "auto", description="Windows spread over the facades that have neither PV nor openings set by hand, or none."
+    )
+    chimney: bool = setting(True, description="A chimney in a standard place; for one placed by hand use roof_parts.")
     hub: bool = setting(False, description="Energy lines meet here (the house connection).", level="basic")
+    roof_parts: list[RoofPart] = setting(
+        default_factory=list, description="Dormers, roof windows and chimneys placed on the roof slopes; no modules lie where they are.", level="basic", max_length=30
+    )
+    openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=80)
+    wings: list[Wing] = setting(
+        default_factory=list, description="Wings built onto a side (L- or T-shaped houses, annexes), moving with the building.", level="basic", max_length=8
+    )
 
     def roof_shape(self) -> Roof:
         return self.roof
+
+    @model_validator(mode="after")
+    def _parts_fit(self) -> Building:
+        _check_roof_parts(self.roof, self.roof_parts)
+        return self
 
 
 class Garage(WithPv):
@@ -204,7 +292,8 @@ class Garage(WithPv):
     height: float = setting(2.9, description="Height of the walls in metres.", ge=2, le=8)
     doors: int = setting(1, description="Doors at the front.", level="basic", ge=1, le=4)
     wall_color: str = setting("#9a7a5c", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
-    roof: Roof = setting(default_factory=lambda: Roof(shape="flat", pitch_front=0), description="Its roof.")
+    wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
+    roof: Roof = setting(default_factory=lambda: Roof(shape="flat", pitch_front=0, material="bitumen"), description="Its roof.")
 
     def roof_shape(self) -> Roof:
         return self.roof
@@ -427,11 +516,14 @@ def _front(obj: ObjectBase, north: float) -> float:
     return (north + 180 + obj.rotation) % 360
 
 
-def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray) -> tuple[float | None, float]:
+def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray, wing: Wing | None = None) -> tuple[float | None, float]:
     """Compass direction and tilt (degrees) the modules of an array face; direction None when they lie flat."""
     front = _front(obj, scene.north)
-    turn = {"front": 0, "back": 180, "left": 90, "right": -90}
+    turn = SIDE_TURN
     roof = obj.roof_shape()
+    if wing is not None:
+        front = (front + turn[wing.side]) % 360
+        roof = wing.roof
     if array.surface == "roof_top":
         return ((front + array.facing) % 360 if array.tilt else None), array.tilt
     if array.surface.startswith("facade_"):
@@ -451,12 +543,16 @@ def orientations(scene: SiteScene) -> list[dict[str, Any]]:
     for obj in scene.objects:
         if not isinstance(obj, WithPv):
             continue
-        for index, array in enumerate(obj.pv):
-            azimuth, tilt = surface_orientation(scene, obj, array)
-            result.append({
-                "object": obj.id, "index": index, "surface": array.surface, "plane": array.plane,
-                "azimuth": None if azimuth is None else round(azimuth, 1), "tilt": round(tilt, 1),
-            })
+        parts: list[tuple[int | None, Wing | None, list[PvArray]]] = [(None, None, obj.pv)]
+        if isinstance(obj, Building):
+            parts += [(at, wing, wing.pv) for at, wing in enumerate(obj.wings)]
+        for at, wing, arrays in parts:
+            for index, array in enumerate(arrays):
+                azimuth, tilt = surface_orientation(scene, obj, array, wing)
+                result.append({
+                    "object": obj.id, "wing": at, "index": index, "surface": array.surface, "plane": array.plane,
+                    "azimuth": None if azimuth is None else round(azimuth, 1), "tilt": round(tilt, 1),
+                })
     return result
 
 

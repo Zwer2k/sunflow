@@ -137,7 +137,7 @@ def test_orientation_of_the_arrays_against_solcast(tmp_path: Path) -> None:
 
     found = {o["surface"]: o for o in client.get("/api/v1/scene").json()["orientations"]}
 
-    assert found["roof_front"] == {"object": "house", "index": 0, "surface": "roof_front", "plane": "solcast:se-ref", "azimuth": 135.0, "tilt": 10.0, "deviation": {"azimuth": 0.0, "tilt": 0.0}}
+    assert found["roof_front"] == {"object": "house", "wing": None, "index": 0, "surface": "roof_front", "plane": "solcast:se-ref", "azimuth": 135.0, "tilt": 10.0, "deviation": {"azimuth": 0.0, "tilt": 0.0}}
     assert found["roof_back"]["azimuth"] == 315.0
     assert found["roof_back"]["tilt"] == 20.0
     assert found["roof_back"]["deviation"] is None
@@ -173,10 +173,18 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "strings": [{"string": "inv:1", "count": 10}, {"string": "inv:2"}]}]}, True, id="split-strings"),
+        pytest.param({"kind": "building", "wings": [{"roof": {"ridge": "depth"}, "pv": [{"surface": "roof_left"}]}]}, True, id="wing-slope"),
+        pytest.param({"kind": "building", "wings": [{"pv": [{"surface": "facade_back"}]}]}, False, id="wing-back-is-built-on"),
+        pytest.param({"kind": "building", "roof_parts": [{"type": "dormer", "surface": "roof_back"}]}, True, id="dormer"),
+        pytest.param({"kind": "building", "roof_parts": [{"type": "dormer", "surface": "roof_left"}]}, False, id="dormer-on-missing-slope"),
+        pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "dormer", "surface": "roof_top"}]}, False, id="dormer-on-flat-roof"),
+        pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "skylight", "surface": "roof_top"}]}, True, id="skylight-on-flat-roof"),
+        pytest.param({"kind": "building", "openings": [{"facade": "left", "type": "french_door"}]}, True, id="opening"),
+        pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
     ],
 )
 def test_pv_only_on_surfaces_the_object_has(obj: dict[str, object], valid: bool) -> None:
-    """PV goes on slopes the roof has, the top of a flat roof, facades and fence sides."""
+    """PV and roof parts go on slopes the roof has, the top of a flat roof, facades and fence sides."""
     scene = {"objects": [{"id": "a", **obj}]}
 
     assert _valid(scene) == valid
@@ -210,6 +218,24 @@ def test_surface_orientation(surface: str, rotation: float, azimuth: float, tilt
     scene = SiteScene.model_validate({"north": 315, "objects": [building]})
 
     assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
+
+
+@pytest.mark.parametrize(
+    ("side", "surface", "azimuth", "tilt"),
+    [
+        pytest.param("right", "roof_left", 135.0, 35.0, id="right-wing-left-slope"),
+        pytest.param("right", "facade_front", 45.0, 90.0, id="right-wing-front"),
+        pytest.param("back", "roof_right", 225.0, 35.0, id="back-wing-right-slope"),
+        pytest.param("left", "facade_front", 225.0, 90.0, id="left-wing-front"),
+    ],
+)
+def test_wing_orientation(side: str, surface: str, azimuth: float, tilt: float) -> None:
+    """A wing faces away from the side it is built onto; its slopes turn with it."""
+    building = {"id": "h", "kind": "building", "wings": [{"side": side, "pv": [{"surface": surface}]}]}
+    scene = SiteScene.model_validate({"north": 315, "objects": [building]})
+    wing = scene.objects[0].wings[0]
+
+    assert surface_orientation(scene, scene.objects[0], wing.pv[0], wing) == (azimuth, tilt)
 
 
 def test_scene_of_the_first_prototype_is_taken_over() -> None:
