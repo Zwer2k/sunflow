@@ -1,0 +1,1 @@
+Property page: the moving energy dots are drawn on a small canvas of their own instead of drawing the whole 3D scene again for every step, which kept the processor busy while energy flowed. They still hide behind buildings and trees.

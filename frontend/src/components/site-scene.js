@@ -90,6 +90,7 @@ export class SfSiteScene extends LitElement {
     .moon { position: absolute; right: 9%; top: 9%; width: 34px; height: 34px; border-radius: 50%; pointer-events: none;
       background: radial-gradient(circle at 40% 40%, #fffbe8, #e7e1c4); box-shadow: 0 0 24px rgba(255, 248, 220, 0.5); }
     canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+    canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -217,16 +218,11 @@ export class SfSiteScene extends LitElement {
     this._moon.position.set(-30, 40, 20);
     this._scene.add(this._hemi, this._sun, this._sun.target, this._moon);
     this._glass = new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"), emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
-    this._dotGeometry = new THREE.SphereGeometry(0.13, 10, 8);
-    // The still scene is drawn into a picture with its depth once after a change; while energy flows
-    // each frame only copies it and draws the dots over it, hidden where the picture is nearer
-    this._still = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
-    this._dotScene = new THREE.Scene();
-    this._copyScene = new THREE.Scene();
-    this._copyCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this._copyScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({
-      map: this._still.texture, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
-    })));
+    // The moving energy dots are drawn on a small canvas of their own over the scene, which stays as it is
+    this._dotCanvas = document.createElement("canvas");
+    this._dotCanvas.className = "dots";
+    this._renderer.domElement.after(this._dotCanvas);
+    this._raycaster = new THREE.Raycaster();
     this._resize = new ResizeObserver(() => this._fit());
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
@@ -245,7 +241,6 @@ export class SfSiteScene extends LitElement {
     cancelAnimationFrame(this._frame);
     this._resize?.disconnect();
     this._seen?.disconnect();
-    this._still?.dispose();
     this._renderer?.dispose();
   }
 
@@ -345,11 +340,9 @@ export class SfSiteScene extends LitElement {
       if (child.userData.siteContent) this._scene.remove(child);
     }
     this._objects.clear();
-    for (const flow of this._flows) {
-      this._dotScene.remove(flow.dots);
-      flow.dotMat.dispose();
-    }
+    for (const flow of this._flows) flow.trackMat.dispose();
     this._flows = [];
+    this._dotsKey = null;
     this._lookKey = this._currentLookKey();
     this._siteKey = this._shapeKey();
     const site = this.site;
@@ -426,6 +419,7 @@ export class SfSiteScene extends LitElement {
       const total = lengths.reduce((s, l) => s + l, 0);
       const group = new THREE.Group();
       group.userData.siteContent = true;
+      group.userData.track = true;
       const trackMat = new THREE.MeshBasicMaterial({ color: "#7d8796", transparent: true, opacity: 0.35 });
       points.slice(1).forEach((p, i) => {
         const a = points[i];
@@ -435,13 +429,8 @@ export class SfSiteScene extends LitElement {
         track.lookAt(p);
         group.add(track);
       });
-      const dotMat = dotMaterial(FLOW[kind === "grid" ? "import" : kind], this._still);
-      const dots = new THREE.InstancedMesh(this._dotGeometry, dotMat, 8);
-      dots.count = 0;
-      dots.frustumCulled = false;
-      this._dotScene.add(dots);
       this._scene.add(group);
-      this._flows.push({ object, kind, points, lengths, total, dots, trackMat, dotMat, power: 0, out: true, phase: Math.random() });
+      this._flows.push({ object, kind, points, lengths, total, trackMat, color: FLOW[kind === "grid" ? "import" : kind], count: 0, power: 0, out: true, phase: Math.random() });
     }
   }
 
@@ -622,12 +611,12 @@ export class SfSiteScene extends LitElement {
       }
       flow.power = power > ACTIVE_W ? power : 0;
       flow.out = out;
-      flow.dotMat.uniforms.color.value.set(color);
+      flow.color = color;
       // Without motion the line itself tells where energy flows
       const still = (this.site?.effects?.flow ?? "calm") === "off";
       flow.trackMat.color.set(flow.power ? color : "#7d8796");
       flow.trackMat.opacity = flow.power ? (still ? 0.85 : 0.45) : 0.25;
-      flow.dots.count = flow.power && !still ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
+      flow.count = flow.power && !still ? Math.min(2 + Math.round(flow.power / 800), 8) : 0;
     }
   }
 
@@ -672,11 +661,6 @@ export class SfSiteScene extends LitElement {
     const width = this.clientWidth || 600;
     const height = this.clientHeight || 400;
     this._renderer.setSize(width, height, false);
-    const size = this._renderer.getDrawingBufferSize(new THREE.Vector2());
-    if (this._still.width !== size.x || this._still.height !== size.y) {
-      this._still.setSize(size.x, size.y);
-      for (const flow of this._flows) flow.dotMat.uniforms.resolution.value.copy(size);
-    }
     const angle = this._azimuth * RAD;
     const offset = new THREE.Vector3(Math.sin(angle), this._tilt, -Math.cos(angle)).normalize().multiplyScalar(160);
     const bounds = this._bounds ?? siteBounds(this.site);
@@ -729,8 +713,9 @@ export class SfSiteScene extends LitElement {
   }
 
   /**
-   * Draw only what is needed: a frame after a change, the moving dots at a modest rate while energy
-   * flows, nothing while the scene is hidden or out of sight. Labels and handles follow only after a change.
+   * Draw only what is needed: the scene once after a change, nothing while it is hidden or out of
+   * sight. While energy flows only the dots move, at a modest rate, on their own small canvas: the
+   * scene's canvas is not drawn again for them. Labels and handles follow only after a change.
    */
   _loop() {
     cancelAnimationFrame(this._frame);
@@ -741,52 +726,133 @@ export class SfSiteScene extends LitElement {
       this._frame = requestAnimationFrame(tick);
       if (document.hidden || this._visible === false || !this._renderer) return;
       const rate = ANIMATION_MS[this.site?.effects?.flow ?? "calm"];
-      const moving = Boolean(rate) && this._flows.some((flow) => flow.dots.count > 0);
+      const moving = Boolean(rate) && this._flows.some((flow) => flow.count > 0);
       // A little early is still in time: the screen's frames do not fall on the rate exactly
       const due = moving && time - last >= rate - 4;
-      if (!this._stale && !due) return;
-      last = time;
-      if (moving) this._animate(time / 1000);
-      const renderer = this._renderer;
       if (this._stale) {
-        if (this._shadowsStale) renderer.shadowMap.needsUpdate = true;
-        renderer.setRenderTarget(this._still);
-        renderer.setClearColor(0x000000, 0);
-        renderer.clear();
-        renderer.render(this._scene, this._camera);
-        renderer.setRenderTarget(null);
-      }
-      renderer.render(this._copyScene, this._copyCamera);
-      renderer.autoClear = false;
-      renderer.render(this._dotScene, this._camera);
-      renderer.autoClear = true;
-      if (this._stale) {
+        if (this._shadowsStale) {
+          this._renderer.shadowMap.needsUpdate = true;
+          this._dotsKey = null;
+        }
+        this._renderer.render(this._scene, this._camera);
         this._placeLabels();
         this._placeHandles();
+        this._stale = false;
+        this._shadowsStale = false;
+      } else if (!due) {
+        if (!moving && this._dotsShown) this._clearDots();
+        return;
       }
-      this._stale = false;
-      this._shadowsStale = false;
+      last = time;
+      if (moving && !this._drag) this._drawDots(time / 1000);
+      else if (this._dotsShown) this._clearDots();
     };
     this._frame = requestAnimationFrame(tick);
   }
 
-  /** Dots travel along the lines, faster and more of them with more power. */
-  _animate(seconds) {
-    const matrix = new THREE.Matrix4();
-    const at = new THREE.Vector3();
+  /**
+   * Where the dots can be on the screen: points along each line every half metre, each with whether
+   * something stands in front of it. Worked out again only when the view or the scene changed.
+   */
+  _dotTracks() {
+    const camera = this._camera;
+    const width = this.clientWidth;
+    const height = this.clientHeight;
+    const key = [width, height, ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join(",");
+    if (key === this._dotsKey) return;
+    this._dotsKey = key;
+    // What can hide a dot: everything but the ground it lies on and the lines themselves
+    const occluders = [];
+    const collect = (object) => {
+      if (!object.visible || object === this._ground || object.userData.track || object === this._ghostMesh) return;
+      if (object.isMesh && !(object.material.transparent && object.material.opacity < 0.5)) occluders.push(object);
+      for (const child of object.children) collect(child);
+    };
+    for (const child of this._scene.children) if (child.userData.siteContent) collect(child);
+    const raycaster = this._raycaster;
+    const point = new THREE.Vector3();
+    const projected = new THREE.Vector3();
+    const ndc = new THREE.Vector2();
+    const hits = [];
+    let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const flow of this._flows) {
-      if (!flow.dots.count) continue;
-      const speed = 1.2 + 2.8 * Math.min(flow.power / 5000, 1);
-      for (let i = 0; i < flow.dots.count; i++) {
-        let along = ((seconds * speed) / flow.total + flow.phase + i / flow.dots.count) % 1;
-        if (!flow.out) along = 1 - along;
-        // From the object to the hub when out, else back
-        this._pointAt(flow, along * flow.total, at);
-        matrix.makeTranslation(at.x, at.y + 0.08, at.z);
-        flow.dots.setMatrixAt(i, matrix);
+      flow.track = [];
+      const steps = Math.max(1, Math.ceil(flow.total / 0.5));
+      for (let step = 0; step <= steps; step++) {
+        const distance = (flow.total * step) / steps;
+        this._pointAt(flow, distance, point);
+        point.y += 0.08;
+        projected.copy(point).project(camera);
+        ndc.set(projected.x, projected.y);
+        raycaster.setFromCamera(ndc, camera);
+        raycaster.far = Math.max(raycaster.ray.origin.distanceTo(point) - 0.15, 0);
+        hits.length = 0;
+        for (const mesh of occluders) {
+          mesh.raycast(raycaster, hits);
+          if (hits.length) break;
+        }
+        const x = ((projected.x + 1) / 2) * width;
+        const y = ((1 - projected.y) / 2) * height;
+        flow.track.push({ distance, x, y, seen: hits.length === 0 });
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
       }
-      flow.dots.instanceMatrix.needsUpdate = true;
     }
+    // The dots' canvas covers only where the lines are
+    this._dotRadius = Math.max((0.13 * height * camera.zoom) / (camera.top - camera.bottom), 1.5);
+    const margin = this._dotRadius + 2;
+    const box = {
+      x: Math.floor(Math.max(minX - margin, 0)), y: Math.floor(Math.max(minY - margin, 0)),
+      right: Math.ceil(Math.min(maxX + margin, width)), bottom: Math.ceil(Math.min(maxY + margin, height)),
+    };
+    const ratio = this._renderer.getPixelRatio();
+    const canvas = this._dotCanvas;
+    const [w, h] = [Math.max(box.right - box.x, 1), Math.max(box.bottom - box.y, 1)];
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    canvas.style.transform = `translate(${box.x}px, ${box.y}px)`;
+    this._dotBox = { ...box, ratio };
+  }
+
+  /** Dots travel along the lines, faster and more of them with more power; hidden where something stands in front. */
+  _drawDots(seconds) {
+    this._dotTracks();
+    const box = this._dotBox;
+    const context = this._dotCanvas.getContext("2d");
+    context.setTransform(box.ratio, 0, 0, box.ratio, -box.x * box.ratio, -box.y * box.ratio);
+    context.clearRect(box.x, box.y, box.right - box.x, box.bottom - box.y);
+    for (const flow of this._flows) {
+      if (!flow.count || !flow.track?.length) continue;
+      context.fillStyle = flow.color;
+      context.beginPath();
+      const speed = 1.2 + 2.8 * Math.min(flow.power / 5000, 1);
+      for (let i = 0; i < flow.count; i++) {
+        let along = ((seconds * speed) / flow.total + flow.phase + i / flow.count) % 1;
+        // From the object to the hub when out, else back
+        if (!flow.out) along = 1 - along;
+        const at = along * (flow.track.length - 1);
+        const index = Math.min(Math.floor(at), flow.track.length - 2);
+        const [a, b] = [flow.track[Math.max(index, 0)], flow.track[Math.max(index, 0) + 1] ?? flow.track[Math.max(index, 0)]];
+        if (!(at - index < 0.5 ? a : b).seen) continue;
+        const x = a.x + (b.x - a.x) * (at - index);
+        const y = a.y + (b.y - a.y) * (at - index);
+        context.moveTo(x + this._dotRadius, y);
+        context.arc(x, y, this._dotRadius, 0, 2 * Math.PI);
+      }
+      context.fill();
+    }
+    this._dotsShown = true;
+  }
+
+  _clearDots() {
+    const context = this._dotCanvas.getContext("2d");
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, this._dotCanvas.width, this._dotCanvas.height);
+    this._dotsShown = false;
   }
 
   _pointAt(flow, distance, target) {
@@ -1428,30 +1494,6 @@ export class SfSiteScene extends LitElement {
 }
 
 /** Dots of the energy flows: hidden where the still picture's depth is nearer than they are. */
-function dotMaterial(color, still) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      color: { value: new THREE.Color(color) },
-      depthMap: { value: still.depthTexture },
-      resolution: { value: new THREE.Vector2(still.width, still.height) },
-    },
-    vertexShader: `
-      void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      uniform vec3 color;
-      uniform sampler2D depthMap;
-      uniform vec2 resolution;
-      void main() {
-        if (gl_FragCoord.z > texture2D(depthMap, gl_FragCoord.xy / resolution).x + 0.0004) discard;
-        gl_FragColor = vec4(color, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
 // Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
 const SHADE_NONE = new THREE.Color("#f6eee4");
 const SHADE_FULL = new THREE.Color("#b23a0a");
