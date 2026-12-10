@@ -4,7 +4,8 @@
 
 Oben wählst du eine der sechs Ansichten: **Live**, **Steuerung**, **Planung**, **Analyse**,
 **Statistik** und **Einstellungen**. Auf dem Handy liegen sie mit Symbol und Namen am unteren Rand. Eine Zahl an „Analyse“
-zeigt offene Empfehlungen.
+zeigt offene Empfehlungen. Dazu kommt **Grundstück**, die 3D-Szene mit eigener Anleitung:
+[Grundstück](grundstueck.md).
 
 Die geöffnete Ansicht steht in der Adresse (z. B. `#/plan`, `#/setup/devices`): Neu laden bleibt auf
 der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
@@ -293,6 +294,10 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   plant Sunflow eigens ein (siehe Planung).
   „Neu lernen ab heute“ verwirft auch die Historie nach Sonnenstand, deshalb nur nach Baumschnitt
   oder Modultausch, nicht nach dem Säubern.
+  Ist für die Fläche die Verschattung aus der 3D-Szene berechnet, zeigt die Kachel
+  **Grundstücksmodell für nie gemessene Sonnenstände**, ob die Szene Sonnenstände ohne Messung
+  besser trifft als der übliche Faktor der Fläche (Schattenbetrieb, siehe
+  [Grundstück](grundstueck.md#vergleich-mit-den-messwerten)).
   **Verschmutzung in der Historie** listet, was Sunflow in der ganzen Historie (bis zu zwei Jahre)
   findet: Zeiträume, in denen eine Fläche gegenüber den anderen deutlich weniger lieferte (plötzlich
   wie bei Schnee, nach und nach wie bei Laub, oder bis zu einer Reinigung), und Tage, an denen bei

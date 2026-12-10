@@ -177,9 +177,12 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Backend für die Prognose.
    *Umgesetzt auf dem Branch: Berechnung im Browser im Raster der gelernten Korrektur (5° × 10°),
    Module nach Verlust eingefärbt, Karte je PV-Feld neben der gelernten Korrektur, im Backend
-   gespeichert mit Merker „veraltet“, über MCP lesbar. Offen: das Ergebnis in der Prognose
-   verwenden (`plane_light` liefert das Licht einer Fläche je Sonnenstand), den Abgleich mit den
-   Messwerten in Zahlen fassen, Himmelslicht (Diffusanteil) mitrechnen.*
+   gespeichert mit Merker „veraltet“, über MCP lesbar. Abgleich mit den Messwerten in Zahlen, im
+   Schattenbetrieb: die tiefsten und die höchsten Sonnenstände werden testweise aus dem Lernen
+   herausgehalten und mit dem üblichen Faktor der Fläche und mit der Verschattung der Szene
+   vorhergesagt (Kachel unter Analyse, `scene` in `get_pv_sun`). Offen: das Ergebnis in der
+   Prognose verwenden, wo dieser Vergleich es stützt (`plane_power` liefert den Anteil einer
+   Fläche je Sonnenstand), Himmelslicht (Diffusanteil) mitrechnen.*
 5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
    *Umgesetzt auf dem Branch: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle
@@ -197,7 +200,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
    *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
-   Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern.*
+   Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern; Szene als Datei
+   sichern und laden; Maße am gewählten Objekt und an den Kanten des Grundstücks; Anleitung der
+   Seite (`docs/grundstueck.md`). Offen: Abstände zwischen Objekten, mehrere Objekte zusammen
+   auswählen, einklappbare Beschriftungen.*
 8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
    *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
    Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
