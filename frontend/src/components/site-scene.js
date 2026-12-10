@@ -21,6 +21,8 @@ const ACTIVE_W = 20;
 // From this width the labels stand in columns at both sides, the scene between them
 const COLUMNS_FROM = 640;
 const GAP = 6;
+// Moving energy dots are drawn at this rate; a still scene only when something changes
+const ANIMATION_MS = 1000 / 30;
 
 /** Stars as one shadow list: scattered once, the same on every page. */
 const STARS = (() => {
@@ -171,6 +173,8 @@ export class SfSiteScene extends LitElement {
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Shadows only change with the scene, the sun or a dragged object, not with the view or the dots
+    this._renderer.shadowMap.autoUpdate = false;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderRoot.prepend(this._renderer.domElement);
@@ -189,6 +193,12 @@ export class SfSiteScene extends LitElement {
     this._dotGeometry = new THREE.SphereGeometry(0.13, 10, 8);
     this._resize = new ResizeObserver(() => this._fit());
     this._resize.observe(this);
+    // Out of sight (scrolled away, another tab of the App) nothing is drawn
+    this._seen = new IntersectionObserver(([entry]) => {
+      this._visible = entry.isIntersecting;
+      if (this._visible) this._invalidate(true);
+    });
+    this._seen.observe(this);
     this._bindPointer();
     this._rebuild();
     this._loop();
@@ -198,6 +208,7 @@ export class SfSiteScene extends LitElement {
     super.disconnectedCallback();
     cancelAnimationFrame(this._frame);
     this._resize?.disconnect();
+    this._seen?.disconnect();
     this._renderer?.dispose();
   }
 
@@ -208,6 +219,7 @@ export class SfSiteScene extends LitElement {
 
   updated(changed) {
     if (!this._renderer) return;
+    this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment")) this._apply();
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("site")) this._highlight();
@@ -607,17 +619,40 @@ export class SfSiteScene extends LitElement {
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
+    this._invalidate();
   }
 
+  /** Something changed: draw the next frame; with shadows when objects or the sun moved. */
+  _invalidate(shadows = false) {
+    this._stale = true;
+    if (shadows) this._shadowsStale = true;
+  }
+
+  /**
+   * Draw only what is needed: a frame after a change, the moving dots at a modest rate while energy
+   * flows, nothing while the scene is hidden or out of sight. Labels and handles follow only after a change.
+   */
   _loop() {
     cancelAnimationFrame(this._frame);
+    this._stale = true;
+    this._shadowsStale = true;
+    let last = 0;
     const tick = (time) => {
       this._frame = requestAnimationFrame(tick);
-      if (document.hidden || !this._renderer) return;
-      this._animate(time / 1000);
+      if (document.hidden || this._visible === false || !this._renderer) return;
+      const moving = this._flows.some((flow) => flow.dots.count > 0);
+      const due = moving && time - last >= ANIMATION_MS;
+      if (!this._stale && !due) return;
+      last = time;
+      if (moving) this._animate(time / 1000);
+      if (this._shadowsStale) this._renderer.shadowMap.needsUpdate = true;
       this._renderer.render(this._scene, this._camera);
-      this._placeLabels();
-      this._placeHandles();
+      if (this._stale) {
+        this._placeLabels();
+        this._placeHandles();
+      }
+      this._stale = false;
+      this._shadowsStale = false;
     };
     this._frame = requestAnimationFrame(tick);
   }
@@ -886,6 +921,7 @@ export class SfSiteScene extends LitElement {
   }
 
   _handleMove(event, drag) {
+    this._invalidate(true);
     const { ground } = this._groundAt(event);
     if (!ground) return;
     const handle = drag.handle;
@@ -1020,6 +1056,7 @@ export class SfSiteScene extends LitElement {
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerleave", () => {
       if (this._ghostMesh) this._ghostMesh.visible = false;
+      this._invalidate();
     });
     canvas.addEventListener("pointerdown", (event) => {
       canvas.setPointerCapture(event.pointerId);
@@ -1058,6 +1095,8 @@ export class SfSiteScene extends LitElement {
     canvas.addEventListener("pointermove", (event) => {
       if (this._pointers.has(event.pointerId)) this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const drag = this._drag;
+      // A dragged object moves its shadow; the view or the placing preview only the picture
+      if (drag || this.placing) this._invalidate(Boolean(drag && (drag.id || drag.rotate)));
       if (!drag) {
         if (this.placing && this._ghostMesh) {
           const { ground } = this._groundAt(event);

@@ -1,0 +1,1 @@
+Property page: the 3D scene draws only when something changes instead of 60 times a second, the moving energy dots at 30 frames a second, shadows only when objects or the sun move, and nothing while the scene is out of sight. An open page no longer keeps the processor busy.
