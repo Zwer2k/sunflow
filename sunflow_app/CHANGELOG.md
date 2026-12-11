@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.80.70
+
+### Fixed
+
+Property page: the arrow keys move the selected object the way the key points on the screen, whichever way the view is turned; before, they followed the plot's axes and went the wrong way in most views.
+
+Property page: paths, terraces and other laid areas show over the lawn or meadow they cross instead of flickering under it. A point of an area, a path, the plot or the terrain that was touched last gets a button to remove it, and the Delete key removes it (a double click still works, but needs a mouse). The editor zooms in five times further, to place points to a few centimetres.
+
+### Documentation
+
+Roadmap: balconies and awnings in the property scene, the awning later controllable through Home Assistant.
+
+Roadmap: balconies with different railings, awnings without posts.
+
+Roadmap: nicer trees with adjustable branches and an even crown.
+
 ## 0.80.69
 
 ### New
