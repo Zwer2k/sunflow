@@ -60,6 +60,8 @@ const FIELDS = {
   railing_height: t("Höhe des Geländers"),
   thickness: t("Stärke der Platte"),
   tilt: t("Neigung"),
+  facing: t("Ausrichtung der Gestelle"),
+  row_spacing: t("Reihenabstand"),
   extension: t("Ausgefahren"),
   stripes: t("Gestreift"),
   crown_base: t("Kronenansatz"),
@@ -110,11 +112,11 @@ const COVERS = {
 };
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
-  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°",
+  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m",
   thickness: "m", railing_height: "m",
 };
 // Angles get a slider beside their number: [from, to, step]
-const ANGLES = { rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
+const ANGLES = { tilt: [0, 60, 1], facing: [0, 345, 15], rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
 export const OPTIONS = {
   shape: {
     gable: t("Satteldach"), hip: t("Walmdach"), shed: t("Pultdach"), flat: t("Flachdach"), box: t("Quader"), cylinder: t("Zylinder"),
@@ -664,7 +666,9 @@ export class SfSiteInspector extends LitElement {
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._renderFit(object, array, index, wing)}
-        ${this._fields(arrayDef, array, `${prefix}pv.${index}.`, (key) => key !== "strings")}
+        ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
+          // Direction and spacing of racks only matter with racks; racks stand on roofs only
+          (key) => key !== "strings" && !(["facing", "row_spacing"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}

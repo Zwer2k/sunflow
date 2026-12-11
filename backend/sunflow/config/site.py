@@ -136,10 +136,10 @@ class PvArray(Strict):
         None, description="Distance of the block's lower edge (with racks: of the first row) from the surface's lower edge (eave), in metres; none: from the margin.", level="basic", ge=0, le=50
     )
     tilt: float = setting(
-        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", ge=0, le=60
+        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", level="basic", ge=0, le=60
     )
     facing: float = setting(
-        0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", ge=-180, le=360
+        0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", level="basic", ge=-180, le=360
     )
     row_spacing: float | None = setting(
         None,
@@ -147,7 +147,7 @@ class PvArray(Strict):
             "With racks: distance from one row to the next, in metres; none: the module's depth plus room for its shadow at a low sun. "
             "Rows standing back to back and facing opposite ways are two arrays with the same spacing."
         ),
-        ge=0.3, le=20,
+        level="basic", ge=0.3, le=20,
     )
     optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
 

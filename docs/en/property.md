@@ -146,8 +146,8 @@ is for display only.
 
 ### PV arrays
 
-A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (a tilt above 0
-under "Advanced": `tilt`, `facing`) the modules have their own tilt and direction, on flat roofs as
+A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (the array's "Tilt"
+above 0, then "Direction of the racks" and "Row spacing"; in the JSON `tilt`, `facing`, `row_spacing`) the modules have their own tilt and direction, on flat roofs as
 on sloped ones, for example a flat shed roof with modules facing both ways. `offset_up` puts the
 first row exactly that far above the eave, `row_spacing` sets the distance from row to row (unset:
 with room for the shadow at a low sun). Rows standing back to back and facing opposite ways are two
