@@ -111,8 +111,10 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 Ein PV-Feld liegt auf einer Fläche seines Objekts: einer Dachseite, einer Fassade oder einem
 Zaun. Auf Gestellen (Neigung über 0 unter „Erweitert“: `tilt`, `facing`) haben die Module ihre eigene
 Neigung und Richtung, auf Flachdächern wie auf geneigten Dächern, etwa ein flaches Pultdach mit
-Modulen in beide Richtungen; `offset_up` setzt die erste Reihe so weit über die Traufe. Mehrere
-Felder je Fläche sind möglich.
+Modulen in beide Richtungen. `offset_up` setzt die erste Reihe genau so weit über die Traufe,
+`row_spacing` den Abstand von Reihe zu Reihe (ohne Angabe mit Platz für den Schatten bei tiefer
+Sonne). Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
+demselben Reihenabstand. Mehrere Felder je Fläche sind möglich.
 
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“

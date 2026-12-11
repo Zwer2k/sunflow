@@ -300,8 +300,8 @@ function rackArray(target, array, look) {
   const probe = panels(1, array, look);
   const { mw, mh } = probe;
   const depth = mh * Math.cos(tilt);
-  // Row distance: the module's footprint plus room for its shadow at a low sun
-  const pitch = depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02);
+  // Row distance: as set, else the module's footprint plus room for its shadow at a low sun
+  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02);
   const span = Math.hypot(W, D);
   const margin = array.margin ?? 0.3;
   const facing = (array.facing ?? 0) * RAD;
@@ -342,9 +342,13 @@ function rackArray(target, array, look) {
   return instanced;
 }
 
+// How far the lowest edge of a module on racks stands above a roof slope
+const RACK_CLEARANCE = 0.1;
+
 /**
- * Racks on a roof slope: rows along the slope's own axes turned by facing, standing on the slope,
- * filled from offset_up (or the margin) above the eave upwards; the modules face their own way.
+ * Racks on a roof slope: rows turned by facing, standing on the slope. The first row stands right at
+ * offset_up (or the margin) above the eave, the next ones row_spacing further up; an even number of
+ * modules in a row stands either side of its middle. The modules face their own way.
  */
 function slopeRackArray(target, array, look) {
   const p0 = target.p0;
@@ -359,9 +363,11 @@ function slopeRackArray(target, array, look) {
   const { mw, mh } = panels(1, array, look);
   const gap = array.gap ?? 0.02;
   const depth = mh * Math.cos(tilt);
-  const pitch = depth + 1.6 * mh * Math.sin(tilt) + gap;
+  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + gap;
+  const step = mw + gap;
   const margin = array.margin ?? 0.3;
   const low = array.offset_up ?? margin;
+  const offset = array.offset ?? 0;
   const facing = (array.facing ?? 0) * RAD;
   const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
   const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
@@ -371,40 +377,58 @@ function slopeRackArray(target, array, look) {
     const d = point.clone().sub(p0);
     return [d.dot(ax), d.dot(ay)];
   };
+  // A module that just touches a limit is inside
+  const EPS = 1e-6;
   const inside = (point) => {
     const [x, y] = local(point);
-    return x >= margin && x <= W - margin && y >= low && y <= D - margin
+    return x >= margin - EPS && x <= W - margin + EPS && y >= low - EPS && y <= D - margin + EPS
       && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   };
   const centre = onSlope(p0.clone().addScaledVector(ax, W / 2).addScaledVector(ay, D / 2));
   const reach = Math.hypot(W, D);
-  const rowsAround = Math.ceil(reach / pitch);
-  const colsAround = Math.ceil(reach / (mw + gap));
-  const rows = new Map();
-  for (let row = -rowsAround; row <= rowsAround; row++) {
-    for (let col = -colsAround; col <= colsAround; col++) {
-      const x = col * (mw + gap) + (array.offset ?? 0);
-      const base = onSlope(centre.clone().addScaledVector(across, x).addScaledVector(back, row * pitch));
-      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => onSlope(base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2))));
-      if (corners.every(inside)) rows.set(row, [...(rows.get(row) ?? []), { base, x, up: local(base)[1] }]);
+  const rowsAround = Math.ceil(reach / pitch) + 1;
+  const colsAround = Math.ceil(reach / step) + 1;
+  const edges = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
+  /** The rows of modules that fit, lowest first, on a lattice moved along its rows and up the slope. */
+  const lattice = (shift, rise) => {
+    const origin = centre.clone().addScaledVector(ay, rise);
+    const rows = new Map();
+    for (let row = -rowsAround; row <= rowsAround; row++) {
+      for (let col = -colsAround; col <= colsAround; col++) {
+        const along = col * step + shift;
+        const base = onSlope(origin.clone().addScaledVector(across, along + offset).addScaledVector(back, row * pitch));
+        const corners = edges.map(([sx, sy]) => onSlope(base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2)));
+        if (!corners.every(inside)) continue;
+        const place = { base, along, corners, up: local(base)[1], low: Math.min(...corners.map((corner) => local(corner)[1])) };
+        rows.set(row, [...(rows.get(row) ?? []), place]);
+      }
     }
+    return [...rows.values()].sort((a, b) => a[0].up - b[0].up);
+  };
+  // An even number of modules stands either side of the row's middle, an odd one has a module on it
+  const half = step / 2;
+  const widest = (shift) => Math.max(0, ...lattice(shift, 0).map((row) => row.length));
+  const shift = array.columns ? (array.columns % 2 ? 0 : half) : widest(half) > widest(0) ? half : 0;
+  let rows = lattice(shift, 0);
+  if (rows.length) {
+    // The first row right at its place above the eave
+    rows = lattice(shift, low - Math.min(...rows[0].map((place) => place.low)));
   }
   // From the lowest row up; in each row the modules nearest its middle
-  const ordered = [...rows.values()].sort((a, b) => a[0].up - b[0].up).slice(0, array.rows ?? Infinity);
-  const places = ordered
-    .flatMap((row) => [...row].sort((a, b) => Math.abs(a.x - (array.offset ?? 0)) - Math.abs(b.x - (array.offset ?? 0))).slice(0, array.columns ?? Infinity))
-    .slice(0, array.count ?? Infinity)
-    .map((place) => place.base);
+  const places = rows.slice(0, array.rows ?? Infinity)
+    .flatMap((row) => [...row].sort((a, b) => Math.abs(a.along) - Math.abs(b.along) || a.along - b.along).slice(0, array.columns ?? Infinity)
+      .sort((a, b) => a.along - b.along))
+    .slice(0, array.count ?? Infinity);
   if (!places.length) return null;
   const { instanced } = panels(places.length, array, look);
   const up = new THREE.Vector3(0, 1, 0);
   const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
   const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
-  // High enough that the module's lower edge clears the slope under it
-  const slope = Math.acos(Math.min(Math.abs(n.y), 1));
-  const lift = 0.2 + (mh / 2) * Math.sin(tilt) + (Math.max(depth, mw) / 2) * Math.tan(slope);
+  // Just high enough that the module's lowest edge clears the slope: its edge towards the back lies higher by its tilt
+  const [first] = places;
+  const lift = RACK_CLEARANCE + Math.max(...first.corners.map((corner, index) => corner.y - first.base.y - (edges[index][1] * mh * Math.sin(tilt)) / 2));
   const matrix = new THREE.Matrix4();
-  places.forEach((base, index) => instanced.setMatrixAt(index, matrix.copy(basis).setPosition(base.clone().addScaledVector(up, lift))));
+  places.forEach(({ base }, index) => instanced.setMatrixAt(index, matrix.copy(basis).setPosition(base.clone().addScaledVector(up, lift))));
   return instanced;
 }
 
