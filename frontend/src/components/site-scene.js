@@ -91,6 +91,8 @@ export class SfSiteScene extends LitElement {
     snowPlanes: { attribute: false },
     editing: { type: Boolean },
     selected: { type: String },
+    // Objects chosen besides the selected one: dragged along with it and outlined too
+    also: { attribute: false },
     // For trying the light: a moment other than now
     moment: { attribute: false },
     // While editing: the footprint {width, depth} of an object to place with the next click
@@ -188,6 +190,7 @@ export class SfSiteScene extends LitElement {
     this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
+    this.also = [];
     this.moment = null;
     this.placing = null;
     this.plotEdit = false;
@@ -308,7 +311,7 @@ export class SfSiteScene extends LitElement {
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
-    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("selected") || changed.has("also") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
@@ -1071,11 +1074,21 @@ export class SfSiteScene extends LitElement {
       this._scene.remove(this._box);
       this._box = null;
     }
+    for (const outline of this._alsoBoxes ?? []) this._scene.remove(outline);
+    this._alsoBoxes = [];
     const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
     if (group) {
       this._box = new THREE.BoxHelper(group, "#ffd34d");
       this._box.userData.siteContent = true;
       this._scene.add(this._box);
+      for (const id of this.also ?? []) {
+        const other = this._objects.get(id);
+        if (!other) continue;
+        const outline = new THREE.BoxHelper(other, "#8fc1ff");
+        outline.userData.siteContent = true;
+        this._scene.add(outline);
+        this._alsoBoxes.push(outline);
+      }
     }
     this._handles = this._handleList(group);
   }
@@ -1744,9 +1757,12 @@ export class SfSiteScene extends LitElement {
       const { ray, ground } = this._groundAt(event);
       const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
       const id = hit?.object.userData.objectId ?? null;
-      // Only the selected object is dragged; on anything else a drag moves the view and a click selects
-      if (picking && id !== this.selected) {
-        this._drag = { ...pan, pick: id };
+      // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
+      // With Ctrl or Cmd a click adds an object to the choice or takes it out
+      const toggle = event.ctrlKey || event.metaKey;
+      const chosen = id === this.selected || (this.also ?? []).includes(id);
+      if (picking && (!chosen || toggle)) {
+        this._drag = { ...pan, pick: id, toggle };
         return;
       }
       if (id && ground && event.shiftKey) {
@@ -1755,7 +1771,11 @@ export class SfSiteScene extends LitElement {
         this._drag = { rotate: true, id, group, start, rotation: group.userData.object.rotation ?? 0, moved: false };
       } else if (id && ground) {
         const group = this._objects.get(id);
-        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false };
+        // The other chosen objects move along, each from where it stood
+        const others = [this.selected, ...(this.also ?? [])].filter((other) => other && other !== id).map((other) => this._objects.get(other)).filter(Boolean)
+          .map((other) => ({ group: other, x: other.userData.object.x ?? 0, z: other.userData.object.z ?? 0 }));
+        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
+          from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others };
       } else {
         this._drag = pan;
       }
@@ -1828,11 +1848,16 @@ export class SfSiteScene extends LitElement {
       const x = this._round(ground.x + drag.dx, event);
       const z = this._round(ground.z + drag.dz, event);
       placeObject(drag.group, drag.group.userData.object, this.site, { x, z });
+      for (const other of drag.others ?? []) {
+        other.to = { x: Math.round((other.x + x - drag.from.x) * 100) / 100, z: Math.round((other.z + z - drag.from.z) * 100) / 100 };
+        placeObject(other.group, other.group.userData.object, this.site, other.to);
+      }
       drag.moved = true;
       drag.x = x;
       drag.z = z;
       this._readout(event, `${length(x)} · ${length(z)}`);
       this._box?.update();
+      for (const outline of this._alsoBoxes ?? []) outline.update();
     });
     const end = (event) => {
       this._pointers.delete(event.pointerId);
@@ -1847,11 +1872,15 @@ export class SfSiteScene extends LitElement {
         if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
       } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
-        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick } }));
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick, toggle: drag.toggle } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && (this.also ?? []).length) {
+        // A plain click on one of several chosen objects chooses it alone
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {
-        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z } }));
+        const also = (drag.others ?? []).filter((other) => other.to).map((other) => ({ id: other.group.userData.object.id, ...other.to }));
+        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z, also } }));
       }
     };
     canvas.addEventListener("pointerup", end);

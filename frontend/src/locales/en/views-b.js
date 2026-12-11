@@ -909,6 +909,7 @@ export default {
   "Leitungspunkt ziehen; ein Doppelklick entfernt ihn": "Drag the line point; a double click removes it",
   "Leitungspunkt einfügen": "Add a line point",
   "Wechsel\u00adrichter": "Inverter",
+  "und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle": "and {count} more: dragging and the arrow keys move all, Delete removes all",
   "Klicken klappt die Beschriftung auf": "Click to unfold the label",
   "Klicken klappt die Beschriftung ein": "Click to fold the label",
 };

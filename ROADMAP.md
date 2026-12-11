@@ -203,7 +203,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern; Szene als Datei
    sichern und laden; Maße am gewählten Objekt und an den Kanten des Grundstücks; Anleitung der
    Seite (`docs/grundstueck.md`); Abstände vom gewählten Objekt zum nächsten und zum Rand;
-   Schilder per Klick einklappbar. Offen: mehrere Objekte zusammen auswählen.*
+   Schilder per Klick einklappbar; mehrere Objekte mit Strg/Cmd zusammen auswählen, verschieben und
+   entfernen.*
 8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
    *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
    Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
