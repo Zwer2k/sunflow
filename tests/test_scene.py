@@ -341,6 +341,15 @@ def test_building_heights_must_fit(building: dict[str, Any]) -> None:
     assert not _valid({"objects": [{"id": "h", "kind": "building", **building}]})
 
 
+def test_rack_stack() -> None:
+    """Racks hold one module by default, up to four one above the other."""
+    array = {"surface": "roof_top", "tilt": 15}
+    scene = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [array, {**array, "stack": 2}]}]})
+
+    assert [a.stack for a in scene.objects[0].pv] == [1, 2]
+    assert not _valid({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [{**array, "stack": 5}]}]})
+
+
 def test_flat_roof_parapet() -> None:
     """A flat roof's parapet defaults to the low edge it always had."""
     roof = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}}]}).objects[0].roof

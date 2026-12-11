@@ -62,6 +62,7 @@ const FIELDS = {
   tilt: t("Neigung"),
   facing: t("Ausrichtung der Gestelle"),
   row_spacing: t("Reihenabstand"),
+  stack: t("Module übereinander je Gestell"),
   extension: t("Ausgefahren"),
   stripes: t("Gestreift"),
   crown_base: t("Kronenansatz"),
@@ -668,7 +669,7 @@ export class SfSiteInspector extends LitElement {
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
           // Direction and spacing of racks only matter with racks; racks stand on roofs only
-          (key) => key !== "strings" && !(["facing", "row_spacing"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
+          (key) => key !== "strings" && !(["facing", "row_spacing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}

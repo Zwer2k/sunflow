@@ -507,6 +507,7 @@ export default {
   "Module auf der Fläche verschieben": "Move the modules on the surface",
   "Module einfärben": "Colour the modules",
   "Module je Reihe": "Modules per row",
+  "Module übereinander je Gestell": "Modules one above the other per rack",
   "Modus zurückgestellt": "Mode restored",
   "Modus {name}": "Mode {name}",
   "Monat": "Month",
