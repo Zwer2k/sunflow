@@ -149,7 +149,7 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   waagerecht auf einem Sockel.
 - **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
   Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
-  **Bewegung der Energie**: „flüssig“ zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt
+  **Bewegung der Energie**: „flüssig“ (Standard) zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt
   die Linien ohne Bewegung und belastet Rechner und Tablet nicht.
 - **Objekte**: alle Objekte der Szene zum Auswählen.
 
