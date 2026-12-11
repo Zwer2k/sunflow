@@ -1170,8 +1170,13 @@ function area(group, object, look, site) {
   if (outline.length < 3) return;
   const kind = object.material ?? "paving";
   const both = { side: THREE.DoubleSide };
-  // On free terrain what follows the ground is drawn fine enough to follow it
-  const { fine } = terrainOf(site);
+  // What follows the ground is drawn fine enough to follow it: on free terrain, and where it crosses
+  // an area of its own height (a raised level, a hollow); else a corner in a hollow would pull the
+  // whole area down under the ground
+  const terrain = terrainOf(site);
+  const crosses = !shapesGround(object) && terrain.levels.some(({ area: other }) => boxesMeet(worldBox(object), worldBox(other))
+    && overlap(worldOutline(object), worldOutline(other)));
+  const fine = terrain.fine || (crosses ? 1.5 : 0);
   // The group stands at the ground's height at the area's centre
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const below = (point) => groundBelow(site, object, ...toWorld(object, ...point)) - origin;
@@ -1359,6 +1364,20 @@ function toLocal(object, x, z) {
   const dx = x - (object.x ?? 0);
   const dz = z - (object.z ?? 0);
   return [dx * Math.cos(turn) + dz * Math.sin(turn), -dx * Math.sin(turn) + dz * Math.cos(turn)];
+}
+
+function worldOutline(object) {
+  return areaOutline(object).map((point) => toWorld(object, ...point)).map(([x, z]) => ({ x, z }));
+}
+
+/** The box an object's outline covers on the plot: [minX, minZ, maxX, maxZ]. */
+function worldBox(object) {
+  const points = areaOutline(object).map(([x, z]) => toWorld(object, x, z));
+  return [Math.min(...points.map((q) => q[0])), Math.min(...points.map((q) => q[1])), Math.max(...points.map((q) => q[0])), Math.max(...points.map((q) => q[1]))];
+}
+
+function boxesMeet(a, b) {
+  return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 }
 
 function toWorld(object, x, z) {
