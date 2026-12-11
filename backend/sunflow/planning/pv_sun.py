@@ -23,7 +23,6 @@ from sunflow.devices.site import pv_strings
 from sunflow.ha import HAClient, HACommandError
 from sunflow.log_state import Conditions
 from sunflow.planning.pv_episodes import SoilingHistory, daily_energy, soiling_history
-from sunflow.planning.pv_season import snow_on_all
 from sunflow.planning.pv_steps import Expected, PlaneState
 
 from .sun import sun_position
@@ -403,9 +402,13 @@ def soiled_run(ratios: list[tuple[date, float]], threshold: float) -> dict[str, 
     return {"since": run[-1][0].isoformat(), "days": len(run), "ratio": round(shares[len(shares) // 2], 3)}
 
 
-def current_level(ratios: list[tuple[date, float]], today: date) -> float:
-    """Share of the learned yield the plane delivers now; 1 when it is clean."""
-    recent = [(day, ratio) for day, ratio in ratios if (today - day).days < LEVEL_DAYS]
+def current_level(ratios: list[tuple[date, float]], today: date, skip: frozenset[date] | set[date] = frozenset()) -> float:
+    """Share of the learned yield the plane delivers now; 1 when it is clean.
+
+    skip: days with frost while the sun was up; snow and rime go within hours and are no soiling
+    (snow is followed on its own, see planning/snow.py).
+    """
+    recent = [(day, ratio) for day, ratio in ratios if (today - day).days < LEVEL_DAYS and day not in skip]
     # One dull day (a foggy morning) is forecast error, which the day's own nowcast follows; scaling the
     # whole horizon down for it, and never up, would plan a clean plane too low on average
     if sum(1 for _, ratio in recent if ratio < LEVEL_APPLY) < LEVEL_CONFIRM_DAYS:
@@ -434,6 +437,8 @@ class PlaneSun:
     orientation: dict[str, float] | None = None
     # Degrees the measured power lies further west (east: negative) over the sun's course than the forecast
     sun_shift: float | None = None
+    # The property scene's shading as a stand-in for sun heights never measured, against the usual fallback (pv_scene.compare)
+    scene: dict[str, Any] | None = None
 
     @property
     def plannable(self) -> bool:
@@ -458,6 +463,8 @@ class PlaneSun:
             result["orientation"] = self.orientation
         if self.sun_shift is not None:
             result["sun_shift"] = round(self.sun_shift, 1)
+        if self.scene is not None:
+            result["scene"] = self.scene
         if self.correction is not None:
             result |= {
                 "correction": self.correction.as_dict(),
@@ -574,13 +581,19 @@ async def learn_planes(
     tz: tzinfo,
     states: dict[str, PlaneState] | None = None,
     optimizer_power: dict[str, list[str]] | None = None,
+    frost: set[date] | None = None,
+    scene: dict[str, dict[tuple[int, int], tuple[float, float]]] | None = None,
 ) -> tuple[list[PlaneSun], SoilingHistory]:
     """Learn every plane in use from its history (minutes on a Raspberry Pi: run in the background).
 
     states: soiled days per plane key from the comparison with the other planes; a short history leaves them out.
     Also returns the soiled periods found in the whole history. optimizer_power: power entities
-    of the optimizers by string key, for strings without a power entity of their own.
+    of the optimizers by string key, for strings without a power entity of their own. scene: per
+    plane key the property scene's shading per sun cell, compared with the learning in shadow mode.
     """
+    # Imported here: pv_scene builds on this module
+    from .pv_scene import compare as compare_scene  # noqa: PLC0415
+
     ha_config = await client.command("get_config")
     latitude, longitude = ha_config["latitude"], ha_config["longitude"]
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
@@ -620,6 +633,7 @@ async def learn_planes(
         result.correction.level = current_level(
             daily_ratios([s for s in recent if s.start >= now - timedelta(days=LEVEL_DAYS)], result.correction, tz),
             now.astimezone(tz).date(),
+            frost or set(),
         )
         result.backtest = await asyncio.to_thread(backtest, samples, tz)
         if result.backtest is None or result.backtest["by_spread"] >= result.backtest["by_sun"]:
@@ -627,6 +641,8 @@ async def learn_planes(
             result.correction.spread_weights = {}
         result.first = min(s.start for s in samples) if samples else None
         result.sun_shift = sun_shift(samples)
+        if (model := (scene or {}).get(plane.key)) is not None:
+            result.scene = await asyncio.to_thread(compare_scene, samples, model, latitude)
         ratios[plane.key] = dict(await asyncio.to_thread(daily_ratios, recent, result.correction, tz))
     learned = {p.key: p.correction for p in planes if p.correction is not None and p.correction.days >= MIN_DAYS_TO_PLAN}
     return planes, await _episodes(client, config, history, ratios, now, tz, learned)
@@ -676,8 +692,12 @@ async def refresh_levels(
     planes: list[PlaneSun],
     tz: tzinfo,
     optimizer_power: dict[str, list[str]] | None = None,
+    frost: set[date] | None = None,
 ) -> None:
-    """Update the current state of the learned planes from the last days (cheap, every few hours)."""
+    """Update the current state of the learned planes from the last days (cheap, every few hours).
+
+    frost: days with frost while the sun was up, left out of the state.
+    """
     ha_config = await client.command("get_config")
     now = datetime.now(UTC)
     start = now.replace(minute=0, second=0, microsecond=0) - timedelta(days=LEVEL_DAYS)
@@ -699,29 +719,5 @@ async def refresh_levels(
             )
             for s in samples
         ]
-        plane.correction.level = current_level(daily_ratios(samples, plane.correction, tz), now.astimezone(tz).date())
-
-
-async def snow_now(
-    client: HAClient, config: SunflowConfig, snapshot: Snapshot, planes: list[PlaneSun], tz: tzinfo
-) -> dict[str, Any] | None:
-    """Snow on all learned planes over the last days: frost, light, and every plane far below its learned yield."""
-    levels = {p.key: p.correction.level for p in planes if p.correction is not None}
-    sources = config.learning_sources
-    if not levels or not sources.outdoor_temperature:
-        return None
-    now = datetime.now(UTC)
-    start = now - timedelta(days=LEVEL_DAYS)
-    try:
-        lows = await daily_lows(client, sources.outdoor_temperature, start, now, tz)
-        bright = None
-        if sources.irradiance:
-            hours = await measured_hours(client, [sources.irradiance], start, now)
-            bright = max(hours.values(), default=None)
-    except HACommandError as err:
-        CONDITIONS.failed("snow_level", "Outdoor temperature or brightness unavailable for the snow check: %s", err)
-        return None
-    CONDITIONS.ok("snow_level")
-    unit = (snapshot.states.get(sources.irradiance or "") or {}).get("attributes", {}).get("unit_of_measurement")
-    return snow_on_all(levels, min(lows.values(), default=None), bright, unit)
+        plane.correction.level = current_level(daily_ratios(samples, plane.correction, tz), now.astimezone(tz).date(), frost or set())
 

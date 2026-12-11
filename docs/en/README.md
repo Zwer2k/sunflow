@@ -32,10 +32,13 @@ of its own.
   surcharges on spot prices.
 - [Optimizers](optimizers.md): show, assign and arrange module optimizers (Huawei, Tigo) per
   string on the roof.
+- [Property](property.md): house, roofs, PV arrays and devices as a 3D scene with the live
+  values; shading of the modules, yield estimate and planning PV before buying.
 - [Sunflow integration](integration.md): forecast in the Energy dashboard, entities, actions,
   events and watchdog in Home Assistant.
 - [MCP server](mcp.md): Sunflow's data for AI assistants such as Claude Code, read only.
 - [Troubleshooting](troubleshooting.md): common questions and what helps when something goes wrong.
+- [Contributing](../../CONTRIBUTING.md): branches, pull requests, checks and who merges what.
 
 ## Terms
 

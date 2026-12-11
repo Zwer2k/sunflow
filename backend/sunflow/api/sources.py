@@ -3,10 +3,12 @@
 import asyncio
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from sunflow import energy_charts
 from sunflow.analysis.plausibility import (
     check,
     combined_quality,
@@ -47,6 +49,7 @@ from sunflow.shadow.runner import ShadowRunner
 from .common import FORECAST_HOURS, _library, _local_tz, _replan, _slot_start, _snapshot
 
 router = APIRouter()
+_LOGGER = logging.getLogger(__name__)
 
 
 @router.get("/sources")
@@ -205,8 +208,26 @@ async def set_tariff(request: Request, tariff: TariffConfig) -> dict[str, Any]:
     """Store the import price source."""
     store: ConfigStore = request.app.state.store
     config = store.load()
-    config.tariff = tariff
+    # Asking Energy-Charts is the user's own decision, made only by its own endpoint
+    config.tariff = tariff.model_copy(update={"energy_charts_zone": config.tariff.energy_charts_zone})
     store.save(config)
+    _replan(request)
+    return config.tariff.model_dump()
+
+
+@router.put("/config/tariff/energy-charts")
+async def set_energy_charts(request: Request, body: dict[str, str | None]) -> dict[str, Any]:
+    """Allow fetching the exchange price of a bidding zone from Energy-Charts (zone None: no longer)."""
+    zone = body.get("zone")
+    if zone is not None and zone not in energy_charts.ZONES:
+        raise HTTPException(status_code=422, detail="Unknown bidding zone")
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    config.tariff.energy_charts_zone = zone
+    store.save(config)
+    _LOGGER.info(
+        "Fetching exchange prices from Energy-Charts is %s", f"allowed for {zone}" if zone else "no longer allowed"
+    )
     _replan(request)
     return config.tariff.model_dump()
 
@@ -261,7 +282,8 @@ async def get_pv_sun(request: Request, refresh: bool = False) -> dict[str, Any]:
         "planes": [plane.as_dict() for plane in runner.sun_planes],
         "episodes": [episode.as_dict() for episode in runner.soiling.episodes],
         "season": await _season(request, runner),
-        "snow": runner.snow,
+        # Snow on the modules now or ahead, as the latest plan follows it
+        "snow": runner.latest.snow if runner.latest is not None else None,
         "snow_ahead": runner.snow_ahead,
     }
 

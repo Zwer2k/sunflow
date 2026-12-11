@@ -353,7 +353,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Charge from grid | "allowed when it pays off". |
 | PV forecast | "adapt to the system (learn from measurements)": learns from measurements per hour and cloud cover; details under Analysis. |
 | Correct by sun position (test) | For planes with Solcast history: a correction per sun elevation and direction, learned from up to two years (once a day); recognises shading that moves with the seasons. Replaces the correction by time of day for planes whose model was learned from at least 60 days and is better in the backtest. Backtest and shading map under Analysis. |
-| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. |
+| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. Optionally also **charge and discharge by the exchange price**, even with a fixed tariff, with a **weight** in percent (see [Planning](planning.md#by-the-exchange-price)). |
 | Uncertain PV forecast | "Cautious" plans more with the bad case of the forecast (Solcast p10). |
 | Weather for cloud cover | Weather entity used for learning per cloud cover. |
 
@@ -386,6 +386,12 @@ Assistant.
 
 - **Weather in the Live view**: can be hidden separately for phones and for tablets/computers. If
   it is off everywhere, Sunflow does not fetch the weather forecast for it.
+- **Page "Property"**: show or hide the page with the property as a 3D scene in the menu. Hidden,
+  the scene stays saved.
+- **Climate data from PVGIS**: allows Sunflow to ask the PVGIS service of the European Commission
+  for the yield estimate on the page "Property". Sent are the property's location, rounded to
+  about a kilometre, and the tilt and direction of every PV face, and only on a click there. Off
+  at first; without the tick Sunflow asks nothing.
 - **Language**: "Same as Home Assistant" (default: German if Home Assistant is set to German, English
   otherwise), "Deutsch" or "English". Applies to the interface and to messages such as plan notices
   and recommendations. The page reloads afterwards.

@@ -219,6 +219,22 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
 - **PV forecast**: Sunflow compares forecast and measurement per hour and cloud cover and learns a
   correction factor, per roof plane when strings are assigned to it. Recent days count more
   (half-life 30 days). "Relearn from today" discards old values of a plane.
+- **Snow on the modules**: snow is no soiling: it comes with a snowfall and is gone within hours.
+  Sunflow follows it per plane hour by hour, looking back (36 hours) and ahead with the weather
+  forecast:
+  - **It falls** when the weather entity reports snow in frost (up to 1 °C): in its history from two
+    hours "snowy" on, in the forecast from 0.5 mm of precipitation on. Or measured: at least two
+    planes with enough forecast (from 80 W) deliver less than 10 % of it for two hours in frost.
+  - **It goes** for all planes with thaw (three hours from 3 °C or two hours of rain above 1 °C),
+    and for one plane as soon as it delivers at least 20 % of its forecast again (on grey winter days
+    without snow it is 20 to 40 %).
+
+  While a plane is covered, Sunflow plans with 5 % of its PV until the expected thaw. The day's own
+  correction from the measurement of the last hours pauses then, or the snow would count twice.
+  Planning and Analysis show "Snow on … since …" or "Snowfall expected from …", and Sunflow's log
+  notes when it starts and ends. Days with frost in daylight do not count for the planes' current
+  state (correction by sun position): otherwise a few days of snow or rime would make Sunflow plan
+  the sunny days after them too low as well.
 - **Snow, leaves and cleaning**: with two or more planes Sunflow compares every day how much of
   its forecast each plane delivers against the others; weather and forecast errors cancel out. A
   plane counts as soiled
@@ -268,3 +284,25 @@ With **Grid-friendly** Sunflow tries to avoid export and import peaks above the
 set limits by shifting battery and load charging. Every kWh above the limit counts like 20 ct
 extra in the plan. If a peak cannot be avoided, it is allowed. This is a soft goal and no
 replacement for a limit in the inverter.
+
+### By the exchange price
+
+With **Charge and discharge by the exchange price** the plan also follows the exchange price, even
+with a fixed tariff. A low exchange price means plenty of wind and solar power in the grid, a high
+one scarcity. Per quarter hour the exchange price's deviation from its mean over the plan, times the
+**weight** (default 100 %), counts as a surcharge on import and a bonus on export. If the exchange
+price is 5 ct below its mean, grid power costs 5 ct less in the plan; 5 ct above, 5 ct more. So:
+
+- The battery charges from the grid where the exchange price is lowest, if the difference times the
+  weight exceeds charging losses and wear. With a fixed tariff that is mostly 6–9 ct per kWh; grid
+  charging must be allowed.
+- Where the exchange price is high, the battery supplies the house instead of grid import.
+- Wallbox and heating rod set to "Cost-optimal" run rather at a low exchange price.
+- PV is rather stored than exported at a low or negative exchange price.
+
+More weight charges more often, 0 % switches it off. The costs shown use the real price; with a
+fixed tariff grid-friendly charging costs the losses and wear. With a dynamic tariff the exchange
+price is already in the import price, the weight amplifies it. Choose the net exchange price under
+Settings → Tariff & forecast (see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
+The plan view shows the weighted price as "Import price with grid signal", and the explanation of a
+grid charge names the surcharge.

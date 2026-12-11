@@ -30,10 +30,13 @@ Assistant und nutzt die Integrationen, die du dort schon hast. Eigene Gerätetre
   Aufschläge auf Börsenpreise.
 - [Optimierer](optimierer.md): Modul-Optimierer (Huawei, Tigo) je String auf dem Dach
   anzeigen, zuordnen und anordnen.
+- [Grundstück](grundstueck.md): Haus, Dächer, PV-Felder und Geräte als 3D-Szene mit den
+  Live-Werten; Verschattung der Module, Ertragsschätzung und PV-Planung vor dem Kauf.
 - [Sunflow-Integration](integration.md): Prognose im Energie-Dashboard, Entitäten, Aktionen,
   Ereignisse und Watchdog in Home Assistant.
 - [MCP-Server](mcp.md): Sunflows Daten für KI-Assistenten wie Claude Code, nur lesend.
 - [Fehlersuche](fehlersuche.md): häufige Fragen und was bei Problemen hilft.
+- [Mitarbeit](../CONTRIBUTING.de.md): Branches, Pull Requests, Prüfungen und wer was mergt.
 
 ## Begriffe
 

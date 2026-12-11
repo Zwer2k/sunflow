@@ -300,5 +300,9 @@
   "Schrittweite von {entity} zu grob ({step} K, höchstens {max} K)": "Step of {entity} too coarse ({step} K, at most {max} K)",
   "Max T-Vorlauf von außen geändert: {before} → {value} °C, nicht von Sunflow (Automation, Skript, Dashboard der Integration oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.": "Max T-Vorlauf changed from outside: {before} → {value} °C, not by Sunflow (automation, script, the integration's dashboard or by hand). Sunflow assumes this value from now on; further changes are counted but not reported one by one.",
   "Home-Assistant-Gerät nicht gefunden – bitte die Wärmepumpe neu übernehmen.": "Home Assistant device not found – please add the heat pump again.",
-  "{count} Aufzeichnungen der früheren Geräte-ID {source} übernommen": "{count} recorded rows of the former device id {source} taken over"
+  "{count} Aufzeichnungen der früheren Geräte-ID {source} übernommen": "{count} recorded rows of the former device id {source} taken over",
+  "Klimadaten von PVGIS sind nicht freigegeben": "Climate data from PVGIS is not allowed",
+  "Ohne Standort gibt es keine Klimadaten": "Without a location there is no climate data",
+  "PVGIS antwortet nicht wie erwartet: {error}": "PVGIS does not answer as expected: {error}",
+  "Netzdienlich nach Börsenpreis ohne Börsenpreis – Quelle unter Einstellungen → Tarif & Prognose wählen.": "Grid-friendly by exchange price without an exchange price – choose a source under Settings → Tariff & forecast."
 }

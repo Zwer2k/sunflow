@@ -108,7 +108,7 @@ The repository offers two Apps. Run only one of them; the other stands aside
 | App | Folder | Updates | Image |
 |---|---|---|---|
 | Sunflow | `sunflow_app/` | GitHub releases | prebuilt on ghcr.io by `.github/workflows/release.yml` |
-| Sunflow Edge | `sunflow_app_edge/` | every version bump on `main` | built on the device from `main` |
+| Sunflow Edge | `sunflow_app_edge/` | every merged pull request "Edge X.Y.Z" | built on the device from `main` |
 
 Moving between them: "Export data" in the old App, "Import export" with
 "With configuration" in the new one (Analysis → Shadow mode). Control stays off
@@ -116,21 +116,25 @@ after the move until it is switched on again.
 
 ## Releasing
 
-Every change on `main` raises the version in `sunflow_app_edge/config.yaml`,
-`backend/pyproject.toml` and `backend/sunflow/__init__.py` and gets a section in
-`sunflow_app/CHANGELOG.md`; Sunflow Edge offers it as an update.
+`main` is changed by pull requests only, and nobody edits a version by hand. Every pull request
+brings a changelog fragment `changelog.d/<name>.<kind>.md` (kind `feature`, `fix`, `breaking` or
+`docs`, see [changelog.d/README.md](changelog.d/README.md)), so branches never conflict on versions.
 
-To release the current state of `main` as the stable App, tag it with that version:
+- **Sunflow Edge:** after every merge the workflow `edge.yml` keeps the pull request "Edge X.Y.Z"
+  up to date (patch + 1, changelog section from the fragments). Merging it offers the update.
+- **Sunflow:** write the highlights to `changelog.d/release-highlights.md`, merge "Edge …", then run
+  the workflow `release.yml` by hand. It builds the images for amd64 and aarch64 and opens the pull
+  request "Sunflow X.Y.Z": the next minor if a feature or breaking change came since the last stable
+  release, else the current Edge version. Merging it sets the version in `sunflow_app/config.yaml`
+  (only now does Home Assistant offer the update); `publish.yml` then sets the annotated tag and
+  creates the GitHub release with the highlights and all changelog sections since the previous
+  release. The image packages on ghcr.io have to be public once (package settings on GitHub), or
+  Home Assistant cannot pull them.
 
-```bash
-git tag v0.74.0 && git push origin v0.74.0
-```
+How to contribute (branches, pull requests, checks, who merges what): [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The workflow checks that the tag matches the code version, builds the images for
-amd64 and aarch64, then sets the version in `sunflow_app/config.yaml` (only now does
-Home Assistant offer the update) and creates the GitHub release with all changelog
-sections since the previous release. The image packages on ghcr.io have to be public
-once (package settings on GitHub), or Home Assistant cannot pull them.
+Repository settings this needs: Actions may create pull requests (Settings → Actions → General →
+"Allow GitHub Actions to create and approve pull requests", workflow permissions "Read and write").
 
 ## Repository layout
 

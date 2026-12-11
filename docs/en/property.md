@@ -1,0 +1,242 @@
+# Property
+
+[Deutsch](../grundstueck.md) · **English**
+
+The **Property** view shows your house with its roofs and PV arrays, garage, carport, fences,
+trees and devices as a 3D scene in real sizes and with the real compass direction. The live
+values lie on top: what each roof face delivers right now, where the energy flows, how full the
+battery and the car are. Light, shadows and sky follow the real position of the sun at your
+place. From the same scene Sunflow computes what shades the modules over the year and estimates
+the yield, also for PV arrays you are only planning.
+
+![Property](../images/en/property.png)
+
+> The page is a prototype. The pictures here show an example property. If you do not need the
+> page, hide it under [Settings → Display](settings.md#display); the scene stays saved.
+
+## Looking at it
+
+On the first visit Sunflow proposes a scene from your configuration: a house with the roof faces
+of your PV forecast, plus batteries and wallboxes. It is stored only once you adjust and save it
+under "Edit".
+
+- **Labels** at the left and right give each object's value: power of the PV arrays, charge and
+  power of battery and car, the house's consumption, import or export at the grid. Planned PV
+  arrays show their kWp. A dashed line leads from the label to its object.
+- **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
+  through the inverter of their device when the scene shows one; it passes on what arrives on its
+  AC side (PV less what the battery takes). Everything else runs straight to the house connection.
+- **Moving the view**: dragging empty space or an object not selected shifts it, the right mouse button turns and tilts it,
+  the mouse wheel or two fingers zoom.
+
+The toolbar below the scene, from the left:
+
+| Button | Effect |
+|---|---|
+| Turn view left / right | turns by a quarter turn |
+| Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
+| View from above (plan) / 3D view | switches between the plan from above and the 3D view |
+| Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
+| Grid (only while editing) | objects snap to 25 cm; Alt while dragging places freely |
+| Sun's position: day and time | shows light and shadows for any day and time |
+| Shading of the modules | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) |
+| How to use | the mouse and key commands in short |
+
+### The sun on another day
+
+"Sun's position: day and time" opens a panel with a date, a slider for the time and the four days
+20 March, 21 June, 23 September and 21 December. "Play the day" runs the sun through the day,
+"Back to now" returns to the present. Shadows, light and the trees' leaves follow the chosen day;
+below are the sun's height and direction and the times it rises and sets. The choice is not saved.
+
+## Editing
+
+![Editor](../images/en/property-edit.png)
+
+"Edit" at the top right opens the palette on the left and the settings on the right.
+
+1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
+   with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
+   several times in a row. Esc cancels.
+2. **Select and move**: clicking an object selects it; only the selected object moves
+   when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
+   properties or Esc clear the selection.
+3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
+   turns it. Width and depth in metres stand beside the edges.
+4. **Details**: the settings on the right belong to the selected object, or to the property
+   itself when nothing is selected.
+5. **Save**: "Save" stores the scene, "Discard" returns to the stored one, "Done" closes the
+   editor. "Earlier version" brings back the version before the one last saved; Sunflow keeps up
+   to 20.
+
+| Key | Effect |
+|---|---|
+| Arrow keys | move the selected object by 25 cm, with Shift by 1 m |
+| Ctrl+D | duplicates |
+| Del | deletes |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| Alt while dragging | places freely instead of on the grid |
+| Esc | cancels |
+
+### Objects
+
+| Group | What there is |
+|---|---|
+| Building | house (gable, hip, shed or flat roof), garage, carport, garden shed |
+| Energy | battery, inverter, wallbox with the car, grid connection, loads, PV fence |
+| Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
+| Surroundings | street, neighbour's house, obstacle |
+
+An object's settings are in folding sections:
+
+- **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),
+  and for buildings "Energy meets here (house connection)": that is where the lines of the energy
+  meet.
+- **Position and size**: position, rotation, width, depth, height or floors. Paths and areas can
+  be a polygon or a line; you drag their points in the scene, the plus between two adds one, a
+  double click removes one.
+- **Height and slope** (paths and areas): an own height above the ground around, an own slope and
+  the edge (embankment, natural stone wall, concrete wall, wooden palisade). That makes raised
+  levels, banks and hollows; what stands on the area stands at its height.
+- **Appearance**: colours, wall surface and ready-made styles (modern, classic, brick, Swedish
+  house, country house, exposed concrete).
+- **Roof**: shape, ridge direction, pitches and roofing.
+- **PV arrays**: see below.
+- **Wings**, **Dormers, roof windows, chimneys**, **Windows and doors**: parts of a building with
+  their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
+  windows and chimneys.
+- **Label**: whether the object has a label and on which side it stands.
+- **Advanced (all settings)**: everything as JSON, checked by the backend.
+
+### Lines
+
+Without anything set, a line takes the short way with one bend. With an object with energy
+selected, the scene shows the points of its line: the plus on a piece adds a point, points can be
+dragged, and the one clicked last is removed with the red button or the Delete key. That way the
+line follows the real cable, for example along the street instead of through the gardens. The line
+is for display only.
+
+### PV arrays
+
+A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (a tilt above 0
+under "Advanced": `tilt`, `facing`) the modules have their own tilt and direction, on flat roofs as
+on sloped ones, for example a flat shed roof with modules facing both ways. `offset_up` puts the
+first row exactly that far above the eave, `row_spacing` sets the distance from row to row (unset:
+with room for the shadow at a low sun). Rows standing back to back and facing opposite ways are two
+arrays with the same row spacing. A surface can carry several arrays.
+
+- **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
+  and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
+  model" beside those "by the forecast"; if they differ, the north direction, the rotation or the
+  roof pitch is wrong, or the forecast's own data is.
+- **Modules**: a type from the list (e.g. 54 cells, 425 Wp) or own sizes and power, portrait or
+  landscape, the number, rows and modules per row. "Number and strings from the configuration"
+  takes over what Sunflow already knows of the plant.
+- **Place**: the blue handle on the array moves the block of modules on its surface.
+- **Strings**: sections assign the modules to strings. They are counted row by row from the
+  bottom left; a section without a number takes the rest. Without sections the strings of the
+  forecast plane apply.
+- **planned (not installed yet)**: the array does not exist yet. It is drawn lighter, takes no
+  part in the live values and gets a yield estimate with the shading. That way a plant or an
+  extension can be tried out before it is bought.
+
+### The property
+
+With no object selected, the right side shows the property:
+
+- **Compass direction**: where the back of the property points (0 north, 90 east, 180 south,
+  270 west). Sun, shadows and the orientation of every PV array follow it.
+- **Location (GPS)**: "Same as Home Assistant", "From a zone", "Own location" with latitude and
+  longitude, or the location of the device in your hand. Also the height above sea level, the
+  yield of an optimal array at the place, the [climate data from PVGIS](#climate-data-from-pvgis)
+  and the **far horizon**: per compass direction, how many degrees mountains, forest or houses
+  outside the scene rise above the horizon.
+- **Shape and size**: a rectangle with width and depth, or a free shape whose corners you drag in
+  the scene (the plus adds a corner, a double click removes it). Each edge gets its border: hedge,
+  fence, wall or none. The edges show their length.
+- **Terrain**: the ground's cover, an even slope in percent with its direction, and **free
+  terrain** from height points: a click into the scene sets a point, dragging moves it, Shift+drag
+  raises and lowers it, a double click removes it. The ground passes through all points and runs
+  smoothly between them. Borders, paths and buildings follow it; buildings stand level on a base.
+- **Light and display**: brightness at night and by day, quality (low for weak devices), stars
+  and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
+  "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts
+  no load on the computer or tablet.
+- **Objects**: all objects of the scene, to select them.
+
+Below:
+
+- **Propose again from the configuration** replaces the scene with a fresh proposal.
+- **Save as a file** downloads the property with all its objects as a JSON file, to keep or to
+  pass on. The file also holds the location if one is entered.
+- **Load from a file …** replaces this property's scene with the one from such a file. Sunflow
+  checks it first; if something does not fit, everything stays as it is and the message names the
+  place. It is stored only with "Save", and "Undo" brings back the scene before.
+
+### Several properties
+
+If your devices are spread over several properties (house and a garden plot, a second building),
+each gets its own scene with its own compass direction and location. The plus beside the name
+adds another one (12 at most), the tabs switch between them, "Delete this property …" removes one.
+
+## Shading and yield
+
+![Shading](../images/en/property-shading.png)
+
+"Shading of the modules" → "Compute" sends rays from every module to the sun, for each place it
+reaches over the year, and checks what stands in between: buildings, dormers, fences, walls,
+other modules, the terrain, the horizon and trees, with leaves (May to October) and without. The
+browser does the computing; depending on the scene and the device it takes from seconds to a few
+minutes. The result is kept. When you change the scene, Sunflow says that it needs recalculating.
+
+- **Colour the modules**: "Loss over the year" colours each module by the share of direct light
+  it loses over the year; "Shade at the moment" shows the shade on the chosen day at the chosen
+  time.
+- **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
+  the module shaded most; below, the sums for what is installed and what is planned.
+- **Strings: yield lost to shade**: what the shade costs electrically. In series the weakest
+  group of cells slows all others down until its bypass diode bridges it; modules with an
+  optimizer are free of that. The columns show the loss by the light alone, as the string is
+  wired, without optimizers and with an optimizer on every module. That tells whether optimizers
+  pay off.
+- **Map per PV array**: the share of shade by the sun's height and direction from the scene, and
+  beside it what Sunflow learned for the same forecast plane from the measurements. If the strong
+  cells are in the same places, the scene fits; otherwise something casting shade is missing or
+  stands elsewhere.
+
+The **yield of a year** is an estimate: the yield per kWp of an optimally placed array at the
+place, converted to the direction and tilt of each array, less what shade costs its strings. A
+bifacial PV fence counts its rear side and the light the ground throws back. You enter the
+starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
+or Sunflow takes a rough value by the latitude.
+
+### Climate data from PVGIS
+
+For a better estimate Sunflow can ask the PVGIS service of the European Commission (Joint Research
+Centre): the yield per kWp of each of your PV faces from many years of satellite data, and the
+horizon from the terrain model.
+
+This happens only if you allow it, and only on your click ("Allow and fetch climate data …" under
+"Location (GPS)"). Sent are the property's location, rounded to about a kilometre, and the tilt
+and direction of every PV face. You withdraw the permission there or under
+[Settings → Display](settings.md#display). "Take the horizon from the climate data" enters the
+horizon from PVGIS into the scene.
+
+### Comparison with the measurements
+
+What Sunflow learns from the measurements ([PV by sun position](user-interface.md#analysis)) knows
+a position of the sun only once the sun stood there on a clear day: learned since autumn, it knows
+nothing of the high summer sun. The scene knows what casts shade from every direction.
+
+So Sunflow checks in shadow mode whether the scene can fill that gap: it keeps the lowest and the
+highest positions of the sun out of the learning as a test and predicts them from the rest, once
+with the plane's usual factor and once with the shading from the scene. Under Analysis → "PV by
+sun position (test)" the tile **Property model for sun positions never measured** shows the error
+per hour for both. Planning does not use it yet; the tile appears once the shading is computed,
+the PV array is assigned to a forecast plane and there are enough clear hours.
+
+## Editing with an assistant
+
+An AI assistant can read the scene through the [MCP server](mcp.md#editing-the-property) and, if
+you explicitly allow it there, change it: "put a garage beside the house", "add a second property
+for the garden". Every change can be taken back.

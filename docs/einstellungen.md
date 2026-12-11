@@ -367,7 +367,7 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 | Laden aus dem Netz | Erlaubt, wenn es sich rechnet. |
 | PV-Prognose anpassen | Lernt aus Messwerten je Stunde und Bewölkung, Details unter Analyse. |
 | Nach Sonnenstand korrigieren (Test) | Für Flächen mit Solcast-Historie: Korrektur je Sonnenhöhe und -richtung, aus bis zu zwei Jahren gelernt (einmal am Tag); erkennt Verschattung, die mit der Jahreszeit wandert. Ersetzt die Korrektur nach Uhrzeit für Flächen, deren Modell aus mindestens 60 Tagen gelernt hat und im Backtest besser ist. Backtest und Verschattungskarte unter Analyse. |
-| Netzdienlich | Einspeise- und Bezugsspitzen über den eingestellten Grenzen vermeiden, wo es wenig kostet. Ein weiches Ziel, keine harte Grenze. |
+| Netzdienlich | Einspeise- und Bezugsspitzen über den eingestellten Grenzen vermeiden, wo es wenig kostet. Ein weiches Ziel, keine harte Grenze. Dazu wahlweise **nach dem Börsenpreis laden und entladen**, auch mit festem Tarif, mit einem **Gewicht** in Prozent (siehe [Planung](planung.md#nach-dem-börsenpreis)). |
 | Unsichere PV-Prognose | Vorsichtig plant mehr mit dem schlechten Fall der Prognose (Solcast p10). |
 | Wetter für die Bewölkung | Wetter-Entität für das Lernen je Bewölkung. |
 
@@ -401,6 +401,12 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 
 - **Wetter in der Live-Ansicht**: für Handy und für Tablet/Computer getrennt ausblendbar. Ist es
   überall aus, fragt Sunflow die Wettervorhersage dafür nicht ab.
+- **Seite „Grundstück“**: die Seite mit dem Grundstück als 3D-Szene im Menü zeigen oder ausblenden.
+  Ausgeblendet bleibt die Szene gespeichert.
+- **Klimadaten von PVGIS**: erlaubt Sunflow, für die Ertragsschätzung auf der Seite „Grundstück“
+  den Dienst PVGIS der Europäischen Kommission zu fragen. Gesendet werden der Standort des
+  Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche, und
+  nur auf einen Klick dort. Anfangs aus; ohne Haken fragt Sunflow nichts ab.
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.

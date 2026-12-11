@@ -10,6 +10,7 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import "../components/battery-planner.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { snowNote } from "../lib/snow.js";
 import { chargeReason } from "../lib/charge-reason.js";
 import { STRATEGIES } from "../lib/strategies.js";
 
@@ -29,6 +30,7 @@ const TIMING_PARTS = {
   setup: t("Vorbereitung (Sprache, Eigenverbrauch des Speichers)"),
   learning: t("Lernen (PV-Korrektur, Verbrauch)"),
   own_data: t("Eigene Aufzeichnung lesen"),
+  snow_history: t("Wetterverlauf für Schnee"),
   battery: t("Ladestand"),
   prices: t("Strompreise"),
   price_history: t("Preisverlauf"),
@@ -39,7 +41,9 @@ const TIMING_PARTS = {
   unused_planes: t("Nicht eingeplante Dachflächen"),
   pv_planes: t("PV je Dachfläche"),
   weather: t("Wettervorhersage"),
-  pv_correction: t("PV-Korrektur und aktuelle Messung"),
+  pv_correction: t("PV-Korrektur"),
+  snow: t("Schnee auf den Modulen"),
+  nowcast: t("Aktuelle Messung"),
   consumers: t("Verbraucher und Fahrzeuge"),
   battery_care: t("Speicherpflege"),
   buffers: t("Puffer und Platz für mehr Sonne"),
@@ -693,26 +697,15 @@ class SunflowAnalysis extends LitElement {
   _renderSeason(data) {
     const season = data.season ?? {};
     const keys = Object.keys(season);
-    if (!keys.length && !data.snow && !data.snow_ahead) return nothing;
+    if (!keys.length && !data.snow) return nothing;
     const names = Object.fromEntries(data.planes.map((p) => [p.key, p.name]));
     const pct = (v) => `${Math.round(v * 100)} %`;
     const month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(locale(), { month: "short" });
     const weekday = (iso) => new Date(iso).toLocaleDateString(locale(), { weekday: "short" });
-    const snow = data.snow;
     return html`
       <h3>${t("Erwartung nach Jahreszeit (Test)")}</h3>
       <p class="small muted help">${t("Aus der Verschmutzung in der Historie: je Monat der verschmutzte Anteil der Tage und wie viel die Fläche dann lieferte, und nach wie vielen Tagen Laub nach einer Reinigung zurückkam. Die Planung rechnet weiter mit dem aktuellen Stand; der Vergleich zeigt, welche Erwartung näher an der Messung lag.")}</p>
-      ${data.snow_ahead
-        ? html`<p class="small warn-text">${t("Schneefall erwartet ab {time}: etwa {mm} Niederschlag bei Frost. Die Planung rechnet das noch nicht ein.", {
-            time: dayTime.format(new Date(data.snow_ahead.from)), mm: formatValue(data.snow_ahead.precipitation, "mm") })}</p>`
-        : nothing}
-      ${snow
-        ? html`<p class="small warn-text">${snow.bright !== null
-            ? t("Schnee auf allen Flächen? Bei {temp} lieferten alle Flächen höchstens {pct} des Gelernten, obwohl es hell war.", {
-                temp: formatValue(snow.min_temp, "°C"), pct: pct(Math.max(...Object.values(snow.levels))) })
-            : t("Schnee auf allen Flächen? Bei {temp} lieferten alle Flächen höchstens {pct} des Gelernten (Helligkeit nicht gemessen).", {
-                temp: formatValue(snow.min_temp, "°C"), pct: pct(Math.max(...Object.values(snow.levels))) })}</p>`
-        : nothing}
+      ${snowNote(data.snow)}
       ${keys.length
         ? html`<div class="table-wrap">
             <table>
@@ -800,7 +793,18 @@ class SunflowAnalysis extends LitElement {
                 ? html`<div class="small muted">${t("nach Sonnenstand {sun} · mit Unsicherheit {spread}", { sun: wh(b.by_sun), spread: wh(b.by_spread) })}</div>`
                 : nothing}</div>`
           : nothing}
+        ${plane.scene
+          ? html`<div class="tile ${plane.scene.scene < plane.scene.fallback ? "now" : ""}">
+              <div class="small muted">${t("Grundstücksmodell für nie gemessene Sonnenstände")}</div>
+              <div class="value">${wh(plane.scene.scene)}</div>
+              <div class="small muted">${t("ohne Modell {fallback} · {hours} klare Stunden im Test", { fallback: wh(plane.scene.fallback), hours: plane.scene.hours })}</div></div>`
+          : nothing}
       </div>
+      ${plane.scene
+        ? html`<p class="small muted help">${plane.scene.scene < plane.scene.fallback
+          ? t("Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Mit der Verschattung aus der 3D-Szene des Grundstücks liegt die Abweichung je Stunde niedriger als mit dem üblichen Faktor der Fläche. Geplant wird damit noch nicht.")
+          : t("Schattenbetrieb: Sunflow hat die tiefsten und die höchsten Sonnenstände testweise aus dem Lernen herausgehalten und sie aus dem Rest vorhergesagt. Die Verschattung aus der 3D-Szene des Grundstücks trifft sie nicht besser als der übliche Faktor der Fläche – vermutlich fehlt in der Szene ein Schattenwerfer, oder er steht anders.")}</p>`
+        : nothing}
       ${weights["0"] !== undefined
         ? html`<p class="small muted help">${t("Ist Solcast sehr unsicher (p10 unter 30 % des Mittelwerts), kommt erfahrungsgemäß p10 plus {pct} % des Abstands zum Mittelwert an; die Planung rechnet so.", { pct: Math.round(weights["0"] * 100) })}</p>`
         : nothing}

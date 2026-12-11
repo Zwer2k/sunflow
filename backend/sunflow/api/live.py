@@ -2,13 +2,18 @@
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import ValidationError
 
-from sunflow import i18n
+from sunflow import i18n, pvgis
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
+from sunflow.config.shading import SHADING_FILE, SiteShading, shading_key, summary as shading_summary
+from sunflow.config.site import SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.optimizers import optimizers as optimizer_list
@@ -22,7 +27,9 @@ from sunflow.devices.site import (
 )
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAError
+from sunflow.log_state import load_json
 from sunflow.planning.plan import weather_entity
+from sunflow.planning.pv_sun import site_orientation
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import vehicle_at
 
@@ -31,6 +38,12 @@ from .common import _library, _local_tz, _snapshot
 _LOGGER = logging.getLogger(__name__)
 
 router = APIRouter()
+
+SITE_HISTORY_FILE = "site_history.json"
+# Earlier scenes kept, so a change by hand or by an assistant can be taken back
+SITE_HISTORY_SIZE = 20
+SITE_CLIMATE_FILE = "site_climate.json"
+SITE_MAX = 12
 
 
 @router.get("/live")
@@ -200,6 +213,9 @@ async def set_display(request: Request, body: DisplaySettings) -> dict[str, Any]
     # Set on its own card (PUT /config/display/scene)
     if "scene" not in body.model_fields_set:
         body.scene = config.display.scene
+    # Set in the property scenes' editor (PUT /scene)
+    if "sites" not in body.model_fields_set:
+        body.sites = config.display.sites
     config.display = body
     store.save(config)
     if language_changed:
@@ -218,6 +234,287 @@ async def set_scene(request: Request, body: SceneSettings) -> dict[str, Any]:
     config.display.scene = body
     store.save(config)
     return body.model_dump()
+
+
+def _scene_planes(request: Request, config: SunflowConfig, snapshot: Snapshot) -> list[dict[str, Any]]:
+    """The forecast planes with an inverter: direction, tilt and capacity as entered at Solcast, and the
+    optimizers on their strings in order (row by row), from which the number of modules is proposed."""
+    capacities = {
+        state.get("attributes", {}).get("resource_id"): state.get("attributes", {})
+        for state in snapshot.states.values()
+        if state.get("attributes", {}).get("resource_id")
+    }
+    by_string: dict[str, list[Any]] = {}
+    try:
+        for optimizer in optimizer_list(config, _library(request), snapshot)[0]:
+            if optimizer.string:
+                by_string.setdefault(optimizer.string, []).append(optimizer)
+    except (HAError, KeyError, TypeError, ValueError) as err:
+        _LOGGER.debug("Optimizers unavailable for the property scene: %s", err)
+    planes = []
+    for plane in config.forecast_planes:
+        if not plane.device_id:
+            continue
+        attributes = capacities.get(plane.ref, {})
+        capacity = attributes.get("capacity_dc") or attributes.get("capacity")
+        planes.append({
+            "key": plane.key,
+            "name": plane.display_name,
+            "device_id": plane.device_id,
+            "strings": plane.strings,
+            **(site_orientation(snapshot, plane.ref) or {}),
+            "capacity_kw": float(capacity) if isinstance(capacity, int | float) else None,
+            "optimizers": {
+                string: [o.id for o in sorted(by_string.get(string, []), key=lambda o: (-(o.row or 0), o.col or 0))]
+                for string in plane.strings
+                if by_string.get(string)
+            },
+        })
+    return planes
+
+
+def _scene_orientations(site: SiteScene | None, planes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each PV array's direction and tilt in the scene, against its plane's."""
+    if site is None:
+        return []
+    by_key = {plane["key"]: plane for plane in planes}
+    return [
+        entry | {"deviation": deviation(entry, by_key[entry["plane"]]) if entry["plane"] in by_key else None}
+        for entry in orientations(site)
+    ]
+
+
+async def _home_location(request: Request) -> dict[str, Any] | None:
+    """Where Home Assistant is; None when it does not tell."""
+    try:
+        ha_config = await request.app.state.ha.command("get_config")
+        return {"latitude": ha_config["latitude"], "longitude": ha_config["longitude"], "elevation": ha_config.get("elevation")}
+    except (HAError, KeyError, TypeError) as err:
+        _LOGGER.debug("Location unavailable for the property scene: %s", err)
+        return None
+
+
+def _scene_location(site: SiteScene | None, home: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Where the sun stands for a property: its own place, else Home Assistant's."""
+    if site is None or site.latitude is None or site.longitude is None:
+        return home
+    return {"latitude": site.latitude, "longitude": site.longitude, "elevation": site.altitude if site.altitude is not None else (home or {}).get("elevation")}
+
+
+def _zones(snapshot: Snapshot) -> list[dict[str, Any]]:
+    """Home Assistant's zones with their place, to take a property's location from."""
+    zones = []
+    for entity_id, state in snapshot.states.items():
+        attributes = state.get("attributes") or {}
+        if entity_id.startswith("zone.") and attributes.get("latitude") is not None and attributes.get("longitude") is not None:
+            zones.append({"name": attributes.get("friendly_name") or entity_id.removeprefix("zone."), "latitude": attributes["latitude"], "longitude": attributes["longitude"]})
+    return sorted(zones, key=lambda zone: zone["name"].lower())
+
+
+@router.get("/scene")
+async def get_site_scene(request: Request, id: str | None = None) -> dict[str, Any]:  # noqa: A002
+    """A property scene (the first without an id) with what it needs: the location (sun), the roof planes, the schema, and all properties there are."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    site = config.display.site(id)
+    if id is not None and site is None:
+        raise HTTPException(status_code=404, detail=f"No property {id}")
+    planes = _scene_planes(request, config, snapshot)
+    home = await _home_location(request)
+    return {
+        # The property's own place where it has one, else Home Assistant's (home); zones to choose a place from
+        "location": _scene_location(site, home),
+        "home": home,
+        "zones": _zones(snapshot),
+        "planes": planes,
+        "scenes": [{"id": other.id, "name": other.name} for other in config.display.sites],
+        # What each property shows already: a further one proposes the rest
+        "placed": {other.id: placed(other) for other in config.display.sites},
+        "site": site.model_dump() if site else None,
+        "orientations": _scene_orientations(site, planes),
+        # The shading of the modules as last computed, and the key of the scene as it is: another key in the shading means it is stale
+        "shading": _stored_shading(request).get(site.id) if site else None,
+        "shading_key": shading_key(site, _scene_location(site, home)) if site else None,
+        # Climate data from PVGIS, where the user allowed asking for it (pvgis) and did
+        "pvgis": config.display.pvgis,
+        "climate": _stored_climate(request).get(site.id) if site else None,
+        "schema": SiteScene.model_json_schema(),
+        "earlier": len(_site_history(request)[1].get(site.id, [])) if site else 0,
+    }
+
+
+@router.post("/scene/check")
+async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Check a scene without keeping it: the scene as it would be stored, or what is wrong where."""
+    try:
+        site = SiteScene.model_validate(body)
+    except ValidationError as err:
+        return {"errors": [{"loc": list(error["loc"]), "message": error["msg"]} for error in err.errors()]}
+    planes = _scene_planes(request, request.app.state.store.load(), await _snapshot(request))
+    key = shading_key(site, _scene_location(site, await _home_location(request)))
+    return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "shading_key": key, "errors": []}
+
+
+def _site_history(request: Request) -> tuple[Path, dict[str, list[dict[str, Any]]]]:
+    """Earlier versions per property id."""
+    path = request.app.state.store.data_dir / SITE_HISTORY_FILE
+    history = load_json(path, {})
+    # The first prototype kept one list for its one scene
+    if isinstance(history, list):
+        history = {"main": history}
+    return path, history if isinstance(history, dict) else {}
+
+
+def _remember(request: Request, site: SiteScene) -> None:
+    path, history = _site_history(request)
+    history[site.id] = [*history.get(site.id, []), site.model_dump()][-SITE_HISTORY_SIZE:]
+    path.write_text(json.dumps(history))
+
+
+@router.put("/scene")
+async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
+    """Keep a property scene as edited (in the editor or by an assistant): the one with its id, else a further one. The version before stays restorable."""
+    store = request.app.state.store
+    config = store.load()
+    previous = config.display.site(body.id)
+    if previous is None:
+        if len(config.display.sites) >= SITE_MAX:
+            raise HTTPException(status_code=409, detail=f"No more than {SITE_MAX} properties")
+        config.display.sites.append(body)
+    else:
+        if previous != body:
+            _remember(request, previous)
+        config.display.sites[config.display.sites.index(previous)] = body
+    store.save(config)
+    return body.model_dump()
+
+
+@router.delete("/scene/{site_id}")
+async def delete_site_scene(request: Request, site_id: str) -> dict[str, Any]:
+    """Remove a property scene; it stays restorable by undo with its id."""
+    store = request.app.state.store
+    config = store.load()
+    site = config.display.site(site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"No property {site_id}")
+    _remember(request, site)
+    config.display.sites.remove(site)
+    store.save(config)
+    path, shadings = _shading_file(request)
+    if shadings.pop(site_id, None) is not None:
+        path.write_text(json.dumps(shadings))
+    path, climates = _climate_file(request)
+    if climates.pop(site_id, None) is not None:
+        path.write_text(json.dumps(climates))
+    return {"scenes": [{"id": other.id, "name": other.name} for other in config.display.sites]}
+
+
+@router.post("/scene/undo")
+async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, Any]:  # noqa: A002
+    """Bring back the version of a property stored before its last change (or the property itself after it was removed)."""
+    store = request.app.state.store
+    config = store.load()
+    current = config.display.site(id)
+    site_id = id or (current.id if current else "main")
+    path, history = _site_history(request)
+    earlier = history.get(site_id, [])
+    if not earlier:
+        raise HTTPException(status_code=409, detail="No earlier scene stored")
+    site = SiteScene.model_validate(earlier.pop())
+    current = config.display.site(site_id)
+    if current is None:
+        config.display.sites.append(site)
+    else:
+        config.display.sites[config.display.sites.index(current)] = site
+    store.save(config)
+    path.write_text(json.dumps(history))
+    return {"site": site.model_dump(), "earlier": len(earlier)}
+
+
+def _shading_file(request: Request) -> tuple[Path, dict[str, Any]]:
+    path = request.app.state.store.data_dir / SHADING_FILE
+    stored = load_json(path, {})
+    return path, stored if isinstance(stored, dict) else {}
+
+
+def _stored_shading(request: Request) -> dict[str, Any]:
+    """The shading computed per property id."""
+    return _shading_file(request)[1]
+
+
+@router.put("/scene/shading")
+async def set_site_shading(request: Request, body: SiteShading, id: str = "main") -> dict[str, Any]:  # noqa: A002
+    """Keep the shading of a property's modules as the browser computed it from the scene."""
+    site = request.app.state.store.load().display.site(id)
+    path, shadings = _shading_file(request)
+    shadings[id] = body.model_dump(mode="json")
+    path.write_text(json.dumps(shadings))
+    current = shading_key(site, _scene_location(site, await _home_location(request))) if site else None
+    return {"stale": body.key != current}
+
+
+@router.get("/scene/shading")
+async def get_site_shading(request: Request, id: str | None = None, modules: bool = False) -> dict[str, Any]:  # noqa: A002
+    """The shading of a property's PV arrays (the first without an id), computed in the browser from its scene.
+
+    Per array each module's yearly loss of direct light and the array's light per sun cell; with
+    modules also every module's own cells. stale: the scene changed since it was computed.
+    """
+    site = request.app.state.store.load().display.site(id)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"No property {id}" if id else "No property yet")
+    stored = _stored_shading(request).get(site.id)
+    if stored is None:
+        return {"computed": None, "arrays": [], "hint": "Not computed yet: open the property page and compute the shading there."}
+    shading = SiteShading.model_validate(stored)
+    stale = shading.key != shading_key(site, _scene_location(site, await _home_location(request)))
+    return (stored if modules else shading_summary(shading)) | {"stale": stale}
+
+
+def _climate_file(request: Request) -> tuple[Path, dict[str, Any]]:
+    path = request.app.state.store.data_dir / SITE_CLIMATE_FILE
+    stored = load_json(path, {})
+    return path, stored if isinstance(stored, dict) else {}
+
+
+def _stored_climate(request: Request) -> dict[str, Any]:
+    """The climate data fetched per property id."""
+    return _climate_file(request)[1]
+
+
+@router.put("/scene/climate/consent")
+async def set_climate_consent(request: Request, body: dict[str, bool]) -> dict[str, Any]:
+    """Allow or forbid asking PVGIS for climate data: the user's own decision, never taken for them."""
+    store = request.app.state.store
+    config = store.load()
+    config.display.pvgis = bool(body.get("allowed"))
+    store.save(config)
+    _LOGGER.info("Asking PVGIS for climate data is %s", "allowed" if config.display.pvgis else "no longer allowed")
+    return {"pvgis": config.display.pvgis}
+
+
+@router.post("/scene/climate")
+async def fetch_site_climate(request: Request, body: SiteScene) -> dict[str, Any]:
+    """Fetch the climate data of a property's place from PVGIS for the scene as it is edited, and keep it.
+
+    Only when the user allowed it. Sent are the place, rounded to about a kilometre, and the tilt
+    and direction of each PV face; nothing else leaves the home network.
+    """
+    if not request.app.state.store.load().display.pvgis:
+        raise HTTPException(status_code=403, detail=i18n.t("Klimadaten von PVGIS sind nicht freigegeben"))
+    location = _scene_location(body, await _home_location(request))
+    if location is None:
+        raise HTTPException(status_code=422, detail=i18n.t("Ohne Standort gibt es keine Klimadaten"))
+    try:
+        climate = await pvgis.fetch(location["latitude"], location["longitude"], pvgis.faces_of(body))
+    except pvgis.PvgisError as err:
+        _LOGGER.warning("Climate data from PVGIS not available: %s", err)
+        raise HTTPException(status_code=502, detail=i18n.t("PVGIS antwortet nicht wie erwartet: {error}", error=str(err))) from err
+    path, climates = _climate_file(request)
+    climates[body.id] = climate
+    path.write_text(json.dumps(climates))
+    _LOGGER.info("Climate data fetched from PVGIS for property %s (%d faces)", body.id, len(climate["faces"]))
+    return climate
 
 
 @router.get("/language")

@@ -1,0 +1,987 @@
+"""The property as a 3D scene: the plot, buildings with roofs and PV, trees and other objects.
+
+Real dimensions in metres and the real orientation: the scene is to compute shading and yield
+later, not only to show it. Every field carries a description (the manual for users and for an
+agent) and a level: "basic" fields get a control in the editor, "advanced" ones are set in its
+JSON view. Unknown fields are refused, so a typo does not vanish silently.
+
+Frame of an object: its centre on the ground, x along its width, z along its depth with +z its
+front, y up. rotation turns it clockwise seen from above. The scene's north says which compass
+direction its back (-z) faces; so the front of an object turned by r faces north + 180 + r.
+"""
+
+from collections.abc import Callable
+import math
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticUndefined
+
+SITE_VERSION = 2
+Level = Literal["basic", "advanced"]
+
+
+def setting(default: Any = PydanticUndefined, *, description: str, level: Level = "advanced", ui: str | None = None, **kwargs: Any) -> Any:
+    """A field with its description and level (and how the editor shows it, e.g. "color", "plane")."""
+    extra: dict[str, Any] = {"level": level}
+    if ui:
+        extra["ui"] = ui
+    return Field(default, description=description, json_schema_extra=extra, **kwargs)
+
+
+class Strict(BaseModel):
+    """Refuses unknown fields: a misspelt setting is an error, not ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+COLOR = r"^#[0-9a-fA-F]{6}$"
+RoofShape = Literal["gable", "hip", "shed", "flat"]
+RoofMaterial = Literal["tiles", "slate", "metal", "bitumen", "green", "gravel"]
+WallMaterial = Literal["plaster", "brick", "wood", "concrete"]
+Side = Literal["front", "back", "left", "right"]
+# Compass turn of a side against the object's front: left is +90, right -90
+SIDE_TURN = {"front": 0, "back": 180, "left": 90, "right": -90}
+Surface = Literal[
+    "roof_front", "roof_back", "roof_left", "roof_right", "roof_top",
+    "facade_front", "facade_back", "facade_left", "facade_right",
+]
+
+
+class Roof(Strict):
+    """The roof over the walls."""
+
+    shape: RoofShape = setting("gable", description="Gable (two slopes), hip (four), shed (one slope rising to the back) or flat.", level="basic")
+    ridge: Literal["width", "depth"] = setting(
+        "width", description="The ridge runs along the width (slopes to the front and back) or along the depth (slopes to the left and right).", level="basic"
+    )
+    pitch_front: float = setting(35.0, description="Pitch in degrees of the front slope (left with the ridge along the depth); of all slopes on a hip roof.", level="basic", ge=0, le=75)
+    pitch_back: float | None = setting(None, description="Pitch in degrees of the back slope (right); none: as the front.", level="basic", ge=0, le=75)
+    overhang: float = setting(0.35, description="How far the roof reaches beyond the walls, in metres.", ge=0, le=2)
+    color: str = setting("#5f646c", description="Colour of the roofing.", level="basic", ui="color", pattern=COLOR)
+    material: RoofMaterial = setting(
+        "tiles",
+        description="Roofing: tiles, slate, metal (standing seam), bitumen, green (planted) or gravel (flat roofs). Also how snow slides off and how much light it reflects.",
+        level="basic",
+    )
+
+
+class Module(Strict):
+    """One PV module as mounted."""
+
+    width: float = setting(1.134, description="Short side of the module in metres.", level="basic", gt=0.2, le=3)
+    height: float = setting(1.722, description="Long side of the module in metres.", level="basic", gt=0.2, le=3)
+    power_wp: float = setting(425.0, description="Rated power in watt peak, for yield estimates.", level="basic", gt=0, le=1500)
+    orientation: Literal["portrait", "landscape"] = setting("portrait", description="Long side up the slope (portrait) or along it (landscape).", level="basic")
+    color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
+    bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")
+    bifaciality: float = setting(0.7, description="Yield of the rear side as a share of the front side's (bifacial modules).", ge=0, le=1)
+    half_cut: bool = setting(
+        True,
+        description="Half-cut cells: each of the module's three bypass groups has an upper and a lower half working side by side, so shade on one half costs half. False: full cells, where shade on part of a group stops the whole group.",
+    )
+
+
+FenceStyle = Literal["wood", "picket", "metal", "chain_link", "wall", "gabion", "hedge", "planted", "pv"]
+FENCE_STYLES_TEXT = "wood, picket (slats), metal (bar mats), chain_link, wall, gabion, hedge, planted (fence covered with plants), pv (PV fence)"
+
+
+class StringPart(Strict):
+    """Modules of an array wired to one string, in the order the modules are counted."""
+
+    string: str = setting(description="The measured string (\"<device id>:<index>\").", level="basic", ui="strings")
+    count: int | None = setting(None, description="How many of the array's modules belong to it; none: all the rest.", level="basic", ge=1, le=500)
+
+
+class PvArray(Strict):
+    """A block of modules on one surface of an object, bound to a roof plane of the forecast.
+
+    A surface can carry several arrays (blocks at different places, partly covered roofs), and a
+    string can run over several arrays or be split between them. Modules are counted row by row
+    from the lower left of the block.
+    """
+
+    surface: Surface = setting(
+        "roof_front",
+        description="Where the modules are: a roof slope (front, back, left, right as the roof has them), the top of a flat roof, or a facade.",
+        level="basic",
+    )
+    plane: str | None = setting(None, description="The forecast plane (e.g. Solcast) these modules belong to.", level="basic", ui="plane")
+    count: int | None = setting(
+        None,
+        description="Number of modules; none: from the configuration (the optimizers on its strings, else the plane's capacity over the module's power), else as many as fit.",
+        level="basic", ge=1, le=500,
+    )
+    strings: list[StringPart] = setting(
+        default_factory=list,
+        description="Strings the modules are wired to, in order (e.g. 10 to one, the rest to another); empty: those of the plane.",
+    )
+    planned: bool = setting(
+        False,
+        description="Planned, not installed yet (before buying, or an extension): drawn lighter, takes no part in the live values, and gets a yield estimate with the shading.",
+        level="basic",
+    )
+    module: Module = setting(default_factory=Module, description="The modules used.")
+    rows: int | None = setting(None, description="Rows of modules; none: as many as fit.", level="basic", ge=1, le=60)
+    columns: int | None = setting(None, description="Modules per row; none: as many as fit.", level="basic", ge=1, le=100)
+    margin: float | None = setting(None, description="Free edge around the block on the surface, in metres; none: 0.3 on roofs and facades, 0.05 on a fence.", ge=0, le=5)
+    gap: float = setting(0.02, description="Gap between neighbouring modules, in metres.", ge=0, le=1)
+    offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", level="basic", ge=-50, le=50)
+    offset_up: float | None = setting(
+        None, description="Distance of the block's lower edge (with racks: of the first row) from the surface's lower edge (eave), in metres; none: from the margin.", level="basic", ge=0, le=50
+    )
+    tilt: float = setting(
+        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", ge=0, le=60
+    )
+    facing: float = setting(
+        0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", ge=-180, le=360
+    )
+    row_spacing: float | None = setting(
+        None,
+        description=(
+            "With racks: distance from one row to the next, in metres; none: the module's depth plus room for its shadow at a low sun. "
+            "Rows standing back to back and facing opposite ways are two arrays with the same spacing."
+        ),
+        ge=0.3, le=20,
+    )
+    optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
+
+
+class Labels(Strict):
+    """The object's label in the scene."""
+
+    show: bool = setting(True, description="Show a label with its values.", level="basic")
+    side: Literal["auto", "left", "right"] = setting("auto", description="Column the label stands in on wide screens.")
+
+
+class Shading(Strict):
+    """How the object shades others, for yield calculations."""
+
+    casts: bool = setting(True, description="It casts shadows on others.")
+    transmittance: float | None = setting(
+        None, description="Share of the light passing through (0 none, 1 all); none: by kind (trees by season, else 0).", ge=0, le=1
+    )
+
+
+class ObjectBase(Strict):
+    """What every object has."""
+
+    id: str = Field(min_length=1, max_length=40, description="Unique id within the scene.")
+    name: str | None = setting(None, description="Name shown in labels.", level="basic", max_length=60)
+    x: float = setting(0.0, description="Position of the centre along the plot's width, in metres (right positive).", level="basic", ge=-500, le=500)
+    z: float = setting(0.0, description="Position of the centre along the plot's depth, in metres (towards the street positive).", level="basic", ge=-500, le=500)
+    base: float = setting(0.0, description="Height of the ground under the object over the plot, in metres (slopes, raised areas).", ge=-20, le=50)
+    rotation: float = setting(0.0, description="Clockwise turn seen from above, in degrees.", level="basic", ge=-360, le=360)
+    labels: Labels = setting(default_factory=Labels, description="Its label.")
+    shading: Shading = setting(default_factory=Shading, description="How it shades others.")
+    route: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description=(
+            "For an object with an energy line (PV, battery, inverter, grid, wallbox, consumer): points the line passes on its way, "
+            "[x, z] on the plot in metres, in order from the object; empty: the short way with one bend."
+        ),
+        max_length=40,
+    )
+
+
+class RoofPart(Strict):
+    """Something on a roof slope: a dormer, a roof window or a chimney. It shades and takes room from modules."""
+
+    type: Literal["dormer", "skylight", "chimney"] = setting("dormer", description="A dormer, a roof window (flush) or a chimney.", level="basic")
+    surface: Surface = setting("roof_front", description="The roof slope (or flat top for a roof window or chimney) it sits on.", level="basic")
+    offset: float = setting(0.0, description="Position of its centre along the slope (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-50, le=50)
+    offset_up: float = setting(1.0, description="Distance of its lower edge from the eave, along the slope, in metres.", level="basic", ge=0, le=30)
+    width: float = setting(2.4, description="Width in metres.", level="basic", gt=0.2, le=30)
+    height: float = setting(
+        1.6, description="Dormer: height of its front wall; roof window: its length up the slope; chimney: height above the roof; in metres.", level="basic", gt=0.1, le=10
+    )
+    roof: Literal["shed", "gable", "flat"] = setting("shed", description="Dormer: its roof (shed rising to the main roof, gable, or flat).", level="basic")
+    pitch: float = setting(12.0, description="Dormer: pitch of its own roof in degrees (shed: lower than the main roof).", ge=0, le=60)
+    window: bool = setting(True, description="Dormer: a window in its front.")
+    color: str | None = setting(None, description="Colour; none: walls and roof of the building.", ui="color", pattern=COLOR)
+
+
+class Opening(Strict):
+    """A window or door set by hand on a facade."""
+
+    facade: Side = setting("front", description="The facade it is in.", level="basic")
+    type: Literal["window", "door", "french_door", "garage_door"] = setting("window", description="Window, door, glass door to a terrace, or garage door.", level="basic")
+    floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
+    offset: float = setting(0.0, description="Position of its centre along the facade (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
+    width: float | None = setting(None, description="Width in metres; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
+    height: float | None = setting(None, description="Height in metres; none: by type (window 1.3, doors 2.1, garage door 2.2).", gt=0.2, le=10)
+    sill: float | None = setting(None, description="Height of its lower edge over the floor in metres; none: 0.9 for windows, 0 for doors.", ge=0, le=5)
+
+
+class Wing(Strict):
+    """A wing built onto one side of a building: its own walls, roof and PV, facing away from the main building."""
+
+    name: str | None = setting(None, description="Name shown in its label.", level="basic", max_length=60)
+    side: Side = setting("right", description="The side of the building it is built onto; its front faces away from it.", level="basic")
+    offset: float = setting(0.0, description="Shift along that side (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
+    width: float = setting(5.0, description="Its width along the side it is built onto, in metres.", level="basic", gt=1, le=100)
+    depth: float = setting(4.0, description="How far it reaches out from the building, in metres.", level="basic", gt=0.5, le=100)
+    floors: int | None = setting(1, description="Full floors; none: as the building.", level="basic", ge=1, le=20)
+    wall_color: str | None = setting(None, description="Colour of the walls; none: as the building.", ui="color", pattern=COLOR)
+    roof: Roof = setting(
+        default_factory=lambda: Roof(ridge="depth"),
+        description="Its roof; a ridge along its depth meets the building's roof at right angles (L or T shape).",
+    )
+    pv: list[PvArray] = setting(default_factory=list, description="PV arrays on its surfaces (its back facade is built onto the building).", level="basic")
+
+    @model_validator(mode="after")
+    def _surfaces_exist(self) -> Wing:
+        allowed = _pv_surfaces(self.roof.shape, self.roof.ridge) - {"facade_back"}
+        for index, array in enumerate(self.pv):
+            if array.surface not in allowed:
+                raise ValueError(f"pv[{index}]: no surface {array.surface} here; possible: {', '.join(sorted(allowed))}")
+        return self
+
+
+def _check_roof_parts(roof: Roof, parts: list[RoofPart]) -> None:
+    slopes = _pv_surfaces(roof.shape, roof.ridge) - {"facade_front", "facade_back", "facade_left", "facade_right"}
+    for index, part in enumerate(parts):
+        if part.surface not in slopes:
+            raise ValueError(f"roof_parts[{index}]: no roof surface {part.surface} here; possible: {', '.join(sorted(slopes))}")
+        if part.type == "dormer" and part.surface == "roof_top":
+            raise ValueError(f"roof_parts[{index}]: a dormer needs a sloped roof")
+
+
+def _pv_surfaces(shape: RoofShape, ridge: str) -> set[str]:
+    """Surfaces a building or garage can carry PV on with its roof."""
+    facades = {"facade_front", "facade_back", "facade_left", "facade_right"}
+    slopes = {
+        "gable": {"roof_front", "roof_back"} if ridge == "width" else {"roof_left", "roof_right"},
+        "hip": {"roof_front", "roof_back", "roof_left", "roof_right"},
+        "shed": {"roof_front"},
+        "flat": {"roof_top"},
+    }[shape]
+    return slopes | facades
+
+
+class WithPv(ObjectBase):
+    """An object that can carry PV on its roof or facades."""
+
+    pv: list[PvArray] = setting(default_factory=list, description="PV arrays on its surfaces.", level="basic")
+
+    def roof_shape(self) -> Roof:
+        """The roof the slopes of its PV lie on."""
+        raise NotImplementedError
+
+    def pv_surfaces(self) -> set[str]:
+        """Surfaces it can carry PV on."""
+        roof = self.roof_shape()
+        return _pv_surfaces(roof.shape, roof.ridge)
+
+    @model_validator(mode="after")
+    def _surfaces_exist(self) -> WithPv:
+        allowed = self.pv_surfaces()
+        for index, array in enumerate(self.pv):
+            if array.surface not in allowed:
+                raise ValueError(f"pv[{index}]: no surface {array.surface} here; possible: {', '.join(sorted(allowed))}")
+        return self
+
+
+class Building(WithPv):
+    """A house or other building: walls, floors, a roof, PV."""
+
+    kind: Literal["building"] = "building"
+    width: float = setting(10.0, description="Outer width of the walls in metres.", level="basic", gt=1, le=200)
+    depth: float = setting(8.0, description="Outer depth of the walls in metres.", level="basic", gt=1, le=200)
+    floors: int = setting(2, description="Full floors under the roof.", level="basic", ge=1, le=20)
+    floor_height: float = setting(2.8, description="Height of one floor in metres.", ge=2, le=6)
+    plinth: float = setting(0.3, description="Height of the base under the ground floor in metres.", ge=0, le=3)
+    wall_color: str = setting("#b48c64", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
+    wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
+    roof: Roof = setting(default_factory=Roof, description="Its roof.")
+    windows: Literal["auto", "none"] = setting(
+        "auto", description="Windows spread over the facades that have neither PV nor openings set by hand, or none."
+    )
+    chimney: bool = setting(True, description="A chimney in a standard place; for one placed by hand use roof_parts.")
+    hub: bool = setting(False, description="Energy lines meet here (the house connection).", level="basic")
+    roof_parts: list[RoofPart] = setting(
+        default_factory=list, description="Dormers, roof windows and chimneys placed on the roof slopes; no modules lie where they are.", level="basic", max_length=30
+    )
+    openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=80)
+    wings: list[Wing] = setting(
+        default_factory=list, description="Wings built onto a side (L- or T-shaped houses, annexes), moving with the building.", level="basic", max_length=8
+    )
+
+    def roof_shape(self) -> Roof:
+        return self.roof
+
+    @model_validator(mode="after")
+    def _parts_fit(self) -> Building:
+        _check_roof_parts(self.roof, self.roof_parts)
+        return self
+
+
+class Garage(WithPv):
+    """A garage with doors."""
+
+    kind: Literal["garage"] = "garage"
+    width: float = setting(6.5, description="Outer width in metres.", level="basic", gt=1, le=100)
+    depth: float = setting(6.5, description="Outer depth in metres.", level="basic", gt=1, le=100)
+    height: float = setting(2.9, description="Height of the walls in metres.", ge=2, le=8)
+    doors: int = setting(1, description="Doors at the front.", level="basic", ge=1, le=4)
+    wall_color: str = setting("#9a7a5c", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
+    wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
+    roof: Roof = setting(default_factory=lambda: Roof(shape="flat", pitch_front=0, material="bitumen"), description="Its roof.")
+
+    def roof_shape(self) -> Roof:
+        return self.roof
+
+
+class Carport(WithPv):
+    """A carport: posts and a roof sloping to the front."""
+
+    kind: Literal["carport"] = "carport"
+    width: float = setting(6.0, description="Width of the roof in metres.", level="basic", gt=1, le=100)
+    depth: float = setting(5.5, description="Depth of the roof in metres.", level="basic", gt=1, le=100)
+    height: float = setting(2.6, description="Height of the roof's lower edge in metres.", level="basic", ge=1.8, le=8)
+    pitch: float = setting(5.0, description="Pitch of the roof in degrees, rising to the back.", level="basic", ge=0, le=45)
+    color: str = setting("#6b5440", description="Colour of the posts and beams.", level="basic", ui="color", pattern=COLOR)
+    roof_color: str = setting("#55595f", description="Colour of the roofing.", ui="color", pattern=COLOR)
+
+    def roof_shape(self) -> Roof:
+        return Roof(shape="shed", pitch_front=self.pitch)
+
+    def pv_surfaces(self) -> set[str]:
+        return {"roof_front"}
+
+
+class Tree(ObjectBase):
+    """A tree: its trunk and crown in real sizes, which decide its shadow in the morning and evening."""
+
+    kind: Literal["tree"] = "tree"
+    type: Literal["deciduous", "conifer"] = setting("deciduous", description="Deciduous (bare in winter) or conifer.", level="basic")
+    height: float = setting(8.0, description="Total height in metres.", level="basic", gt=0.5, le=60)
+    crown_diameter: float = setting(4.0, description="Diameter of the crown in metres.", level="basic", gt=0.3, le=40)
+    crown_base: float = setting(2.0, description="Height where the crown begins, in metres.", ge=0, le=40)
+    transmittance_leaf_on: float = setting(0.15, description="Light passing through the crown with leaves (0 to 1).", ge=0, le=1)
+    transmittance_leaf_off: float = setting(0.6, description="Light passing through a deciduous crown without leaves (0 to 1).", ge=0, le=1)
+
+
+class Fence(WithPv):
+    """A fence, wall or hedge anywhere on the plot; as a PV fence it carries modules on its sides."""
+
+    kind: Literal["fence"] = "fence"
+    style: FenceStyle = setting("wood", description=f"Its kind: {FENCE_STYLES_TEXT}.", level="basic")
+    width: float = setting(6.0, description="Its length in metres.", level="basic", gt=0.2, le=500)
+    depth: float = setting(0.1, description="Its thickness in metres.", gt=0.02, le=3)
+    height: float = setting(1.6, description="Its height in metres.", level="basic", gt=0.1, le=6)
+    color: str = setting("#7a5c40", description="Its colour (posts and boards, wall, or the plants' green).", level="basic", ui="color", pattern=COLOR)
+
+    def roof_shape(self) -> Roof:
+        return Roof(shape="flat")
+
+    def pv_surfaces(self) -> set[str]:
+        return {"facade_front", "facade_back"}
+
+
+class Obstacle(ObjectBase):
+    """Something that casts shade without its own role: a neighbour's house, a wall, a hedge block, a pole."""
+
+    kind: Literal["obstacle"] = "obstacle"
+    shape: Literal["box", "cylinder", "house"] = setting("box", description="A box, a cylinder, or a simple house with a gable roof.", level="basic")
+    width: float = setting(4.0, description="Width (diameter for a cylinder) in metres.", level="basic", gt=0.1, le=200)
+    depth: float = setting(4.0, description="Depth in metres.", level="basic", gt=0.1, le=200)
+    height: float = setting(3.0, description="Height (of the walls for a house) in metres.", level="basic", gt=0.1, le=200)
+    color: str = setting("#8a8f96", description="Its colour.", level="basic", ui="color", pattern=COLOR)
+
+
+class Battery(ObjectBase):
+    """A home battery."""
+
+    kind: Literal["battery"] = "battery"
+    width: float = setting(0.8, description="Width in metres.", gt=0.1, le=10)
+    depth: float = setting(0.5, description="Depth in metres.", gt=0.1, le=10)
+    device: str | None = setting(None, description="The battery shown (Sunflow device id).", level="basic", ui="device:battery")
+
+
+class Wallbox(ObjectBase):
+    """A wallbox with the car parked in front of it while plugged in."""
+
+    kind: Literal["wallbox"] = "wallbox"
+    width: float = setting(0.5, description="Width in metres.", gt=0.1, le=5)
+    depth: float = setting(0.3, description="Depth in metres.", gt=0.1, le=5)
+    device: str | None = setting(None, description="The wallbox shown (Sunflow device id).", level="basic", ui="device:vehicle")
+    car_color: str = setting("#8a96a8", description="Colour of the car.", level="basic", ui="color", pattern=COLOR)
+
+
+class GridConnection(ObjectBase):
+    """Where the grid comes in (meter pillar)."""
+
+    kind: Literal["grid"] = "grid"
+    width: float = setting(0.5, description="Width in metres.", gt=0.1, le=5)
+    depth: float = setting(0.35, description="Depth in metres.", gt=0.1, le=5)
+
+
+class Inverter(ObjectBase):
+    """An inverter: the PV arrays of its forecast planes and a battery of the same device send their energy through it."""
+
+    kind: Literal["inverter"] = "inverter"
+    width: float = setting(0.45, description="Width in metres.", gt=0.1, le=5)
+    depth: float = setting(0.2, description="Depth in metres.", gt=0.05, le=5)
+    height: float = setting(0.6, description="Height of the case in metres.", gt=0.1, le=3)
+    mount: float = setting(1.0, description="Height of the case's lower edge above the ground in metres (0: standing on it).", level="basic", ge=0, le=10)
+    device: str | None = setting(None, description="The inverter shown (Sunflow device id).", level="basic", ui="device:inverter")
+
+
+class Consumer(ObjectBase):
+    """A consumer shown by its power (hot water tank, e-bike charger …)."""
+
+    kind: Literal["consumer"] = "consumer"
+    width: float = setting(0.8, description="Width in metres.", gt=0.1, le=20)
+    depth: float = setting(0.8, description="Depth in metres.", gt=0.1, le=20)
+    device: str | None = setting(None, description="The consumer shown (Sunflow device id).", level="basic", ui="device:consumer")
+    figure: Literal["box", "tank"] = setting("box", description="Its shape.", level="basic")
+
+
+GroundCover = Literal["lawn", "meadow", "soil", "bed", "bark", "gravel", "sand", "paving", "stone", "concrete", "asphalt", "wood", "water"]
+GROUND_COVERS_TEXT = (
+    "lawn, meadow, soil (bare earth), bed (planted), bark (mulch), gravel, sand, paving, stone (slabs), concrete, asphalt, wood (deck), water (pond, pool)"
+)
+# Share of the light the ground throws back (for the rear side of bifacial modules and for facades); typical values
+ALBEDO: dict[str, float] = {
+    "lawn": 0.23, "meadow": 0.2, "soil": 0.15, "bed": 0.15, "bark": 0.12, "gravel": 0.25, "sand": 0.35, "paving": 0.25,
+    "stone": 0.3, "concrete": 0.3, "asphalt": 0.1, "wood": 0.2, "water": 0.07,
+}
+SNOW_ALBEDO = 0.8
+
+
+class Path(ObjectBase):
+    """A path or an area of ground: its cover, and where wanted its own height and slope (a terrace level, a bank, a hollow)."""
+
+    kind: Literal["path"] = "path"
+    shape: Literal["rectangle", "ellipse", "polygon", "line"] = setting(
+        "rectangle",
+        description="A rectangle or an ellipse of width by depth, a polygon through its points, or a line: a path of its width along its points.",
+        level="basic",
+    )
+    width: float = setting(2.0, description="Width in metres (of the path itself for a line; unused for a polygon).", level="basic", gt=0.1, le=200)
+    depth: float = setting(6.0, description="Depth in metres (unused for a polygon or line).", level="basic", gt=0.1, le=200)
+    material: GroundCover = setting(
+        "paving", description=f"Its cover: {GROUND_COVERS_TEXT}. Also how much light it reflects.", level="basic"
+    )
+    points: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description="For a polygon its corners in order, for a line the points it runs along: [x, z] in the object's own frame (metres from its centre).",
+        max_length=40,
+    )
+    height: float = setting(
+        0.0,
+        description="How far its surface lies above the ground around it, measured at its centre, in metres (negative: a hollow, which must lie within the plot); 0 flush.",
+        level="basic", ge=-5, le=10,
+    )
+    slope: float | None = setting(
+        None,
+        description="Its own slope in percent, falling towards its direction; none: it lies as the ground below it does.",
+        level="basic", ge=0, le=100,
+    )
+    direction: float = setting(
+        0.0,
+        description="Where its own slope falls towards, in degrees clockwise seen from above: 0 the front (street), 90 the left seen from the street, 180 the back, 270 the right.",
+        level="basic", ge=0, lt=360,
+    )
+    edge: Literal["none", "embankment", "stone", "concrete", "gabion", "wood"] = setting(
+        "none",
+        description="What holds a raised or sunken area at its sides: nothing (a plain step), an embankment sloping to the ground, or a retaining wall of stone, concrete, gabions or wood.",
+        level="basic",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _points_made_a_line(cls, data: Any) -> Any:
+        """Before polygons there were only paths along points."""
+        if isinstance(data, dict) and data.get("points") and "shape" not in data:
+            return {**data, "shape": "line"}
+        return data
+
+    @model_validator(mode="after")
+    def _points_fit_the_shape(self) -> Path:
+        needed = {"polygon": 3, "line": 2}.get(self.shape, 0)
+        if len(self.points) < needed:
+            raise ValueError(f"points: a {self.shape} needs at least {needed}")
+        return self
+
+    def shapes_ground(self) -> bool:
+        """Whether it changes the ground's height or slope instead of only covering it."""
+        return self.shape != "line" and (self.height != 0 or self.slope is not None)
+
+    def holds(self, x: float, z: float) -> bool:
+        """Whether a place of the plot lies on it (not for lines)."""
+        if self.shape == "line":
+            return False
+        turn = math.radians(self.rotation)
+        dx, dz = x - self.x, z - self.z
+        # Into its own frame: its centre, turned back
+        lx, lz = dx * math.cos(turn) + dz * math.sin(turn), -dx * math.sin(turn) + dz * math.cos(turn)
+        if self.shape == "rectangle":
+            return abs(lx) <= self.width / 2 and abs(lz) <= self.depth / 2
+        if self.shape == "ellipse":
+            return (2 * lx / self.width) ** 2 + (2 * lz / self.depth) ** 2 <= 1
+        inside = False
+        for index, (ax, az) in enumerate(self.points):
+            bx, bz = self.points[index - 1]
+            if (az > lz) != (bz > lz) and lx < (bx - ax) * (lz - az) / (bz - az) + ax:
+                inside = not inside
+        return inside
+
+
+class Street(ObjectBase):
+    """A street beside the plot, with sidewalks and markings; x runs along it."""
+
+    kind: Literal["street"] = "street"
+    width: float = setting(34.0, description="Its length in metres.", level="basic", gt=1, le=500)
+    depth: float = setting(6.0, description="Width of the carriageway in metres.", level="basic", gt=1, le=40)
+    surface: Literal["asphalt", "paving", "gravel"] = setting("asphalt", description="Its surface.", level="basic")
+    sidewalks: Literal["none", "back", "front", "both"] = setting(
+        "back", description="Sidewalks: none, at its back (towards the plot when the street lies in front of it), at its front, or both.", level="basic"
+    )
+    sidewalk_width: float = setting(1.5, description="Width of a sidewalk in metres.", ge=0.5, le=6)
+    markings: Literal["none", "dashed", "solid"] = setting("dashed", description="The centre line.", level="basic")
+
+
+class Stairs(ObjectBase):
+    """Steps or a ramp from one level of the ground to another: between the ground at its front end and at its back end."""
+
+    kind: Literal["stairs"] = "stairs"
+    form: Literal["steps", "ramp"] = setting("steps", description="Steps or a ramp.", level="basic")
+    width: float = setting(1.2, description="Width in metres.", level="basic", gt=0.3, le=30)
+    depth: float = setting(2.0, description="Its length on the ground from its front end to its back end, in metres.", level="basic", gt=0.3, le=60)
+    rise: float | None = setting(
+        None,
+        description="How far its back end lies above its front end, in metres (negative: below); none: as the ground does at both ends, so it joins two levels by itself.",
+        level="basic", ge=-10, le=10,
+    )
+    material: Literal["stone", "concrete", "wood", "paving", "gravel"] = setting("stone", description="What it is made of.", level="basic")
+    railing: Literal["none", "left", "right", "both"] = setting("none", description="Handrails at its sides, seen from its front.", level="basic")
+
+
+SiteObject = Annotated[
+    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
+    Field(discriminator="kind"),
+]
+
+
+class Border(Strict):
+    """What runs along one side of the plot."""
+
+    style: Literal["none"] | FenceStyle = setting("hedge", description=f"Nothing or a kind of fence: {FENCE_STYLES_TEXT}. A PV fence with modules is a fence object of its own.", level="basic")
+    height: float = setting(0.8, description="Its height in metres.", ge=0.1, le=5)
+
+
+class Borders(Strict):
+    """The plot's sides; the front faces the street."""
+
+    front: Border = setting(default_factory=lambda: Border(style="none"), description="Towards the street.")
+    back: Border = setting(default_factory=Border, description="At the back.")
+    left: Border = setting(default_factory=Border, description="On the left.")
+    right: Border = setting(default_factory=Border, description="On the right.")
+
+
+class Corner(Strict):
+    """A corner of the plot's outline, and what runs along the edge from it to the next corner."""
+
+    x: float = setting(description="Position along the plot's width, in metres.", level="basic", ge=-500, le=500)
+    z: float = setting(description="Position along the plot's depth, in metres (towards the street positive).", level="basic", ge=-500, le=500)
+    border: Literal["none"] | FenceStyle = setting(
+        "hedge", description=f"What runs along the edge to the next corner: nothing or a kind of fence ({FENCE_STYLES_TEXT}).", level="basic"
+    )
+    border_height: float = setting(0.8, description="Height of that border in metres.", ge=0.1, le=5)
+
+
+class HeightPoint(Strict):
+    """A place where the ground's height is known; the ground passes through it."""
+
+    x: float = setting(description="Position along the plot's width, in metres.", level="basic", ge=-500, le=500)
+    z: float = setting(description="Position along the plot's depth, in metres (towards the street positive).", level="basic", ge=-500, le=500)
+    height: float = setting(0.0, description="Height of the ground there over the plot's zero level, in metres.", level="basic", ge=-50, le=100)
+
+
+class Terrain(Strict):
+    """The lie of the land: one even slope, or a free form through points of known height."""
+
+    slope: float = setting(0.0, description="How much the ground falls, in percent (metres per 100 metres); 0 level.", level="basic", ge=0, le=60)
+    direction: float = setting(
+        0.0,
+        description="Where the ground falls towards, in degrees clockwise seen from above: 0 the front (street), 90 the left seen from the street, 180 the back, 270 the right.",
+        level="basic", ge=0, lt=360,
+    )
+    points: list[HeightPoint] = setting(
+        default_factory=list,
+        description=(
+            "Free terrain: places where the ground's height was measured (the plot's corners, the terrace, the garden's low end). "
+            "The ground passes through them and runs smoothly between (a thin-plate surface; three points give a plane, "
+            "one or two keep the even slope and move it). Empty: the even slope alone."
+        ),
+        level="basic", max_length=60,
+    )
+
+    @model_validator(mode="after")
+    def _points_apart(self) -> Terrain:
+        for index, point in enumerate(self.points):
+            for other in self.points[:index]:
+                if math.hypot(point.x - other.x, point.z - other.z) < 0.05:
+                    raise ValueError(f"points[{index}]: another height point lies at the same place")
+        return self
+
+
+class Effects(Strict):
+    """What the scene shows besides the objects."""
+
+    stars: bool = setting(True, description="Stars and moon at night.")
+    seasons: bool = setting(True, description="Trees and lawn change with the seasons.")
+    snow: bool = setting(True, description="Snow on roofs and ground when Sunflow finds snow on the modules.")
+    flow: Literal["smooth", "calm", "off"] = setting(
+        "smooth",
+        description="How the energy moves along its lines: smooth (30 frames a second), calm (12, easy on weak devices) or off (coloured lines without motion, no load at all).",
+        level="basic",
+    )
+
+
+class SiteScene(Strict):
+    """The property: the plot, where north is, its objects, and how the scene looks."""
+
+    version: int = Field(default=SITE_VERSION, description="Version of this format.")
+    id: str = Field(default="main", pattern=r"^[a-z0-9_-]{1,40}$", description="Unique id of this property among several (lower-case letters, digits, - and _).")
+    name: str | None = setting(None, description="Name of the property, shown on its tab (e.g. Home, Garden plot).", level="basic", max_length=40)
+    latitude: float | None = setting(
+        None, description="Latitude of this property in degrees (GPS, north positive) for the sun's position; none: Home Assistant's location.", level="basic", ge=-90, le=90
+    )
+    longitude: float | None = setting(
+        None, description="Longitude of this property in degrees (GPS, east positive); none: Home Assistant's location.", level="basic", ge=-180, le=180
+    )
+    north: float = setting(0.0, description="Compass direction (degrees, 0 north, 90 east) the plot's back faces; sun and shadows follow it.", level="basic", ge=0, lt=360)
+    width: float = setting(30.0, description="Width of the plot in metres.", level="basic", gt=2, le=500)
+    depth: float = setting(24.0, description="Depth of the plot in metres.", level="basic", gt=2, le=500)
+    altitude: float | None = setting(None, description="Height above sea level in metres; none: from Home Assistant.", level="basic", ge=-500, le=9000)
+    specific_yield: float | None = setting(
+        None,
+        description=(
+            "Yearly yield of an unshaded array here that faces the equator at its best tilt, in kWh per kWp (from a yield map or an installer); "
+            "the estimates for planned and installed arrays scale with it. None: a rough value from the latitude."
+        ),
+        level="basic", ge=300, le=2500,
+    )
+    diffuse_share: float = setting(
+        0.5, description="Share of a year's light that comes from the sky without direct sun (about 0.5 in central Europe, less in sunny climates); shade costs only the rest.", ge=0.2, le=0.8
+    )
+    ground: GroundCover = setting(
+        "lawn", description=f"The plot's cover where no area lies: {GROUND_COVERS_TEXT}. Also how much light it reflects.", level="basic"
+    )
+    borders: Borders = setting(default_factory=Borders, description="Hedges, fences or walls along the sides of a rectangular plot (with an outline its corners tell).")
+    outline: list[Corner] = setting(
+        default_factory=list,
+        description="The plot's outline as corners in order, for plots that are no rectangle; empty: a rectangle of width by depth around the centre.",
+        max_length=40,
+    )
+    terrain: Terrain = setting(
+        default_factory=Terrain,
+        description="The general slope of the ground. Areas (objects of kind path) with a height or slope of their own shape it further; objects stand at the ground's height plus their own base.",
+    )
+    horizon: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description="The far horizon (hills, buildings beyond the plot) as [compass degrees, elevation degrees] pairs.",
+        max_length=72,
+    )
+    objects: list[SiteObject] = Field(default_factory=list, max_length=300, description="Everything on and around the plot.")
+    night_brightness: float = setting(0.5, description="Brightness of the scene at night (0 dark, 1 bright).", level="basic", ui="slider", ge=0, le=1)
+    day_brightness: float = setting(1.0, description="Brightness by day (1 as computed, lower darker, higher brighter).", level="basic", ui="slider", ge=0.4, le=1.3)
+    quality: Literal["high", "medium", "low"] = setting("high", description="Detail of shadows and edges; lower for weak tablets.", level="basic")
+    effects: Effects = setting(default_factory=Effects, description="What the scene shows besides the objects.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_prototype(cls, data: Any) -> Any:
+        """Scenes of the first prototype (version 1: "props" and "bind" per object) in today's form."""
+        if not isinstance(data, dict) or (data.get("version", 1) >= SITE_VERSION and "version" in data):
+            return data
+        return {**data, "version": SITE_VERSION, "objects": [_object_from_prototype(o) for o in data.get("objects", [])]}
+
+    @model_validator(mode="after")
+    def _outline_is_a_plot(self) -> SiteScene:
+        points = [(corner.x, corner.z) for corner in self.outline]
+        if not points:
+            return self
+        if len(points) < 3:
+            raise ValueError("outline: a plot needs at least three corners")
+        count = len(points)
+        area = sum(points[i][0] * points[(i + 1) % count][1] - points[(i + 1) % count][0] * points[i][1] for i in range(count)) / 2
+        if abs(area) < 1:
+            raise ValueError("outline: the corners enclose no area")
+        for i in range(count):
+            for j in range(i + 2, count):
+                # Neighbouring edges share a corner
+                if (j + 1) % count == i:
+                    continue
+                if _cross(points[i], points[(i + 1) % count], points[j], points[(j + 1) % count]):
+                    raise ValueError(f"outline: the edges from corner {i} and from corner {j} cross")
+        return self
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> SiteScene:
+        seen: set[str] = set()
+        for obj in self.objects:
+            if obj.id in seen:
+                raise ValueError(f"object id {obj.id} is used twice")
+            seen.add(obj.id)
+        return self
+
+
+def _cross(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]) -> bool:
+    """Whether the segments a-b and c-d cross."""
+
+    def side(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def plot_outline(scene: SiteScene) -> list[Corner]:
+    """The plot's corners in order, each with the border along the edge to the next; a rectangle from its sides."""
+    if scene.outline:
+        return list(scene.outline)
+    w, d = scene.width / 2, scene.depth / 2
+    sides = scene.borders
+    return [
+        Corner(x=-w, z=-d, border=sides.back.style, border_height=sides.back.height),
+        Corner(x=w, z=-d, border=sides.right.style, border_height=sides.right.height),
+        Corner(x=w, z=d, border=sides.front.style, border_height=sides.front.height),
+        Corner(x=-w, z=d, border=sides.left.style, border_height=sides.left.height),
+    ]
+
+
+def placed(scene: SiteScene) -> dict[str, list[str]]:
+    """The forecast planes and devices a scene shows, so a further property proposes only what is left."""
+    planes: set[str] = set()
+    devices: set[str] = set()
+    for obj in scene.objects:
+        if device := getattr(obj, "device", None):
+            devices.add(device)
+        arrays = [*getattr(obj, "pv", []), *(array for wing in getattr(obj, "wings", []) for array in wing.pv)]
+        planes.update(array.plane for array in arrays if array.plane)
+    return {"planes": sorted(planes), "devices": sorted(devices)}
+
+
+def _fall(slope: float, direction: float, x: float, z: float) -> float:
+    """How far a slope (percent, falling towards a direction) has fallen at a place from its origin."""
+    turn = math.radians(direction)
+    return slope / 100 * (-math.sin(turn) * x + math.cos(turn) * z)
+
+
+def _solve(matrix: list[list[float]], values: list[float]) -> list[float] | None:
+    """The solution of a system of linear equations (Gauss with pivoting); None when it has none of its own."""
+    size = len(values)
+    rows = [[*row, value] for row, value in zip(matrix, values, strict=True)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda row: abs(rows[row][column]))
+        if abs(rows[pivot][column]) < 1e-9:
+            return None
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        for row in range(column + 1, size):
+            factor = rows[row][column] / rows[column][column]
+            for at in range(column, size + 1):
+                rows[row][at] -= factor * rows[column][at]
+    solution = [0.0] * size
+    for row in range(size - 1, -1, -1):
+        solution[row] = (rows[row][size] - sum(rows[row][at] * solution[at] for at in range(row + 1, size))) / rows[row][row]
+    return solution
+
+
+def _plate(distance: float) -> float:
+    """The thin plate's kernel: how a point bends the surface at a distance."""
+    return distance * distance * math.log(distance) if distance > 1e-9 else 0.0
+
+
+def smooth_surface(points: list[tuple[float, float, float]]) -> Callable[[float, float], float]:
+    """A smooth surface through points (x, z, value), as the frontend computes it too (lib/site/build.js).
+
+    One point gives its value everywhere, two a slope along their line, three or more a thin-plate
+    spline (the surface a thin sheet takes when pinned at the points). Points in one line have no
+    such surface: nearer points then count more (inverse distance weighting).
+    """
+    if not points:
+        return lambda x, z: 0.0
+    if len(points) == 1:
+        return lambda x, z: points[0][2]
+    if len(points) == 2:
+        (ax, az, a), (bx, bz, b) = points
+        span = (bx - ax) ** 2 + (bz - az) ** 2
+        return lambda x, z: a + (b - a) * ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / span
+    count = len(points)
+    matrix = [
+        *([*(_plate(math.hypot(px - qx, pz - qz)) for qx, qz, _ in points), 1.0, px, pz] for px, pz, _ in points),
+        [*(1.0 for _ in points), 0.0, 0.0, 0.0],
+        [*(px for px, _, _ in points), 0.0, 0.0, 0.0],
+        [*(pz for _, pz, _ in points), 0.0, 0.0, 0.0],
+    ]
+    solution = _solve(matrix, [*(value for _, _, value in points), 0.0, 0.0, 0.0])
+    if solution is None:
+
+        def weighted(x: float, z: float) -> float:
+            weights = [1 / max((x - px) ** 2 + (z - pz) ** 2, 1e-9) for px, pz, _ in points]
+            return sum(weight * value for weight, (_, _, value) in zip(weights, points, strict=True)) / sum(weights)
+
+        return weighted
+    weights, (level, along_x, along_z) = solution[:count], solution[count:]
+
+    def surface(x: float, z: float) -> float:
+        return level + along_x * x + along_z * z + sum(weight * _plate(math.hypot(x - px, z - pz)) for weight, (px, pz, _) in zip(weights, points, strict=True))
+
+    return surface
+
+
+class Ground:
+    """The ground of a scene, prepared once to ask many places: its even slope, its free form through the height points, and the areas shaping it."""
+
+    def __init__(self, scene: SiteScene) -> None:
+        """Prepare the free form and the areas in their order."""
+        self._scene = scene
+        terrain = scene.terrain
+        # The height points bend the even slope: the surface runs through what each lies above or below it
+        self._free = smooth_surface([(p.x, p.z, p.height + _fall(terrain.slope, terrain.direction, p.x, p.z)) for p in terrain.points])
+        # Areas that shape the ground, later ones on earlier ones, each with the height its own is measured from
+        self.levels: list[tuple[Path, float]] = []
+        for obj in scene.objects:
+            if isinstance(obj, Path) and obj.shapes_ground():
+                self.levels.append((obj, self._height(len(self.levels), obj.x, obj.z)))
+
+    def _height(self, count: int, x: float, z: float) -> float:
+        terrain = self._scene.terrain
+        height = self._free(x, z) - _fall(terrain.slope, terrain.direction, x, z)
+        for area, reference in self.levels[:count]:
+            if not area.holds(x, z):
+                continue
+            if area.slope is None:
+                # It lies as the ground below it does, only higher or lower
+                height += area.height
+            else:
+                height = reference + area.height - _fall(area.slope, area.direction, x - area.x, z - area.z)
+        return height
+
+    def height(self, x: float, z: float) -> float:
+        """Height of the ground at a place over the plot's zero level, in metres."""
+        return self._height(len(self.levels), x, z)
+
+    def cover(self, x: float, z: float) -> str:
+        """What covers the ground at a place: the topmost area there, else the plot's own cover."""
+        cover: str = self._scene.ground
+        for obj in self._scene.objects:
+            if isinstance(obj, Path) and obj.holds(x, z):
+                cover = obj.material
+        return cover
+
+
+def ground_height(scene: SiteScene, x: float, z: float) -> float:
+    """Height of the ground at a place over the plot's zero level, in metres: the even slope or free terrain, shaped by the areas with their own height or slope."""
+    return Ground(scene).height(x, z)
+
+
+def ground_cover(scene: SiteScene, x: float, z: float) -> str:
+    """What covers the ground at a place: the topmost area there, else the plot's own cover."""
+    return Ground(scene).cover(x, z)
+
+
+def albedo(scene: SiteScene, x: float, z: float, snow: bool = False) -> float:
+    """Share of the light the ground throws back at a place (for bifacial modules and facades)."""
+    return SNOW_ALBEDO if snow else ALBEDO[ground_cover(scene, x, z)]
+
+
+def _object_from_prototype(old: Any) -> Any:
+    if not isinstance(old, dict) or ("props" not in old and "bind" not in old):
+        return old
+    props = old.get("props") or {}
+    bind = old.get("bind") or {}
+    new = {key: old[key] for key in ("id", "kind", "name", "x", "z", "rotation") if key in old}
+    planes = bind.get("planes") or {}
+    pv = [{"surface": {"a": "roof_front", "b": "roof_back"}[side], "plane": key} for side, key in planes.items() if key and side in ("a", "b")]
+    kind = old.get("kind")
+    if kind in ("building", "garage"):
+        roof = {"shape": props.get("roof", "gable" if kind == "building" else "flat")}
+        if "pitch_a" in props:
+            roof["pitch_front"] = props["pitch_a"]
+        if "pitch_b" in props:
+            roof["pitch_back"] = props["pitch_b"]
+        if "roofColor" in props:
+            roof["color"] = props["roofColor"]
+        new |= {"width": old.get("width", 10), "depth": old.get("depth", 8), "roof": roof, "pv": pv}
+        if "wall" in props:
+            new["wall_color"] = props["wall"]
+        if kind == "building":
+            new |= {"floors": props.get("floors", 2), "hub": bool(props.get("hub"))}
+        else:
+            new["doors"] = props.get("doors", 1)
+    elif kind == "carport":
+        new |= {"width": old.get("width", 6), "depth": old.get("depth", 5.5), "height": props.get("height", 2.6), "pitch": props.get("pitch_a", 5), "pv": pv}
+    elif kind == "tree":
+        new |= {"type": props.get("type", "deciduous"), "crown_diameter": max(old.get("width", 3), old.get("depth", 3)) * 4 / 3}
+    elif kind in ("battery", "wallbox", "consumer"):
+        new |= {"width": old.get("width", 0.8), "depth": old.get("depth", 0.5), "device": bind.get("device")}
+        if kind == "wallbox" and "carColor" in props:
+            new["car_color"] = props["carColor"]
+        if kind == "consumer":
+            new["figure"] = props.get("figure", "box")
+    elif kind in ("grid", "path"):
+        new |= {"width": old.get("width", 0.5), "depth": old.get("depth", 0.35)}
+    return new
+
+
+def _front(obj: ObjectBase, north: float) -> float:
+    """Compass direction the object's front faces."""
+    return (north + 180 + obj.rotation) % 360
+
+
+def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray, wing: Wing | None = None) -> tuple[float | None, float]:
+    """Compass direction and tilt (degrees) the modules of an array face; direction None when they lie flat."""
+    front = _front(obj, scene.north)
+    turn = SIDE_TURN
+    roof = obj.roof_shape()
+    if wing is not None:
+        front = (front + turn[wing.side]) % 360
+        roof = wing.roof
+    # On racks the modules face their own way, on a flat roof as on a slope
+    if array.surface.startswith("roof_") and array.tilt:
+        return (front + array.facing) % 360, array.tilt
+    if array.surface == "roof_top":
+        return None, 0.0
+    if array.surface.startswith("facade_"):
+        return (front + turn[array.surface.removeprefix("facade_")]) % 360, 90.0
+    side = array.surface.removeprefix("roof_")
+    pitch = roof.pitch_front
+    if roof.shape == "gable" and side in ("back", "right"):
+        pitch = roof.pitch_back if roof.pitch_back is not None else roof.pitch_front
+    if roof.shape == "hip" and side in ("left", "right") and roof.ridge == "width":
+        pitch = roof.pitch_front
+    return (front + turn[side]) % 360, float(pitch)
+
+
+def orientations(scene: SiteScene) -> list[dict[str, Any]]:
+    """Per PV array its compass direction and tilt in the scene, with the object and the plane it is bound to."""
+    result = []
+    for obj in scene.objects:
+        if not isinstance(obj, WithPv):
+            continue
+        parts: list[tuple[int | None, Wing | None, list[PvArray]]] = [(None, None, obj.pv)]
+        if isinstance(obj, Building):
+            parts += [(at, wing, wing.pv) for at, wing in enumerate(obj.wings)]
+        for at, wing, arrays in parts:
+            for index, array in enumerate(arrays):
+                azimuth, tilt = surface_orientation(scene, obj, array, wing)
+                result.append({
+                    "object": obj.id, "wing": at, "index": index, "surface": array.surface, "plane": array.plane,
+                    "azimuth": None if azimuth is None else round(azimuth, 1), "tilt": round(tilt, 1),
+                })
+    return result
+
+
+def deviation(model: dict[str, Any], plane: dict[str, Any]) -> dict[str, float] | None:
+    """How far an array's direction and tilt in the scene lie from its plane's (Solcast) values; None when unknown."""
+    if plane.get("azimuth") is None or plane.get("tilt") is None:
+        return None
+    tilt = abs(model["tilt"] - plane["tilt"])
+    # Flat modules face nowhere: only the tilt tells
+    azimuth = 0.0 if model["azimuth"] is None or model["tilt"] < 3 else abs((model["azimuth"] - plane["azimuth"] + 540) % 360 - 180)
+    return {"azimuth": round(azimuth, 1), "tilt": round(tilt, 1)}
+

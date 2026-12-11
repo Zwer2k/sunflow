@@ -7,6 +7,7 @@ const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-dig
 const day = new Intl.DateTimeFormat(locale(), { weekday: "short" });
 const at = (iso) => `${day.format(new Date(iso))} ${time.format(new Date(iso))}`;
 const ct = (euro) => formatValue(euro * 100, "ct");
+const signed = (euro) => (euro > 0 ? "+" : "") + ct(euro);
 
 /**
  * Why the plan charges from the grid (one entry of plan.charges or of a reviewed day): price against
@@ -60,6 +61,12 @@ export function chargeReason(reason, strategy) {
     })}${reason.buffer_wh > 0
       ? " " + t("Davon ist {buffer} Puffer für einen Tag mit weniger Sonne oder mehr Verbrauch als erwartet.", { buffer: formatValue(Math.min(reason.buffer_wh, kept), "Wh") })
       : nothing}</div>
+    ${reason.signal || reason.dear_signal
+      ? html`<div class="small muted">${t("Netzdienlich nach Börsenpreis rechnet die Planung beim Laden {now} und bis dahin im Mittel {later} zum Preis (nicht in den angezeigten Kosten).", {
+          now: signed(reason.signal),
+          later: signed(reason.dear_signal),
+        })}</div>`
+      : nothing}
     <div class="small muted">${limit}</div>
   </div>`;
 }

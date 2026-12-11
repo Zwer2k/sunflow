@@ -1,12 +1,12 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sunflow"
-version = "0.80.71"
+version = "0.80.76"
 description = "Predictive energy management backend for Home Assistant"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 requires-python = ">=3.13"
 dependencies = [
     "aiohttp>=3.11",

@@ -32,6 +32,7 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
 from sunflow.devices.site_values import site_values
 from sunflow.devices.vehicle_values import means_plugged
+from sunflow import energy_charts
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
@@ -68,6 +69,7 @@ from .price_estimate import extend_prices, from_history
 from .pv_learning import PvCorrection, cloud_class
 from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
+from .snow import SNOW_SHARE, Hour as SnowHour, Snow, follow, forecast_hours
 from .sources import (
     NO_SCHEDULE_ADAPTERS,
     ForecastPoint,
@@ -703,6 +705,10 @@ class PlanResult:
     headrooms: list[Headroom] = field(default_factory=list)
     # Measured / planned PV of the recent days, when enough are recorded
     pv_spread: PvSpread | None = None
+    # Snow on the modules now or ahead (planes, since/from, until, cause), None without
+    snow: dict[str, Any] | None = None
+    # Exchange price from a service on the internet: its source and licence, to be named with it
+    exchange_attribution: dict[str, str] | None = None
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -1587,10 +1593,18 @@ def slot_feed_in(inputs: list[SlotInput], feed_in: FeedIn | None, exchange: list
     return result
 
 
+@dataclass(frozen=True, kw_only=True)
+class Exchange:
+    """The net exchange price per slot and, from a service on the internet, its source to name."""
+
+    points: list[PricePoint]
+    attribution: dict[str, str] | None = None
+
+
 async def exchange_prices(
     client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, tz: tzinfo
-) -> list[PricePoint] | None:
-    """The net exchange price per slot for the feed-in: the chosen entity, else an exchange import price.
+) -> Exchange | None:
+    """The net exchange price per slot: the chosen entity, else an exchange import price, else Energy-Charts where allowed.
 
     Beyond the published prices the usual ones of each hour; None without a source.
     """
@@ -1601,6 +1615,8 @@ async def exchange_prices(
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
         if state is not None and is_exchange(state, entry):
             entity_id = tariff.import_entity_id
+    if entity_id is None and tariff.energy_charts_zone:
+        return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
         return None
     entry = next((e for e in snapshot.entities if e["entity_id"] == entity_id), None)
@@ -1623,7 +1639,45 @@ async def exchange_prices(
             history = []
         factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
         points = extend_prices(points, [(moment, price * factor) for moment, price in history], horizon_end, tz)
-    return points or None
+    return Exchange(points=points) if points else None
+
+
+async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchange | None:
+    """The exchange price of a bidding zone from Energy-Charts; beyond the published ones the usual ones of each hour."""
+    try:
+        prices = await energy_charts.CACHE.get(zone, datetime.now(UTC))
+    except energy_charts.EnergyChartsError as err:
+        CONDITIONS.failed("exchange", "Exchange price of %s from Energy-Charts unavailable: %s", zone, err)
+        return None
+    CONDITIONS.ok("exchange")
+    ahead = [p for p in prices.points if p.end > start]
+    # The past days as the usual course of each hour, like an entity's history
+    history = [(p.start, p.price) for p in prices.points if p.end <= start]
+    points = extend_prices(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz)
+    if not points:
+        return None
+    return Exchange(
+        points=points,
+        attribution={"source": energy_charts.SOURCE, "licence": prices.licence, "link": energy_charts.LINK, "zone": zone},
+    )
+
+
+def with_grid_signal(inputs: list[SlotInput], exchange: list[PricePoint], share: float) -> list[SlotInput]:
+    """Grid friendly by the exchange price: per slot the share of its deviation from the mean as grid signal.
+
+    Cheap exchange prices mean plenty of (renewable) energy in the grid, dear ones scarcity; with
+    a fixed tariff the plan follows them only as far as the signal outweighs losses and wear.
+    """
+    market = Timeline(exchange)
+    values = [market.value(slot.start, "price") for slot in inputs]
+    known = [value for value in values if value is not None]
+    if not known or share <= 0:
+        return inputs
+    mean = fmean(known)
+    return [
+        replace(slot, grid_signal=share * (value - mean)) if value is not None else slot
+        for slot, value in zip(inputs, values, strict=True)
+    ]
 
 
 def curtailable_shares(
@@ -1686,6 +1740,34 @@ class Timeline:
         """The attribute of the point covering moment."""
         point = self.at(moment)
         return getattr(point, attribute) if point is not None else None
+
+
+# The last hours that, under snow, keep the day's measurement from moving the rest of the day
+SNOW_RECENT_HOURS = 3
+SNOW_HOUR = timedelta(hours=1)
+
+
+def with_snow(
+    inputs: list[SlotInput],
+    band: list[tuple[float | None, float | None]],
+    plane_expected: dict[str, list[float]],
+    snow: Snow,
+) -> tuple[list[SlotInput], list[tuple[float | None, float | None]]]:
+    """Covered planes deliver SNOW_SHARE of their PV; the slot's PV and its range shrink by their part of it."""
+    slots, ranges = [], []
+    for index, (slot, (low, high)) in enumerate(zip(inputs, band, strict=True)):
+        covered = snow.at(slot.start) & plane_expected.keys()
+        total = sum(powers[index] for powers in plane_expected.values())
+        if not covered or total <= 0:
+            slots.append(slot)
+            ranges.append((low, high))
+            continue
+        for key in covered:
+            plane_expected[key][index] *= SNOW_SHARE
+        factor = sum(powers[index] for powers in plane_expected.values()) / total
+        slots.append(replace(slot, pv_w=slot.pv_w * factor, pv_low_w=slot.pv_low_w * factor if slot.pv_low_w is not None else None))
+        ranges.append((low * factor if low is not None else None, high * factor if high is not None else None))
+    return slots, ranges
 
 
 def build_inputs(
@@ -1913,6 +1995,7 @@ async def compute_plan(
     pv_recent: tuple[float, float, float] | None = None,
     house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
+    snow_past: list[SnowHour] | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -1921,8 +2004,10 @@ async def compute_plan(
     pv_recent: measured, raw forecast and expected PV energy (Wh) of the last hours
     per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
-    heat pump with the house model and the room temperature, planned with the house (14).
+    heat pump with the house model and the room temperature, planned with the house (14); snow_past:
+    the last hours (weather, measured planes) to follow snow on the modules from.
     """
+    snow_past = snow_past or []
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
     if battery_device is None:
@@ -2116,12 +2201,21 @@ async def compute_plan(
     lap("load_forecast")
     settings = optimizer_settings(config, battery, battery_device.id)
     feed_in = feed_in_of(config, battery_device)
-    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if feed_in is not None and feed_in.model != "eeg_fixed" else None
+    signal = config.optimizer.grid_friendly and config.optimizer.grid_signal
+    wanted = signal or (feed_in is not None and feed_in.model != "eeg_fixed")
+    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if wanted else None
     if feed_in is not None and feed_in.model == "direct" and exchange is None:
         warnings.append(
             t("Direktvermarktung ohne Börsenpreis – geplant wird mit der eingetragenen Vergütung als festem Wert. Börsenpreis unter Einstellungen → Tarif & Prognose wählen.")
         )
-    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in, exchange)
+    if signal and exchange is None:
+        warnings.append(
+            t("Netzdienlich nach Börsenpreis ohne Börsenpreis – Quelle unter Einstellungen → Tarif & Prognose wählen.")
+        )
+    market = exchange.points if exchange is not None else None
+    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in, market)
+    if signal and market is not None:
+        inputs = with_grid_signal(inputs, market, config.optimizer.grid_signal_pct / 100)
     if len(inputs) < MIN_HORIZON_HOURS * 4:
         warnings.append(t("Preise reichen nur wenige Stunden in die Zukunft."))
     raw_pv = [slot.pv_w for slot in inputs]
@@ -2140,7 +2234,8 @@ async def compute_plan(
     band = [(pv_15.value(slot.start, "power10"), pv_15.value(slot.start, "power90")) for slot in inputs]
     lap("pv_planes")
     weather = await timed("weather", weather_forecast(
-        client, weather_entity(config, snapshot), [slot.start for slot in inputs], ("cloud_coverage", "temperature")
+        client, weather_entity(config, snapshot), [slot.start for slot in inputs],
+        ("cloud_coverage", "temperature", "condition", "precipitation"),
     ))
     clouds = weather["cloud_coverage"]
     if load_model is not None and load_model.useful:
@@ -2185,8 +2280,17 @@ async def compute_plan(
             low = slot.pv_low_w * factor if slot.pv_low_w is not None else None
             corrected.append(replace(slot, pv_w=slot.pv_w * factor, pv_low_w=low))
         inputs = corrected
+    lap("pv_correction")
+    snow = follow(
+        [*snow_past, *[h for h in forecast_hours([slot.start for slot in inputs], weather) if h.start not in {p.start for p in snow_past}]],
+        plane_slots,
+    )
+    inputs, band = with_snow(inputs, band, plane_expected, snow)
+    # The last hours under snow say nothing about the rest of the day: snow is planned with already
+    recent_snow = any(snow.at(start - k * SNOW_HOUR) for k in range(SNOW_RECENT_HOURS + 1))
+    lap("snow")
     measured = [0.0] * len(inputs)
-    if pv_recent is not None:
+    if pv_recent is not None and not recent_snow:
         inputs, measured = day_nowcast(inputs, raw_pv, pv_recent, tz)
     if live_pv_w is not None and inputs:
         cloud_now = clouds[0] if clouds else None
@@ -2203,7 +2307,7 @@ async def compute_plan(
             else slot
             for slot, share in zip(inputs, risk_shares(risk, clouds, measured), strict=True)
         ]
-    lap("pv_correction")
+    lap("nowcast")
     departures = await timed("consumers", vehicle_departures(client, config, profiles, snapshot, tz))
     usages = await timed("consumers", consumer_usages(client, config, profiles, snapshot))
     hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
@@ -2311,6 +2415,8 @@ async def compute_plan(
         buffers=buffers,
         headrooms=headrooms,
         pv_spread=pv_spread,
+        snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
+        exchange_attribution=exchange.attribution if exchange is not None else None,
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}

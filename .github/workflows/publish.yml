@@ -1,0 +1,62 @@
+# After the pull request "Sunflow X.Y.Z" is merged (the stable App's version changed on main):
+# the annotated tag vX.Y.Z (message "Sunflow X.Y.Z", a blank line, the highlights) and the GitHub
+# release with the highlights and every changelog section since the previous release. HACS installs
+# the integration from that tag. Runs on every push to main and does nothing while the stable
+# version has its tag already.
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: version
+        name: Stable version without a tag yet
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' sunflow_app/config.yaml)
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "Sunflow $version is published"
+            exit 0
+          fi
+          # The merge that set the stable version: the tag goes there, even if more was merged since
+          sha=$(git log -1 --format=%H -G '^version: ' -- sunflow_app/config.yaml)
+          git checkout -q "$sha"
+          code=$(python3 tools/version.py current)
+          if [ "$version" != "$code" ]; then
+            echo "::error::The stable App offers $version, the code of $sha is $code"
+            exit 1
+          fi
+          previous=$(git tag -l 'v*' --sort=-v:refname | head -n 1 | sed 's/^v//')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Tag and GitHub release
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 tools/version.py message "$VERSION" > message.txt
+          git tag -a "v$VERSION" -F message.txt "$SHA"
+          git push origin "v$VERSION"
+          python3 tools/version.py notes "$VERSION" "$PREVIOUS" > notes.md
+          gh release create "v$VERSION" --verify-tag --title "Sunflow $VERSION" --notes-file notes.md

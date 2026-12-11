@@ -41,6 +41,8 @@ from sunflow.heat_pump.defaults import (
 )
 from sunflow.i18n import t
 
+from .site import SiteScene
+
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
 CONFIG_VERSION = 7
 
@@ -462,6 +464,9 @@ class TariffConfig(BaseModel):
     # Net exchange price for the feed-in (direct marketing, solar peak law); without it the import
     # price when that is an exchange price
     exchange_entity_id: str | None = None
+    # Bidding zone whose exchange price Sunflow may fetch from Energy-Charts when no entity gives
+    # one; None: not allowed. Only the user sets it (PUT /config/tariff/energy-charts)
+    energy_charts_zone: str | None = None
 
 
 class ForecastPlane(BaseModel):
@@ -619,6 +624,10 @@ class OptimizerConfig(BaseModel):
     grid_friendly: bool = False
     export_limit_w: float | None = Field(default=None, gt=0)
     import_limit_w: float | None = Field(default=None, gt=0)
+    # Grid friendly by the exchange price, also with a fixed tariff: each kWh imported or exported
+    # counts this share of the exchange price's deviation from its mean as extra cost or gain
+    grid_signal: bool = False
+    grid_signal_pct: float = Field(default=100.0, ge=0, le=300)
     weather_entity: str | None = None
 
     @model_validator(mode="after")
@@ -698,11 +707,12 @@ class IntegrationSettings(BaseModel):
     forecast_kinds: list[ForecastKind] = Field(default_factory=lambda: ["total", "plant", "plane"])
 
 
-McpArea = Literal["live", "history", "config", "control", "log"]
+# site_edit lets an assistant change the property scene; never on by default
+McpArea = Literal["live", "history", "config", "control", "log", "site_edit"]
 
 
 class McpSettings(BaseModel):
-    """What the MCP server may read, per area."""
+    """What the MCP server may read (and change), per area."""
 
     areas: list[McpArea] = Field(default_factory=lambda: ["live", "history", "config", "control", "log"])
 
@@ -770,6 +780,36 @@ class DisplaySettings(BaseModel):
     # Consumers with quick controls in the live view, in this order
     live_controls: list[str] = Field(default_factory=list)
     scene: SceneSettings = Field(default_factory=SceneSettings)
+    # The page "Grundstück" in the menu; off for those who do not use it
+    site_page: bool = True
+    # The user allowed asking PVGIS (European Commission) for climate data of the properties' places: off until they say so
+    pvgis: bool = False
+    # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration
+    sites: list[SiteScene] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_site_becomes_the_first(cls, data: object) -> object:
+        """Up to the first prototype there was one scene, kept as "site"."""
+        if isinstance(data, dict) and "site" in data:
+            data = dict(data)
+            site = data.pop("site")
+            if site and not data.get("sites"):
+                data["sites"] = [site]
+        return data
+
+    @model_validator(mode="after")
+    def _site_ids_are_unique(self) -> DisplaySettings:
+        ids = [site.id for site in self.sites]
+        if len(ids) != len(set(ids)):
+            raise ValueError("two properties share an id")
+        return self
+
+    def site(self, site_id: str | None = None) -> SiteScene | None:
+        """The property with an id; without one the first."""
+        if site_id is None:
+            return self.sites[0] if self.sites else None
+        return next((site for site in self.sites if site.id == site_id), None)
 
 
 class ControlSettings(BaseModel):

@@ -4,7 +4,8 @@
 
 Oben wählst du eine der sechs Ansichten: **Live**, **Steuerung**, **Planung**, **Analyse**,
 **Statistik** und **Einstellungen**. Auf dem Handy liegen sie mit Symbol und Namen am unteren Rand. Eine Zahl an „Analyse“
-zeigt offene Empfehlungen.
+zeigt offene Empfehlungen. Dazu kommt **Grundstück**, die 3D-Szene mit eigener Anleitung:
+[Grundstück](grundstueck.md).
 
 Die geöffnete Ansicht steht in der Adresse (z. B. `#/plan`, `#/setup/devices`): Neu laden bleibt auf
 der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
@@ -292,8 +293,14 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Schnee oder Schmutz; diese Tage lernt Sunflow nicht mit. Liefert eine Fläche mit Modell in den
   letzten Tagen an mindestens zwei Tagen unter 90 % des Gelernten (z. B. Herbstlaub), plant Sunflow mit dieser geringeren
   Leistung und stellt sich von selbst wieder um, sobald sie mehr liefert (alle 3 Stunden geprüft).
+  Tage mit Frost bei Tageslicht zählen dafür nicht: Schnee und Reif sind keine Verschmutzung, Schnee
+  plant Sunflow eigens ein (siehe Planung).
   „Neu lernen ab heute“ verwirft auch die Historie nach Sonnenstand, deshalb nur nach Baumschnitt
   oder Modultausch, nicht nach dem Säubern.
+  Ist für die Fläche die Verschattung aus der 3D-Szene berechnet, zeigt die Kachel
+  **Grundstücksmodell für nie gemessene Sonnenstände**, ob die Szene Sonnenstände ohne Messung
+  besser trifft als der übliche Faktor der Fläche (Schattenbetrieb, siehe
+  [Grundstück](grundstueck.md#vergleich-mit-den-messwerten)).
   **Verschmutzung in der Historie** listet, was Sunflow in der ganzen Historie (bis zu zwei Jahre)
   findet: Zeiträume, in denen eine Fläche gegenüber den anderen deutlich weniger lieferte (plötzlich
   wie bei Schnee, nach und nach wie bei Laub, oder bis zu einer Reinigung), und Tage, an denen bei
@@ -306,11 +313,8 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Reinigung zurückkam. Daraus folgt der erwartete Anteil des sauberen Ertrags für die nächsten 7 Tage.
   Sunflow hält jeden Tag fest, was es für morgen erwartet, und vergleicht es, sobald gemessen, mit
   dem heutigen Vorgehen (aktuellen Stand beibehalten): „Vergleich“ zeigt die mittlere Abweichung
-  beider ab 7 Tagen. Die Planung nutzt es noch nicht. Lieferten in den letzten Tagen bei Frost alle
-  Flächen höchstens die Hälfte des Gelernten, obwohl die Helligkeit (Lernquelle) hoch war, erscheint
-  der Hinweis „Schnee auf allen Flächen?“. Erwartet die stündliche Wetterprognose Niederschlag bei
-  Frost (ab 1 mm) oder meldet sie Schnee, steht dort „Schneefall erwartet ab …“; die Planung rechnet
-  das noch nicht ein.
+  beider ab 7 Tagen. Die Planung nutzt es noch nicht. Liegt Schnee auf den Modulen oder ist
+  Schneefall angesagt, steht dort derselbe Hinweis wie in der Planung.
   Je Fläche steht außerdem, was in Solcast eingetragen ist (Ausrichtung als Himmelsrichtung,
   Neigung), und ob der gemessene Tagesverlauf dazu passt: Liefert die Fläche bei klarem Himmel
   deutlich früher oder später im Sonnenlauf als prognostiziert (ab 15°), fragt Sunflow, ob die

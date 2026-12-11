@@ -58,6 +58,20 @@ Die Einspeisevergütung stellst du je Wechselrichter unter Einstellungen → Tar
 
 Beide Modelle brauchen den reinen Börsenpreis. Ist der Bezugspreis selbst ein Börsenpreis
 (Nord Pool Core, EPEX Spot „Market Price“), nimmt Sunflow ihn ohne Aufschläge. Sonst wählst du
-unter der Einspeisevergütung eine Quelle „Börsenpreis“, z. B. den Sensor „Market Price“ von
+im Abschnitt „Börsenpreis“ unter Tarif & Prognose eine Quelle, z. B. den Sensor „Market Price“ von
 EPEX Spot. Ohne Börsenpreis erkennt Sunflow negative Preise nur an einem negativen Bezugspreis,
 und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung.
+
+### Börsenpreis von Energy-Charts
+
+Ohne Börsenpreis in Home Assistant kann Sunflow ihn selbst bei
+[Energy-Charts](https://www.energy-charts.info) (Fraunhofer ISE) abrufen: unter Einstellungen →
+Tarif & Prognose → Börsenpreis den Haken „Von Energy-Charts abrufen“ setzen und die Gebotszone
+wählen (Deutschland: DE-LU). Das ist eine Anfrage ins Internet; anfangs ist sie aus, und nur du
+schaltest sie ein. Der Dienst erfährt die Gebotszone und die Internetadresse deines Anschlusses,
+sonst nichts. Sunflow fragt höchstens alle 30 Minuten nach den Day-Ahead-Preisen (Viertelstunden)
+der letzten Woche bis morgen; die Woche schätzt die Preise, die noch nicht veröffentlicht sind. Fällt
+der Dienst aus, plant Sunflow mit den zuletzt geholten Preisen weiter, solange sie reichen.
+
+Eine Börsenpreis-Entität in Home Assistant geht vor. Die Planung nennt die Quelle mit ihrer Lizenz
+(für DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).

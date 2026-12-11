@@ -224,6 +224,22 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
 - **PV-Prognose**: Sunflow vergleicht Prognose und Messung je Stunde und Bewölkung und lernt
   einen Korrekturfaktor, je Dachfläche, wenn ihr Strings zugeordnet sind. Neuere Tage zählen
   mehr (Halbwertszeit 30 Tage). „Neu lernen ab heute“ verwirft alte Werte einer Fläche.
+- **Schnee auf den Modulen**: Schnee ist keine Verschmutzung: Er kommt mit einem Schneefall und ist
+  nach Stunden wieder weg. Sunflow verfolgt ihn je Fläche Stunde für Stunde, rückblickend
+  (36 Stunden) und über die Wetterprognose voraus:
+  - **Er fällt**, wenn die Wetter-Entität bei Frost (bis 1 °C) Schnee meldet: im Verlauf ab zwei
+    Stunden „snowy“, in der Prognose ab 0,5 mm Niederschlag. Oder gemessen: Mindestens zwei
+    Flächen mit genug Prognose (ab 80 W) liefern zwei Stunden lang bei Frost weniger als 10 % davon.
+  - **Er geht** für alle Flächen bei Tauwetter (drei Stunden ab 3 °C oder zwei Stunden Regen über
+    1 °C) und für eine Fläche, sobald sie wieder mindestens 20 % ihrer Prognose liefert (an grauen
+    Wintertagen ohne Schnee sind es 20 bis 40 %).
+
+  Solange eine Fläche bedeckt ist, plant Sunflow mit 5 % ihrer PV, bis zum erwarteten Tauwetter.
+  Die Korrektur des laufenden Tages aus der Messung der letzten Stunden pausiert dann, sonst würde
+  der Schnee doppelt zählen. Planung und Analyse zeigen „Schnee auf … seit …“ bzw. „Schneefall
+  erwartet ab …“, und das Log von Sunflow vermerkt Beginn und Ende. Tage mit Frost bei Tageslicht
+  zählen nicht in den Stand der Flächen (Korrektur nach Sonnenstand): Sonst plante Sunflow nach ein
+  paar verschneiten oder bereiften Tagen auch die sonnigen danach zu niedrig.
 - **Schnee, Laub und Säubern**: Bei zwei oder mehr Flächen vergleicht Sunflow jeden Tag, wie viel
   ihrer Prognose jede Fläche gegenüber den anderen liefert; Wetter und Prognosefehler heben sich
   dabei auf. Als verschmutzt gilt eine Fläche,
@@ -273,3 +289,26 @@ Mit **Netzdienlich** versucht Sunflow, Einspeise- und Bezugsspitzen über einges
 vermeiden. Dazu verschiebt es das Laden des Speichers und der Verbraucher. Jede kWh über der
 Grenze zählt im Plan wie 20 ct Mehrkosten. Lässt sich eine Spitze nicht vermeiden, wird sie
 zugelassen. Das ist ein weiches Ziel und kein Ersatz für eine Begrenzung im Wechselrichter.
+
+### Nach dem Börsenpreis
+
+Mit **Nach dem Börsenpreis laden und entladen** folgt der Plan zusätzlich dem Börsenpreis, auch mit
+festem Tarif. Ein niedriger Börsenpreis heißt viel Wind- und Sonnenstrom im Netz, ein hoher
+Knappheit. Je Viertelstunde zählt die Abweichung des Börsenpreises von seinem Mittel über den Plan,
+mal dem **Gewicht** (Standard 100 %), als Aufschlag auf den Bezug und als Zuschlag auf die
+Einspeisung. Liegt der Börsenpreis 5 ct unter dem Mittel, kostet Netzstrom im Plan also 5 ct weniger;
+liegt er 5 ct darüber, 5 ct mehr. Daraus folgt:
+
+- Der Speicher lädt aus dem Netz, wo der Börsenpreis am niedrigsten ist, wenn der Unterschied mal
+  Gewicht die Ladeverluste und den Verschleiß übersteigt. Mit festem Tarif sind das meist 6–9 ct je
+  kWh; das Laden aus dem Netz muss erlaubt sein.
+- Wo der Börsenpreis hoch ist, versorgt der Speicher das Haus, statt Netzstrom zu beziehen.
+- Wallbox und Heizstab mit „Kostenoptimal“ laufen eher bei niedrigem Börsenpreis.
+- PV wird bei niedrigem oder negativem Börsenpreis eher gespeichert als eingespeist.
+
+Mehr Gewicht lädt öfter, 0 % schaltet es ab. Die angezeigten Kosten rechnen mit dem echten Preis;
+mit festem Tarif kostet netzdienliches Laden die Verluste und den Verschleiß. Mit dynamischem Tarif
+steckt der Börsenpreis schon im Bezugspreis, das Gewicht verstärkt ihn. Den reinen Börsenpreis wählst
+du unter Einstellungen → Tarif & Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
+Die Planansicht zeigt den so gewichteten Preis als „Bezugspreis mit Netzsignal“, und die Erklärung
+einer Netzladung nennt den Aufschlag.

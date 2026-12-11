@@ -239,6 +239,7 @@ class ConfigStore:
 
     def __init__(self, data_dir: Path, known_profiles: Callable[[], Collection[str]] | None = None) -> None:
         """Initialize the store."""
+        self.data_dir = data_dir
         self._path = data_dir / "config.json"
         self.known_profiles = known_profiles
 

@@ -1,39 +1,118 @@
 # Changelog
 
+## 0.80.76
+
+### New
+
+After dark only some windows of the property scene glow: about half in the evening, fewer from 22:00, single ones at night and more again in the early morning; the same windows each time.
+
+### Fixed
+
+A chosen height point is marked in the scene (yellow) and in the list of height points alike; choosing a row of the list marks the point in the scene, choosing a point in the scene marks and scrolls to its row.
+
+## 0.80.75
+
+### Fixed
+
+An area without a height of its own that reaches over a raised or lowered area is cut along that area's edge, so each part lies on its own level instead of slanting across the step in jagged triangles.
+
+## 0.80.74
+
+### Fixed
+
+Areas and paths of the same cover that overlap (such as lawn over meadow) no longer flicker: the later one in the object list lies a little higher.
+
+The property editor gets a way out of a selected object: "Fertig (Esc)" in a note at the top of the scene and a × in the properties, so free space no longer has to be hit.
+
+On phones the button that ends editing ("Fertig") keeps its word next to the symbol.
+
+## 0.80.73
+
+### Fixed
+
+In the property editor, dragging an object that is not selected moves the view; only the selected object is moved by dragging, and a click still selects.
+
+On phones the top bar of the property page stays on one row: its buttons show only their symbols, the property tabs scroll. When the scene is narrow, the view bar at its bottom keeps turning, fit, plan view, sun and shading in one row; zoom, info lines, grid and help open with "More" (…).
+
+## 0.80.72
+
+### New
+
+Property page: inverters as objects, bound to a device and hung at a mounting height. PV arrays and a battery of the same device send their energy through it, and its label shows what leaves it on the AC side. Every energy line can be laid through points of its own, dragged in the scene, so it follows the real cable instead of taking the short way.
+
+### Documentation
+
+Contributing guide (English and German) and a pull request template: branches, changelog fragments, checks and who merges what.
+
 ## 0.80.71
 
-- Heat pumps (Daikin Heat Pump Control): newer versions of the integration keep thermal power, Tv maximum and the other values of the water side on a device of their own, "Daikin Heat Pump"; Sunflow no longer found them there and marked the heat pump "not compatible" ("key thermal_power missing"), so "Lernen + Regeln" could not be switched on. Sunflow now reads them there, and takes Tv, TvBH and Tr from the bus chosen in the integration (options "flow and return": CAN or UART), since the sensor of the other bus can be off. The water side no longer shows under "Not recognized". Profile version 2: the summary asks to check the roles of a heat pump added before.
-- Heat pumps: a heat pump added again (e.g. through Daikin Heat Pump Control instead of the ESPHome components) can take over the recorded 5 minute values of its former device, so heating curve, stop margin and house model do not start anew: `GET /api/v1/heat_pump/samples/devices` lists the device ids in the recording, `POST /api/v1/heat_pump/<id>/samples/adopt` with `{"from": "<former id>"}` takes them over.
+### Fixed
+
+Property page: an area laid on the ground (lawn, meadow, path) that reaches into a raised level or a hollow now follows the ground there; before, a corner in a hollow pulled the whole area down under the ground.
+
+## 0.80.70
+
+### Fixed
+
+Property page: the arrow keys move the selected object the way the key points on the screen, whichever way the view is turned; before, they followed the plot's axes and went the wrong way in most views.
+
+Property page: paths, terraces and other laid areas show over the lawn or meadow they cross instead of flickering under it. A point of an area, a path, the plot or the terrain that was touched last gets a button to remove it, and the Delete key removes it (a double click still works, but needs a mouse). The editor zooms in five times further, to place points to a few centimetres.
+
+### Documentation
+
+Roadmap: balconies and awnings in the property scene, the awning later controllable through Home Assistant.
+
+Roadmap: balconies with different railings, awnings without posts.
+
+Roadmap: nicer trees with adjustable branches and an even crown.
 
 ## 0.80.69
 
-- Settings → Integrations: the card of Daikin Heat Pump Control names the heat pump ("Wärmepumpe" instead of "Gerät") and the UART device as "additional values", and says "controllable" instead of "read only" – with "Lernen + Regeln" Sunflow writes Max T-Vorlauf and the room thermostat block. The list of supported devices names "control heat pump" for it again.
+### New
+
+Property page: rows of PV modules on racks can be set exactly. `row_spacing` gives the distance from row to row, and the first row stands right at `offset_up` above the eave, so rows standing back to back and facing opposite ways (east-west racks) can be modelled as two arrays; an even number of modules in a row stands either side of its middle, and the racks stand just above the roof.
+
+### Fixed
+
+Property page: on a roof with a pitch below about 11 degrees and an overhang, a strip of the wall showed through the roof along the eave.
 
 ## 0.80.68
 
-- Daikin Heat Pump Control: with CAN and UART on two ESPs, the bridge of the UART device no longer shows under "Not recognized"; it carries the heat pump's companion device.
+### New
+
+**Exchange price from Energy-Charts:** without an exchange price entity in Home Assistant, Sunflow can fetch the day-ahead prices of your bidding zone from Energy-Charts (Fraunhofer ISE) itself. Off by default; only you switch it on under Settings → Tariff & forecast → Exchange price. The service learns only the bidding zone (and your internet address); Sunflow asks at most every 30 minutes and names the source with its licence in the plan.
+
+**Grid-friendly by the exchange price:** under Settings → Planning → Grid-friendly, the plan can also charge and discharge by the exchange price, even with a fixed tariff: it charges from the grid where the exchange price is lowest and supplies the house from the battery where it is highest; wallbox and heating rod set to "Cost-optimal" follow it too. A weight (default 100 %) sets how strongly; the costs shown stay those of your real tariff. The plan view shows the weighted price, and the explanation of a grid charge names the surcharge.
+
+Property page: PV modules on racks can stand on any roof slope, not only on flat roofs, each array with its own tilt and direction (for example a flat shed roof with modules facing both ways); `offset_up` sets how far above the eave the first row stands.
+
+### Fixed
+
+Property page: the moving energy dots are drawn on a small canvas of their own instead of drawing the whole 3D scene again for every step, which kept the processor busy while energy flowed. They still hide behind buildings and trees. With that, new scenes move the energy smoothly (30 frames a second) by default again; a scene already saved keeps its setting under Light and display.
 
 ## 0.80.67
 
-- Heat pumps: Sunflow now uses the integration **Daikin Heat Pump Control** (HACS) instead of the ESPHome components `daikin_rotex_can` and `daikin_rotex_uart`. It recognizes the device "Daikin CAN" (profile `daikin_heat_pump_control/rocon`) and uses the device "Daikin UART" of the same entry automatically for the indoor unit's flow, compressor current and speed – no manifest, no pairing, no MAC address any more.
-- Compatibility is checked every minute from what Home Assistant reports (entity present and enabled, unit, states, range and step of Max T-Vorlauf); "not reachable" while the bridge is away.
-- A heat pump added with the ESPHome components is removed from the configuration on update, with everything referring to it (the previous configuration stays as `config.v6.json`); add it again through the integration (what was learned starts anew).
-- Removed: the ESP regulation ("Vorlauf Soll Geregelt") and its reason "ESP regulation active"; the integration has no such regulation. The file `heat_pump_manifests.json` is no longer used.
-- Devices of a supported integration below a hub (e.g. the bus devices below a Daikin bridge) are recognized by their model; the hub then no longer shows as "not recognized". The summary names devices whose profile this version does not know.
+### New
+
+MCP server: an assistant can read the property scene with the schema of all its settings (`get_site_scene`), check a changed scene (`check_site_scene`) and, once allowed under "May change", save it and take changes back (`set_site_scene`, `undo_site_scene`). Writing is off by default and never reaches devices, control or planning. The property editor can restore up to 20 earlier saved versions. With several properties the tools take the property's id; `delete_site_scene` removes one, restorable by `undo_site_scene`.
+
+New page "Property" (prototype): the property as a 3D scene with the live values. Buildings with gable, hip, shed or flat roofs, garage, carport, fences (wood, picket, metal, chain link, wall, gabion, hedge, planted, PV fence), trees, neighbouring buildings and obstacles, wallbox with the car, battery, grid connection and consumers; energy flowing between them; light, shadows, sky and stars by the real position of the sun; seasons and snow. PV arrays sit on any roof side, facade or fence, several per surface, on racks on flat roofs; strings can be split across surfaces and the number of modules comes from the configuration (optimizers or capacity) or is set by hand. The orientation of each array is compared with the forecast plane. Every setting has a description and a basic or advanced level; the editor shows the basic ones as controls and everything in an advanced JSON view, checked by the backend. Drag with the right mouse button to orbit, with Shift to turn an object; sliders set how bright night and day are. Buildings get wings (L- and T-shaped houses) with their own roof and PV, dormers, roof windows and chimneys that modules keep clear of, windows and doors placed by hand, and roofing and wall materials (tiles, slate, metal, bitumen, green roof, gravel; plaster, brick, wood, concrete). Templates for common buildings and styles for walls and roof make a start quick. Several properties can be kept, each on its tab with its own north and location, for devices spread over more than one plot. The plot takes a free outline with a border per edge and an even slope; a street with sidewalks, winding paths, terraces, ponds and beds join the objects. The editor is new: a palette of symbols to place objects by a click, handles in the scene to size and turn them and to drag the plot's corners, a view from above, a grid, redo, duplicate, and an inspector with folding sections. Every property has its location (GPS) for the sun's position: Home Assistant's, taken from a zone, typed in, or that of the device in hand; the editor shows where the sun stands there and when it rises and sets. The terrain is made of areas: each with its cover (lawn, meadow, soil, bark mulch, gravel, sand, paving and more), its own height and slope, and an embankment or retaining wall at its sides, so raised levels, banks and hollows can be built; objects stand at the height of the ground below them. Areas can be polygons and paths lines, with points to drag in the scene. A button over the scene shows or hides the lines from the labels to their objects; each browser remembers the choice. Free terrain: height points set in the scene (a click sets one, Shift+drag raises it) shape the ground, which passes through them and runs smoothly between; borders, paths, areas and buildings follow it. Stairs and ramps join two levels of the ground by themselves. The page can be hidden from the menu under Settings → Display. Shading of the modules: a button computes from the scene what shades every module for each place the sun reaches over the year (buildings, dormers, fences, walls, other modules, terrain, trees with and without leaves), colours the modules by the direct light they lose, shows a map per PV array beside the correction learned from measurements, and keeps the result for MCP (`get_site_shading`) and later planning. The scene is drawn only when something changes; while energy flows, only the moving dots are drawn over a still picture, at a rate that can be set (smooth, calm, off). The sun's position can be set to any day and time of the year, with a run through the day; shadows, light and the trees' leaves follow, and the modules can show their shade at that moment. Per string the shading tells what the shade costs electrically (three groups of cells with bypass diodes per module, modules in series, optimizers where the string has them): as wired, without any optimizer and with one on every module. A plant can be planned before it is bought: PV arrays marked as planned are drawn lighter and take no part in the live values; the module type, its size and power, the number of modules, rows and their place are set in the editor, and a block of modules is dragged on its surface. With the shading every array gets its kWp and a rough estimate of a year's yield, summed apart for what is installed and what is planned; a bifacial PV fence counts its rear side and the light the ground throws back. The far horizon can be entered per direction, and snow lies only on the arrays of the planes it was found on. For better estimates Sunflow can fetch the climate data of a property's place from PVGIS (European Commission, Joint Research Centre): the yield per kWp of every PV face and the horizon from the terrain model. It asks only after the user allowed it, only on their click, and sends the place rounded to about a kilometre with the faces' tilt and direction; the permission can be withdrawn there or under Settings → Display. A property can be saved as a file and loaded from one, checked before it replaces the scene and undoable. The selected object shows its width and depth beside its edges, and the plot's edges show their length while its outline is edited. Shadow mode: where the shading is computed, Sunflow tests whether the scene predicts sun heights it never measured better than the plane's usual factor, by keeping the lowest and the highest sun out of the learning and predicting them both ways; Analysis shows the result per plane and `get_pv_sun` returns it as `scene`. Planning does not use it yet. The page has its guide in the docs (German and English).
+
+### Fixed
+
+The integration names its categories (energy: solar and batteries, EV charging, energy prices), as HACS asks for; the workflows use action versions running on Node.js 24, and the backend package states its licence the way setuptools 77 and later expect.
 
 ## 0.80.66
 
-New flow temperature control for heat pumps (merged from the heat pump branch):
+### New
 
-- The former heat pump control is removed. Gone are the device "heat pump" (measuring, SG-Ready, setpoint, PV surplus, boost switch, built-in heating rod), comfort band, night setback, reference room, "Plan preheating", the heating season and the season modes of heating rods. A configured heat pump is removed from the configuration on update, with everything referring to it, and has to be added again; the previous configuration stays as `config.v4.json` (and `config.v5.json`). Heating rods with a relay per phase keep running as normal loads. Devices with a profile this version does not know are skipped and kept in the configuration.
-- A Rotex/Daikin HPSU with the ESPHome component `daikin_rotex_can` is recognized by the manifest its firmware delivers (profile `esphome/rotex_hpsu_can`); Sunflow checks every role against the manifest and marks a device that does not fit as not compatible, with the reason. A UART node (`rotex_hpsu_uart`) can add its flow temperature.
-- Sunflow reads the states of the HPSU every minute, decides whether it heats validly and records means with states and events every 5 minutes in the new table `heat_pump_samples` (database version 11; a copy `shadow.v<n>.db` is kept before every migration, the import merges all tables in one transaction).
-- New thermostat "Haus" in Home Assistant (room setpoint 18–27 °C, room temperature, mode) and new sensors per heat pump ("flow target", "setpoint", "writes today", attribute `mode` `shadow` | `active`).
-- Mode **Aus** / **Nur Lernen** (default: records, learns, shows what it would write) / **Lernen + Regeln** (writes Max T-Vorlauf and the room thermostat block; switched on per heat pump with confirmation, takes over without a jump).
-- Flow target = learned **heating curve** (flow = room setpoint + slope × (room setpoint − outside) + shift; start values read once from the heat pump or set by hand, learned share shown) plus a room correction (integral time per heating surface type, ±3 K). Rooms with a fast change (airing, cooking) leave the room temperature; a room counts while any sensor of its device reports.
-- Writing follows limits per heat pump, minimum spacing, deadband and a write budget (48 per day + 24 for protection steps, 6 per hour); foreign writers and the ESP regulation are reported. The protection against compressor shutdowns restarts after 5 minutes off and lowers 10 minutes after a start, not below a stop margin learned from real compressor stops (learning phase switch). The control chain shows why the set value waits and until when.
-- New **house model** with two heat stores (heating surface and house), learned hourly from `heat_pump_samples`; used by the planning within the margin "Vorheizen bis" / "Absenken bis" around the room setpoint (setting "House model in the planning": off, automatic, always) and for the preview of the heating curve.
-- Settings → Heat pump is rebuilt: status line, mode, room setpoint, and per heat pump control chain, history, plant, writing and protection, learned values (heating curve, compressor stops) and house model.
+Snow on the modules is planned with. Sunflow follows it per plane and hour: it falls when the weather reports snow in frost (in its recent history or forecast) or when the planes deliver next to nothing in frost, and it goes with thaw, rain above freezing or when a plane delivers again. Meanwhile planning expects little PV from the covered planes until the expected thaw, and Planning and Analysis show "Snow on … since …" or "Snowfall expected from …". Days with frost in daylight no longer lower the planes' current state, so a few snowy days no longer make Sunflow plan the sunny days after them too low.
+
+### Documentation
+
+Contributor rules: the workflows' branches `bot/version` and `bot/release` are theirs alone, and only the maintainer merges the pull requests "Edge …" and "Sunflow …".
+
+Versions are set by workflows through pull requests: every change brings a changelog fragment in `changelog.d/`, the workflow Edge keeps the pull request "Edge X.Y.Z" up to date, and a stable release is prepared as the pull request "Sunflow X.Y.Z" (the next minor when a feature came since the last stable release).
 
 ## 0.80.65
 

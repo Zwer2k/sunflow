@@ -4,6 +4,11 @@
   "after_dependencies": [
     "hassio"
   ],
+  "categories": [
+    "energy.solar_batteries",
+    "energy.ev_charging",
+    "energy.energy_prices"
+  ],
   "codeowners": [
     "@Zwer2k"
   ],
@@ -14,5 +19,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Zwer2k/sunflow/issues",
   "requirements": [],
-  "version": "0.80.71"
+  "version": "0.80.76"
 }

@@ -13,6 +13,7 @@ import "./views/plan-view.js";
 import "./views/control-view.js";
 import "./views/analysis-view.js";
 import "./views/stats-view.js";
+import "./views/site-view.js";
 import "./settings/standards-view.js";
 import "./settings/vehicles-view.js";
 import "./settings/heat-pump-view.js";
@@ -56,6 +57,10 @@ const MCP_AREAS = [
   ["config", t("Konfiguration und Geräte")],
   ["control", t("Steuerung und Steuerungsprotokoll")],
   ["log", t("Fehler und Warnungen der App")],
+];
+/** What the MCP server may change; off until the user allows it. Never devices. */
+const MCP_WRITE_AREAS = [
+  ["site_edit", t("Grundstück (3D-Szene) bearbeiten, mit Rückgängig")],
 ];
 
 // Inside Home Assistant (Ingress panel) HA's own toolbar already shows name and icon
@@ -192,6 +197,8 @@ const EMPTY_MANUAL = {
 };
 const FORECAST_SOURCES = { solcast: "Solcast", forecast_solar: "Forecast.Solar" };
 
+// Bidding zones Energy-Charts is asked for (as backend/sunflow/energy_charts.py ZONES)
+const ENERGY_CHARTS_ZONES = ["DE-LU", "AT", "CH", "NL", "BE", "FR", "PL", "CZ", "DK1", "DK2", "SE3", "SE4", "NO1", "NO2"];
 const PRICE_ADAPTERS = {
   timeslots: t("Zeittarif"),
   octopus_rates: t("Preis je Viertelstunde (Octopus)"),
@@ -287,6 +294,7 @@ class SunflowApp extends LitElement {
     _mcp: { state: true },
     _integrationSettings: { state: true },
     _display: { state: true },
+    _sitePage: { state: true },
     _manualEditId: { state: true },
     _tests: { state: true },
     _testConfirm: { state: true },
@@ -345,6 +353,8 @@ class SunflowApp extends LitElement {
     this._mcp = null;
     this._integrationSettings = null;
     this._display = null;
+    // The page "Grundstück" can be switched off under Anzeige
+    this._sitePage = true;
     // Sunflow device id -> device test state
     this._tests = {};
     this._testConfirm = new Set();
@@ -417,8 +427,13 @@ class SunflowApp extends LitElement {
   }
 
   /** The address changed (back, forward, a link): open that page, or put the address back when leaving is refused. */
+  /** The pages of the menu: without those switched off in the settings. */
+  _views() {
+    return VIEWS.filter(([view]) => view !== "site" || this._sitePage);
+  }
+
   async _followRoute({ view, step }) {
-    if (!VIEWS.some(([key]) => key === view)) return;
+    if (!this._views().some(([key]) => key === view)) return;
     await this._setView(view, STEPS.some(([key]) => key === step) ? step : undefined);
     await this.updateComplete;
     this._syncRoute(true);
@@ -460,10 +475,11 @@ class SunflowApp extends LitElement {
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
       // Completed setups open on Live, new ones in the wizard
       this._setupCompleted = config.setup_completed;
+      this._sitePage = config.display?.site_page !== false;
       if (!this._view) {
         // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
         const route = currentRoute();
-        const linked = config.setup_completed && VIEWS.some(([key]) => key === route.view);
+        const linked = config.setup_completed && this._views().some(([key]) => key === route.view);
         this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
         if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
       }
@@ -1216,6 +1232,7 @@ class SunflowApp extends LitElement {
   render() {
     return html`
       <sf-app-header .view=${this._view} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
+        .hidden=${this._sitePage ? [] : ["site"]}
         .badge=${this._suggestions ? this._recommendationCount ?? 0 : 0}>
         ${this._displayToggles("header")}
       </sf-app-header>
@@ -1230,6 +1247,7 @@ class SunflowApp extends LitElement {
         plan: html`<div class="layout"><main><sunflow-plan></sunflow-plan></main></div>`,
         analysis: html`<div class="layout"><main><sunflow-analysis></sunflow-analysis></main></div>`,
         stats: html`<div class="layout"><main><sunflow-stats></sunflow-stats></main></div>`,
+        site: html`<div class="layout"><main><sunflow-site></sunflow-site></main></div>`,
       }[this._view] ?? this._renderWizard()}
     `;
   }
@@ -1239,7 +1257,7 @@ class SunflowApp extends LitElement {
     const go = (view, step) => () => this._setView(view, step);
     const help = shown("help");
     const fixed = [
-      ...VIEWS.map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
+      ...this._views().map(([view, label, icon]) => ({ label, icon, group: t("Seiten"), keywords: view, run: go(view) })),
       ...STEPS.map(([step, label]) => ({
         label, hint: t("Einstellungen"), icon: VIEWS.at(-1)[2], group: t("Einstellungen"), keywords: `einstellungen settings ${step}`, run: go("setup", step),
       })),
@@ -1564,6 +1582,16 @@ class SunflowApp extends LitElement {
         <p class="small muted help">${t("Ausgeblendet bleibt mehr Platz für den Energiefluss. Ist es überall aus, fragt Sunflow die Wettervorhersage für die Live-Ansicht gar nicht erst ab.")}</p>
       </section>
       <section class="device compact">
+        <div class="device-title">${t("Seite „Grundstück“")}</div>
+        <span class="choices">${option("site_page", t("im Menü zeigen"))}</span>
+        <p class="small muted help">${t("Das Grundstück als 3D-Szene mit den Live-Werten. Ausgeblendet bleibt die Szene gespeichert; hier schaltest du die Seite jederzeit wieder ein.")}</p>
+      </section>
+      <section class="device compact">
+        <div class="device-title">${t("Klimadaten von PVGIS")}</div>
+        <span class="choices">${option("pvgis", t("Abfrage erlauben"))}</span>
+        <p class="small muted help">${t("Für die Ertragsschätzung auf der Seite „Grundstück“ kann Sunflow den Dienst PVGIS der Europäischen Kommission fragen: Gesendet werden der Standort des Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche – und nur, wenn du dort auf „Klimadaten abrufen“ klickst. Ohne Haken fragt Sunflow nichts ab.")}</p>
+      </section>
+      <section class="device compact">
         <div class="device-title">${t("Sprache")}</div>
         <select aria-label=${t("Sprache")} @change=${(e) => this._setLanguage(e.target.value)}>
           ${[["auto", t("Wie Home Assistant")], ["de", "Deutsch"], ["en", "English"]].map(
@@ -1593,9 +1621,10 @@ class SunflowApp extends LitElement {
 
   async _setDisplay(changes) {
     try {
-      // The scene has its own card and endpoint; a stale copy here must not undo it
-      const { scene: _scene, ...display } = { ...this._display, ...changes };
+      // The scene and the properties have their own editors and endpoints; a stale copy here must not undo them
+      const { scene: _scene, sites: _sites, ...display } = { ...this._display, ...changes };
       this._display = await api.setDisplay(display);
+      this._sitePage = this._display.site_page !== false;
       return true;
     } catch (err) {
       this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
@@ -1655,7 +1684,7 @@ class SunflowApp extends LitElement {
     const created = mcp?.key_created ? new Date(mcp.key_created).toLocaleString(locale()) : null;
     return html`<section class="device compact">
       <div class="device-title">${t("MCP-Server für KI-Assistenten")}</div>
-      <p class="small muted help">${t("Damit kann ein KI-Assistent (z. B. Claude Code) Plan, Verlauf, Aufzeichnung, Steuerungsprotokoll und Konfiguration lesen, um Fragen zu beantworten oder Fehler zu finden. Er kann nichts ändern oder steuern. Von außen erreichbar erst, wenn in der App unter „Konfiguration → Netzwerk“ ein Port eingetragen ist und ein Schlüssel erzeugt wurde.")}</p>
+      <p class="small muted help">${t("Damit kann ein KI-Assistent (z. B. Claude Code) Plan, Verlauf, Aufzeichnung, Steuerungsprotokoll und Konfiguration lesen, um Fragen zu beantworten oder Fehler zu finden. Er steuert nichts und ändert nur, was unter „Darf ändern“ freigegeben ist. Von außen erreichbar erst, wenn in der App unter „Konfiguration → Netzwerk“ ein Port eingetragen ist und ein Schlüssel erzeugt wurde.")}</p>
       ${mcp
         ? html`<div class="fields">
               <label class="field"><span class="field-label">${t("Adresse")}</span>
@@ -1673,6 +1702,11 @@ class SunflowApp extends LitElement {
                 <input type="checkbox" .checked=${mcp.areas.includes(area)} @change=${(e) => this._setMcpArea(area, e.target.checked)}>
                 ${label}</label>`)}</span>
               <span class="small muted help">${t("Version und Verbindung sind immer lesbar. Nicht freigegebene Bereiche fehlen in der Werkzeugliste des Assistenten.")}</span></div>
+            <div class="field"><span class="field-label">${t("Darf ändern")}</span>
+              <span class="choices">${MCP_WRITE_AREAS.map(([area, label]) => html`<label class="inline">
+                <input type="checkbox" .checked=${mcp.areas.includes(area)} @change=${(e) => this._setMcpArea(area, e.target.checked)}>
+                ${label}</label>`)}</span>
+              <span class="small muted help">${t("Geprüft wie eine Änderung im Editor; die vorige Fassung bleibt erhalten. Geräte, Steuerung und Planung kann der Assistent nicht ändern.")}</span></div>
             ${mcp.key
               ? html`<p class="small">${t("Der Schlüssel wird nur jetzt angezeigt. Sunflow speichert ihn nicht, nur eine Prüfsumme.")}</p>
                   <label class="field"><span class="field-label">${t("Einrichten in Claude Code")}</span>
@@ -2844,17 +2878,20 @@ class SunflowApp extends LitElement {
               </div>
             </div>`;
         })}
-        ${this._renderExchangeSource(plants)}
       </section>
     `;
   }
 
-  /** The net exchange price the feed-in follows (direct marketing, solar peak law). */
-  _renderExchangeSource(plants) {
+  /** The net exchange price: for direct marketing, the solar peak law and grid friendly planning. */
+  _renderExchangeSource() {
     const sources = this._sources;
+    if (!sources) return nothing;
+    const plants = this._activeDevices.filter((d) => this._capabilitiesOf(d).includes("pv"));
     const models = plants.map((d) => this._feedEdits[d.id]?.model ?? d.feed_in?.model ?? "eeg_fixed");
-    if (!sources || !models.some((m) => m === "direct" || m === "solar_peak")) return nothing;
-    const importExchange = sources.prices.find((p) => p.entity_id === sources.tariff.import_entity_id)?.exchange;
+    const needed = models.some((m) => m === "direct" || m === "solar_peak");
+    const tariff = sources.tariff;
+    const importExchange = sources.prices.find((p) => p.entity_id === tariff.import_entity_id)?.exchange;
+    const fromEntity = Boolean(tariff.exchange_entity_id || importExchange);
     const options = [...sources.prices]
       .sort((a, b) => Number(b.exchange) - Number(a.exchange))
       .map((p) => ({
@@ -2862,19 +2899,50 @@ class SunflowApp extends LitElement {
         label: p.name,
         detail: [PRICE_ADAPTERS[p.adapter] ?? p.adapter, p.current !== null ? formatCt(p.current) : null].filter(Boolean).join(" · "),
       }));
+    const zone = tariff.energy_charts_zone;
     return html`
-      <p class="small muted help">${t("Direktvermarktung und Solarspitzengesetz richten sich nach dem reinen Börsenpreis: Bei Direktvermarktung ist er die Vergütung (plus Aufschlag, ohne Aufschlag bei negativen Preisen), beim Solarspitzengesetz gibt es bei negativem Börsenpreis nichts.")}</p>
-      <div class="field wide">
-        <span class="field-label">${t("Börsenpreis")}</span>
-        <sf-picker label=${t("Quelle Börsenpreis")}
-          empty-label=${importExchange ? t("– wie Bezugspreis (ohne Aufschläge) –") : t("– keiner –")}
-          .value=${sources.tariff.exchange_entity_id ?? ""} .options=${options}
-          @change=${(e) => this._saveTariff({ ...sources.tariff, exchange_entity_id: e.detail.value || null })}></sf-picker>
-      </div>
-      ${!importExchange && !sources.tariff.exchange_entity_id
-        ? html`<div class="alert warn">⚠ ${t("Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool.")}</div>`
-        : nothing}
+      <section class="device">
+        <div class="device-title">${t("Börsenpreis")}</div>
+        <p class="small muted help">${t("Der reine Börsenpreis (Day-Ahead) ohne Aufschläge. Direktvermarktung und Solarspitzengesetz richten sich nach ihm: Bei Direktvermarktung ist er die Vergütung (plus Aufschlag, ohne Aufschlag bei negativen Preisen), beim Solarspitzengesetz gibt es bei negativem Börsenpreis nichts. „Netzdienlich nach Börsenpreis“ (Einstellungen → Planung) lädt und entlädt nach ihm.")}</p>
+        <div class="field wide">
+          <span class="field-label">${t("Börsenpreis aus Home Assistant")}</span>
+          <sf-picker label=${t("Quelle Börsenpreis")}
+            empty-label=${importExchange ? t("– wie Bezugspreis (ohne Aufschläge) –") : t("– keiner –")}
+            .value=${tariff.exchange_entity_id ?? ""} .options=${options}
+            @change=${(e) => this._saveTariff({ ...tariff, exchange_entity_id: e.detail.value || null })}></sf-picker>
+        </div>
+        <div class="field wide">
+          <span class="field-label">${t("Börsenpreis aus dem Internet")}</span>
+          <span class="inline">
+            <input type="checkbox" .checked=${Boolean(zone)}
+              @change=${(e) => this._setEnergyCharts(e.target.checked ? zone ?? ENERGY_CHARTS_ZONES[0] : null)}>
+            ${t("Von Energy-Charts (Fraunhofer ISE) abrufen, wenn Home Assistant keinen liefert")}
+          </span>
+          <span class="small muted help">${t("Sunflow fragt dann höchstens alle 30 Minuten api.energy-charts.info nach den Day-Ahead-Preisen deiner Gebotszone. Der Dienst erfährt nur die Gebotszone und die Internetadresse deines Anschlusses; abschalten jederzeit hier.")}</span>
+          ${zone
+            ? html`<select aria-label=${t("Gebotszone")} @change=${(e) => this._setEnergyCharts(e.target.value)}>
+                ${ENERGY_CHARTS_ZONES.map((z) => html`<option value=${z} ?selected=${z === zone}>${z}</option>`)}
+              </select>
+              <span class="small muted">${fromEntity
+                ? t("Wird nicht genutzt, solange Home Assistant einen Börsenpreis liefert.")
+                : html`${t("Daten: {source}", { source: "Energy-Charts (Fraunhofer ISE)" })} · <a href="https://www.energy-charts.info" target="_blank" rel="noopener">energy-charts.info</a>`}</span>`
+            : nothing}
+        </div>
+        ${needed && !fromEntity && !zone
+          ? html`<div class="alert warn">⚠ ${t("Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool – oder der Abruf von Energy-Charts.")}</div>`
+          : nothing}
+      </section>
     `;
+  }
+
+  async _setEnergyCharts(zone) {
+    try {
+      const tariff = await api.setEnergyCharts(zone);
+      this._sources = { ...this._sources, tariff };
+    } catch (err) {
+      this._error = t("Preisquelle konnte nicht gespeichert werden: {error}", { error: err.message });
+      this.requestUpdate();
+    }
   }
 
   _renderFlexSettings(device, params) {
@@ -3126,7 +3194,7 @@ class SunflowApp extends LitElement {
   }
 
   _renderSources() {
-    return html`${this._renderSourcesBody()}${this._renderFeedIns()}`;
+    return html`${this._renderSourcesBody()}${this._renderFeedIns()}${this._renderExchangeSource()}`;
   }
 
   _renderSourcesBody() {
