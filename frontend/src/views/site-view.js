@@ -63,6 +63,8 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    // Objects chosen besides the selected one (Ctrl or Cmd and a click)
+    _also: { state: true },
     _shading: { state: true },
     _shadingKey: { state: true },
     _shade: { state: true },
@@ -229,6 +231,7 @@ class SunflowSite extends LitElement {
     this._snowPlanes = null;
     this._editing = false;
     this._selected = null;
+    this._also = [];
     this._errors = [];
     this._error = null;
     this._busy = false;
@@ -496,19 +499,70 @@ class SunflowSite extends LitElement {
       event.preventDefault();
     } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
       event.preventDefault();
-      this._remove(this._selected);
+      this._removeChosen();
     } else if (event.key.startsWith("Arrow") && this._selected) {
       // Nudge by the grid, a metre with Shift, in the direction the key points on the screen
       event.preventDefault();
       const step = event.shiftKey ? 1 : SNAP;
       const [ax, az] = this._scene?.arrowStep(event.key) ?? { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
       const [dx, dz] = [ax * step, az * step];
+      const chosen = new Set(this._chosen());
       this._change((site) => {
-        const object = this._object(site);
-        object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;
-        object.z = Math.round(((object.z ?? 0) + dz) * 100) / 100;
+        for (const object of site.objects.filter((entry) => chosen.has(entry.id))) {
+          object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;
+          object.z = Math.round(((object.z ?? 0) + dz) * 100) / 100;
+        }
       });
     }
+  }
+
+  /** All objects chosen: the selected one first, then those added with Ctrl or Cmd. */
+  _chosen() {
+    // Those added count only while the object they were added to stays selected, and only while they are there
+    const there = new Set((this._site?.objects ?? []).map((object) => object.id));
+    const also = this._alsoOf === this._selected ? this._also : [];
+    return this._selected ? [this._selected, ...also.filter((id) => id !== this._selected && there.has(id))] : [];
+  }
+
+  /** A click in the scene: chooses one object, or with Ctrl or Cmd adds it to the choice or takes it out. */
+  _choose({ id, toggle }) {
+    if (!toggle || !id) {
+      this._selected = id;
+      this._also = [];
+      return;
+    }
+    const also = this._chosen().slice(1);
+    if (!this._selected) {
+      this._selected = id;
+      this._also = [];
+    } else if (id === this._selected) {
+      // The next one chosen becomes the one the settings show
+      [this._selected = null, ...this._also] = also;
+    } else {
+      this._also = also.includes(id) ? also.filter((other) => other !== id) : [...also, id];
+    }
+    this._alsoOf = this._selected;
+  }
+
+  /** Remove all objects chosen. */
+  _removeChosen() {
+    const chosen = new Set(this._chosen());
+    this._change((site) => {
+      site.objects = site.objects.filter((object) => !chosen.has(object.id));
+    });
+    this._selected = null;
+    this._also = [];
+  }
+
+  /** Objects moved together by a drag in the scene. */
+  _moveMany(moves) {
+    const by = new Map(moves.map((move) => [move.id, move]));
+    this._change((site) => {
+      for (const object of site.objects) {
+        const move = by.get(object.id);
+        if (move) Object.assign(object, { x: move.x, z: move.z });
+      }
+    });
   }
 
   /** Pick what to place: the next click in the scene puts it there. An entry with variants opens them first. */
@@ -951,8 +1005,9 @@ class SunflowSite extends LitElement {
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
             .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
-            @select=${(event) => { this._selected = event.detail.id; }}
-            @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
+            .also=${this._chosen().slice(1)}
+            @select=${(event) => this._choose(event.detail)}
+            @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
             @resize=${(event) => this._change((site) => {
               const { id, ...size } = event.detail;
@@ -1066,8 +1121,10 @@ class SunflowSite extends LitElement {
     const chosen = this._selected && this._site?.objects?.find((object) => object.id === this._selected);
     if (chosen) {
       // Leaving an object by a button: a click on free space too easily hits another one
+      const more = this._chosen().length - 1;
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
-        <button @click=${() => { this._selected = null; }}>${t("Fertig (Esc)")}</button></div>`;
+        ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
+        <button @click=${() => { this._selected = null; this._also = []; }}>${t("Fertig (Esc)")}</button></div>`;
     }
     return nothing;
   }

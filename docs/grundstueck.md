@@ -64,6 +64,8 @@ Gespeichert wird die Wahl nicht.
 2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
    verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht. „Fertig“ im
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
+   Mit Strg (Mac: Cmd) und Klick kommen weitere Objekte zur Auswahl dazu oder wieder heraus;
+   ziehen, Pfeiltasten und Entf wirken dann auf alle, ein einfacher Klick wählt wieder eines allein.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
    dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum

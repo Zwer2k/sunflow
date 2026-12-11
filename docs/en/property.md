@@ -61,6 +61,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 2. **Select and move**: clicking an object selects it; only the selected object moves
    when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
    properties or Esc clear the selection.
+   With Ctrl (Mac: Cmd) and a click more objects join the choice or leave it; dragging, the arrow
+   keys and Delete then act on all of them, a plain click chooses one alone again.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
    turns it. Width and depth in metres stand beside the edges.
 4. **Details**: the settings on the right belong to the selected object, or to the property
