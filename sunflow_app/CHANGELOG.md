@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.75
+
+### Fixed
+
+An area without a height of its own that reaches over a raised or lowered area is cut along that area's edge, so each part lies on its own level instead of slanting across the step in jagged triangles.
+
 ## 0.80.74
 
 ### Fixed
