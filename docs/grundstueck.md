@@ -23,7 +23,9 @@ sie unter „Bearbeiten“ anpasst und speicherst.
 
 - **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
   Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
-  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
+  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt. Ein Klick auf ein
+  Schild klappt es zu einer kleinen Zeile ein und wieder auf; der Browser merkt sich das je
+  Grundstück. Im Editor lässt sich ein Schild auch fest klein stellen.
 - **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt. PV-Felder und ein Speicher
   laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
@@ -63,9 +65,12 @@ Palette und rechts die Einstellungen.
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
    hintereinander setzen. Esc bricht ab.
-2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
+2. **Auswählen und verschieben**: Beim gewählten Objekt stehen gelb die Abstände zum nächsten
+   Objekt oder zum Rand des Grundstücks in alle vier Richtungen. Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
    verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht. „Fertig“ im
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
+   Mit Strg (Mac: Cmd) und Klick kommen weitere Objekte zur Auswahl dazu oder wieder heraus;
+   ziehen, Pfeiltasten und Entf wirken dann auf alle, ein einfacher Klick wählt wieder eines allein.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
    dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
@@ -87,10 +92,21 @@ Palette und rechts die Einstellungen.
 
 | Gruppe | Was es gibt |
 |---|---|
-| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus |
+| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus, Balkon, Markise |
 | Energie | Speicher, Wechselrichter, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
+
+Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
+oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
+hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
+Beide werfen Schatten. Die Stellung einer Markise aus Home Assistant zu zeigen und sie zu fahren,
+ist für später geplant.
+
+Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
+säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Im
+Winter bleiben die Äste stehen. Für den Schatten zählt die Krone als Körper ihrer Form mit der
+Lichtdurchlässigkeit mit und ohne Laub.
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 

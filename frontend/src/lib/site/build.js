@@ -795,6 +795,96 @@ function carport(object, look) {
   return result(group, h + 3, { arrays });
 }
 
+/** Boxes [w, h, d, x, y, z] (y their foot) as one mesh: many thin parts (bars, rails) at the cost of one. */
+function boxes(list, mat, options) {
+  const positions = [];
+  for (const [w, h, d, x, y, z] of list) {
+    const part = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    part.translate(x, y + h / 2, z);
+    positions.push(...part.getAttribute("position").array);
+    part.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** A balcony: its back edge on the wall (-z), reaching out by its depth, with a railing on its three open sides. */
+function balcony(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.8;
+  const t = object.thickness ?? 0.2;
+  const rh = object.railing_height ?? 1;
+  const mat = material(object.color ?? "#d9d6d0");
+  group.add(box(w, t, d, mat, 0, h - t, 0));
+  if ((object.support ?? "cantilever") === "posts") {
+    for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) group.add(box(0.12, h - t, 0.12, mat, x, 0, d / 2 - 0.08));
+  }
+  const railing = object.railing ?? "bars";
+  if (railing === "none") return result(group, h + rh);
+  // The three open sides: front, left, right, each as [length, centre x, centre z, along x]
+  const sides = [[w, 0, d / 2 - 0.03, true], [d, -w / 2 + 0.03, 0, false], [d, w / 2 - 0.03, 0, false]];
+  const rails = [];
+  for (const [length, x, z, alongX] of sides) {
+    rails.push(alongX ? [length, 0.05, 0.06, x, h + rh - 0.05, z] : [0.06, 0.05, length, x, h + rh - 0.05, z]);
+    if (railing === "bars") {
+      const count = Math.max(2, Math.round(length / 0.12));
+      for (let i = 0; i <= count; i++) {
+        const along = -length / 2 + (length * i) / count;
+        rails.push(alongX ? [0.025, rh - 0.05, 0.025, x + along, h, z] : [0.025, rh - 0.05, 0.025, x, h, z + along]);
+      }
+    } else {
+      const panel = railing === "glass" ? material("#bcd7e6", { transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        : railing === "perforated" ? material("#8d949b", { transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+        : mat;
+      const thick = railing === "wall" ? 0.12 : 0.02;
+      group.add(alongX ? box(length, rh - 0.05, thick, panel, x, h, z) : box(thick, rh - 0.05, length, panel, x, h, z));
+    }
+  }
+  group.add(boxes(rails, material("#5d6268")));
+  return result(group, h + rh);
+}
+
+/** A thin round bar from one place to another. */
+function strut(from, to, radius, mat) {
+  const along = to.clone().sub(from);
+  const part = mesh(new THREE.CylinderGeometry(radius, radius, along.length(), 6), mat);
+  part.position.copy(from).addScaledVector(along, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+  return part;
+}
+
+/** An awning: fixed on the wall at its height (-z), its fabric on two folding arms falling to the front, out as far as set. */
+function awning(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.6;
+  const tilt = ((object.tilt ?? 15) * Math.PI) / 180;
+  const out = d * Math.min(Math.max(object.extension ?? 1, 0), 1);
+  const back = -d / 2;
+  const frame = material("#e6e6e2");
+  // The cassette on the wall holds the rolled fabric
+  group.add(box(w + 0.1, 0.18, 0.22, frame, 0, h - 0.18, back + 0.11));
+  if (out < 0.05) return result(group, h + 0.5);
+  const front = v3(0, h - 0.1 - out * Math.sin(tilt), back + 0.22 + out * Math.cos(tilt));
+  const fabric = material(object.color ?? "#c8553d", { side: THREE.DoubleSide });
+  const light = material("#f2efe8", { side: THREE.DoubleSide });
+  // In stripes of about 30 cm, or plain
+  const strips = object.stripes === false ? 1 : Math.max(1, Math.round(w / 0.3));
+  for (let i = 0; i < strips; i++) {
+    const [x0, x1] = [-w / 2 + (w * i) / strips, -w / 2 + (w * (i + 1)) / strips];
+    const face = [v3(x0, h - 0.1, back + 0.22), v3(x1, h - 0.1, back + 0.22), v3(x1, front.y, front.z), v3(x0, front.y, front.z)];
+    group.add(polygons([face], strips > 1 && i % 2 ? light : fabric));
+  }
+  // The front bar with its valance, and the two arms from the wall below the cassette to its ends
+  group.add(box(w, 0.06, 0.06, frame, 0, front.y - 0.06, front.z));
+  group.add(box(w, 0.2, 0.01, fabric, 0, front.y - 0.26, front.z + 0.035));
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) group.add(strut(v3(x, h - 0.55, back + 0.05), v3(x, front.y - 0.03, front.z), 0.025, frame));
+  return result(group, h + 0.5);
+}
+
 /** Fences of every kind; a PV fence carries its arrays on its sides. */
 function fenceMeshes(group, style, length, height, depth, color, look) {
   const posts = Math.max(2, Math.round(length / 2.2) + 1);
@@ -922,6 +1012,33 @@ function grid(object) {
 
 const FOLIAGE = { spring: ["#f2c6d8", "#9cc77a"], summer: ["#4f8f3c", "#3f7a33"], autumn: ["#d9822b", "#b8551f"], winter: null };
 
+/**
+ * Where a tree's crown is, as a body for its shade (an ellipsoid): the height of its centre, its
+ * half height and its radius, by the crown's shape. Shading counts the crown as this body.
+ */
+export function crownBody(object) {
+  const height = object.height ?? 8;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  if (object.type !== "conifer" && object.crown_shape === "round") {
+    const half = Math.min(crown / 2, radius * 1.15);
+    return { centre: height - half, half, radius };
+  }
+  // A cone holds less than the ellipsoid around it
+  const narrow = object.type !== "conifer" && object.crown_shape === "cone" ? 0.75 : 1;
+  return { centre: base + crown / 2, half: crown / 2, radius: radius * narrow };
+}
+
+/** A limb from one place to another, thinning towards its end. */
+function limb(from, to, thick, thin, mat) {
+  const along = to.clone().sub(from);
+  const part = mesh(new THREE.CylinderGeometry(thin, thick, along.length(), 6), mat);
+  part.position.copy(from).addScaledVector(along, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+  return part;
+}
+
 function tree(object, look) {
   const group = new THREE.Group();
   const height = object.height ?? 8;
@@ -940,24 +1057,55 @@ function tree(object, look) {
     });
     return result(group, height + 1);
   }
-  group.add(box(trunk * 2, crownBase + crown * 0.4, trunk * 2, bark));
-  const colors = look.season ? FOLIAGE[look.season] : FOLIAGE.summer;
-  if (!colors) {
-    for (const [rx, rz, len] of [[0.6, 0, 1], [-0.5, 0.4, 0.9], [0, -0.7, 0.95], [0.3, 0.6, 0.8]]) {
-      const branch = mesh(new THREE.CylinderGeometry(trunk * 0.3, trunk * 0.6, len * crown * 0.7, 5), bark);
-      branch.position.set(rx * radius * 0.4, crownBase + crown * 0.35 + len * crown * 0.25, rz * radius * 0.4);
-      branch.rotation.set(rz * 0.6, 0, -rx * 0.6);
-      group.add(branch);
+  const shape = object.crown_shape ?? "oval";
+  const body = crownBody(object);
+  // The trunk up into the crown, the branches from where the crown begins, each with two twigs
+  const top = crownBase + crown * 0.45;
+  group.add(limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, top, 0), trunk, trunk * 0.6, bark));
+  const count = Math.round(object.branches ?? 5);
+  const spread = ((object.branch_spread ?? 40) * Math.PI) / 180;
+  // Narrow crowns keep their branches close to the trunk
+  const lean = shape === "column" ? Math.min(spread, 0.35) : spread;
+  // Inside the leaves: a pointed or narrow crown holds shorter branches
+  const reach = Math.min(body.half * 1.5, Math.hypot(body.radius, body.half)) * (shape === "cone" || shape === "column" ? 0.55 : 0.85);
+  for (let i = 0; i < count; i++) {
+    const turn = i * 2.39996 + 0.3;
+    const start = new THREE.Vector3(0, crownBase + (crown * 0.25 * i) / count, 0);
+    const way = new THREE.Vector3(Math.sin(lean) * Math.cos(turn), Math.cos(lean), Math.sin(lean) * Math.sin(turn));
+    const end = start.clone().addScaledVector(way, reach * (0.75 + 0.25 * ((i * 7) % 3) / 2));
+    group.add(limb(start, end, trunk * 0.5, trunk * 0.15, bark));
+    for (const side of [-1, 1]) {
+      const from = start.clone().lerp(end, 0.6);
+      const twig = new THREE.Vector3(Math.sin(lean + 0.35) * Math.cos(turn + side * 0.6), Math.cos(lean + 0.35), Math.sin(lean + 0.35) * Math.sin(turn + side * 0.6));
+      group.add(limb(from, from.clone().addScaledVector(twig, reach * 0.4), trunk * 0.15, trunk * 0.06, bark));
     }
-    return result(group, height + 1);
   }
-  colors.forEach((color, i) => {
-    const ball = mesh(new THREE.IcosahedronGeometry(1, 0), material(color));
-    const scale = 1 - i * 0.3;
-    ball.scale.set(radius * scale, (crown / 2) * scale, radius * scale);
-    ball.position.set(i * radius * 0.3, crownBase + crown / 2 + i * crown * 0.15, -i * radius * 0.2);
-    group.add(ball);
-  });
+  const colors = look.season ? FOLIAGE[look.season] : FOLIAGE.summer;
+  if (!colors) return result(group, height + 1);
+  // The leaves: one even, round body of the crown's shape, with tufts around it in a second shade
+  const [main, second] = colors.map((color) => material(color, { flatShading: false, roughness: 1 }));
+  const leaves = shape === "cone"
+    ? mesh(new THREE.ConeGeometry(radius, crown, 20), main)
+    : mesh(new THREE.SphereGeometry(1, 20, 14), main);
+  if (shape === "cone") leaves.position.y = crownBase + crown / 2;
+  else {
+    leaves.scale.set(body.radius * 0.92, body.half * 0.92, body.radius * 0.92);
+    leaves.position.y = body.centre;
+  }
+  group.add(leaves);
+  const tufts = Math.max(14, count * 3);
+  for (let i = 0; i < tufts; i++) {
+    // Spread evenly over the crown by the golden angle, from low to high
+    const rise = 1 - (2 * (i + 0.5)) / tufts;
+    const around = i * 2.39996;
+    const width = shape === "cone" ? radius * (0.5 - rise * 0.4) : body.radius * Math.sqrt(1 - rise * rise);
+    const y = shape === "cone" ? crownBase + crown * (0.5 + rise * 0.4) : body.centre + body.half * rise * 0.85;
+    const tuft = mesh(new THREE.SphereGeometry(1, 12, 9), i % 3 === 1 ? second : main);
+    const size = Math.min(body.radius, body.half) * (shape === "column" ? 0.42 : 0.3);
+    tuft.scale.set(size, size * 0.85, size);
+    tuft.position.set(Math.cos(around) * width * 0.86, y, Math.sin(around) * width * 0.86);
+    group.add(tuft);
+  }
   return result(group, height + 1);
 }
 
@@ -1411,7 +1559,7 @@ function consumer(object) {
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
+const BUILDERS = { building, garage, carport, balcony, awning, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
 const UP = new THREE.Vector3(0, 1, 0);
 // These lie on the ground and follow its slope; everything else stands upright
 const LYING = new Set(["street", "fence"]);
@@ -1438,7 +1586,7 @@ export function footprint(object) {
 
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
-  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
+  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], balcony: [3, 1.5], awning: [4, 3], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
   grid: [0.5, 0.35], inverter: [0.45, 0.2], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
 };
 

@@ -153,6 +153,7 @@ class Labels(Strict):
 
     show: bool = setting(True, description="Show a label with its values.", level="basic")
     side: Literal["auto", "left", "right"] = setting("auto", description="Column the label stands in on wide screens.")
+    compact: bool = setting(False, description="Show it small: only its title and value in one line. A click on a label in the scene folds it too (remembered by the browser).")
 
 
 class Shading(Strict):
@@ -358,7 +359,14 @@ class Tree(ObjectBase):
     type: Literal["deciduous", "conifer"] = setting("deciduous", description="Deciduous (bare in winter) or conifer.", level="basic")
     height: float = setting(8.0, description="Total height in metres.", level="basic", gt=0.5, le=60)
     crown_diameter: float = setting(4.0, description="Diameter of the crown in metres.", level="basic", gt=0.3, le=40)
-    crown_base: float = setting(2.0, description="Height where the crown begins, in metres.", ge=0, le=40)
+    crown_base: float = setting(2.0, description="Height where the crown begins (where the branches start), in metres.", ge=0, le=40)
+    crown_shape: Literal["oval", "round", "cone", "column"] = setting(
+        "oval",
+        description="Shape of a deciduous tree's crown: oval (filling the height above the crown base), round (about as high as wide, at the top), cone (wide at the bottom, pointed) or column (narrow and upright, set its width small). Conifers are drawn as cones.",
+        level="basic",
+    )
+    branches: int = setting(5, description="How many main branches leave the trunk where the crown begins; they show in winter.", ge=2, le=12)
+    branch_spread: float = setting(40.0, description="How far the branches lean out from upright, in degrees.", ge=10, le=80)
     transmittance_leaf_on: float = setting(0.15, description="Light passing through the crown with leaves (0 to 1).", ge=0, le=1)
     transmittance_leaf_off: float = setting(0.6, description="Light passing through a deciduous crown without leaves (0 to 1).", ge=0, le=1)
 
@@ -416,6 +424,42 @@ class GridConnection(ObjectBase):
     kind: Literal["grid"] = "grid"
     width: float = setting(0.5, description="Width in metres.", gt=0.1, le=5)
     depth: float = setting(0.35, description="Depth in metres.", gt=0.1, le=5)
+
+
+class Balcony(ObjectBase):
+    """A balcony on a facade: its floor slab at a height, held by posts or jutting out, with a railing on its three open sides.
+
+    Its back edge (towards -z in its own frame) lies on the wall; it reaches out by its depth.
+    """
+
+    kind: Literal["balcony"] = "balcony"
+    width: float = setting(3.0, description="Width along the wall in metres.", level="basic", gt=0.5, le=30)
+    depth: float = setting(1.5, description="How far it reaches out from the wall in metres.", level="basic", gt=0.3, le=6)
+    height: float = setting(2.8, description="Height of its floor above the ground in metres.", level="basic", ge=0.2, le=60)
+    thickness: float = setting(0.2, description="Thickness of the floor slab in metres.", gt=0.05, le=1)
+    support: Literal["cantilever", "posts"] = setting("cantilever", description="Jutting out from the wall (cantilever) or on posts at its front corners.", level="basic")
+    railing: Literal["bars", "glass", "perforated", "wall", "none"] = setting(
+        "bars", description="Its railing: bars, glass panes, perforated sheet, a low wall, or none.", level="basic",
+    )
+    railing_height: float = setting(1.0, description="Height of the railing above the floor in metres.", ge=0.3, le=2)
+    color: str = setting("#d9d6d0", description="Colour of the slab, posts and railing.", level="basic", ui="color", pattern=COLOR)
+
+
+class Awning(ObjectBase):
+    """An awning on a wall or a balcony: fabric on folding arms without posts, falling to the front.
+
+    Its back edge (towards -z in its own frame) is fixed on the wall at its height; it reaches out
+    by its depth times how far it is extended.
+    """
+
+    kind: Literal["awning"] = "awning"
+    width: float = setting(4.0, description="Width in metres.", level="basic", gt=0.5, le=12)
+    depth: float = setting(3.0, description="Length of the fabric when fully out (its projection), in metres.", level="basic", gt=0.3, le=6)
+    height: float = setting(2.6, description="Height where it is fixed on the wall, in metres.", level="basic", ge=1, le=60)
+    tilt: float = setting(15.0, description="How steeply the fabric falls from the wall, in degrees.", level="basic", ge=0, le=60)
+    extension: float = setting(1.0, description="How far it is out: 0 rolled in, 1 fully out.", level="basic", ui="slider", ge=0, le=1)
+    color: str = setting("#c8553d", description="Colour of the fabric.", level="basic", ui="color", pattern=COLOR)
+    stripes: bool = setting(True, description="Fabric in stripes of its colour and white.")
 
 
 class Inverter(ObjectBase):
@@ -561,7 +605,7 @@ class Stairs(ObjectBase):
 
 
 SiteObject = Annotated[
-    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
+    Building | Garage | Carport | Balcony | Awning | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
     Field(discriminator="kind"),
 ]
 

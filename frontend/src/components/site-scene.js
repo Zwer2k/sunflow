@@ -14,6 +14,9 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+// Objects lying on the ground: no gap is measured to or from them
+const COVERING = new Set(["path", "street", "stairs"]);
+
 // Glass materials the windows are spread over: the finest step of how many are lit
 const GLASSES = 12;
 
@@ -40,8 +43,8 @@ const CLICK_SLOP = 5;
 const MAX_ZOOM = 30;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
-const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
-const MIN_SIZE = { building: 2, garage: 2, carport: 2, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
+const RESIZABLE = new Set(["building", "garage", "carport", "balcony", "awning", "obstacle", "path", "street", "fence"]);
+const MIN_SIZE = { building: 2, garage: 2, carport: 2, balcony: 0.5, awning: 0.5, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
 const length = (value) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
 // Colours of the energy by where it comes from or goes
@@ -90,6 +93,8 @@ export class SfSiteScene extends LitElement {
     selected: { type: String },
     // The labels with their values left out (while editing, unless asked for)
     hideLabels: { type: Boolean },
+    // Objects chosen besides the selected one: dragged along with it and outlined too
+    also: { attribute: false },
     // For trying the light: a moment other than now
     moment: { attribute: false },
     // While editing: the footprint {width, depth} of an object to place with the next click
@@ -121,6 +126,7 @@ export class SfSiteScene extends LitElement {
     canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
     .labels[hidden] { display: none; }
+    .labels .label { pointer-events: auto; cursor: pointer; user-select: none; }
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
@@ -158,6 +164,8 @@ export class SfSiteScene extends LitElement {
     :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
+    .outline line.gap { stroke: #ffd34d; stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .handle.gap { background: rgba(70, 52, 0, 0.85); color: #ffe9a6; }
     .outline polyline { fill: none; stroke: #1a7f37; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2px #ffffff); }
     .outline polyline.active { stroke: #e0a800; }
     .handle.lineheight { width: auto; height: 22px; margin: 0; padding: 0 8px; border-radius: 999px; background: #e9f6ec; border: 2px dashed #1a7f37; color: #14532d;
@@ -185,6 +193,7 @@ export class SfSiteScene extends LitElement {
     this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
+    this.also = [];
     this.moment = null;
     this.placing = null;
     this.plotEdit = false;
@@ -213,8 +222,11 @@ export class SfSiteScene extends LitElement {
       <svg class="leaders" ?hidden=${!this.leaders || this.hideLabels}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
       <div class="labels" ?hidden=${this.hideLabels}>
         ${this._labels.map((label) => label.compact
-          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
-          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>
+          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung auf")}
+              @click=${() => this._fold(label.id, false)}><span class="title">${label.title}</span>
+              <span class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</span></div>`
+          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung ein")}
+              @click=${() => this._fold(label.id, true)}>
           <div class="title">${label.title}</div>
           <div class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</div>
           ${label.bar !== undefined && label.bar !== null
@@ -224,6 +236,9 @@ export class SfSiteScene extends LitElement {
         </div>`)}
       </div>
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
+      ${this._handles.some((handle) => handle.gap)
+        ? html`<svg class="outline">${this._handles.filter((handle) => handle.gap).map((handle) => svg`<line class="gap" data-gap=${handle.gap}></line>`)}</svg>`
+        : nothing}
       ${this.terrainEdit && this.editing
         ? html`<svg class="outline">${(this.site?.terrain?.lines ?? []).map((_, index) => svg`<polyline data-line=${index}
             class=${this._activePoint?.startsWith(`hline-${index}-`) ? "active" : ""}></polyline>`)}</svg>`
@@ -299,7 +314,7 @@ export class SfSiteScene extends LitElement {
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
-    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("selected") || changed.has("also") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
@@ -640,6 +655,12 @@ export class SfSiteScene extends LitElement {
     }
     if (hub && live) {
       labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
+    }
+    // Folded by a click in this browser, else as the object's label is set
+    const folded = this._foldedLabels();
+    for (const label of labels) {
+      const object = this._objects.get(label.anchorOf ?? label.id.split("#")[0])?.userData.object;
+      label.compact = folded[label.id] ?? (object?.labels?.compact || label.compact || false);
     }
     this._labels = labels;
     this._updateFlows(arrayPower, live, batteries, consumers);
@@ -1056,11 +1077,21 @@ export class SfSiteScene extends LitElement {
       this._scene.remove(this._box);
       this._box = null;
     }
+    for (const outline of this._alsoBoxes ?? []) this._scene.remove(outline);
+    this._alsoBoxes = [];
     const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
     if (group) {
       this._box = new THREE.BoxHelper(group, "#ffd34d");
       this._box.userData.siteContent = true;
       this._scene.add(this._box);
+      for (const id of this.also ?? []) {
+        const other = this._objects.get(id);
+        if (!other) continue;
+        const outline = new THREE.BoxHelper(other, "#8fc1ff");
+        outline.userData.siteContent = true;
+        this._scene.add(outline);
+        this._alsoBoxes.push(outline);
+      }
     }
     this._handles = this._handleList(group);
   }
@@ -1148,7 +1179,71 @@ export class SfSiteScene extends LitElement {
       handles.push({ key: "dim-x", type: "dim", axis: "x", text: length(width), title: "" });
       if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
     }
+    // How far to the next object or the plot's edge, in the four directions
+    if (!COVERING.has(object.kind)) {
+      this._gapOthers = [...this._objects.values()]
+        .filter((other) => other !== group && !COVERING.has(other.userData.object.kind))
+        .map((other) => new THREE.Box3().setFromObject(other));
+      for (const gap of ["+x", "-x", "+z", "-z"]) handles.push({ key: `gap${gap}`, type: "dim", gap, text: "", title: "" });
+    }
     return handles;
+  }
+
+  /**
+   * The gaps from the selected object, as it stands now, to the next object or else the plot's edge in
+   * each direction of the plot: from where, to where, how long. Objects lying on the ground do not count.
+   */
+  _gaps() {
+    const group = this._objects.get(this.selected);
+    if (!group) return null;
+    const own = new THREE.Box3().setFromObject(group);
+    const corners = plotCorners(this.site);
+    const y = own.min.y + 0.1;
+    const gaps = {};
+    for (const [key, axis, sign] of [["+x", "x", 1], ["-x", "x", -1], ["+z", "z", 1], ["-z", "z", -1]]) {
+      const across = axis === "x" ? "z" : "x";
+      const face = sign > 0 ? own.max[axis] : own.min[axis];
+      const middle = (own.min[across] + own.max[across]) / 2;
+      let best = Infinity;
+      for (const other of this._gapOthers ?? []) {
+        if (other.max[across] <= own.min[across] || other.min[across] >= own.max[across]) continue;
+        const distance = sign > 0 ? other.min[axis] - face : face - other.max[axis];
+        if (distance >= -0.001 && distance < best) best = distance;
+      }
+      // The plot's edge straight ahead of the face's middle
+      corners.forEach((a, index) => {
+        const b = corners[(index + 1) % corners.length];
+        const [a0, a1, b0, b1] = axis === "x" ? [a.x, a.z, b.x, b.z] : [a.z, a.x, b.z, b.x];
+        if ((a1 - middle) * (b1 - middle) > 0 || a1 === b1) return;
+        const at = a0 + ((b0 - a0) * (middle - a1)) / (b1 - a1);
+        const distance = (at - face) * sign;
+        if (distance >= -0.001 && distance < best) best = distance;
+      });
+      if (!Number.isFinite(best) || best < 0.01 || best > 60) continue;
+      const point = (value) => (axis === "x" ? new THREE.Vector3(value, y, middle) : new THREE.Vector3(middle, y, value));
+      gaps[key] = { from: point(face), to: point(face + sign * best), length: best };
+    }
+    return gaps;
+  }
+
+  /** Labels folded or unfolded by a click, per scene, as this browser remembers them. */
+  _foldedLabels() {
+    try {
+      return JSON.parse(localStorage.getItem(`sunflow.site.labels.${this.site?.id ?? "main"}`) ?? "{}") ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Fold a label to one small line, or unfold it. */
+  _fold(id, compact) {
+    const folded = { ...this._foldedLabels(), [id]: compact };
+    try {
+      localStorage.setItem(`sunflow.site.labels.${this.site?.id ?? "main"}`, JSON.stringify(folded));
+    } catch {
+      // Without storage the fold lasts until the page reloads
+    }
+    this._labels = this._labels.map((label) => (label.id === id ? { ...label, compact } : label));
   }
 
   /** The points [x, z] of a height line, the one being dragged at its new place. */
@@ -1176,6 +1271,10 @@ export class SfSiteScene extends LitElement {
       if (handle.type === "corner") return nodes[handle.index + 1]?.clone().setY(nodes[handle.index + 1].y + 0.1) ?? null;
       const [a, b] = [nodes[handle.index], nodes[handle.index + 1]];
       return a && b ? this._onGround((a.x + b.x) / 2, (a.z + b.z) / 2, 0.1) : null;
+    }
+    if (handle.gap) {
+      const gap = this._gapsNow?.[handle.gap];
+      return gap ? gap.from.clone().lerp(gap.to, 0.5) : null;
     }
     if (handle.type === "dim" && handle.index !== undefined) {
       const corners = this._cornerPoints();
@@ -1250,8 +1349,23 @@ export class SfSiteScene extends LitElement {
       const projected = point.clone().project(this._camera);
       return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height];
     };
+    this._gapsNow = this._handles.some((handle) => handle.gap) ? this._gaps() : null;
+    for (const line of this.renderRoot.querySelectorAll(".outline line.gap")) {
+      const gap = this._gapsNow?.[line.dataset.gap];
+      line.style.display = gap ? "" : "none";
+      if (!gap) continue;
+      const [[x1, y1], [x2, y2]] = [project(gap.from), project(gap.to)];
+      line.setAttribute("x1", Math.round(x1));
+      line.setAttribute("y1", Math.round(y1));
+      line.setAttribute("x2", Math.round(x2));
+      line.setAttribute("y2", Math.round(y2));
+    }
     for (const element of this.renderRoot.querySelectorAll(".handle")) {
       const handle = this._handles.find((entry) => entry.key === element.dataset.key);
+      if (handle?.gap) {
+        element.textContent = this._gapsNow?.[handle.gap] ? length(this._gapsNow[handle.gap].length) : "";
+        element.classList.add("gap");
+      }
       const point = handle ? this._handlePoint(handle) : null;
       element.classList.toggle("hidden", !point);
       if (!point) continue;
@@ -1646,9 +1760,12 @@ export class SfSiteScene extends LitElement {
       const { ray, ground } = this._groundAt(event);
       const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
       const id = hit?.object.userData.objectId ?? null;
-      // Only the selected object is dragged; on anything else a drag moves the view and a click selects
-      if (picking && id !== this.selected) {
-        this._drag = { ...pan, pick: id };
+      // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
+      // With Ctrl or Cmd a click adds an object to the choice or takes it out
+      const toggle = event.ctrlKey || event.metaKey;
+      const chosen = id === this.selected || (this.also ?? []).includes(id);
+      if (picking && (!chosen || toggle)) {
+        this._drag = { ...pan, pick: id, toggle };
         return;
       }
       if (id && ground && event.shiftKey) {
@@ -1657,7 +1774,11 @@ export class SfSiteScene extends LitElement {
         this._drag = { rotate: true, id, group, start, rotation: group.userData.object.rotation ?? 0, moved: false };
       } else if (id && ground) {
         const group = this._objects.get(id);
-        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false };
+        // The other chosen objects move along, each from where it stood
+        const others = [this.selected, ...(this.also ?? [])].filter((other) => other && other !== id).map((other) => this._objects.get(other)).filter(Boolean)
+          .map((other) => ({ group: other, x: other.userData.object.x ?? 0, z: other.userData.object.z ?? 0 }));
+        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
+          from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others };
       } else {
         this._drag = pan;
       }
@@ -1730,11 +1851,16 @@ export class SfSiteScene extends LitElement {
       const x = this._round(ground.x + drag.dx, event);
       const z = this._round(ground.z + drag.dz, event);
       placeObject(drag.group, drag.group.userData.object, this.site, { x, z });
+      for (const other of drag.others ?? []) {
+        other.to = { x: Math.round((other.x + x - drag.from.x) * 100) / 100, z: Math.round((other.z + z - drag.from.z) * 100) / 100 };
+        placeObject(other.group, other.group.userData.object, this.site, other.to);
+      }
       drag.moved = true;
       drag.x = x;
       drag.z = z;
       this._readout(event, `${length(x)} · ${length(z)}`);
       this._box?.update();
+      for (const outline of this._alsoBoxes ?? []) outline.update();
     });
     const end = (event) => {
       this._pointers.delete(event.pointerId);
@@ -1749,11 +1875,15 @@ export class SfSiteScene extends LitElement {
         if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
       } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
-        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick } }));
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick, toggle: drag.toggle } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && (this.also ?? []).length) {
+        // A plain click on one of several chosen objects chooses it alone
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {
-        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z } }));
+        const also = (drag.others ?? []).filter((other) => other.to).map((other) => ({ id: other.group.userData.object.id, ...other.to }));
+        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z, also } }));
       }
     };
     canvas.addEventListener("pointerup", end);
