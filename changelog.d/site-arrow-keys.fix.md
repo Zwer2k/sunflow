@@ -1,0 +1,1 @@
+Property page: the arrow keys move the selected object the way the key points on the screen, whichever way the view is turned; before, they followed the plot's axes and went the wrong way in most views.
