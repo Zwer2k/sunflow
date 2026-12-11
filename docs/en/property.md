@@ -39,6 +39,7 @@ The toolbar below the scene, from the left:
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
+| Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Alt while dragging places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
 | Shading of the modules | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) |
@@ -55,7 +56,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 
 ![Editor](../images/en/property-edit.png)
 
-"Edit" at the top right opens the palette on the left and the settings on the right.
+"Edit" at the top right of the scene (on a phone the pencil in the bar below) opens the palette on the
+left and the settings on the right.
 
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
@@ -206,7 +208,9 @@ Below:
 
 If your devices are spread over several properties (house and a garden plot, a second building),
 each gets its own scene with its own compass direction and location. The plus beside the name
-adds another one (12 at most), the tabs switch between them, "Delete this property …" removes one.
+adds another one in the editor (12 at most), "Delete this property …" removes one. You switch in the
+menu at the top: the tab "Property" then carries the name of the one shown, a click on it opens the
+list of all. In the editor the tabs above the scene switch too.
 
 ## Shading and yield
 

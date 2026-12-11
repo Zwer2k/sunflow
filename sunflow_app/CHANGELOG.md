@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.80.78
+
+### New
+
+The property scene gets balconies (cantilever or on posts, railing of bars, glass, perforated sheet or a low wall) and awnings (on the wall without posts, projection, tilt, how far out, striped); both cast shade.
+
+In the property editor the labels are off at first (a button in the view bar shows them), and the palette and the settings can be hidden for more room; each browser remembers the choice.
+
+Objects of the property scene can be bound to any Home Assistant entity, whose state their label shows; an awning follows the position of its cover entity. The palette gets a heat pump (a load shaped as an outdoor unit).
+
+In the property scene a click on a label folds it to one small line (remembered by the browser per property; the editor can set it small for good), and the selected object shows its distances to the next object or the plot's edge in all four directions.
+
+The heading "Grundstück" above the property scene is gone; with several properties the menu's tab carries the name of the one shown and opens the list of all.
+
+In the property editor Ctrl (Mac: Cmd) and a click add objects to the choice or take them out; dragging, the arrow keys and Delete act on all chosen objects, a plain click chooses one alone again.
+
+Trees in the property scene get a crown shape (oval, round, cone, column), a number of branches and their spread; the leaves form an even, round crown with tufts, and in winter the branches with twigs stay. Existing trees keep their shape and shade.
+
+### Fixed
+
+Viewing a single property no longer needs a bar above the scene: its edit button floats in the scene's corner, on a narrow scene it sits in the view bar.
+
 ## 0.80.77
 
 ### New

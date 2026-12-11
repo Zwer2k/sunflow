@@ -41,6 +41,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
 | Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
 | Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
+| Objekte, Eigenschaften, Schilder (nur im Editor) | blendet die Palette links und die Eigenschaften rechts aus und ein, für mehr Platz in der Szene; die Schilder sind im Editor zunächst aus und lassen sich hier zeigen. Jeder Browser merkt sich die Wahl |
 | Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Alt beim Ziehen setzt frei |
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
 | Verschattung der Module | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) |
@@ -58,7 +59,8 @@ Gespeichert wird die Wahl nicht.
 
 ![Editor](images/property-edit.png)
 
-„Bearbeiten“ oben rechts öffnet links die Palette und rechts die Einstellungen.
+„Bearbeiten“ oben rechts in der Szene (auf dem Handy der Stift in der Leiste unten) öffnet links die
+Palette und rechts die Einstellungen.
 
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
@@ -211,8 +213,9 @@ Darunter:
 
 Stehen die Geräte auf mehreren Grundstücken (Haus und Gartengrundstück, zweites Gebäude), bekommt
 jedes seine eigene Szene mit eigener Himmelsrichtung und eigenem Standort. Das Plus neben dem
-Namen legt ein weiteres an (höchstens 12), die Reiter wechseln zwischen ihnen, „Dieses Grundstück
-löschen …“ entfernt eines.
+Namen legt im Editor ein weiteres an (höchstens 12), „Dieses Grundstück löschen …“ entfernt eines.
+Gewechselt wird oben im Menü: Der Reiter „Grundstück“ trägt dann den Namen des gezeigten, ein
+Klick darauf öffnet die Liste aller. Im Editor wechseln auch die Reiter über der Szene.
 
 ## Verschattung und Ertrag
 
