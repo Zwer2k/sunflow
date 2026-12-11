@@ -471,10 +471,11 @@ class SunflowSite extends LitElement {
       event.preventDefault();
       this._remove(this._selected);
     } else if (event.key.startsWith("Arrow") && this._selected) {
-      // Nudge by the grid, a metre with Shift; as on the screen in the view from above
+      // Nudge by the grid, a metre with Shift, in the direction the key points on the screen
       event.preventDefault();
       const step = event.shiftKey ? 1 : SNAP;
-      const [dx, dz] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+      const [ax, az] = this._scene?.arrowStep(event.key) ?? { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      const [dx, dz] = [ax * step, az * step];
       this._change((site) => {
         const object = this._object(site);
         object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;

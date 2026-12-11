@@ -292,6 +292,20 @@ export class SfSiteScene extends LitElement {
     this._fit();
   }
 
+  /**
+   * Which way an arrow key moves an object, as it looks on the screen: per scene axis -1, 0 or 1.
+   * Near a diagonal view both axes move, so a step stays on the grid.
+   */
+  arrowStep(key) {
+    const angle = this._azimuth * RAD;
+    // Away from the viewer along the ground, and to the right of it
+    const up = [-Math.sin(angle), Math.cos(angle)];
+    const right = [-Math.cos(angle), -Math.sin(angle)];
+    const direction = { ArrowUp: up, ArrowDown: up.map((v) => -v), ArrowRight: right, ArrowLeft: right.map((v) => -v) }[key];
+    // Sine of 22.5 degrees: within it of an axis the other one does not move
+    return direction.map((v) => (Math.abs(v) < 0.38 ? 0 : Math.sign(v)));
+  }
+
   zoom(factor) {
     this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), 6);
     this._fit();
