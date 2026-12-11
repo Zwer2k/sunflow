@@ -195,6 +195,8 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
 export class SfSiteInspector extends LitElement {
   static properties = {
     site: { attribute: false },
+    // The height point chosen in the scene or the list, by its index
+    activeHeight: { attribute: false },
     schema: { attribute: false },
     selected: {},
     planes: { attribute: false },
@@ -288,6 +290,7 @@ export class SfSiteInspector extends LitElement {
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
       .corner.head { font-size: 11px; color: var(--sf-muted); }
+      .corner.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
       .corner .n { width: 20px; height: 20px; border-radius: 50%; background: var(--sf-primary-bg); color: var(--sf-primary-text); font-size: 11px;
         font-weight: 600; display: grid; place-items: center; }
       .orientation { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); }
@@ -330,6 +333,13 @@ export class SfSiteInspector extends LitElement {
     this._open = {};
     this._json = null;
     this._jsonError = null;
+  }
+
+  updated(changed) {
+    // A point chosen in the scene shows in the list
+    if (changed.has("activeHeight") && this.activeHeight !== null && this.activeHeight !== undefined) {
+      this.renderRoot.querySelector(`[data-height="${this.activeHeight}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   willUpdate(changed) {
@@ -942,13 +952,14 @@ export class SfSiteInspector extends LitElement {
       ${points.length
         ? html`<div class="corner head"><span></span><span>x</span><span>z</span><span>${t("Höhe (m)")}</span><span></span></div>`
         : nothing}
-      ${points.map((point, index) => html`<div class="corner">
+      ${points.map((point, index) => html`<div class="corner ${index === this.activeHeight ? "active" : ""}" data-height=${index}
+        @click=${() => this._emit("height-active", { index })} @focusin=${() => this._emit("height-active", { index })}>
         <span class="n">${index + 1}</span>
         <input type="number" step="0.25" aria-label=${t("x von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
         <input type="number" step="0.25" aria-label=${t("z von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
         <input type="number" step="0.05" aria-label=${t("Höhe von Punkt {number}", { number: index + 1 })} .value=${String(point.height ?? 0)} @change=${(event) => set(index, "height", event.target.value)} />
         <button class="icon-button small" title=${t("Höhenpunkt entfernen")} aria-label=${t("Höhenpunkt entfernen")}
-          @click=${() => this._edit((scene) => scene.terrain.points.splice(index, 1))}>${icon("close", 14)}</button>
+          @click=${(event) => { event.stopPropagation(); this._emit("height-active", { index: null }); this._edit((scene) => scene.terrain.points.splice(index, 1)); }}>${icon("close", 14)}</button>
       </div>`)}
       <button class="secondary wide" @click=${() => this._cornerHeights()}>${icon("outline", 16)}${t("Ecken des Grundstücks als Höhenpunkte")}</button>
       ${points.length
