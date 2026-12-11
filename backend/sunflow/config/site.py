@@ -152,6 +152,7 @@ class Labels(Strict):
 
     show: bool = setting(True, description="Show a label with its values.", level="basic")
     side: Literal["auto", "left", "right"] = setting("auto", description="Column the label stands in on wide screens.")
+    compact: bool = setting(False, description="Show it small: only its title and value in one line. A click on a label in the scene folds it too (remembered by the browser).")
 
 
 class Shading(Strict):

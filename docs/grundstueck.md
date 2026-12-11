@@ -23,7 +23,9 @@ sie unter „Bearbeiten“ anpasst und speicherst.
 
 - **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
   Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
-  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
+  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt. Ein Klick auf ein
+  Schild klappt es zu einer kleinen Zeile ein und wieder auf; der Browser merkt sich das je
+  Grundstück. Im Editor lässt sich ein Schild auch fest klein stellen.
 - **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt. PV-Felder und ein Speicher
   laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
@@ -61,7 +63,8 @@ Gespeichert wird die Wahl nicht.
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
    hintereinander setzen. Esc bricht ab.
-2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
+2. **Auswählen und verschieben**: Beim gewählten Objekt stehen gelb die Abstände zum nächsten
+   Objekt oder zum Rand des Grundstücks in alle vier Richtungen. Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
    verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht. „Fertig“ im
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
