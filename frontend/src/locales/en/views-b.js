@@ -543,7 +543,6 @@ export default {
   "{count} frühere Fassungen gespeichert": "{count} earlier versions saved",
   "Frühere Fassung": "Earlier version",
   "Bearbeiten beenden": "Stop editing",
-  "„{name}“ bearbeiten": "Editing \"{name}\"",
   "Objekt bearbeiten": "Editing an object",
   "Fertig (Esc)": "Done (Esc)",
   "Auswahl aufheben (Esc)": "Clear selection (Esc)",
