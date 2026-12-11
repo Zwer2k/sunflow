@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.69
+
+### New
+
+Property page: rows of PV modules on racks can be set exactly. `row_spacing` gives the distance from row to row, and the first row stands right at `offset_up` above the eave, so rows standing back to back and facing opposite ways (east-west racks) can be modelled as two arrays; an even number of modules in a row stands either side of its middle, and the racks stand just above the roof.
+
+### Fixed
+
+Property page: on a roof with a pitch below about 11 degrees and an overhang, a strip of the wall showed through the roof along the eave.
+
 ## 0.80.68
 
 ### New
