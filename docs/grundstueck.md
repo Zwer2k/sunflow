@@ -28,7 +28,7 @@ sie unter „Bearbeiten“ anpasst und speicherst.
   laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
   läuft direkt zum Hausanschluss.
-- **Ansicht bewegen**: Leere Fläche ziehen verschiebt, die rechte Maustaste dreht und neigt, das
+- **Ansicht bewegen**: Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt, die rechte Maustaste dreht und neigt, das
   Mausrad oder zwei Finger zoomen.
 
 Die Werkzeugleiste unter der Szene, von links:
@@ -61,7 +61,8 @@ Gespeichert wird die Wahl nicht.
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
    hintereinander setzen. Esc bricht ab.
-2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus, ziehen verschiebt es.
+2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
+   verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
    dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
