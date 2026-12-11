@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.79
+
+### Fixed
+
+On phones the property scene fills the screen down to the menu at the bottom; its labels keep their places while the view moves instead of swapping and overlapping. The property list in the menu works again (a second update hook of the page had replaced the first).
+
+### Documentation
+
+The translation catalogs are sorted alphabetically, one entry per line, so parallel changes no longer collide at the end of the files; `tools/locales.py` sorts them and settles merge conflicts in them entry by entry.
+
 ## 0.80.78
 
 ### New
