@@ -1,0 +1,1 @@
+Objects of the property scene can be bound to any Home Assistant entity, whose state their label shows; an awning follows the position of its cover entity. The palette gets a heat pump (a load shaped as an outdoor unit).

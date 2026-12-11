@@ -158,6 +158,7 @@ export const api = {
   siteScene: (id = null) => request("GET", `/scene${id ? `?${new URLSearchParams({ id })}` : ""}`),
   setSiteScene: (body) => request("PUT", "/scene", body),
   checkSiteScene: (body) => request("POST", "/scene/check", body),
+  sceneEntities: (ids = null) => request("GET", `/scene/entities${ids ? `?${new URLSearchParams({ ids: ids.join(",") })}` : ""}`),
   undoSiteScene: (id) => request("POST", `/scene/undo?${new URLSearchParams({ id })}`),
   deleteSiteScene: (id) => request("DELETE", `/scene/${encodeURIComponent(id)}`),
   fetchSiteClimate: (site) => request("POST", "/scene/climate", site),

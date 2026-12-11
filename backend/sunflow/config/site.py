@@ -176,6 +176,11 @@ class ObjectBase(Strict):
     rotation: float = setting(0.0, description="Clockwise turn seen from above, in degrees.", level="basic", ge=-360, le=360)
     labels: Labels = setting(default_factory=Labels, description="Its label.")
     shading: Shading = setting(default_factory=Shading, description="How it shades others.")
+    entity: str | None = setting(
+        None,
+        description="A Home Assistant entity whose state its label shows (a sensor, a switch, a temperature …); an awning takes its extension from a cover entity.",
+        level="basic", ui="entity", pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$", max_length=255,
+    )
     route: list[tuple[float, float]] = setting(
         default_factory=list,
         description=(
@@ -460,6 +465,11 @@ class Awning(ObjectBase):
     extension: float = setting(1.0, description="How far it is out: 0 rolled in, 1 fully out.", level="basic", ui="slider", ge=0, le=1)
     color: str = setting("#c8553d", description="Colour of the fabric.", level="basic", ui="color", pattern=COLOR)
     stripes: bool = setting(True, description="Fabric in stripes of its colour and white.")
+    entity: str | None = setting(
+        None,
+        description="A Home Assistant cover entity of the awning: the scene shows it out as far as the cover's position (100 fully out), its label the state.",
+        level="basic", ui="entity:cover", pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$", max_length=255,
+    )
 
 
 class Inverter(ObjectBase):
@@ -480,7 +490,7 @@ class Consumer(ObjectBase):
     width: float = setting(0.8, description="Width in metres.", gt=0.1, le=20)
     depth: float = setting(0.8, description="Depth in metres.", gt=0.1, le=20)
     device: str | None = setting(None, description="The consumer shown (Sunflow device id).", level="basic", ui="device:consumer")
-    figure: Literal["box", "tank"] = setting("box", description="Its shape.", level="basic")
+    figure: Literal["box", "tank", "heat_pump"] = setting("box", description="Its shape: a box, a tank (hot water), or a heat pump's outdoor unit with its fan.", level="basic")
 
 
 GroundCover = Literal["lawn", "meadow", "soil", "bed", "bark", "gravel", "sand", "paving", "stone", "concrete", "asphalt", "wood", "water"]
