@@ -175,6 +175,16 @@ class SunflowSite extends LitElement {
       .variants button.row:hover { background: var(--sf-subtle); }
       .variants .row .icon { color: #c2570c; }
       .variants .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      @media (max-width: 600px) {
+        /* One row on phones: the buttons shrink to their symbols, the tabs scroll */
+        .bar { flex-wrap: nowrap; gap: 6px; }
+        .bar h1 { font-size: 18px; white-space: nowrap; }
+        .bar.editing h1 { display: none; }
+        .bar .tabs { min-width: 0; flex: 0 1 auto; }
+        .bar .grow { flex: 1 0 0; }
+        .bar > button { flex-shrink: 0; width: 38px; padding: 0; justify-content: center; }
+        .bar .label { display: none; }
+      }
       @media (max-width: 900px) {
         :host { height: auto; }
         .stage { flex-direction: column; }
@@ -883,7 +893,7 @@ class SunflowSite extends LitElement {
   render() {
     const several = this._scenes.length > 1;
     return html`
-      <div class="bar">
+      <div class="bar ${this._editing ? "editing" : ""}">
         <h1>${t("Grundstück")}</h1>
         ${several || this._editing ? this._renderTabs() : nothing}
         <span class="grow"></span>
@@ -893,12 +903,16 @@ class SunflowSite extends LitElement {
               <button class="secondary square" ?disabled=${!this._steps.redo} title=${t("Wiederholen (Strg+Y)")} aria-label=${t("Wiederholen (Strg+Y)")} @click=${() => this._redo()}>${icon("redo")}</button>
               ${this._earlier && !this._dirty
                 ? html`<button class="secondary" ?disabled=${this._busy} title=${t("{count} frühere Fassungen gespeichert", { count: this._earlier })}
-                    @click=${() => this._restore()}>${icon("history", 18)}${t("Frühere Fassung")}</button>`
+                    aria-label=${t("Frühere Fassung")} @click=${() => this._restore()}>${icon("history", 18)}<span class="label">${t("Frühere Fassung")}</span></button>`
                 : nothing}
-              <button class="secondary" ?disabled=${!this._dirty || this._busy} @click=${() => this._discard()}>${t("Verwerfen")}</button>
-              <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} @click=${() => this._save()}>${icon("save", 18)}${t("Speichern")}</button>
-              <button class="secondary" @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}${t("Fertig")}</button>`
-          : html`<button class="secondary" @click=${() => { this._editing = true; }}>${icon("pencil", 18)}${t("Bearbeiten")}</button>`}
+              <button class="secondary" ?disabled=${!this._dirty || this._busy} title=${t("Verwerfen")} aria-label=${t("Verwerfen")}
+                @click=${() => this._discard()}>${icon("close", 18)}<span class="label">${t("Verwerfen")}</span></button>
+              <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
+                @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
+              <button class="secondary" title=${t("Fertig")} aria-label=${t("Fertig")}
+                @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
+          : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+              @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${!this._saved && this._site && !this._error
