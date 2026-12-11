@@ -132,7 +132,7 @@ Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
 
 | Teil | Inhalt |
 |---|---|
-| Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (gleichmäßiges Gefälle in Prozent und wohin es fällt, oder freies Gelände über `points`: Stellen mit bekannter Höhe, durch die der Boden weich verläuft); `ground` (Belag, wo keine Fläche liegt) |
+| Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (gleichmäßiges Gefälle in Prozent und wohin es fällt, oder freies Gelände über `points`: Stellen mit bekannter Höhe, durch die der Boden weich verläuft, und `lines`: Höhenlinien `{points: [[x, z], …], height}` für Böschungen und Wälle, mit denen er geradlinig verläuft; `form: "linear"` macht ihn auch ohne Linien geradlinig); `ground` (Belag, wo keine Fläche liegt) |
 | Standort | `latitude`, `longitude` (GPS in Grad, Nord und Ost positiv) und `altitude` für den Sonnenstand; ohne sie gilt der Standort von Home Assistant. `get_site_scene` nennt den geltenden (`location`), den von Home Assistant (`home`) und dessen Zonen mit Koordinaten (`zones`) |
 | `building` | Wände, Geschosse, `roof` (Sattel-, Walm-, Pult-, Flachdach, Eindeckung), `wings` (Anbauten mit eigenem Dach und PV), `roof_parts` (Gauben, Dachfenster, Schornsteine), `openings` (Fenster, Türen), `pv` |
 | `garage`, `carport`, `fence` | wie Gebäude in klein; ein Zaun trägt als PV-Zaun Module auf seinen Seiten |
