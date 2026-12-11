@@ -54,7 +54,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 
 ![Editor](../images/en/property-edit.png)
 
-"Edit" at the top right opens the palette on the left and the settings on the right.
+"Edit" at the top right of the scene (on a phone the pencil in the bar below) opens the palette on the
+left and the settings on the right.
 
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set

@@ -121,12 +121,17 @@ class SunflowSite extends LitElement {
         place-items: center; cursor: pointer; }
       .viewbar button:hover { background: var(--sf-subtle); }
       .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
+      .edit-float { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+        border-radius: 10px; box-shadow: var(--sf-shadow-md); z-index: 2; }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
-      .viewbar .more { display: none; }
+      .viewbar .more, .viewbar .narrow-only { display: none; }
       @container (max-width: 480px) {
         /* On a narrow scene the extra tools open above the bar as a second row */
         .viewbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); width: max-content; }
         .viewbar .more { display: grid; order: 1; }
+        .viewbar .narrow-only { display: grid; }
+        /* On a narrow scene the labels stand in a row at its top: the edit button goes into the bar below */
+        .edit-float { display: none; }
         .viewbar .extra { display: none; order: -1; }
         .viewbar.more-open .extra { display: grid; }
         .viewbar.more-open::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
@@ -983,8 +988,9 @@ class SunflowSite extends LitElement {
 
   render() {
     const several = this._scenes.length > 1;
+    // Viewing one property needs no bar: its edit button floats over the scene
     return html`
-      <div class="bar ${this._editing ? "editing" : ""}">
+      ${this._editing || several ? html`<div class="bar ${this._editing ? "editing" : ""}">
         <h1>${t("Grundstück")}</h1>
         ${several || this._editing ? this._renderTabs() : nothing}
         <span class="grow"></span>
@@ -1002,9 +1008,8 @@ class SunflowSite extends LitElement {
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
                 @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
-          : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
-              @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}
-      </div>
+          : nothing}
+      </div>` : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${!this._saved && this._site && !this._error
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
@@ -1057,6 +1062,8 @@ class SunflowSite extends LitElement {
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
+          ${this._editing ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+            @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
         </div>
         ${this._editing && !this._hideInspector
           ? html`<aside>
@@ -1161,6 +1168,7 @@ class SunflowSite extends LitElement {
     const tool = (symbol, label, action, pressed, extra = false) => html`<button class=${extra ? "extra" : ""} title=${label} aria-label=${label}
       aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
     return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
+      ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
       ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
       ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
       ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}

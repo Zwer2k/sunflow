@@ -57,7 +57,8 @@ Gespeichert wird die Wahl nicht.
 
 ![Editor](images/property-edit.png)
 
-„Bearbeiten“ oben rechts öffnet links die Palette und rechts die Einstellungen.
+„Bearbeiten“ oben rechts in der Szene (auf dem Handy der Stift in der Leiste unten) öffnet links die
+Palette und rechts die Einstellungen.
 
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
