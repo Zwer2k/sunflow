@@ -192,8 +192,9 @@ Darunter:
 
 Stehen die Geräte auf mehreren Grundstücken (Haus und Gartengrundstück, zweites Gebäude), bekommt
 jedes seine eigene Szene mit eigener Himmelsrichtung und eigenem Standort. Das Plus neben dem
-Namen legt ein weiteres an (höchstens 12), die Reiter wechseln zwischen ihnen, „Dieses Grundstück
-löschen …“ entfernt eines.
+Namen legt im Editor ein weiteres an (höchstens 12), „Dieses Grundstück löschen …“ entfernt eines.
+Gewechselt wird oben im Menü: Der Reiter „Grundstück“ trägt dann den Namen des gezeigten, ein
+Klick darauf öffnet die Liste aller. Im Editor wechseln auch die Reiter über der Szene.
 
 ## Verschattung und Ertrag
 

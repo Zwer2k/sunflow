@@ -258,6 +258,7 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._openAsked = (event) => this._open(event.detail.id);
     this._terrainTool = "point";
     this._drawing = null;
     this._grid = true;
@@ -289,6 +290,7 @@ class SunflowSite extends LitElement {
     this._load(this._remembered());
     this._stopPolling = poll(() => this._refresh(), REFRESH_MS);
     window.addEventListener("keydown", this._keys);
+    window.addEventListener("sf-site-open", this._openAsked);
   }
 
   disconnectedCallback() {
@@ -297,6 +299,19 @@ class SunflowSite extends LitElement {
     clearInterval(this._playTimer);
     clearTimeout(this._checkTimer);
     window.removeEventListener("keydown", this._keys);
+    window.removeEventListener("sf-site-open", this._openAsked);
+    // The menu's choice of properties belongs to this page
+    window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
+  }
+
+  updated() {
+    // The menu offers the properties to switch between (the tab "Grundstück")
+    const scenes = this._scenes.map((scene) => ({ id: scene.id, name: scene.id === this._site?.id ? this._site?.name ?? scene.name : scene.name }));
+    const told = JSON.stringify({ scenes, current: this._site?.id ?? null });
+    if (told !== this._told) {
+      this._told = told;
+      window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: JSON.parse(told) }));
+    }
   }
 
   _remembered() {
@@ -988,11 +1003,10 @@ class SunflowSite extends LitElement {
 
   render() {
     const several = this._scenes.length > 1;
-    // Viewing one property needs no bar: its edit button floats over the scene
+    // Viewing needs no bar: the edit button floats over the scene, the properties are chosen in the menu
     return html`
-      ${this._editing || several ? html`<div class="bar ${this._editing ? "editing" : ""}">
-        <h1>${t("Grundstück")}</h1>
-        ${several || this._editing ? this._renderTabs() : nothing}
+      ${this._editing ? html`<div class="bar editing">
+        ${this._renderTabs()}
         <span class="grow"></span>
         ${this._editing
           ? html`

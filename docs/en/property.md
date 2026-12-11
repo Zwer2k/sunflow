@@ -188,7 +188,9 @@ Below:
 
 If your devices are spread over several properties (house and a garden plot, a second building),
 each gets its own scene with its own compass direction and location. The plus beside the name
-adds another one (12 at most), the tabs switch between them, "Delete this property …" removes one.
+adds another one in the editor (12 at most), "Delete this property …" removes one. You switch in the
+menu at the top: the tab "Property" then carries the name of the one shown, a click on it opens the
+list of all. In the editor the tabs above the scene switch too.
 
 ## Shading and yield
 
