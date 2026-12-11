@@ -1,0 +1,1 @@
+The translation catalogs are sorted alphabetically, one entry per line, so parallel changes no longer collide at the end of the files; `tools/locales.py` sorts them and settles merge conflicts in them entry by entry.

@@ -57,6 +57,10 @@ Sunflow is Apache-2.0. Taking over the work of others must not break its licence
 
 - UI strings are written in German in the code; every new string gets its English
   translation (`frontend/src/locales/en/*.js`, `backend/sunflow/locales/en.json`).
+- The translation catalogs are sorted alphabetically by the German text, one entry per line: put
+  a new entry at its place, not at the end, then run `python3 tools/locales.py` (the tests check it).
+  After `git merge` with conflicts in a catalog, `python3 tools/locales.py --resolve` merges it entry
+  by entry; stage the files afterwards.
 - Choice lists whose options come from Home Assistant or the configuration use the
   filterable `sf-picker`; short fixed enums may stay a plain `<select>`.
 - Documentation is kept in German (`docs/`) and English (`docs/en/`); update both.
