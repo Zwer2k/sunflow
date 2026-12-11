@@ -381,8 +381,10 @@ function slopeRackArray(target, array, look) {
   };
   // A module that just touches a limit is inside
   const EPS = 1e-6;
-  const inside = (point) => {
+  // widthOnly: only within the width (to find the rows before they are moved up the slope to their place)
+  const inside = (point, widthOnly = false) => {
     const [x, y] = local(point);
+    if (widthOnly) return x >= margin - EPS && x <= W - margin + EPS;
     return x >= margin - EPS && x <= W - margin + EPS && y >= low - EPS && y <= D - margin + EPS
       && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   };
@@ -392,7 +394,7 @@ function slopeRackArray(target, array, look) {
   const colsAround = Math.ceil(reach / step) + 1;
   const edges = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
   /** The rows of modules that fit, lowest first, on a lattice moved along its rows and up the slope. */
-  const lattice = (shift, rise) => {
+  const lattice = (shift, rise, widthOnly = false) => {
     const origin = centre.clone().addScaledVector(ay, rise);
     const rows = new Map();
     for (let row = -rowsAround; row <= rowsAround; row++) {
@@ -400,7 +402,7 @@ function slopeRackArray(target, array, look) {
         const along = col * step + shift;
         const base = onSlope(origin.clone().addScaledVector(across, along + offset).addScaledVector(back, row * pitch));
         const corners = edges.map(([sx, sy]) => onSlope(base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2)));
-        if (!corners.every(inside)) continue;
+        if (!corners.every((corner) => inside(corner, widthOnly))) continue;
         const place = { base, along, corners, up: local(base)[1], low: Math.min(...corners.map((corner) => local(corner)[1])) };
         rows.set(row, [...(rows.get(row) ?? []), place]);
       }
@@ -409,13 +411,13 @@ function slopeRackArray(target, array, look) {
   };
   // An even number of modules stands either side of the row's middle, an odd one has a module on it
   const half = step / 2;
-  const widest = (shift) => Math.max(0, ...lattice(shift, 0).map((row) => row.length));
+  const widest = (shift) => Math.max(0, ...lattice(shift, 0, true).map((row) => row.length));
   const shift = array.columns ? (array.columns % 2 ? 0 : half) : widest(half) > widest(0) ? half : 0;
-  let rows = lattice(shift, 0);
-  if (rows.length) {
-    // The first row right at its place above the eave
-    rows = lattice(shift, low - Math.min(...rows[0].map((place) => place.low)));
-  }
+  // The first row right at its place above the eave: the lattice moved so a row's lower edge lies there.
+  // Found on the rows within the width alone, so a narrow strip above a high offset_up still holds its row
+  const free = lattice(shift, 0, true).map((row) => Math.min(...row.map((place) => place.low)));
+  const nearest = free.reduce((best, edge) => (Math.abs(edge - low) < Math.abs(best - low) ? edge : best), free[0] ?? low);
+  const rows = free.length ? lattice(shift, low - nearest) : [];
   // From the lowest row up; in each row the modules nearest its middle
   const places = rows.slice(0, array.rows ?? Infinity)
     .flatMap((row) => [...row].sort((a, b) => Math.abs(a.along) - Math.abs(b.along) || a.along - b.along).slice(0, array.columns ?? Infinity)
