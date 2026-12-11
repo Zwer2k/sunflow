@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.76
+
+### New
+
+After dark only some windows of the property scene glow: about half in the evening, fewer from 22:00, single ones at night and more again in the early morning; the same windows each time.
+
+### Fixed
+
+A chosen height point is marked in the scene (yellow) and in the list of height points alike; choosing a row of the list marks the point in the scene, choosing a point in the scene marks and scrolls to its row.
+
 ## 0.80.75
 
 ### Fixed
