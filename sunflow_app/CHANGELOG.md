@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.71
+
+### Fixed
+
+Property page: an area laid on the ground (lawn, meadow, path) that reaches into a raised level or a hollow now follows the ground there; before, a corner in a hollow pulled the whole area down under the ground.
+
 ## 0.80.70
 
 ### Fixed
