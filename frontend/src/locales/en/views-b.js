@@ -886,4 +886,12 @@ export default {
   "Leitungspunkt ziehen; ein Doppelklick entfernt ihn": "Drag the line point; a double click removes it",
   "Leitungspunkt einfügen": "Add a line point",
   "Wechsel\u00adrichter": "Inverter",
+  "Wärmepumpe (Außeneinheit)": "heat pump (outdoor unit)",
+  "Entität aus Home Assistant": "Entity from Home Assistant",
+  "offen": "open",
+  "zu": "closed",
+  "fährt aus": "opening",
+  "fährt ein": "closing",
+  "zu Hause": "home",
+  "weg": "away",
 };

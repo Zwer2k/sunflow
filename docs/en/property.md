@@ -87,6 +87,11 @@ below are the sun's height and direction and the times it rises and sets. The ch
 | Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
 | Surroundings | street, neighbour's house, obstacle |
 
+Every object can be bound to an **entity from Home Assistant** under "Device and energy"; its
+label then shows the entity's state (a temperature, a switch, a meter). An awning with a `cover`
+entity is drawn as far out as it really is. The **heat pump** in the palette is a load shaped as an
+outdoor unit; bound to its device it shows the power.
+
 A **balcony** sits with its back edge on the wall: the height of its floor, its depth, cantilever
 or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
 without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast

@@ -89,6 +89,17 @@ def _site_client(tmp_path: Path) -> TestClient:
     return client
 
 
+def test_scene_entities_list_and_states(tmp_path: Path) -> None:
+    """Without ids all entities come to choose from; with ids their states, a cover's position too, and unknown ids are left out."""
+    client = _site_client(tmp_path)
+
+    listed = client.get("/api/v1/scene/entities").json()
+    states = client.get("/api/v1/scene/entities", params={"ids": "zone.garden,sensor.gone"}).json()
+
+    assert [entry["entity_id"] for entry in listed] == ["sensor.solcast_se", "zone.garden"]
+    assert states == [{"entity_id": "zone.garden", "name": "Garten", "state": None, "unit": None, "position": None}]
+
+
 def test_site_scene_brings_location_planes_and_schema(tmp_path: Path) -> None:
     """The scene page gets the sun's place, each plane with direction, tilt and capacity, and the settings' schema."""
     data = _site_client(tmp_path).get("/api/v1/scene").json()

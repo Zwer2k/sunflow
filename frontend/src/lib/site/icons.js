@@ -14,6 +14,7 @@ const ICONS = {
   carport: `<path ${F} d="M3 8.5 21 6v2.5L3 11z"/><path d="M3 8.5 21 6v2.5L3 11z"/><path d="M5.5 11v8.5M18.5 8.8V19.5"/><path d="M8.5 19.5v-2.2l1.2-2.3h4.6l1.2 2.3v2.2z"/>`,
   balcony: `<path d="M4 4.5v15M4 12h16v2.5H4"/><path ${F} d="M4 12h16v2.5H4z"/><path d="M6 12V7.5h14V12M9 7.5V12M12 7.5V12M15 7.5V12M18 7.5V12"/>`,
   awning: `<path d="M4 4v16"/><path ${F} d="M4 6h1l15 5.5v1.5H4z"/><path d="M5 6 20 11.5v1.5M4 13h16M8 13v2M12 13v2M16 13v2M20 13v2"/>`,
+  heat_pump: `<path ${F} d="M3.5 6.5h17v11h-17z"/><path d="M3.5 6.5h17v11h-17z"/><circle cx="10" cy="12" r="3.6"/><path d="M10 12 8 9.6M10 12l2.9.9M10 12l-.9 2.9M16.5 9h2M16.5 11.5h2M16.5 14h2M6 17.5v2M18 17.5v2"/>`,
   shed: `<path ${F} d="M4.5 9.8 19.5 6v13.5h-15z"/><path d="M3 10.2 21 5.6"/><path d="M4.5 9.8v9.7h15V6"/><path d="M10 19.5v-6h4v6"/>`,
   neighbour: `<path ${F} d="M4 12.5v7h8v-7L8 9z"/><path d="M2.5 13 8 8.5l5.5 4.5"/><path d="M4 12v7.5h8V12"/><path d="M13 9.5 17 6.5l4.5 3.5"/><path d="M19.5 9v10.5H15"/>`,
   obstacle: `<path ${F} d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>`,
@@ -113,5 +114,6 @@ export function objectIcon(object) {
   }
   if (object.kind === "stairs") return object.form === "ramp" ? "ramp" : "stairs";
   if (object.kind === "obstacle") return object.shape === "house" ? "neighbour" : "obstacle";
+  if (object.kind === "consumer" && object.figure === "heat_pump") return "heat_pump";
   return ICONS[object.kind] ? object.kind : "cube";
 }

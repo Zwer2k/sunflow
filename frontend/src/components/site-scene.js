@@ -14,6 +14,17 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+/** An entity's state as a label shows it: a position, a number with its unit, on or off, open or closed. */
+function entityValue(state) {
+  if (state.position !== null && state.position !== undefined) return `${Math.round(state.position)} %`;
+  const value = state.state;
+  if (value === null || value === undefined || value === "unavailable" || value === "unknown") return "–";
+  const number = Number(value);
+  if (value !== "" && Number.isFinite(number)) return `${number.toLocaleString(undefined, { maximumFractionDigits: 1 })}${state.unit ? ` ${state.unit}` : ""}`;
+  const words = { on: t("an"), off: t("aus"), open: t("offen"), closed: t("zu"), opening: t("fährt aus"), closing: t("fährt ein"), home: t("zu Hause"), not_home: t("weg") };
+  return words[value] ?? value;
+}
+
 // Glass materials the windows are spread over: the finest step of how many are lit
 const GLASSES = 12;
 
@@ -87,6 +98,8 @@ export class SfSiteScene extends LitElement {
     snowPlanes: { attribute: false },
     editing: { type: Boolean },
     selected: { type: String },
+    // States of the Home Assistant entities bound to objects, by entity id
+    entities: { attribute: false },
     // For trying the light: a moment other than now
     moment: { attribute: false },
     // While editing: the footprint {width, depth} of an object to place with the next click
@@ -177,6 +190,8 @@ export class SfSiteScene extends LitElement {
     this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
+    this.entities = {};
+    this._builtOut = {};
     this.moment = null;
     this.placing = null;
     this.plotEdit = false;
@@ -285,8 +300,10 @@ export class SfSiteScene extends LitElement {
     // A chosen point belongs to what is being edited
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
-    if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
-    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
+    // An awning moved by its cover is drawn anew
+    const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => this._builtOut?.[object.id] !== undefined && this._builtOut[object.id] !== this._out(object));
+    if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("entities")) this._apply();
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
@@ -403,7 +420,10 @@ export class SfSiteScene extends LitElement {
     this._bounds = siteBounds(site);
     this._gridLines();
     for (const object of site.objects) {
-      const group = buildObject(object, look, site);
+      // An awning out as far as its cover says
+      const out = this._out(object);
+      if (out !== undefined) this._builtOut[object.id] = out;
+      const group = buildObject(out === undefined ? object : { ...object, extension: out }, look, site);
       // Each pane gets a glass by its object and place, so the same windows light up every evening
       let pane = 0;
       group.traverse((child) => {
@@ -625,6 +645,13 @@ export class SfSiteScene extends LitElement {
         const consumer = consumers.get(object.device);
         labels.push({ id, side, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
       }
+    }
+    // The states of bound Home Assistant entities
+    for (const [id, group] of this._objects) {
+      const object = group.userData.object;
+      const state = object.entity && this.entities?.[object.entity];
+      if (!state || object.labels?.show === false) continue;
+      labels.push({ id: `${id}#entity`, anchorOf: id, side: object.labels?.side ?? "auto", title: object.name ?? state.name, value: entityValue(state) });
     }
     if (hub && live) {
       labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
@@ -1124,6 +1151,15 @@ export class SfSiteScene extends LitElement {
       if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
     }
     return handles;
+  }
+
+  /** How far an awning is out by its cover (0 to 1); undefined for others or without a state. */
+  _out(object) {
+    if (object.kind !== "awning" || !object.entity) return undefined;
+    const state = this.entities?.[object.entity];
+    if (!state) return undefined;
+    if (state.position !== null && state.position !== undefined) return Math.min(Math.max(Number(state.position) / 100, 0), 1);
+    return state.state === "open" || state.state === "opening" ? 1 : state.state === "closed" || state.state === "closing" ? 0 : undefined;
   }
 
   /** The plot's corners, the one being dragged at its new place. */
