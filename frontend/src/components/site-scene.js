@@ -70,7 +70,8 @@ const STARS = (() => {
  * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
  * (in the object's own frame), "array-move" {id, wing, index, offset, offset_up} for a block of modules dragged on its
  * surface. While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
- * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}.
+ * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}; for height lines
+ * "hline-move" {line, index, x, z}, "hline-set" {line, height} (Shift+drag), "hline-add" {line, index, x, z}, "hline-remove" {line, index}.
  *
  * Mouse: drag moves (objects while editing, else the view), Shift+drag turns an object, the right
  * button turns and tilts the view, the wheel zooms; two fingers zoom and move the view. A selected
@@ -154,6 +155,10 @@ export class SfSiteScene extends LitElement {
     :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
+    .outline polyline { fill: none; stroke: #1a7f37; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2px #ffffff); }
+    .outline polyline.active { stroke: #e0a800; }
+    .handle.lineheight { width: auto; height: 22px; margin: 0; padding: 0 8px; border-radius: 999px; background: #e9f6ec; border: 2px dashed #1a7f37; color: #14532d;
+      font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
     .readout { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff;
       font: 600 12px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
     .readout.hidden { display: none; }
@@ -216,6 +221,10 @@ export class SfSiteScene extends LitElement {
         </div>`)}
       </div>
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
+      ${this.terrainEdit && this.editing
+        ? html`<svg class="outline">${(this.site?.terrain?.lines ?? []).map((_, index) => svg`<polyline data-line=${index}
+            class=${this._activePoint?.startsWith(`hline-${index}-`) ? "active" : ""}></polyline>`)}</svg>`
+        : nothing}
       <div class="handles">
         ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
           @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
@@ -1066,10 +1075,23 @@ export class SfSiteScene extends LitElement {
     if (this.terrainEdit) {
       // Each height point shows its height; dragging moves it, with Shift up and down
       const drag = this._heightDrag;
-      return (this.site.terrain?.points ?? []).map((point, index) => ({
+      const handles = (this.site.terrain?.points ?? []).map((point, index) => ({
         key: `height-${index}`, type: "height", index, text: signed(drag?.index === index ? drag.height : point.height ?? 0),
         title: t("Höhenpunkt: ziehen verschiebt, Umschalt+Ziehen hebt und senkt, ein Doppelklick entfernt ihn"),
       }));
+      // A height line: its points dragged (with Shift the whole line up and down), a new one on the plus between two, its height in the middle
+      (this.site.terrain?.lines ?? []).forEach((line, index) => {
+        const lineDrag = this._hlineDrag?.line === index ? this._hlineDrag : null;
+        (line.points ?? []).forEach((_, at) => {
+          handles.push({ key: `hline-${index}-${at}`, type: "corner", hline: index, index: at,
+            title: t("Punkt der Höhenlinie: ziehen verschiebt, Umschalt+Ziehen hebt und senkt die Linie, ein Doppelklick entfernt ihn") });
+          if (at < line.points.length - 1) handles.push({ key: `hline-add-${index}-${at}`, type: "add", hline: index, index: at, icon: "plus", title: t("Punkt einfügen") });
+        });
+        if ((line.points ?? []).length) {
+          handles.push({ key: `hline-height-${index}`, type: "lineheight", hline: index, text: signed(lineDrag?.set ? lineDrag.height : line.height ?? 0), title: "" });
+        }
+      });
+      return handles;
     }
     if (this.plotEdit) {
       const corners = plotCorners(this.site);
@@ -1126,6 +1148,13 @@ export class SfSiteScene extends LitElement {
     return handles;
   }
 
+  /** The points [x, z] of a height line, the one being dragged at its new place. */
+  _hlinePoints(line) {
+    const points = this.site?.terrain?.lines?.[line]?.points ?? [];
+    const drag = this._hlineDrag;
+    return drag && drag.line === line && !drag.set ? points.map((point, index) => (index === drag.index ? [drag.x, drag.z] : point)) : points;
+  }
+
   /** The plot's corners, the one being dragged at its new place. */
   _cornerPoints() {
     const corners = plotCorners(this.site);
@@ -1163,6 +1192,19 @@ export class SfSiteScene extends LitElement {
     if (handle.type === "array") {
       const { origin, across, up, normal, centre } = handle.mesh.userData.block;
       return handle.mesh.localToWorld(origin.clone().addScaledVector(across, centre[0]).addScaledVector(up, centre[1]).addScaledVector(normal, 0.2));
+    }
+    if (handle.hline !== undefined) {
+      const points = this._hlinePoints(handle.hline);
+      if (!points.length) return null;
+      if (handle.type === "lineheight") {
+        // Beside the middle of the line
+        const middle = Math.floor((points.length - 1) / 2);
+        const [a, b] = [points[middle], points[Math.min(middle + 1, points.length - 1)]];
+        return this._onGround((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.6);
+      }
+      const a = points[handle.index];
+      const b = handle.type === "add" ? points[handle.index + 1] : a;
+      return a && b ? this._onGround((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.1) : null;
     }
     if (handle.type === "height") {
       const drag = this._heightDrag;
@@ -1212,7 +1254,18 @@ export class SfSiteScene extends LitElement {
       if (!point) continue;
       const [x, y] = project(point);
       // A height point's label is centred on its place whatever its width
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" || handle.type === "lineheight" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
+    }
+    for (const element of this.renderRoot.querySelectorAll(".outline polyline")) {
+      // Along the ground, every half metre, so the line lies on it over hills
+      const points = this._hlinePoints(Number(element.dataset.line));
+      const along = points.flatMap(([x, z], index) => {
+        const next = points[index + 1];
+        if (!next) return [[x, z]];
+        const parts = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - z) / 0.5));
+        return Array.from({ length: parts }, (_, k) => [x + ((next[0] - x) * k) / parts, z + ((next[1] - z) * k) / parts]);
+      });
+      element.setAttribute("points", along.map(([x, z]) => project(this._onGround(x, z, 0.05)).map(Math.round).join(",")).join(" "));
     }
     const polygon = this.renderRoot.querySelector(".outline polygon");
     if (polygon) {
@@ -1250,6 +1303,10 @@ export class SfSiteScene extends LitElement {
     }
     if (handle.type === "add") {
       const point = this._handlePoint(handle);
+      if (handle.hline !== undefined) {
+        this.dispatchEvent(new CustomEvent("hline-add", { detail: { line: handle.hline, index: handle.index + 1, x: this._round(point.x, event), z: this._round(point.z, event) } }));
+        return;
+      }
       if (handle.line) {
         this.dispatchEvent(new CustomEvent("route-add", { detail: { id: this.selected, index: handle.index, x: this._round(point.x, event), z: this._round(point.z, event) } }));
         return;
@@ -1270,6 +1327,7 @@ export class SfSiteScene extends LitElement {
       const point = this.site.terrain.points[handle.index];
       drag.start = { y: event.clientY, x: point.x, z: point.z, height: point.height ?? 0 };
     }
+    if (handle.hline !== undefined) drag.start = { y: event.clientY, height: this.site.terrain.lines[handle.hline].height ?? 0 };
     if (handle.type === "array") {
       // The block moves in the plane of its surface: where the pointer's ray meets it, in the frame the block had at the start
       const mesh = handle.mesh;
@@ -1328,6 +1386,21 @@ export class SfSiteScene extends LitElement {
       }
       drag.moved = true;
       this._readout(event, this._heightDrag.set ? signed(this._heightDrag.height) : `${length(this._heightDrag.x)} · ${length(this._heightDrag.z)}`);
+      this._handles = this._handleList(null);
+      return;
+    }
+    if (drag.handle.hline !== undefined) {
+      const { handle, start } = drag;
+      if (event.shiftKey) {
+        const height = Math.round((start.height - (event.clientY - start.y) * 0.02) * 20) / 20;
+        this._hlineDrag = { line: handle.hline, height, set: true };
+      } else {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        this._hlineDrag = { line: handle.hline, index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
+      }
+      drag.moved = true;
+      this._readout(event, this._hlineDrag.set ? signed(this._hlineDrag.height) : `${length(this._hlineDrag.x)} · ${length(this._hlineDrag.z)}`);
       this._handles = this._handleList(null);
       return;
     }
@@ -1394,6 +1467,12 @@ export class SfSiteScene extends LitElement {
       }
       return;
     }
+    if (handle.hline !== undefined) {
+      const moved = this._hlineDrag;
+      this._hlineDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent(moved.set ? "hline-set" : "hline-move", { detail: moved }));
+      return;
+    }
     if (handle.line) {
       const moved = this._lineDrag;
       this._lineDrag = null;
@@ -1443,6 +1522,7 @@ export class SfSiteScene extends LitElement {
   _removePoint(handle) {
     this._setActive(null);
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
+    else if (handle.hline !== undefined) this.dispatchEvent(new CustomEvent("hline-remove", { detail: { line: handle.hline, index: handle.index } }));
     else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));

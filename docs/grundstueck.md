@@ -166,8 +166,17 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
 - **Gelände**: Belag des Bodens, ein gleichmäßiges Gefälle in Prozent mit Richtung, und **freies
   Gelände** aus Höhenpunkten: Ein Klick in die Szene setzt einen Punkt, ziehen verschiebt ihn,
   Umschalt+Ziehen hebt und senkt ihn, ein Doppelklick entfernt ihn. Der Boden geht durch alle
-  Punkte und verläuft dazwischen weich. Ränder, Wege und Gebäude folgen ihm; Gebäude stehen
-  waagerecht auf einem Sockel.
+  Punkte und verläuft dazwischen weich; mit „Verlauf: geradlinig“ verläuft er gerade zwischen
+  benachbarten Punkten, und jeder Punkt formt nur seine Umgebung. Ränder, Wege und Gebäude
+  folgen ihm; Gebäude stehen waagerecht auf einem Sockel.
+- **Höhenlinien**: Oben im Hinweis „Linien“ wählen und Punkt für Punkt klicken, „Linie fertig“
+  oder Esc beendet sie. Entlang einer Linie hat der Boden ihre Höhe (beginnt bei der Höhe des
+  Bodens am ersten Punkt). Ihre Punkte ziehst du, das Plus fügt einen ein, ein Doppelklick
+  entfernt ihn; Umschalt+Ziehen hebt und senkt die ganze Linie, die Höhe steht auch in der
+  Liste unter „Gelände“. Mit Höhenlinien verläuft der Boden immer geradlinig: Zwei Linien einen
+  Meter auseinander auf 0 und 1 m ergeben eine Rampe, drei (0 m, 1 m, 0 m) einen Wall, vier
+  (0, 1, 1, 0 m) einen Wall mit flacher Krone. Hinter der äußersten Linie geht der Boden mit
+  ihrer Höhe weiter.
 - **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
   Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
   **Bewegung der Energie**: „flüssig“ (Standard) zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -268,6 +269,38 @@ def test_balcony_and_awning() -> None:
     assert (balcony.support, balcony.railing, balcony.depth) == ("cantilever", "bars", 1.5)
     assert (awning.extension, awning.tilt) == (0.5, 15.0)
     assert not _valid({"objects": [{"id": "a", "kind": "awning", "extension": 1.5}]})
+
+
+WALL = [{"points": [[-10, z], [10, z]], "height": height} for z, height in [(0, 0.0), (1, 1.0), (2, 1.0), (3, 0.0)]]
+
+
+@pytest.mark.parametrize(
+    ("terrain", "x", "z", "height"),
+    [
+        pytest.param({"lines": WALL}, 0, -5, 0.0, id="before-the-bank-level"),
+        pytest.param({"lines": WALL}, 3, 0.5, 0.5, id="flank-a-straight-ramp"),
+        pytest.param({"lines": WALL}, -4, 1.5, 1.0, id="crest-between-two-lines-at-one-height"),
+        pytest.param({"lines": WALL}, 7, 2.75, 0.25, id="back-flank"),
+        pytest.param({"lines": WALL}, 0, 8, 0.0, id="behind-the-bank-level"),
+        pytest.param({"lines": WALL}, 30, 1.5, 1.0, id="beyond-the-lines-the-nearest-edge-goes-on"),
+        pytest.param({"lines": WALL, "slope": 10}, 0, 1.5, 1.0, id="lines-hold-on-a-slope"),
+        pytest.param({"lines": WALL, "slope": 10}, 0, 10, -0.7, id="the-slope-goes-on-beyond"),
+        pytest.param({"lines": [{"points": [[0, 0], [10, 0]], "height": 2}], "points": [{"x": 5, "z": 10, "height": 0}]}, 5, 5, 1.0, id="a-line-and-a-point"),
+        pytest.param({"form": "linear", "points": [{"x": x, "z": z, "height": 0} for x, z in [(-10, -10), (10, -10), (10, 10), (-10, 10)]] + [{"x": 0, "z": 0, "height": 2}]},
+                     -5, 0, 1.0, id="linear-points-straight-between"),
+    ],
+)
+def test_height_lines_and_linear_terrain(terrain: dict[str, Any], x: float, z: float, height: float) -> None:
+    """Height lines hold the ground at their height along them; between what is known it runs straight, beyond it keeps the outer edge."""
+    scene = SiteScene.model_validate({"terrain": terrain})
+
+    assert ground_height(scene, x, z) == pytest.approx(height, abs=1e-6)
+
+
+def test_a_height_line_needs_two_points() -> None:
+    """A line of one point is no line."""
+    assert not _valid({"terrain": {"lines": [{"points": [[0, 0]], "height": 1}]}})
+    assert _valid({"terrain": {"lines": [{"points": [[0, 0], [1, 0]], "height": 1}]}})
 
 
 def test_free_terrain_is_smooth_and_carries_the_areas() -> None:

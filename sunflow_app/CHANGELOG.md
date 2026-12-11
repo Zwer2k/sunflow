@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.80.77
+
+### New
+
+**Exchange price in the charts:** when the plan uses an exchange price, the plan view shows it in one chart "Prices" with the import price and, grid-friendly by the exchange price, the weighted price; estimated prices are dashed. The weighted price was shown solid even where the exchange price behind it is only estimated. Settings → Tariff & forecast → Exchange price shows a preview and until when the prices are published.
+
+Free terrain gets height lines: drawn point by point in the scene, each holding the ground at its height along it. Two lines give a ramp, three a bank. With lines, or with the new form "linear", the ground runs straight between what is known instead of bending far around each height point. Ground on free terrain shades softly.
+
 ## 0.80.76
 
 ### New
