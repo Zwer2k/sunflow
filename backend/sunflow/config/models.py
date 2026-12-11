@@ -424,6 +424,9 @@ class TariffConfig(BaseModel):
     # Net exchange price for the feed-in (direct marketing, solar peak law); without it the import
     # price when that is an exchange price
     exchange_entity_id: str | None = None
+    # Bidding zone whose exchange price Sunflow may fetch from Energy-Charts when no entity gives
+    # one; None: not allowed. Only the user sets it (PUT /config/tariff/energy-charts)
+    energy_charts_zone: str | None = None
 
 
 class ForecastPlane(BaseModel):
@@ -581,6 +584,10 @@ class OptimizerConfig(BaseModel):
     grid_friendly: bool = False
     export_limit_w: float | None = Field(default=None, gt=0)
     import_limit_w: float | None = Field(default=None, gt=0)
+    # Grid friendly by the exchange price, also with a fixed tariff: each kWh imported or exported
+    # counts this share of the exchange price's deviation from its mean as extra cost or gain
+    grid_signal: bool = False
+    grid_signal_pct: float = Field(default=100.0, ge=0, le=300)
     weather_entity: str | None = None
 
     @model_validator(mode="after")

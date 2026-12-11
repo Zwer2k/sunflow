@@ -616,6 +616,20 @@ class SunflowPlan extends LitElement {
           range: this._range,
           now: nowDate,
         })}
+        ${slots.some((s) => s.grid_signal)
+          ? html`<p class="small muted help">${t("Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.")}</p>
+            ${priceChart(slots.map((s) => ({ start: s.start, end: s.end, price: s.price + s.grid_signal, estimated: s.price_estimated })), t("Bezugspreis mit Netzsignal"), {
+              range: this._range,
+              now: nowDate,
+            })}`
+          : nothing}
+        ${plan.exchange_attribution
+          ? html`<p class="small muted">${t("Börsenpreis: {source}, Gebotszone {zone} · {licence}", {
+              source: plan.exchange_attribution.source,
+              zone: plan.exchange_attribution.zone,
+              licence: plan.exchange_attribution.licence,
+            })} · <a href=${plan.exchange_attribution.link} target="_blank" rel="noopener">energy-charts.info</a></p>`
+          : nothing}
       </section>
 
     `;

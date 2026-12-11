@@ -278,5 +278,6 @@
   "Pause geplant, aber keine Raumtemperatur": "pause planned, but no room temperature",
   "Klimadaten von PVGIS sind nicht freigegeben": "Climate data from PVGIS is not allowed",
   "Ohne Standort gibt es keine Klimadaten": "Without a location there is no climate data",
-  "PVGIS antwortet nicht wie erwartet: {error}": "PVGIS does not answer as expected: {error}"
+  "PVGIS antwortet nicht wie erwartet: {error}": "PVGIS does not answer as expected: {error}",
+  "Netzdienlich nach Börsenpreis ohne Börsenpreis – Quelle unter Einstellungen → Tarif & Prognose wählen.": "Grid-friendly by exchange price without an exchange price – choose a source under Settings → Tariff & forecast."
 }

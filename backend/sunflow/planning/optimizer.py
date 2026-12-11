@@ -130,6 +130,9 @@ class SlotInput:
     curtailable_w: float = 0.0
     # The price is not published yet but estimated
     price_estimated: bool = False
+    # Grid friendly by the exchange price (€/kWh, not in the costs shown): added to import, taken
+    # from export, so the plan imports where the exchange price is low and spares the grid where it is high
+    grid_signal: float = 0.0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -284,6 +287,8 @@ class PlanSlot:
     curtail_w: float = 0.0
     price_estimated: bool = False
     batteries: dict[str, BatterySlot] = field(default_factory=dict)
+    # Grid friendly by the exchange price: what the plan added to the price (€/kWh, see SlotInput)
+    grid_signal: float = 0.0
 
 
 @dataclass(kw_only=True)
@@ -582,22 +587,23 @@ def optimize(
     # Energy left at the end is worth what it saves later, after losses and wear
     terminal = [max(mean_price * eta_d[k] - wear[k], 0.0) for k in range(m)]
 
-    prices = [i.price for i in inputs]
+    # Discharge leans towards the slots dear for the grid as well
+    prices = [i.price + i.grid_signal for i in inputs]
     spread = max(prices) - min(prices)
     # Hours of each slot; of the running one only what is left, so its powers move less energy
     dts = [DT_H * min(max(settings.first_slot_share, 0.0), 1.0), *[DT_H] * (n - 1)]
     cost = np.zeros(count)
     for t, slot in enumerate(inputs):
-        cost[gi[t]] = (slot.price + slot.import_penalty + settings.import_penalty_ct_per_kwh / 100) * dts[t] / 1000
+        cost[gi[t]] = (slot.price + slot.grid_signal + slot.import_penalty + settings.import_penalty_ct_per_kwh / 100) * dts[t] / 1000
         # Risk premium (max 0.5 ct/kWh): export late, after the battery is full. Equally
         # cheap if the forecast holds, but robust when PV falls short and like
         # self-consumption mode; must outweigh the smoothing of a flat export
         export_tie = 0.005 * (1 - t / n)
-        cost[ge[t]] = (settings.export_penalty_ct_per_kwh / 100 - slot.feed_in + export_tie) * dts[t] / 1000
+        cost[ge[t]] = (settings.export_penalty_ct_per_kwh / 100 - slot.feed_in - slot.grid_signal + export_tie) * dts[t] / 1000
         # Tie-breakers (max ~0.1 ct/kWh): when the timing does not matter, discharge in the
         # more expensive slots and, at equal prices, earlier, so the plan does not flip
         # between auto and hold every few minutes
-        tie = 0.001 * (max(prices) - slot.price) / spread if spread > 0 else 0.0
+        tie = 0.001 * (max(prices) - prices[t]) / spread if spread > 0 else 0.0
         tie += 0.0001 * t / n
         for k in range(m):
             cost[d[k][t]] = (wear[k] + tie) * dts[t] / 1000
@@ -755,9 +761,11 @@ def optimize(
     # Import and export (charge and discharge) at the same time is physically impossible.
     # A linear model only does it when it pays: import cheaper than export, or negative
     # prices that reward burning energy in losses. Only those slots get binaries.
-    export_value = [i.feed_in - settings.export_penalty_ct_per_kwh / 100 for i in inputs]
-    grid_binary = [t for t, i in enumerate(inputs) if i.price < export_value[t] and upper[ge[t]] > 0]
-    battery_binary = [(k, t) for t, i in enumerate(inputs) if i.price < 0 or export_value[t] < 0 for k in range(m)]
+    export_value = [i.feed_in + i.grid_signal - settings.export_penalty_ct_per_kwh / 100 for i in inputs]
+    grid_binary = [t for t, i in enumerate(inputs) if i.price + i.grid_signal < export_value[t] and upper[ge[t]] > 0]
+    battery_binary = [
+        (k, t) for t, i in enumerate(inputs) if i.price + i.grid_signal < 0 or export_value[t] < 0 for k in range(m)
+    ]
     z = count + np.arange(len(grid_binary))
     y = count + len(grid_binary) + np.arange(len(battery_binary))
     total = count + len(grid_binary) + len(battery_binary)
@@ -1087,6 +1095,7 @@ def optimize(
                 heat_base_w={heat.name: heat.baseline_w[t] for heat in thermal},
                 room_c={heat.name: float(x[room[k][t]]) + heat.offset for k, heat in enumerate(thermal)},
                 curtail_w=curtail,
+                grid_signal=slot.grid_signal,
                 price_estimated=slot.price_estimated,
                 batteries=shares,
             )
