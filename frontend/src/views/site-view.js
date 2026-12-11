@@ -1047,6 +1047,12 @@ class SunflowSite extends LitElement {
       return html`<div class="hint" role="status">${t("Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie")}
         <button @click=${() => { this._plotEdit = false; }}>${t("Fertig")}</button></div>`;
     }
+    const chosen = this._selected && this._site?.objects?.find((object) => object.id === this._selected);
+    if (chosen) {
+      // Leaving an object by a button: a click on free space too easily hits another one
+      return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
+        <button @click=${() => { this._selected = null; }}>${t("Fertig (Esc)")}</button></div>`;
+    }
     return nothing;
   }
 
