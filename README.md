@@ -133,6 +133,8 @@ brings a changelog fragment `changelog.d/<name>.<kind>.md` (kind `feature`, `fix
   release. The image packages on ghcr.io have to be public once (package settings on GitHub), or
   Home Assistant cannot pull them.
 
+How to contribute (branches, pull requests, checks, who merges what): [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Repository settings this needs: Actions may create pull requests (Settings → Actions → General →
 "Allow GitHub Actions to create and approve pull requests", workflow permissions "Read and write").
 

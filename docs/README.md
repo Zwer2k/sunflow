@@ -36,6 +36,7 @@ Assistant und nutzt die Integrationen, die du dort schon hast. Eigene Gerätetre
   Ereignisse und Watchdog in Home Assistant.
 - [MCP-Server](mcp.md): Sunflows Daten für KI-Assistenten wie Claude Code, nur lesend.
 - [Fehlersuche](fehlersuche.md): häufige Fragen und was bei Problemen hilft.
+- [Mitarbeit](../CONTRIBUTING.de.md): Branches, Pull Requests, Prüfungen und wer was mergt.
 
 ## Begriffe
 
