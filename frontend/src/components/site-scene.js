@@ -14,6 +14,9 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+// Objects lying on the ground: no gap is measured to or from them
+const COVERING = new Set(["path", "street", "stairs"]);
+
 // Glass materials the windows are spread over: the finest step of how many are lit
 const GLASSES = 12;
 
@@ -118,6 +121,7 @@ export class SfSiteScene extends LitElement {
     canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
     canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
+    .labels .label { pointer-events: auto; cursor: pointer; user-select: none; }
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
@@ -155,6 +159,8 @@ export class SfSiteScene extends LitElement {
     :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
+    .outline line.gap { stroke: #ffd34d; stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .handle.gap { background: rgba(70, 52, 0, 0.85); color: #ffe9a6; }
     .outline polyline { fill: none; stroke: #1a7f37; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2px #ffffff); }
     .outline polyline.active { stroke: #e0a800; }
     .handle.lineheight { width: auto; height: 22px; margin: 0; padding: 0 8px; border-radius: 999px; background: #e9f6ec; border: 2px dashed #1a7f37; color: #14532d;
@@ -210,8 +216,11 @@ export class SfSiteScene extends LitElement {
       <svg class="leaders" ?hidden=${!this.leaders}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
       <div class="labels">
         ${this._labels.map((label) => label.compact
-          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
-          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>
+          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung auf")}
+              @click=${() => this._fold(label.id, false)}><span class="title">${label.title}</span>
+              <span class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</span></div>`
+          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung ein")}
+              @click=${() => this._fold(label.id, true)}>
           <div class="title">${label.title}</div>
           <div class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</div>
           ${label.bar !== undefined && label.bar !== null
@@ -221,6 +230,9 @@ export class SfSiteScene extends LitElement {
         </div>`)}
       </div>
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
+      ${this._handles.some((handle) => handle.gap)
+        ? html`<svg class="outline">${this._handles.filter((handle) => handle.gap).map((handle) => svg`<line class="gap" data-gap=${handle.gap}></line>`)}</svg>`
+        : nothing}
       ${this.terrainEdit && this.editing
         ? html`<svg class="outline">${(this.site?.terrain?.lines ?? []).map((_, index) => svg`<polyline data-line=${index}
             class=${this._activePoint?.startsWith(`hline-${index}-`) ? "active" : ""}></polyline>`)}</svg>`
@@ -637,6 +649,12 @@ export class SfSiteScene extends LitElement {
     }
     if (hub && live) {
       labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
+    }
+    // Folded by a click in this browser, else as the object's label is set
+    const folded = this._foldedLabels();
+    for (const label of labels) {
+      const object = this._objects.get(label.anchorOf ?? label.id.split("#")[0])?.userData.object;
+      label.compact = folded[label.id] ?? (object?.labels?.compact || label.compact || false);
     }
     this._labels = labels;
     this._updateFlows(arrayPower, live, batteries, consumers);
@@ -1145,7 +1163,71 @@ export class SfSiteScene extends LitElement {
       handles.push({ key: "dim-x", type: "dim", axis: "x", text: length(width), title: "" });
       if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
     }
+    // How far to the next object or the plot's edge, in the four directions
+    if (!COVERING.has(object.kind)) {
+      this._gapOthers = [...this._objects.values()]
+        .filter((other) => other !== group && !COVERING.has(other.userData.object.kind))
+        .map((other) => new THREE.Box3().setFromObject(other));
+      for (const gap of ["+x", "-x", "+z", "-z"]) handles.push({ key: `gap${gap}`, type: "dim", gap, text: "", title: "" });
+    }
     return handles;
+  }
+
+  /**
+   * The gaps from the selected object, as it stands now, to the next object or else the plot's edge in
+   * each direction of the plot: from where, to where, how long. Objects lying on the ground do not count.
+   */
+  _gaps() {
+    const group = this._objects.get(this.selected);
+    if (!group) return null;
+    const own = new THREE.Box3().setFromObject(group);
+    const corners = plotCorners(this.site);
+    const y = own.min.y + 0.1;
+    const gaps = {};
+    for (const [key, axis, sign] of [["+x", "x", 1], ["-x", "x", -1], ["+z", "z", 1], ["-z", "z", -1]]) {
+      const across = axis === "x" ? "z" : "x";
+      const face = sign > 0 ? own.max[axis] : own.min[axis];
+      const middle = (own.min[across] + own.max[across]) / 2;
+      let best = Infinity;
+      for (const other of this._gapOthers ?? []) {
+        if (other.max[across] <= own.min[across] || other.min[across] >= own.max[across]) continue;
+        const distance = sign > 0 ? other.min[axis] - face : face - other.max[axis];
+        if (distance >= -0.001 && distance < best) best = distance;
+      }
+      // The plot's edge straight ahead of the face's middle
+      corners.forEach((a, index) => {
+        const b = corners[(index + 1) % corners.length];
+        const [a0, a1, b0, b1] = axis === "x" ? [a.x, a.z, b.x, b.z] : [a.z, a.x, b.z, b.x];
+        if ((a1 - middle) * (b1 - middle) > 0 || a1 === b1) return;
+        const at = a0 + ((b0 - a0) * (middle - a1)) / (b1 - a1);
+        const distance = (at - face) * sign;
+        if (distance >= -0.001 && distance < best) best = distance;
+      });
+      if (!Number.isFinite(best) || best < 0.01 || best > 60) continue;
+      const point = (value) => (axis === "x" ? new THREE.Vector3(value, y, middle) : new THREE.Vector3(middle, y, value));
+      gaps[key] = { from: point(face), to: point(face + sign * best), length: best };
+    }
+    return gaps;
+  }
+
+  /** Labels folded or unfolded by a click, per scene, as this browser remembers them. */
+  _foldedLabels() {
+    try {
+      return JSON.parse(localStorage.getItem(`sunflow.site.labels.${this.site?.id ?? "main"}`) ?? "{}") ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Fold a label to one small line, or unfold it. */
+  _fold(id, compact) {
+    const folded = { ...this._foldedLabels(), [id]: compact };
+    try {
+      localStorage.setItem(`sunflow.site.labels.${this.site?.id ?? "main"}`, JSON.stringify(folded));
+    } catch {
+      // Without storage the fold lasts until the page reloads
+    }
+    this._labels = this._labels.map((label) => (label.id === id ? { ...label, compact } : label));
   }
 
   /** The points [x, z] of a height line, the one being dragged at its new place. */
@@ -1173,6 +1255,10 @@ export class SfSiteScene extends LitElement {
       if (handle.type === "corner") return nodes[handle.index + 1]?.clone().setY(nodes[handle.index + 1].y + 0.1) ?? null;
       const [a, b] = [nodes[handle.index], nodes[handle.index + 1]];
       return a && b ? this._onGround((a.x + b.x) / 2, (a.z + b.z) / 2, 0.1) : null;
+    }
+    if (handle.gap) {
+      const gap = this._gapsNow?.[handle.gap];
+      return gap ? gap.from.clone().lerp(gap.to, 0.5) : null;
     }
     if (handle.type === "dim" && handle.index !== undefined) {
       const corners = this._cornerPoints();
@@ -1247,8 +1333,23 @@ export class SfSiteScene extends LitElement {
       const projected = point.clone().project(this._camera);
       return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height];
     };
+    this._gapsNow = this._handles.some((handle) => handle.gap) ? this._gaps() : null;
+    for (const line of this.renderRoot.querySelectorAll(".outline line.gap")) {
+      const gap = this._gapsNow?.[line.dataset.gap];
+      line.style.display = gap ? "" : "none";
+      if (!gap) continue;
+      const [[x1, y1], [x2, y2]] = [project(gap.from), project(gap.to)];
+      line.setAttribute("x1", Math.round(x1));
+      line.setAttribute("y1", Math.round(y1));
+      line.setAttribute("x2", Math.round(x2));
+      line.setAttribute("y2", Math.round(y2));
+    }
     for (const element of this.renderRoot.querySelectorAll(".handle")) {
       const handle = this._handles.find((entry) => entry.key === element.dataset.key);
+      if (handle?.gap) {
+        element.textContent = this._gapsNow?.[handle.gap] ? length(this._gapsNow[handle.gap].length) : "";
+        element.classList.add("gap");
+      }
       const point = handle ? this._handlePoint(handle) : null;
       element.classList.toggle("hidden", !point);
       if (!point) continue;

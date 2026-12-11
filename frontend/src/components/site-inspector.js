@@ -57,6 +57,10 @@ const FIELDS = {
   tilt: t("Neigung"),
   extension: t("Ausgefahren"),
   stripes: t("Gestreift"),
+  crown_base: t("Kronenansatz"),
+  crown_shape: t("Kronenform"),
+  branches: t("Äste"),
+  branch_spread: t("Spreizung der Äste"),
   style: t("Art"),
   device: t("Gerät"),
   car_color: t("Farbe des Autos"),
@@ -99,7 +103,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°",
   thickness: "m", railing_height: "m",
 };
@@ -128,6 +132,7 @@ export const OPTIONS = {
   figure: { box: t("Kasten"), tank: t("Speicher/Kessel") },
   support: { cantilever: t("auskragend"), posts: t("auf Stützen") },
   railing: { bars: t("Stäbe"), glass: t("Glas"), perforated: t("Lochblech"), wall: t("Brüstung"), none: t("keins") },
+  crown_shape: { oval: t("oval"), round: t("rund"), cone: t("kegelförmig"), column: t("säulenförmig") },
   material: {
     ...COVERS, tiles: t("Ziegel"), slate: t("Schiefer"), metal: t("Blech (Stehfalz)"), bitumen: t("Bitumen"), green: t("Gründach"),
   },

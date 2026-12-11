@@ -202,8 +202,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
    Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern; Szene als Datei
    sichern und laden; Maße am gewählten Objekt und an den Kanten des Grundstücks; Anleitung der
-   Seite (`docs/grundstueck.md`). Offen: Abstände zwischen Objekten, mehrere Objekte zusammen
-   auswählen, einklappbare Beschriftungen.*
+   Seite (`docs/grundstueck.md`); Abstände vom gewählten Objekt zum nächsten und zum Rand;
+   Schilder per Klick einklappbar. Offen: mehrere Objekte zusammen auswählen.*
 8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
    *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
    Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
@@ -229,3 +229,5 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung
     rechnet weiter mit der Krone als Körper und ihrer Lichtdurchlässigkeit.
+    *Umgesetzt: Kronenform (oval, rund, kegel-, säulenförmig), Zahl und Spreizung der Äste mit
+    Zweigen, runde Krone mit Laubbüscheln; die Verschattung nimmt die Krone als Körper ihrer Form.*

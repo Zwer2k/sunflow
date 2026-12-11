@@ -1,0 +1,1 @@
+Trees in the property scene get a crown shape (oval, round, cone, column), a number of branches and their spread; the leaves form an even, round crown with tufts, and in winter the branches with twigs stay. Existing trees keep their shape and shade.

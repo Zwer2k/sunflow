@@ -7,7 +7,7 @@
  * and how much of a year's direct light under a clear sky is lost.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
+import { crownBody, evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
 import { sceneDirection, sunPosition } from "./sun.js";
 
 export const ELEVATION_STEP = 5;
@@ -125,12 +125,11 @@ function occluders(site, groups, ground) {
     const own = object.shading?.transmittance ?? null;
     if (object.kind === "tree") {
       // The crown whatever the season shows: a deciduous tree is asked for both
-      const height = object.height ?? 8;
-      const base = Math.min(object.crown_base ?? 2, height * 0.8);
+      const body = crownBody(object);
       const on = own ?? object.transmittance_leaf_on ?? 0.15;
       trees.push({
-        centre: new THREE.Vector3(group.position.x, group.position.y + (base + height) / 2, group.position.z),
-        radius: (object.crown_diameter ?? 4) / 2, half: (height - base) / 2,
+        centre: new THREE.Vector3(group.position.x, group.position.y + body.centre, group.position.z),
+        radius: body.radius, half: body.half,
         on, off: own ?? (object.type === "conifer" ? on : object.transmittance_leaf_off ?? 0.6),
       });
     } else {

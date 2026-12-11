@@ -1,0 +1,1 @@
+In the property scene a click on a label folds it to one small line (remembered by the browser per property; the editor can set it small for good), and the selected object shows its distances to the next object or the plot's edge in all four directions.
