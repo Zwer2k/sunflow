@@ -153,7 +153,8 @@ Die Leitung dient nur der Anzeige.
 
 Ein PV-Feld liegt auf einer Fläche seines Objekts: einer Dachseite, einer Fassade oder einem
 Zaun. Auf Gestellen (beim Feld „Neigung“ über 0, dazu „Ausrichtung der Gestelle“
-und „Reihenabstand“; im JSON `tilt`, `facing`, `row_spacing`) haben die Module ihre eigene
+und „Reihenabstand“; im JSON `tilt`, `facing`, `row_spacing`; „Module übereinander je Gestell“,
+`stack`, legt z. B. zwei quer liegende Module auf ein Gestell) haben die Module ihre eigene
 Neigung und Richtung, auf Flachdächern wie auf geneigten Dächern, etwa ein flaches Pultdach mit
 Modulen in beide Richtungen. `offset_up` setzt die erste Reihe genau so weit über die Traufe,
 `row_spacing` den Abstand von Reihe zu Reihe (ohne Angabe mit Platz für den Schatten bei tiefer

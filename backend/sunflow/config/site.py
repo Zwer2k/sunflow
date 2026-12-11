@@ -141,6 +141,9 @@ class PvArray(Strict):
     facing: float = setting(
         0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", level="basic", ge=-180, le=360
     )
+    stack: int = setting(
+        1, description="With racks: modules one above the other on each rack (e.g. 2 landscape modules per rack), together tilted as one.", level="basic", ge=1, le=4,
+    )
     row_spacing: float | None = setting(
         None,
         description=(

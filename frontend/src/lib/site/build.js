@@ -301,6 +301,30 @@ function flushArray(target, array, look) {
 const MIN_PITCH = 0.3;
 const MIN_STEP = 0.2;
 
+/** How many modules lie one above the other on each rack, and how long the rack is up its tilt. */
+function rackStack(array, mh) {
+  const stack = Math.min(Math.max(Math.round(array.stack ?? 1), 1), 4);
+  return { stack, rack: stack * mh + (stack - 1) * Math.max(array.gap ?? 0.02, 0) };
+}
+
+/** The modules of racks: each place a rack, its modules one above the other along its tilt, as many as count allows. */
+function stackedPanels(bases, array, look, across, normal, mh) {
+  const { stack } = rackStack(array, mh);
+  const total = Math.min(bases.length * stack, array.count ?? Infinity);
+  const { instanced } = panels(total, array, look);
+  const along = new THREE.Vector3().crossVectors(across, normal).normalize();
+  const basis = new THREE.Matrix4().makeBasis(across, normal, along);
+  const matrix = new THREE.Matrix4();
+  let index = 0;
+  for (const base of bases) {
+    for (let k = 0; k < stack && index < total; k++) {
+      const at = base.clone().addScaledVector(along, (k - (stack - 1) / 2) * (mh + Math.max(array.gap ?? 0.02, 0)));
+      instanced.setMatrixAt(index++, matrix.copy(basis).setPosition(at));
+    }
+  }
+  return instanced;
+}
+
 /** Distance from one row of racks to the next: as set, else the module's footprint plus room for its shadow at a low sun. */
 function rowPitch(array, depth, mh, tilt) {
   return Math.max(array.row_spacing || depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02), MIN_PITCH);
@@ -313,9 +337,12 @@ function rackArray(target, array, look) {
   const tilt = (array.tilt ?? 0) * RAD;
   const probe = panels(1, array, look);
   const { mw, mh } = probe;
-  const depth = mh * Math.cos(tilt);
-  // Row distance: as set, else the module's footprint plus room for its shadow at a low sun
-  const pitch = rowPitch(array, depth, mh, tilt);
+  // A rack holds stack modules one above the other: it is that long up its tilt
+  const { stack, rack } = rackStack(array, mh);
+  const depth = rack * Math.cos(tilt);
+  // Row distance: as set, else the rack's footprint plus room for its shadow at a low sun
+  const pitch = rowPitch(array, depth, rack, tilt);
+  const racks = Math.ceil((array.count ?? Infinity) / stack);
   const span = Math.hypot(W, D);
   const margin = array.margin ?? 0.3;
   const facing = (array.facing ?? 0) * RAD;
@@ -333,27 +360,20 @@ function rackArray(target, array, look) {
   const places = [];
   const rows = Math.floor(span / pitch);
   const cols = Math.floor(span / Math.max(mw + (array.gap ?? 0.02), MIN_STEP));
-  for (let row = 0; row < rows && places.length < (array.count ?? Infinity); row++) {
+  for (let row = 0; row < rows && places.length < racks; row++) {
     if (array.rows && row >= array.rows) break;
     for (let col = 0; col < cols; col++) {
       const x = (col - (cols - 1) / 2) * (mw + (array.gap ?? 0.02)) + (array.offset ?? 0);
       const y = (row - (rows - 1) / 2) * pitch;
       const base = centre.clone().addScaledVector(across, x).addScaledVector(back, y);
       const corners = [-1, 1].flatMap((sx) => [-0.5, 0.5].map((sy) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, sy * depth)));
-      if (corners.every(inside) && places.length < (array.count ?? Infinity)) places.push(base);
+      if (corners.every(inside) && places.length < racks) places.push(base);
     }
   }
   if (!places.length) return null;
-  const { instanced } = panels(places.length, array, look);
   const up = new THREE.Vector3(0, 1, 0);
   const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
-  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
-  const matrix = new THREE.Matrix4();
-  places.forEach((base, index) => {
-    const at = base.clone().addScaledVector(up, 0.25 + (mh / 2) * Math.sin(tilt));
-    instanced.setMatrixAt(index, matrix.copy(basis).setPosition(at));
-  });
-  return instanced;
+  return stackedPanels(places.map((base) => base.clone().addScaledVector(up, 0.25 + (rack / 2) * Math.sin(tilt))), array, look, across, normal, mh);
 }
 
 // How far the lowest edge of a module on racks stands above a roof slope
@@ -376,8 +396,10 @@ function slopeRackArray(target, array, look) {
   const tilt = (array.tilt ?? 0) * RAD;
   const { mw, mh } = panels(1, array, look);
   const gap = array.gap ?? 0.02;
-  const depth = mh * Math.cos(tilt);
-  const pitch = rowPitch(array, depth, mh, tilt);
+  // A rack holds stack modules one above the other: it is that long up its tilt
+  const { stack, rack } = rackStack(array, mh);
+  const depth = rack * Math.cos(tilt);
+  const pitch = rowPitch(array, depth, rack, tilt);
   const step = Math.max(mw + gap, MIN_STEP);
   const margin = array.margin ?? 0.3;
   const low = array.offset_up ?? margin;
@@ -434,18 +456,14 @@ function slopeRackArray(target, array, look) {
   const places = rows.slice(0, array.rows ?? Infinity)
     .flatMap((row) => [...row].sort((a, b) => Math.abs(a.along) - Math.abs(b.along) || a.along - b.along).slice(0, array.columns ?? Infinity)
       .sort((a, b) => a.along - b.along))
-    .slice(0, array.count ?? Infinity);
+    .slice(0, Math.ceil((array.count ?? Infinity) / stack));
   if (!places.length) return null;
-  const { instanced } = panels(places.length, array, look);
   const up = new THREE.Vector3(0, 1, 0);
   const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
-  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
-  // Just high enough that the module's lowest edge clears the slope: its edge towards the back lies higher by its tilt
+  // Just high enough that the rack's lowest edge clears the slope: its edge towards the back lies higher by its tilt
   const [first] = places;
-  const lift = RACK_CLEARANCE + Math.max(...first.corners.map((corner, index) => corner.y - first.base.y - (edges[index][1] * mh * Math.sin(tilt)) / 2));
-  const matrix = new THREE.Matrix4();
-  places.forEach(({ base }, index) => instanced.setMatrixAt(index, matrix.copy(basis).setPosition(base.clone().addScaledVector(up, lift))));
-  return instanced;
+  const lift = RACK_CLEARANCE + Math.max(...first.corners.map((corner, index) => corner.y - first.base.y - (edges[index][1] * rack * Math.sin(tilt)) / 2));
+  return stackedPanels(places.map(({ base }) => base.clone().addScaledVector(up, lift)), array, look, across, normal, mh);
 }
 
 /** The PV arrays of an object on its surfaces; each mesh knows its array and plane. */
