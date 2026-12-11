@@ -22,7 +22,9 @@ under "Edit".
 
 - **Labels** at the left and right give each object's value: power of the PV arrays, charge and
   power of battery and car, the house's consumption, import or export at the grid. Planned PV
-  arrays show their kWp. A dashed line leads from the label to its object.
+  arrays show their kWp. A dashed line leads from the label to its object. A click on a label
+  folds it to one small line and unfolds it again; the browser remembers that per property. In the
+  editor a label can also be set small for good.
 - **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
   through the inverter of their device when the scene shows one; it passes on what arrives on its
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
@@ -58,7 +60,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
    several times in a row. Esc cancels.
-2. **Select and move**: clicking an object selects it; only the selected object moves
+2. **Select and move**: the selected object shows in yellow how far it is to the next object or
+   the plot's edge in all four directions. Clicking an object selects it; only the selected object moves
    when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
    properties or Esc clear the selection.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
