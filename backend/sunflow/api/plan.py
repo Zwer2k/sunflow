@@ -114,6 +114,11 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
         "snow": result.snow,
         "exchange_attribution": result.exchange_attribution,
+        # Within the plan's slots
+        "exchange": [
+            asdict(p) for p in result.exchange
+            if plan.slots and p.end > plan.slots[0].start and p.start < plan.slots[-1].end
+        ],
         # Room kept free for more PV than planned (end of sunny periods)
         "headrooms": [
             {"at": plan.slots[h.slot].end.isoformat(), "wh": round(h.wh), "max_wh": round(h.max_wh), "penalty": round(h.penalty, 4)}

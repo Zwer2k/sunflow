@@ -29,7 +29,7 @@ from sunflow.planning.learning_sources import (
     module_temperature_sources,
     plane_optimizer_temperatures,
 )
-from sunflow.planning.plan import cloud_coverage, weather_entity
+from sunflow.planning.plan import cloud_coverage, exchange_prices, weather_entity
 from sunflow.planning.sources import (
     ForecastPoint,
     PricePoint,
@@ -334,6 +334,17 @@ async def get_tariff_series(
         "exchange": is_exchange(state, entry),
         "points": [asdict(p) for p in points],
     }
+
+
+@router.get("/tariff/exchange")
+async def get_tariff_exchange(request: Request) -> dict[str, Any]:
+    """The net exchange price ahead (€/kWh) as the plan uses it: published, then estimated."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    exchange = await exchange_prices(request.app.state.ha, snapshot, config, _slot_start(), await _local_tz(request))
+    if exchange is None:
+        raise HTTPException(status_code=404, detail="No exchange price available")
+    return {"points": [asdict(p) for p in exchange.points], "attribution": exchange.attribution}
 
 
 @router.get("/forecast/series")

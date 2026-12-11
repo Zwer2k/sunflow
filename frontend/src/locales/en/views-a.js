@@ -229,7 +229,6 @@ export default {
   "Einspeisung erwartet": "Export expected",
   "Netzbezug und Einspeisung, gemessen und erwartet": "Grid import and export, measured and expected",
   "Bezugspreis": "Import price",
-  "Bezugspreis im Plan": "Import price in the plan",
   "Steuerbare Verbraucher": "Controllable loads",
   "Warmwasser": "Hot water",
   "Bedarf {energy}": "need {energy}",
@@ -430,4 +429,6 @@ export default {
   "Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.": "Grid-friendly by exchange price: how planning weighs the import price with the exchange price – charging rather where it is low, supplying from the battery where it is high. The costs shown use the real price.",
   "Bezugspreis mit Netzsignal": "Import price with grid signal",
   "Börsenpreis: {source}, Gebotszone {zone} · {licence}": "Exchange price: {source}, bidding zone {zone} · {licence}",
+  "gestrichelt: geschätzt": "dashed: estimated",
+  "Preise": "Prices",
 };

@@ -631,4 +631,6 @@ export default {
   "Wird nicht genutzt, solange Home Assistant einen Börsenpreis liefert.": "Not used while Home Assistant provides an exchange price.",
   "Daten: {source}": "Data: {source}",
   "Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool – oder der Abruf von Energy-Charts.": "Without an exchange price Sunflow only sees negative prices in the import price, and direct marketing uses the premium as a fixed rate. Suitable is e.g. the \"Market Price\" sensor of EPEX Spot or Nord Pool – or fetching from Energy-Charts.",
+  "Börsenpreis in ct/kWh, noch nichts veröffentlicht: geschätzt (gestrichelt)": "Exchange price in ct/kWh, nothing published yet: estimated (dashed)",
+  "Börsenpreis in ct/kWh: veröffentlicht bis {time}, danach geschätzt (gestrichelt)": "Exchange price in ct/kWh: published until {time}, estimated after that (dashed)",
 };

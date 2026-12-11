@@ -713,6 +713,8 @@ class PlanResult:
     snow: dict[str, Any] | None = None
     # Exchange price from a service on the internet: its source and licence, to be named with it
     exchange_attribution: dict[str, str] | None = None
+    # The net exchange price the plan used (feed-in, grid signal), published and estimated
+    exchange: list[PricePoint] = field(default_factory=list)
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -2384,6 +2386,7 @@ async def compute_plan(
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         exchange_attribution=exchange.attribution if exchange is not None else None,
+        exchange=exchange.points if exchange is not None else [],
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}

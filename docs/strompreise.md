@@ -75,3 +75,9 @@ der Dienst aus, plant Sunflow mit den zuletzt geholten Preisen weiter, solange s
 
 Eine Börsenpreis-Entität in Home Assistant geht vor. Die Planung nennt die Quelle mit ihrer Lizenz
 (für DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).
+
+Veröffentlicht sind die Preise bis zum Ende des Tages, nach etwa 13 Uhr bis zum Ende des nächsten.
+Darüber hinaus, bis zum Ende des Plans (96 h), schätzt Sunflow sie aus dem üblichen Verlauf jeder
+Stunde. Der Abschnitt „Börsenpreis“ zeigt die Preise als Vorschau und bis wann sie veröffentlicht
+sind; nutzt der Plan den Börsenpreis, zeigt ihn die Planansicht in der Grafik „Preise“ mit dem
+Bezugspreis. Geschätzte Preise sind gestrichelt.
