@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.80.81
+
+### Fixed
+
+The property editor names the positions by their direction (left ↔ right, back ↔ front) instead of x and z; the saved scenes and MCP keep x and z.
+
+In the property editor, modules dragged on a roof or carport no longer jump back, and changes to an array show again: writing the distances into their labels had broken the editor's updates. A block stops at the top of its surface instead of sliding off it, and the editor says when not all modules of an array find room.
+
 ## 0.80.80
 
 ### New
