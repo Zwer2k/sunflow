@@ -42,11 +42,24 @@ oder in vielen Abhängigkeiten zusammenwirken, führen zu verfälschten Messwert
 - Backend: `backend/`, Python ≥ 3.14 laut README, Abhängigkeiten in `backend/pyproject.toml`
   (Extra `dev`: pytest, pytest-asyncio, ruff). Start und Umgebung: README, Abschnitt „Development“.
 - Tests: liegen in `tests/` (pytest, `asyncio_mode = auto`, aus `backend/` gestartet:
-  `python -m pytest`). Tests laufen ohne Wartezeiten (`sleep`); Zeit wird injiziert.
-- Code, Kommentare und Logtexte auf Englisch; Nutzer-Doku und App-Changelog auf Deutsch.
-- Commits: englische Sätze im Imperativ wie „Support EDL21 … (0.79.13)“; Versionsnummer in Klammern,
-  wenn die Edge-App hochgezählt wird (`sunflow_app_edge/config.yaml`, mit jeder Änderung auf main).
-  Nutzerrelevante Änderungen in `sunflow_app/CHANGELOG.md` (Deutsch).
+  `python -m pytest`). Tests laufen ohne Wartezeiten (`sleep`); Zeit wird injiziert. Neue Tests ohne
+  Verzweigungen, parametrisiert mit `pytest.param(..., id=...)`, Typangaben an allen Parametern.
+- Code, Kommentare und Logtexte auf Englisch; Nutzer-Doku auf Deutsch (`docs/`) und Englisch (`docs/en/`).
+- **Mitarbeitsregeln des Projekts: `CONTRIBUTING.de.md` und `CLAUDE.md`** (gelten zusätzlich, bei
+  Widerspruch gehen sie vor). Kurz:
+  - Nie eine Version von Hand ändern (`sunflow_app_edge/config.yaml`, `sunflow_app/config.yaml`,
+    `backend/pyproject.toml`, `backend/sunflow/__init__.py`, `custom_components/sunflow_ems/manifest.json`)
+    und nie in `sunflow_app/CHANGELOG.md` schreiben; das machen die Workflows Edge und Release.
+  - Jede Änderung bringt ein Changelog-Fragment `changelog.d/<name>.<art>.md` mit (Englisch, was
+    Nutzer bemerken; Art `feature`, `fix`, `breaking`, `docs`; siehe `changelog.d/README.md`). Zum
+    selben Thema das vorhandene Fragment ergänzen statt ein neues anzulegen.
+  - Commits: englische Sätze im Imperativ, ohne Versionsnummer.
+  - Konflikte mit `main` per Merge von `main` lösen, nicht per Rebase.
+  - Dateien mit ausdrücklichem Pfad stagen, kein `git add -A`/`-u`, kein `git stash`.
+- **Branch `heat_pump` (Fork `wrfz/sunflow`):** `sunflow_app_edge/Dockerfile` klont hier
+  `wrfz/sunflow`, Branch `heat_pump`, und holt den Kopf des Branches von GitHub, damit „Neu erstellen“
+  der Edge-App in Home Assistant den neuen Stand ohne Versionssprung baut. Diese Dockerfile-Änderung
+  gehört nicht in einen Pull Request gegen `main`; vorher auf den Stand von `main` zurücksetzen.
 
 ## Regeln
 

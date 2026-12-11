@@ -1,6 +1,6 @@
 # The Supervisor builds apps with this folder as context, so the code is cloned
-# from GitHub. BUILD_VERSION (set by the Supervisor from config.yaml) invalidates
-# the cached clone: the pull request "Edge X.Y.Z" (workflow Edge) raises it to ship a new state of main.
+# from GitHub. The branch head fetched below invalidates the cached clone whenever
+# the branch has a new commit, so "Rebuild" in Home Assistant ships it without a new version.
 FROM python:3.14-slim
 
 RUN apt-get update \
@@ -10,6 +10,7 @@ RUN apt-get update \
 ARG BUILD_VERSION
 ARG SUNFLOW_REPO=https://github.com/wrfz/sunflow
 ARG SUNFLOW_REF=heat_pump
+ADD https://api.github.com/repos/wrfz/sunflow/git/refs/heads/heat_pump /tmp/sunflow_ref.json
 RUN echo "Sunflow ${BUILD_VERSION}" \
     && git clone --depth 1 --branch "${SUNFLOW_REF}" "${SUNFLOW_REPO}" /app \
     && pip install --no-cache-dir /app/backend \
