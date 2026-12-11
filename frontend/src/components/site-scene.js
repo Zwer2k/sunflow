@@ -88,6 +88,8 @@ export class SfSiteScene extends LitElement {
     snowPlanes: { attribute: false },
     editing: { type: Boolean },
     selected: { type: String },
+    // The labels with their values left out (while editing, unless asked for)
+    hideLabels: { type: Boolean },
     // For trying the light: a moment other than now
     moment: { attribute: false },
     // While editing: the footprint {width, depth} of an object to place with the next click
@@ -118,6 +120,7 @@ export class SfSiteScene extends LitElement {
     canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
     canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
+    .labels[hidden] { display: none; }
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
@@ -207,8 +210,8 @@ export class SfSiteScene extends LitElement {
     return html`
       <div class="stars" style="box-shadow: ${STARS}"></div>
       <div class="moon"></div>
-      <svg class="leaders" ?hidden=${!this.leaders}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
-      <div class="labels">
+      <svg class="leaders" ?hidden=${!this.leaders || this.hideLabels}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
+      <div class="labels" ?hidden=${this.hideLabels}>
         ${this._labels.map((label) => label.compact
           ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
           : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>

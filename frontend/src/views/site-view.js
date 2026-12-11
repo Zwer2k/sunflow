@@ -21,6 +21,10 @@ const SCENES_MAX = 12;
 const REMEMBER = "sunflow.site";
 // Whether the lines from the labels to their objects are shown, per browser
 const LEADERS = "sunflow.site.leaders";
+// While editing: the labels shown, the palette and the settings hidden (each browser remembers)
+const EDIT_LABELS = "sunflow.site.edit-labels";
+const HIDE_PALETTE = "sunflow.site.hide-palette";
+const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 
 /**
  * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
@@ -63,6 +67,9 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    _editLabels: { state: true },
+    _hidePalette: { state: true },
+    _hideInspector: { state: true },
     _terrainTool: { state: true },
     _drawing: { state: true },
     _shading: { state: true },
@@ -254,6 +261,9 @@ class SunflowSite extends LitElement {
     this._steps = { undo: 0, redo: 0 };
     this._help = false;
     this._leaders = this._stored(LEADERS) !== "off";
+    this._editLabels = this._stored(EDIT_LABELS) === "on";
+    this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
@@ -311,6 +321,12 @@ class SunflowSite extends LitElement {
   _toggleLeaders() {
     this._leaders = !this._leaders;
     this._store(LEADERS, this._leaders ? "on" : "off");
+  }
+
+  /** Turn a remembered switch of the editor over. */
+  _flip(name, key) {
+    this[name] = !this[name];
+    this._store(key, this[name] ? "on" : "off");
   }
 
   /** Load a property (the first without an id, or when the remembered one is gone) with everything its scene needs. */
@@ -994,11 +1010,11 @@ class SunflowSite extends LitElement {
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
       <div class="stage">
-        ${this._editing ? this._renderPalette() : nothing}
+        ${this._editing && !this._hidePalette ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} ?hideLabels=${this._editing && !this._editLabels} .snap=${this._grid ? SNAP : 0}
             @select=${(event) => { this._selected = event.detail.id; }}
             @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -1042,7 +1058,7 @@ class SunflowSite extends LitElement {
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
         </div>
-        ${this._editing
+        ${this._editing && !this._hideInspector
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
@@ -1154,6 +1170,13 @@ class SunflowSite extends LitElement {
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
+      ${this._editing
+        ? html`<span class="sep extra"></span>
+            ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
+            ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
+            ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
+            <span class="sep extra"></span>`
+        : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}

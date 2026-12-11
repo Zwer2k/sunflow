@@ -888,4 +888,10 @@ export default {
   "Leitungspunkt ziehen; ein Doppelklick entfernt ihn": "Drag the line point; a double click removes it",
   "Leitungspunkt einfügen": "Add a line point",
   "Wechsel\u00adrichter": "Inverter",
+  "Objekte (Palette) einblenden": "Show the objects (palette)",
+  "Objekte (Palette) ausblenden": "Hide the objects (palette)",
+  "Eigenschaften einblenden": "Show the settings",
+  "Eigenschaften ausblenden": "Hide the settings",
+  "Schilder ausblenden": "Hide the labels",
+  "Schilder einblenden": "Show the labels",
 };
