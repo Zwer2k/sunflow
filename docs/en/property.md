@@ -87,6 +87,11 @@ below are the sun's height and direction and the times it rises and sets. The ch
 | Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
 | Surroundings | street, neighbour's house, obstacle |
 
+A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
+the **crown base** where its **branches** begin, their number and **spread**. In winter the
+branches stay. For the shade the crown counts as a body of its shape with the light it lets through
+with and without leaves.
+
 An object's settings are in folding sections:
 
 - **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),

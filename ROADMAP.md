@@ -226,3 +226,5 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung
     rechnet weiter mit der Krone als Körper und ihrer Lichtdurchlässigkeit.
+    *Umgesetzt: Kronenform (oval, rund, kegel-, säulenförmig), Zahl und Spreizung der Äste mit
+    Zweigen, runde Krone mit Laubbüscheln; die Verschattung nimmt die Krone als Körper ihrer Form.*
