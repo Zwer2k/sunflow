@@ -1096,16 +1096,73 @@ function triangulate(outline, holes, fine) {
   return { ...(fine ? refine(vertices, triangles, fine) : { vertices, triangles }), contour };
 }
 
-/** A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres; fine for ground that is not even. */
-function sheet(outline, heightOf, mat, options, fine = 0) {
+/** Twice the signed area of a polygon of [x, z] points. */
+function twiceArea(points) {
+  return points.reduce((sum, [x, z], index) => {
+    const [nx, nz] = points[(index + 1) % points.length];
+    return sum + x * nz - nx * z;
+  }, 0);
+}
+
+/** The part of a convex polygon on one side of the line from a to b (Sutherland–Hodgman). */
+function clipSide(points, a, b, left) {
+  const side = ([x, z]) => ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) * (left ? 1 : -1);
+  const out = [];
+  points.forEach((p, index) => {
+    const q = points[(index + 1) % points.length];
+    const [sp, sq] = [side(p), side(q)];
+    if (sp >= 0) out.push(p);
+    if ((sp >= 0) !== (sq >= 0)) {
+      const t = sp / (sp - sq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  });
+  return out;
+}
+
+/** Triangles of [x, z] points cut along the outlines given, so that no piece crosses one. */
+function cutTriangles(triangles, cuts) {
+  let pieces = triangles;
+  for (const cut of cuts) {
+    // A cut outline in convex pieces, each turning the same way as the sides are taken
+    const convex = THREE.ShapeUtils.triangulateShape(cut.map(([x, z]) => new THREE.Vector2(x, z)), [])
+      .map((corners) => corners.map((index) => cut[index]))
+      .map((corners) => (twiceArea(corners) < 0 ? corners.reverse() : corners));
+    for (const part of convex) {
+      const next = [];
+      for (const piece of pieces) {
+        let rest = piece;
+        part.forEach((a, index) => {
+          const b = part[(index + 1) % part.length];
+          const outside = clipSide(rest, a, b, false);
+          if (Math.abs(twiceArea(outside)) > 1e-6) next.push(outside);
+          rest = clipSide(rest, a, b, true);
+        });
+        if (Math.abs(twiceArea(rest)) > 1e-6) next.push(rest);
+      }
+      pieces = next;
+    }
+  }
+  return pieces.flatMap((piece) => piece.slice(1, -1).map((point, index) => [piece[0], point, piece[index + 2]]));
+}
+
+/**
+ * A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres; fine for
+ * ground that is not even. Cuts are outlines where the ground steps: the surface is split there, each piece at its side's height.
+ */
+function sheet(outline, heightOf, mat, options, fine = 0, cuts = []) {
   const { vertices, triangles } = triangulate(outline, [], fine);
+  const corners = triangles.map((triangle) => triangle.map((index) => vertices[index]));
+  const pieces = cuts.length ? cutTriangles(corners, cuts) : corners;
   const positions = [];
   const uvs = [];
-  for (const [a, b, c] of triangles) {
-    const [p, q, r] = [vertices[a], vertices[b], vertices[c]];
+  for (const [p, q, r] of pieces) {
     const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) >= 0;
+    const centre = [(p[0] + q[0] + r[0]) / 3, (p[1] + q[1] + r[1]) / 3];
     for (const [x, z] of up ? [p, q, r] : [p, r, q]) {
-      positions.push(x, heightOf([x, z]), z);
+      // A corner on a step takes the height of its piece's side
+      const toward = cuts.length ? 0.01 / (Math.hypot(centre[0] - x, centre[1] - z) || 1) : 0;
+      positions.push(x, heightOf([x + (centre[0] - x) * toward, z + (centre[1] - z) * toward]), z);
       uvs.push(x, z);
     }
   }
@@ -1195,9 +1252,11 @@ function area(group, object, look, site) {
   // an area of its own height (a raised level, a hollow); else a corner in a hollow would pull the
   // whole area down under the ground
   const terrain = terrainOf(site);
-  const crosses = !shapesGround(object) && terrain.levels.some(({ area: other }) => boxesMeet(worldBox(object), worldBox(other))
-    && overlap(worldOutline(object), worldOutline(other)));
-  const fine = terrain.fine || (crosses ? 1.5 : 0);
+  const steps = shapesGround(object) ? [] : terrain.levels.map(({ area: other }) => other)
+    .filter((other) => boxesMeet(worldBox(object), worldBox(other)) && overlap(worldOutline(object), worldOutline(other)));
+  const fine = terrain.fine || (steps.length ? 1.5 : 0);
+  // Where the ground steps at such an area's edge, the cover is cut so it does not slant across the step
+  const cuts = steps.map((other) => areaOutline(other).map((point) => toLocal(object, ...toWorld(other, ...point))));
   // The group stands at the ground's height at the area's centre
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const below = (point) => groundBelow(site, object, ...toWorld(object, ...point)) - origin;
@@ -1221,7 +1280,7 @@ function area(group, object, look, site) {
     group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
     group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
   }
-  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine));
+  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine, cuts));
   group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
 }
 
