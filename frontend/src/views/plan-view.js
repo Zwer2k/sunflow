@@ -610,19 +610,7 @@ class SunflowPlan extends LitElement {
       ${this._renderCostCurve(plan, slots)}
 
       <section>
-        <h3>${t("Bezugspreis")} <span class="tag">${t("Vorschau")}</span></h3>
-        ${priceChart([...this._pastPrices(slots), ...slots.map((s) => ({ start: s.start, end: s.end, price: s.price, estimated: s.price_estimated }))], t("Bezugspreis im Plan"), {
-          // Same time axis as the charts above
-          range: this._range,
-          now: nowDate,
-        })}
-        ${slots.some((s) => s.grid_signal)
-          ? html`<p class="small muted help">${t("Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.")}</p>
-            ${priceChart(slots.map((s) => ({ start: s.start, end: s.end, price: s.price + s.grid_signal, estimated: s.price_estimated })), t("Bezugspreis mit Netzsignal"), {
-              range: this._range,
-              now: nowDate,
-            })}`
-          : nothing}
+        ${this._renderPrices(plan, slots, nowDate)}
         ${plan.exchange_attribution
           ? html`<p class="small muted">${t("Börsenpreis: {source}, Gebotszone {zone} · {licence}", {
               source: plan.exchange_attribution.source,
@@ -632,6 +620,48 @@ class SunflowPlan extends LitElement {
           : nothing}
       </section>
 
+    `;
+  }
+
+  /** Import price with, where the plan uses them, the exchange price and the price weighted by it (grid friendly). */
+  _renderPrices(plan, slots, nowDate) {
+    const exchange = plan.exchange ?? [];
+    // Times may come with different offsets: compared as moments
+    const spans = exchange.map((p) => ({ from: Date.parse(p.start), to: Date.parse(p.end), estimated: p.estimated }));
+    const market = (moment) => spans.find((p) => p.from <= Date.parse(moment) && Date.parse(moment) < p.to);
+    const signal = slots.some((s) => s.grid_signal);
+    const series = [
+      ...(exchange.length ? [{ name: t("Börsenpreis"), color: SERIES_COLORS[1], points: exchange }] : []),
+      ...(signal
+        ? [{
+            name: t("Bezugspreis mit Netzsignal"),
+            color: SERIES_COLORS[2],
+            // Estimated where the price or the exchange price behind the signal is not published yet
+            points: slots.map((s) => ({
+              start: s.start, end: s.end, price: s.price + s.grid_signal,
+              estimated: s.price_estimated || Boolean(market(s.start)?.estimated),
+            })),
+          }]
+        : []),
+    ];
+    return html`
+      <h3>${series.length ? t("Preise") : t("Bezugspreis")} <span class="tag">${t("Vorschau")}</span></h3>
+      ${series.length
+        ? html`<div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[0]}"></span>${t("Bezugspreis")}</span>
+            ${series.map((line) => html`<span class="legend-item"><span class="swatch" style="background:${line.color}"></span>${line.name}</span>`)}
+            <span class="legend-item muted">${t("gestrichelt: geschätzt")}</span>
+          </div>`
+        : nothing}
+      ${priceChart([...this._pastPrices(slots), ...slots.map((s) => ({ start: s.start, end: s.end, price: s.price, estimated: s.price_estimated }))], t("Bezugspreis"), {
+        // Same time axis as the charts above
+        range: this._range,
+        now: nowDate,
+        series,
+      })}
+      ${signal
+        ? html`<p class="small muted help">${t("Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.")}</p>`
+        : nothing}
     `;
   }
 

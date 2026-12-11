@@ -1097,11 +1097,23 @@ function offsetOutline(outline, distance) {
 }
 
 /** Corners added along an outline's edges so none is longer than a limit (0: as it is). */
+/** How fine at a place: a fineness is a length, or a function giving one by place (finer near height lines). */
+function limitAt(fine, x, z) {
+  return typeof fine === "function" ? fine(x, z) : fine;
+}
+
+/** The finest a piece between places must be. */
+function limitOver(fine, places) {
+  if (typeof fine !== "function") return fine;
+  const centre = [places.reduce((sum, p) => sum + p[0], 0) / places.length, places.reduce((sum, p) => sum + p[1], 0) / places.length];
+  return Math.min(limitAt(fine, ...centre), ...places.map(([x, z]) => limitAt(fine, x, z)));
+}
+
 function densify(outline, limit) {
   if (!limit) return outline;
   return outline.flatMap((a, index) => {
     const b = outline[(index + 1) % outline.length];
-    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limit));
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limitOver(limit, [a, b])));
     return Array.from({ length: parts }, (_, part) => [a[0] + ((b[0] - a[0]) * part) / parts, a[1] + ((b[1] - a[1]) * part) / parts]);
   });
 }
@@ -1128,7 +1140,8 @@ function refine(points, triangles, limit) {
     const [a, b, c] = open.pop();
     const [ab, bc, ca] = [square(a, b), square(b, c), square(c, a)];
     const longest = Math.max(ab, bc, ca);
-    if (longest <= limit * limit) {
+    const here = limitOver(limit, [vertices[a], vertices[b], vertices[c]]);
+    if (longest <= here * here) {
       done.push([a, b, c]);
     } else if (longest === ab) {
       const m = middle(a, b);
@@ -1228,6 +1241,7 @@ function sheet(outline, heightOf, mat, options, fine = 0, cuts = []) {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
+  if (fine && !cuts.length) smoothNormals(geometry, positions.length / 3);
   return mesh(geometry, mat, options);
 }
 
@@ -1241,7 +1255,7 @@ function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options
     lower = [];
     upperOutline.forEach((point, index) => {
       const next = (index + 1) % upperOutline.length;
-      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / fine));
+      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / limitOver(fine, [point, upperOutline[next]])));
       for (let part = 0; part < parts; part++) {
         const share = part / parts;
         const between = (outline) => [outline[index][0] + (outline[next][0] - outline[index][0]) * share, outline[index][1] + (outline[next][1] - outline[index][1]) * share];
@@ -1312,7 +1326,7 @@ function area(group, object, look, site) {
   const terrain = terrainOf(site);
   const steps = shapesGround(object) ? [] : terrain.levels.map(({ area: other }) => other)
     .filter((other) => boxesMeet(worldBox(object), worldBox(other)) && overlap(worldOutline(object), worldOutline(other)));
-  const fine = terrain.fine || (steps.length ? 1.5 : 0);
+  const fine = terrain.fineAt ? (x, z) => terrain.fineAt(...toWorld(object, x, z)) : terrain.fine || (steps.length ? 1.5 : 0);
   // Where the ground steps at such an area's edge, the cover is cut so it does not slant across the step
   const cuts = steps.map((other) => areaOutline(other).map((point) => toLocal(object, ...toWorld(other, ...point))));
   // The group stands at the ground's height at the area's centre
@@ -1338,7 +1352,7 @@ function area(group, object, look, site) {
     group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
     group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
   }
-  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine, cuts));
+  group.add(sheet(outline, top, areaMaterial(kind, look, terrain.fine ? { flatShading: false } : {}), { cast: false }, fine, cuts));
   group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
 }
 
@@ -1593,6 +1607,132 @@ function smoothSurface(points) {
   return (x, z) => points.reduce((sum, [px, pz], index) => sum + solution[index] * plate(Math.hypot(x - px, z - pz)), level + alongX * x + alongZ * z);
 }
 
+// Height lines are known every so many metres along them, at most this many places in all (as in config/site.py)
+const LINE_STEP = 1;
+// How small the pieces of the ground are drawn near height lines
+const LINE_FINE = 0.4;
+// How far from a height line its ground is drawn that fine, in metres
+const LINE_REACH = 1.5;
+const MAX_SAMPLES = 1500;
+
+/** Places [x, z, height] of known height along the height lines, as _line_samples in config/site.py. */
+function lineSamples(lines) {
+  let length = 0;
+  for (const line of lines) for (let i = 1; i < line.points.length; i++) length += Math.hypot(line.points[i][0] - line.points[i - 1][0], line.points[i][1] - line.points[i - 1][1]);
+  const step = Math.max(LINE_STEP, length / MAX_SAMPLES);
+  const samples = [];
+  for (const line of lines) {
+    const height = line.height ?? 0;
+    for (let i = 1; i < line.points.length; i++) {
+      const [[ax, az], [bx, bz]] = [line.points[i - 1], line.points[i]];
+      const parts = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+      for (let k = 0; k < parts; k++) samples.push([ax + ((bx - ax) * k) / parts, az + ((bz - az) * k) / parts, height]);
+    }
+    const last = line.points[line.points.length - 1];
+    samples.push([last[0], last[1], height]);
+  }
+  return samples;
+}
+
+/** Centre and squared radius of the circle through three places; null when they lie in one line. */
+function circumcircle(a, b, c) {
+  const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+  if (Math.abs(d) < 1e-12) return null;
+  const [sa, sb, sc] = [a[0] ** 2 + a[1] ** 2, b[0] ** 2 + b[1] ** 2, c[0] ** 2 + c[1] ** 2];
+  const x = (sa * (b[1] - c[1]) + sb * (c[1] - a[1]) + sc * (a[1] - b[1])) / d;
+  const z = (sa * (c[0] - b[0]) + sb * (a[0] - c[0]) + sc * (b[0] - a[0])) / d;
+  return [x, z, (a[0] - x) ** 2 + (a[1] - z) ** 2];
+}
+
+/** Triangles over places [x, z], none with another place inside its circle (Bowyer-Watson), as delaunay in config/site.py. */
+export function delaunay(places) {
+  if (places.length < 3) return [];
+  const xs = places.map((p) => p[0]);
+  const zs = places.map((p) => p[1]);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 1) * 20;
+  const [mx, mz] = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...zs) + Math.min(...zs)) / 2];
+  const every = [...places, [mx - span, mz - span], [mx + span, mz - span], [mx, mz + span]];
+  const count = places.length;
+  let triangles = [{ corners: [count, count + 1, count + 2], circle: circumcircle(every[count], every[count + 1], every[count + 2]) }];
+  for (let index = 0; index < count; index++) {
+    const [x, z] = every[index];
+    const bad = new Set(triangles.filter((t) => t.circle && (x - t.circle[0]) ** 2 + (z - t.circle[1]) ** 2 < t.circle[2] - 1e-9));
+    const edges = new Map();
+    for (const { corners: [a, b, c] } of bad) {
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+        const key = p < q ? `${p}|${q}` : `${q}|${p}`;
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    triangles = triangles.filter((t) => !bad.has(t));
+    for (const [key, seen] of edges) {
+      if (seen !== 1) continue;
+      const [a, b] = key.split("|").map(Number);
+      triangles.push({ corners: [a, b, index], circle: circumcircle(every[a], every[b], every[index]) });
+    }
+  }
+  return triangles.filter((t) => t.circle && Math.max(...t.corners) < count).map((t) => t.corners);
+}
+
+/**
+ * A surface straight between points [x, z, value]: flat triangles between neighbours, the same as
+ * linear_surface in config/site.py. Beyond the outermost points the value of the nearest edge.
+ */
+function linearSurface(points) {
+  const unique = new Map();
+  for (const [x, z, value] of points) {
+    const key = `${Math.round(x * 1e6)}|${Math.round(z * 1e6)}`;
+    if (!unique.has(key)) unique.set(key, [x, z, value]);
+  }
+  const list = [...unique.values()];
+  const triangles = delaunay(list.map(([x, z]) => [x, z]));
+  if (!triangles.length) return smoothSurface(list);
+  const seen = new Map();
+  for (const [a, b, c] of triangles) {
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const key = p < q ? `${p}|${q}` : `${q}|${p}`;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+  }
+  const hull = [...seen].filter(([, times]) => times === 1).map(([key]) => key.split("|").map(Number));
+  // A grid of cells, each with the triangles reaching into it, so a place finds its triangle fast
+  const minX = Math.min(...list.map((p) => p[0]));
+  const minZ = Math.min(...list.map((p) => p[1]));
+  const size = Math.max(Math.sqrt(((Math.max(...list.map((p) => p[0])) - minX) * (Math.max(...list.map((p) => p[1])) - minZ)) / triangles.length) * 2, 0.5);
+  const cells = new Map();
+  triangles.forEach(([a, b, c], index) => {
+    const corners = [list[a], list[b], list[c]];
+    const [x0, x1] = [Math.floor((Math.min(...corners.map((p) => p[0])) - minX) / size), Math.floor((Math.max(...corners.map((p) => p[0])) - minX) / size)];
+    const [z0, z1] = [Math.floor((Math.min(...corners.map((p) => p[1])) - minZ) / size), Math.floor((Math.max(...corners.map((p) => p[1])) - minZ) / size)];
+    for (let i = x0; i <= x1; i++) for (let k = z0; k <= z1; k++) {
+      const key = `${i}|${k}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(index);
+    }
+  });
+  return (x, z) => {
+    for (const index of cells.get(`${Math.floor((x - minX) / size)}|${Math.floor((z - minZ) / size)}`) ?? []) {
+      const [a, b, c] = triangles[index];
+      const [[ax, az, va], [bx, bz, vb], [cx, cz, vc]] = [list[a], list[b], list[c]];
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+      const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+      if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9) return u * va + v * vb + (1 - u - v) * vc;
+    }
+    // Beyond the known places: the value at the nearest place of the outer edge
+    let best = Infinity;
+    let nearest = 0;
+    for (const [a, b] of hull) {
+      const [[ax, az, va], [bx, bz, vb]] = [list[a], list[b]];
+      const length = (bx - ax) ** 2 + (bz - az) ** 2;
+      const t = Math.min(Math.max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length, 0), 1);
+      const distance = (x - ax - t * (bx - ax)) ** 2 + (z - az - t * (bz - az)) ** 2;
+      if (distance < best) [best, nearest] = [distance, va + t * (vb - va)];
+    }
+    return nearest;
+  };
+}
+
 const terrains = new WeakMap();
 /**
  * The ground of a site (as Ground in config/site.py): its even slope, its free form through the
@@ -1605,13 +1745,26 @@ function terrainOf(site) {
   if (!terrain) {
     terrain = { slope: site.terrain?.slope ?? 0, direction: site.terrain?.direction ?? 0, levels: [], free: null, fine: 0 };
     const points = site.terrain?.points ?? [];
-    if (points.length) {
-      // The height points bend the even slope: the surface runs through what each lies above or below it
-      terrain.free = smoothSurface(points.map((point) => [point.x, point.z, (point.height ?? 0) + fall(terrain.slope, terrain.direction, point.x, point.z)]));
+    const lines = (site.terrain?.lines ?? []).filter((line) => (line.points ?? []).length >= 2);
+    const known = [...points.map((point) => [point.x, point.z, point.height ?? 0]), ...lineSamples(lines)];
+    if (known.length) {
+      // The height points and lines bend the even slope: the surface runs through what each lies above or below it
+      const lifted = known.map(([x, z, height]) => [x, z, height + fall(terrain.slope, terrain.direction, x, z)]);
+      terrain.free = lines.length || site.terrain?.form === "linear" ? linearSurface(lifted) : smoothSurface(lifted);
     }
-    if (points.length >= 3) {
+    if (known.length >= 3) {
       const bounds = siteBounds(site);
       terrain.fine = Math.min(Math.max(Math.sqrt(((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)) / 2500), 1), 3);
+      if (lines.length) {
+        // A bank of a metre or two needs finer pieces, but only near the lines
+        const segments = lines.flatMap((line) => line.points.slice(1).map((point, index) => [line.points[index], point]));
+        const coarse = terrain.fine;
+        terrain.fineAt = (x, z) => (segments.some(([[ax, az], [bx, bz]]) => {
+          const length = (bx - ax) ** 2 + (bz - az) ** 2 || 1e-9;
+          const t = Math.min(Math.max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length, 0), 1);
+          return (x - ax - t * (bx - ax)) ** 2 + (z - az - t * (bz - az)) ** 2 < LINE_REACH ** 2;
+        }) ? LINE_FINE : coarse);
+      }
     }
     for (const object of site.objects ?? []) {
       if (shapesGround(object)) terrain.levels.push({ area: object, reference: heightWith(terrain, terrain.levels.length, object.x ?? 0, object.z ?? 0) });
@@ -1812,6 +1965,7 @@ function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
   const positions = [];
   const at = ([x, z], height) => [x, height(x, z), z];
   for (const [a, b, c] of triangles) positions.push(...at(all[a], top), ...at(all[b], top), ...at(all[c], top));
+  const surface = positions.length;
   contour.forEach((point, index) => {
     const next = contour[(index + 1) % contour.length];
     positions.push(...at(point, top), ...at(next, top), ...at(next, bottom), ...at(point, top), ...at(next, bottom), ...at(point, bottom));
@@ -1819,7 +1973,32 @@ function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
+  if (fine) smoothNormals(geometry, surface / 3);
   return mesh(geometry, mat, options);
+}
+
+/**
+ * Normals shared by the triangles meeting at a place, for the first so many corners of a geometry
+ * (a ground drawn in small pieces): its folds then shade softly instead of in the pieces' teeth.
+ */
+function smoothNormals(geometry, count) {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const sums = new Map();
+  const key = (i) => `${Math.round(position.getX(i) * 1000)}|${Math.round(position.getZ(i) * 1000)}`;
+  for (let i = 0; i < count; i++) {
+    const sum = sums.get(key(i)) ?? [0, 0, 0];
+    sum[0] += normal.getX(i);
+    sum[1] += normal.getY(i);
+    sum[2] += normal.getZ(i);
+    sums.set(key(i), sum);
+  }
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = sums.get(key(i));
+    const size = Math.hypot(x, y, z) || 1;
+    normal.setXYZ(i, x / size, y / size, z / size);
+  }
+  normal.needsUpdate = true;
 }
 
 /**
@@ -1849,9 +2028,11 @@ export function buildGround(site, look) {
   const both = { side: THREE.DoubleSide };
   const holes = groundHoles(site, corners);
   const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
-  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), fine));
-  const ground = look.snow ? material(SNOW, both) : areaMaterial(site.ground ?? "lawn", look, both);
-  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), fine));
+  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), terrain.fineAt ?? fine));
+  // Free terrain shades softly over its folds
+  const soft = fine ? { ...both, flatShading: false } : both;
+  const ground = look.snow ? material(SNOW, soft) : areaMaterial(site.ground ?? "lawn", look, soft);
+  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), terrain.fineAt ?? fine));
   // Borders stand a little inside their edge; which side is inside follows from the outline's sense of rotation
   const area = corners.reduce((sum, a, i) => sum + a.x * corners[(i + 1) % corners.length].z - corners[(i + 1) % corners.length].x * a.z, 0);
   corners.forEach((corner, index) => {

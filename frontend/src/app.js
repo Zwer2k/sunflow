@@ -277,6 +277,7 @@ class SunflowApp extends LitElement {
     _measurements: { state: true },
     _sources: { state: true },
     _priceSeries: { state: true },
+    _exchangeSeries: { state: true },
     _forecastSeries: { state: true },
     _summary: { state: true },
     _view: { state: true },
@@ -752,6 +753,7 @@ class SunflowApp extends LitElement {
   }
 
   async _loadPriceSeries() {
+    this._loadExchangeSeries();
     const tariff = this._sources?.tariff;
     if (!tariff?.import_entity_id && tariff?.fixed_price_ct == null) {
       this._priceSeries = null;
@@ -761,6 +763,25 @@ class SunflowApp extends LitElement {
       this._priceSeries = await api.tariffSeries(tariff.import_entity_id);
     } catch (err) {
       this._error = t("Preisverlauf konnte nicht geladen werden: {error}", { error: err.message });
+    }
+  }
+
+  /** How far the exchange prices are published, the rest of the preview is estimated. */
+  _exchangeCaption(points) {
+    const published = points.filter((p) => !p.estimated).at(-1);
+    if (!published) return t("Börsenpreis in ct/kWh, noch nichts veröffentlicht: geschätzt (gestrichelt)");
+    const end = new Date(published.end);
+    return t("Börsenpreis in ct/kWh: veröffentlicht bis {time}, danach geschätzt (gestrichelt)", {
+      time: new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" }).format(end),
+    });
+  }
+
+  /** The exchange price ahead for the preview; none (404) without a source. */
+  async _loadExchangeSeries() {
+    try {
+      this._exchangeSeries = await api.tariffExchange();
+    } catch {
+      this._exchangeSeries = null;
     }
   }
 
@@ -2916,6 +2937,12 @@ class SunflowApp extends LitElement {
                 : html`${t("Daten: {source}", { source: "Energy-Charts (Fraunhofer ISE)" })} · <a href="https://www.energy-charts.info" target="_blank" rel="noopener">energy-charts.info</a>`}</span>`
             : nothing}
         </div>
+        ${this._exchangeSeries?.points?.length
+          ? html`<figure>
+              <figcaption class="small muted">${this._exchangeCaption(this._exchangeSeries.points)}</figcaption>
+              ${priceChart(this._exchangeSeries.points, t("Börsenpreis"), { now: new Date() })}
+            </figure>`
+          : nothing}
         ${needed && !fromEntity && !zone
           ? html`<div class="alert warn">⚠ ${t("Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool – oder der Abruf von Energy-Charts.")}</div>`
           : nothing}
@@ -2927,6 +2954,7 @@ class SunflowApp extends LitElement {
     try {
       const tariff = await api.setEnergyCharts(zone);
       this._sources = { ...this._sources, tariff };
+      await this._loadExchangeSeries();
     } catch (err) {
       this._error = t("Preisquelle konnte nicht gespeichert werden: {error}", { error: err.message });
       this.requestUpdate();

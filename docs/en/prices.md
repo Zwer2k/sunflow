@@ -74,3 +74,9 @@ fetched last as long as they last.
 
 An exchange price entity in Home Assistant takes precedence. The plan names the source with its
 licence (for DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).
+
+Prices are published until the end of the day, after about 13:00 until the end of the next one.
+Beyond that, up to the end of the plan (96 h), Sunflow estimates them from the usual course of each
+hour. The section "Exchange price" shows them as a preview and until when they are published; when
+the plan uses the exchange price, the plan view shows it in the chart "Prices" with the import price.
+Estimated prices are dashed.
