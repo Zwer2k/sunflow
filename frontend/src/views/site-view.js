@@ -224,6 +224,12 @@ class SunflowSite extends LitElement {
         :host { height: auto; }
         .stage { flex-direction: column; }
         .canvas { height: 62vh; flex: none; }
+        /* Viewing on a small screen: the scene fills the screen below where it begins, above the menu at the bottom */
+        .stage.viewing .canvas { height: calc(100dvh - var(--scene-top, 0px) - var(--menu-bottom, 12px)); min-height: 320px; }
+      }
+      @media (max-width: 700px) {
+        /* The menu is a bar at the bottom there */
+        :host { --menu-bottom: calc(72px + env(safe-area-inset-bottom)); }
         .palette { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
         .palette h3 { display: none; }
         .tiles { display: flex; }
@@ -264,6 +270,7 @@ class SunflowSite extends LitElement {
     this._plotEdit = false;
     this._terrainEdit = false;
     this._openAsked = (event) => this._open(event.detail.id);
+    this._resized = () => this.requestUpdate();
     this._entities = {};
     this._entityList = null;
     this._terrainTool = "point";
@@ -298,6 +305,7 @@ class SunflowSite extends LitElement {
     this._stopPolling = poll(() => this._refresh(), REFRESH_MS);
     window.addEventListener("keydown", this._keys);
     window.addEventListener("sf-site-open", this._openAsked);
+    window.addEventListener("resize", this._resized);
   }
 
   disconnectedCallback() {
@@ -307,11 +315,21 @@ class SunflowSite extends LitElement {
     clearTimeout(this._checkTimer);
     window.removeEventListener("keydown", this._keys);
     window.removeEventListener("sf-site-open", this._openAsked);
+    window.removeEventListener("resize", this._resized);
     // The menu's choice of properties belongs to this page
     window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
   }
 
   updated() {
+    // A newly bound entity shows its state at once, not only at the next poll
+    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
+    if (this._site && ids !== this._entityIds) this._refreshEntities();
+    // How far down the scene begins, so on a small screen it fills the rest
+    const stage = this.renderRoot.querySelector(".stage");
+    if (stage) {
+      const top = `${Math.round(stage.getBoundingClientRect().top + window.scrollY)}px`;
+      if (this.style.getPropertyValue("--scene-top") !== top) this.style.setProperty("--scene-top", top);
+    }
     // The menu offers the properties to switch between (the tab "Grundstück")
     const scenes = this._scenes.map((scene) => ({ id: scene.id, name: scene.id === this._site?.id ? this._site?.name ?? scene.name : scene.name }));
     const told = JSON.stringify({ scenes, current: this._site?.id ?? null });
@@ -441,11 +459,6 @@ class SunflowSite extends LitElement {
     }
   }
 
-  updated() {
-    // A newly bound entity shows its state at once, not only at the next poll
-    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
-    if (this._site && ids !== this._entityIds) this._refreshEntities();
-  }
 
   async _refreshSnow() {
     try {
@@ -1120,7 +1133,7 @@ class SunflowSite extends LitElement {
       ${!this._saved && this._site && !this._error
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
-      <div class="stage">
+      <div class="stage ${this._editing ? "" : "viewing"}">
         ${this._editing && !this._hidePalette ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}

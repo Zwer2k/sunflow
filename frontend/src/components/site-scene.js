@@ -1041,10 +1041,12 @@ export class SfSiteScene extends LitElement {
       point.y = extra === "home" ? 2 : Math.max(point.y - 2, 0.8);
       group.localToWorld(point);
       point.project(this._camera);
+      // A hidden label measures nothing: its last size keeps its place, so the others do not slide onto it
+      if (element.offsetWidth) element._size = [element.offsetWidth, element.offsetHeight];
+      const [w, h] = element._size ?? [element.offsetWidth, element.offsetHeight];
       items.push({
         element, leader, hidden: point.z > 1, side: element.dataset.side ?? "auto",
-        ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height,
-        w: element.offsetWidth, h: element.offsetHeight,
+        ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height, w, h,
       });
     }
     if (columns) {
@@ -1065,11 +1067,11 @@ export class SfSiteScene extends LitElement {
         for (const item of column) item.x = left ? GAP + 4 : width - item.w - GAP - 4;
       }
     } else {
-      // Narrow: in rows along the top, ordered from left to right as the objects are
+      // Narrow: in rows along the top, in a fixed order, so they stay put while the view moves
       let x = GAP;
       let y = GAP;
       let row = 0;
-      for (const item of [...items].sort((a, b) => a.ax - b.ax)) {
+      for (const item of items.filter((entry) => !entry.hidden)) {
         if (x + item.w > width - GAP && x > GAP) {
           x = GAP;
           y += row + GAP;
