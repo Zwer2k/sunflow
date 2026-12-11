@@ -436,9 +436,12 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
   const o = roof.overhang ?? 0.35;
   const W = w / 2 + o;
   const D = d / 2 + o;
-  const eave = h - o * 0.2;
   const slopes = {};
   const shape = roof.shape ?? "gable";
+  // The roof's edge lies below the top of the walls by what the slope falls over the overhang, at most
+  // a fifth of it: a flat slope must not dip under the walls' top
+  const flattest = Math.min(roof.pitch_front ?? (shape === "shed" ? 20 : 35), shape === "gable" ? roof.pitch_back ?? Infinity : Infinity);
+  const eave = h - o * Math.min(0.2, 0.9 * Math.tan(flattest * RAD));
   if (shape === "gable") {
     const ta = Math.tan((roof.pitch_front ?? 35) * RAD);
     const tb = Math.tan((roof.pitch_back ?? roof.pitch_front ?? 35) * RAD);
