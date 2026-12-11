@@ -38,6 +38,7 @@ of its own.
   events and watchdog in Home Assistant.
 - [MCP server](mcp.md): Sunflow's data for AI assistants such as Claude Code, read only.
 - [Troubleshooting](troubleshooting.md): common questions and what helps when something goes wrong.
+- [Contributing](../../CONTRIBUTING.md): branches, pull requests, checks and who merges what.
 
 ## Terms
 
