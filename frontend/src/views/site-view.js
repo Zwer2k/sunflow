@@ -21,6 +21,10 @@ const SCENES_MAX = 12;
 const REMEMBER = "sunflow.site";
 // Whether the lines from the labels to their objects are shown, per browser
 const LEADERS = "sunflow.site.leaders";
+// While editing: the labels shown, the palette and the settings hidden (each browser remembers)
+const EDIT_LABELS = "sunflow.site.edit-labels";
+const HIDE_PALETTE = "sunflow.site.hide-palette";
+const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 
 /**
  * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
@@ -63,6 +67,9 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    _editLabels: { state: true },
+    _hidePalette: { state: true },
+    _hideInspector: { state: true },
     _entities: { state: true },
     _entityList: { state: true },
     // Objects chosen besides the selected one (Ctrl or Cmd and a click)
@@ -118,12 +125,17 @@ class SunflowSite extends LitElement {
         place-items: center; cursor: pointer; }
       .viewbar button:hover { background: var(--sf-subtle); }
       .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
+      .edit-float { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+        border-radius: 10px; box-shadow: var(--sf-shadow-md); z-index: 2; }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
-      .viewbar .more { display: none; }
+      .viewbar .more, .viewbar .narrow-only { display: none; }
       @container (max-width: 480px) {
         /* On a narrow scene the extra tools open above the bar as a second row */
         .viewbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); width: max-content; }
         .viewbar .more { display: grid; order: 1; }
+        .viewbar .narrow-only { display: grid; }
+        /* On a narrow scene the labels stand in a row at its top: the edit button goes into the bar below */
+        .edit-float { display: none; }
         .viewbar .extra { display: none; order: -1; }
         .viewbar.more-open .extra { display: grid; }
         .viewbar.more-open::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
@@ -251,6 +263,7 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._openAsked = (event) => this._open(event.detail.id);
     this._entities = {};
     this._entityList = null;
     this._terrainTool = "point";
@@ -261,6 +274,9 @@ class SunflowSite extends LitElement {
     this._steps = { undo: 0, redo: 0 };
     this._help = false;
     this._leaders = this._stored(LEADERS) !== "off";
+    this._editLabels = this._stored(EDIT_LABELS) === "on";
+    this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
@@ -281,6 +297,7 @@ class SunflowSite extends LitElement {
     this._load(this._remembered());
     this._stopPolling = poll(() => this._refresh(), REFRESH_MS);
     window.addEventListener("keydown", this._keys);
+    window.addEventListener("sf-site-open", this._openAsked);
   }
 
   disconnectedCallback() {
@@ -289,6 +306,19 @@ class SunflowSite extends LitElement {
     clearInterval(this._playTimer);
     clearTimeout(this._checkTimer);
     window.removeEventListener("keydown", this._keys);
+    window.removeEventListener("sf-site-open", this._openAsked);
+    // The menu's choice of properties belongs to this page
+    window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
+  }
+
+  updated() {
+    // The menu offers the properties to switch between (the tab "Grundstück")
+    const scenes = this._scenes.map((scene) => ({ id: scene.id, name: scene.id === this._site?.id ? this._site?.name ?? scene.name : scene.name }));
+    const told = JSON.stringify({ scenes, current: this._site?.id ?? null });
+    if (told !== this._told) {
+      this._told = told;
+      window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: JSON.parse(told) }));
+    }
   }
 
   _remembered() {
@@ -318,6 +348,12 @@ class SunflowSite extends LitElement {
   _toggleLeaders() {
     this._leaders = !this._leaders;
     this._store(LEADERS, this._leaders ? "on" : "off");
+  }
+
+  /** Turn a remembered switch of the editor over. */
+  _flip(name, key) {
+    this[name] = !this[name];
+    this._store(key, this[name] ? "on" : "off");
   }
 
   /** Load a property (the first without an id, or when the remembered one is gone) with everything its scene needs. */
@@ -1059,10 +1095,10 @@ class SunflowSite extends LitElement {
 
   render() {
     const several = this._scenes.length > 1;
+    // Viewing needs no bar: the edit button floats over the scene, the properties are chosen in the menu
     return html`
-      <div class="bar ${this._editing ? "editing" : ""}">
-        <h1>${t("Grundstück")}</h1>
-        ${several || this._editing ? this._renderTabs() : nothing}
+      ${this._editing ? html`<div class="bar editing">
+        ${this._renderTabs()}
         <span class="grow"></span>
         ${this._editing
           ? html`
@@ -1078,19 +1114,18 @@ class SunflowSite extends LitElement {
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
                 @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
-          : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
-              @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}
-      </div>
+          : nothing}
+      </div>` : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${!this._saved && this._site && !this._error
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
       <div class="stage">
-        ${this._editing ? this._renderPalette() : nothing}
+        ${this._editing && !this._hidePalette ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._chosen().slice(1)}
             @select=${(event) => this._choose(event.detail)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
@@ -1134,8 +1169,10 @@ class SunflowSite extends LitElement {
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
+          ${this._editing ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+            @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
         </div>
-        ${this._editing
+        ${this._editing && !this._hideInspector
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
@@ -1240,6 +1277,7 @@ class SunflowSite extends LitElement {
     const tool = (symbol, label, action, pressed, extra = false) => html`<button class=${extra ? "extra" : ""} title=${label} aria-label=${label}
       aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
     return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
+      ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
       ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
       ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
       ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}
@@ -1249,6 +1287,13 @@ class SunflowSite extends LitElement {
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
+      ${this._editing
+        ? html`<span class="sep extra"></span>
+            ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
+            ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
+            ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
+            <span class="sep extra"></span>`
+        : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}
