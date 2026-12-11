@@ -1,1 +1,0 @@
-Property page: inverters as objects, bound to a device and hung at a mounting height. PV arrays and a battery of the same device send their energy through it, and its label shows what leaves it on the AC side. Every energy line can be laid through points of its own, dragged in the scene, so it follows the real cable instead of taking the short way.
