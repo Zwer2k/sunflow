@@ -214,7 +214,7 @@ function cells() {
  * mw, mh: the module's size across and up the surface.
  */
 export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
-  const gap = array.gap ?? 0.02;
+  const gap = Math.max(array.gap ?? 0.02, 0);
   const margin = array.margin ?? 0.3;
   const start = array.offset_up ?? margin;
   const fitRows = Math.floor((H - start - margin + gap) / (mh + gap));
@@ -245,8 +245,10 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
 function panels(count, array, look) {
   const module = array.module ?? {};
   const landscape = module.orientation === "landscape";
-  const mw = landscape ? module.height ?? 1.722 : module.width ?? 1.134;
-  const mh = landscape ? module.width ?? 1.134 : module.height ?? 1.722;
+  // Not smaller than a hand while a size is being typed
+  const [long, short] = [Math.max(module.height ?? 1.722, MIN_STEP), Math.max(module.width ?? 1.134, MIN_STEP)];
+  const mw = landscape ? long : short;
+  const mh = landscape ? short : long;
   // Snow lies where Sunflow found it: on the arrays of those planes, or on all when it tells no planes
   const snowy = look.snow && (!look.snowPlanes || !array.plane || look.snowPlanes.has(array.plane));
   const mat = new THREE.MeshStandardMaterial({
@@ -294,6 +296,16 @@ function flushArray(target, array, look) {
 }
 
 /** An array on racks: rows tilted towards facing, spaced so they shade each other little; on a slope the racks stand on it. */
+// The least distance from one row of racks, or one module, to the next: values being typed (0, a negative gap)
+// would otherwise ask for endless rows and stop the page
+const MIN_PITCH = 0.3;
+const MIN_STEP = 0.2;
+
+/** Distance from one row of racks to the next: as set, else the module's footprint plus room for its shadow at a low sun. */
+function rowPitch(array, depth, mh, tilt) {
+  return Math.max(array.row_spacing || depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02), MIN_PITCH);
+}
+
 function rackArray(target, array, look) {
   if (Math.abs(target.normal.y) < 0.999) return slopeRackArray(target, array, look);
   const W = target.p1.distanceTo(target.p0);
@@ -303,7 +315,7 @@ function rackArray(target, array, look) {
   const { mw, mh } = probe;
   const depth = mh * Math.cos(tilt);
   // Row distance: as set, else the module's footprint plus room for its shadow at a low sun
-  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02);
+  const pitch = rowPitch(array, depth, mh, tilt);
   const span = Math.hypot(W, D);
   const margin = array.margin ?? 0.3;
   const facing = (array.facing ?? 0) * RAD;
@@ -320,7 +332,7 @@ function rackArray(target, array, look) {
   };
   const places = [];
   const rows = Math.floor(span / pitch);
-  const cols = Math.floor(span / (mw + (array.gap ?? 0.02)));
+  const cols = Math.floor(span / Math.max(mw + (array.gap ?? 0.02), MIN_STEP));
   for (let row = 0; row < rows && places.length < (array.count ?? Infinity); row++) {
     if (array.rows && row >= array.rows) break;
     for (let col = 0; col < cols; col++) {
@@ -365,8 +377,8 @@ function slopeRackArray(target, array, look) {
   const { mw, mh } = panels(1, array, look);
   const gap = array.gap ?? 0.02;
   const depth = mh * Math.cos(tilt);
-  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + gap;
-  const step = mw + gap;
+  const pitch = rowPitch(array, depth, mh, tilt);
+  const step = Math.max(mw + gap, MIN_STEP);
   const margin = array.margin ?? 0.3;
   const low = array.offset_up ?? margin;
   const offset = array.offset ?? 0;
