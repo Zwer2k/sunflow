@@ -1,1 +1,0 @@
-On phones the top bar of the property page stays on one row: its buttons show only their symbols, the property tabs scroll. When the scene is narrow, the view bar at its bottom keeps turning, fit, plan view, sun and shading in one row; zoom, info lines, grid and help open with "More" (…).
