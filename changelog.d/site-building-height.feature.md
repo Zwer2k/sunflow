@@ -1,1 +1,0 @@
-Buildings in the property scene get a wall height up to the eaves (spread over the floors) and, under Advanced, a height per floor; the floor height is in the editor now, and it shows the heights of eaves and ridge. A flat roof gets a parapet (Attika) with height and thickness, which shades modules near its edge; existing flat roofs keep their low edge.
