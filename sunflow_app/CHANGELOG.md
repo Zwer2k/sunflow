@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.84
+
+### New
+
+PV arrays on racks can hold several modules one above the other per rack ("Module übereinander je Gestell", e.g. two landscape modules), tilted together as one rack.
+
+### Fixed
+
+Typing a row spacing of 0 (or a negative gap, a module size of 0) in the property editor no longer freezes the browser: the scene keeps sensible least distances while the value is being typed.
+
 ## 0.80.83
 
 ### Fixed
