@@ -118,7 +118,11 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 - **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wechselrichter,
   Wallbox, Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort
   treffen sich die Linien der Energie.
-- **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Wege und Flächen
+- **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Bei Gebäuden die Höhe
+  einer Etage oder die **Wandhöhe bis zur Traufe** (verteilt sich gleich auf die Etagen); darunter
+  steht, in welcher Höhe Traufe und First liegen. Verschieden hohe Etagen gehen unter „Erweitert“
+  (`floor_heights`). Ein Flachdach hat eine **Attika** mit Höhe und Stärke, die Module nahe am Rand
+  verschattet. Wege und Flächen
   können ein Vieleck oder eine Linie sein; ihre Punkte ziehst du in der Szene, das Plus dazwischen
   fügt einen ein, ein Doppelklick entfernt ihn.
 - **Höhe und Gefälle** (Wege und Flächen): eigene Höhe über dem Boden ringsum, eigenes Gefälle
