@@ -26,7 +26,7 @@ under "Edit".
 - **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
   through the inverter of their device when the scene shows one; it passes on what arrives on its
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
-- **Moving the view**: dragging empty space shifts it, the right mouse button turns and tilts it,
+- **Moving the view**: dragging empty space or an object not selected shifts it, the right mouse button turns and tilts it,
   the mouse wheel or two fingers zoom.
 
 The toolbar below the scene, from the left:
@@ -58,7 +58,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
    several times in a row. Esc cancels.
-2. **Select and move**: clicking an object selects it, dragging moves it.
+2. **Select and move**: clicking an object selects it; only the selected object moves
+   when dragged. Dragging any other object moves the view.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
    turns it. Width and depth in metres stand beside the edges.
 4. **Details**: the settings on the right belong to the selected object, or to the property

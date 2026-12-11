@@ -1269,11 +1269,11 @@ class SunflowSite extends LitElement {
 
   _renderHelp() {
     const view = [
-      t("Leere Fläche ziehen verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen."),
+      t("Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen."),
     ];
     const editing = [
       t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
-      t("Ein Objekt anklicken wählt es aus, ziehen verschiebt es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
+      t("Ein Objekt anklicken wählt es aus; ist es ausgewählt, verschiebt ziehen es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
       t("Pfeiltasten schieben um 25 cm (mit Umschalt um 1 m), Strg+D dupliziert, Entf löscht."),
       t("Strg+Z nimmt zurück, Strg+Y wiederholt. Alt beim Ziehen setzt frei statt im Raster, Esc bricht ab."),
     ];

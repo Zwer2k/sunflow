@@ -14,6 +14,8 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+// Pointer travel in px up to which a press counts as a click
+const CLICK_SLOP = 5;
 const MAX_ZOOM = 30;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
@@ -1516,7 +1518,11 @@ export class SfSiteScene extends LitElement {
       const { ray, ground } = this._groundAt(event);
       const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
       const id = hit?.object.userData.objectId ?? null;
-      if (picking) this.dispatchEvent(new CustomEvent("select", { detail: { id } }));
+      // Only the selected object is dragged; on anything else a drag moves the view and a click selects
+      if (picking && id !== this.selected) {
+        this._drag = { ...pan, pick: id };
+        return;
+      }
       if (id && ground && event.shiftKey) {
         const group = this._objects.get(id);
         const start = Math.atan2(ground.x - group.position.x, ground.z - group.position.z) / RAD;
@@ -1614,6 +1620,8 @@ export class SfSiteScene extends LitElement {
         // On the terrain a click sets a height point at the ground's height there; else it places the object picked
         if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
+      } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {
