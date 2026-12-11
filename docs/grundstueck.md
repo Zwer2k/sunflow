@@ -90,6 +90,11 @@ Gespeichert wird die Wahl nicht.
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
 
+Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
+säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Im
+Winter bleiben die Äste stehen. Für den Schatten zählt die Krone als Körper ihrer Form mit der
+Lichtdurchlässigkeit mit und ohne Laub.
+
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
 - **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wechselrichter,

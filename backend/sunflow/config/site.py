@@ -357,7 +357,14 @@ class Tree(ObjectBase):
     type: Literal["deciduous", "conifer"] = setting("deciduous", description="Deciduous (bare in winter) or conifer.", level="basic")
     height: float = setting(8.0, description="Total height in metres.", level="basic", gt=0.5, le=60)
     crown_diameter: float = setting(4.0, description="Diameter of the crown in metres.", level="basic", gt=0.3, le=40)
-    crown_base: float = setting(2.0, description="Height where the crown begins, in metres.", ge=0, le=40)
+    crown_base: float = setting(2.0, description="Height where the crown begins (where the branches start), in metres.", ge=0, le=40)
+    crown_shape: Literal["oval", "round", "cone", "column"] = setting(
+        "oval",
+        description="Shape of a deciduous tree's crown: oval (filling the height above the crown base), round (about as high as wide, at the top), cone (wide at the bottom, pointed) or column (narrow and upright, set its width small). Conifers are drawn as cones.",
+        level="basic",
+    )
+    branches: int = setting(5, description="How many main branches leave the trunk where the crown begins; they show in winter.", ge=2, le=12)
+    branch_spread: float = setting(40.0, description="How far the branches lean out from upright, in degrees.", ge=10, le=80)
     transmittance_leaf_on: float = setting(0.15, description="Light passing through the crown with leaves (0 to 1).", ge=0, le=1)
     transmittance_leaf_off: float = setting(0.6, description="Light passing through a deciduous crown without leaves (0 to 1).", ge=0, le=1)
 
