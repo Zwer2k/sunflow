@@ -202,8 +202,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
    Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern; Szene als Datei
    sichern und laden; Maße am gewählten Objekt und an den Kanten des Grundstücks; Anleitung der
-   Seite (`docs/grundstueck.md`); mehrere Objekte mit Strg/Cmd zusammen auswählen, verschieben und
-   entfernen. Offen: Abstände zwischen Objekten, einklappbare Beschriftungen.*
+   Seite (`docs/grundstueck.md`); Abstände vom gewählten Objekt zum nächsten und zum Rand;
+   Schilder per Klick einklappbar; mehrere Objekte mit Strg/Cmd zusammen auswählen, verschieben und
+   entfernen.*
 8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
    *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
    Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
@@ -222,7 +223,12 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     Später steuerbar über eine Home-Assistant-Entität (`cover`): ihre Stellung aus Home Assistant
     zeigen, und Sunflow könnte sie nach Sonnenstand und Wetter selbst fahren (Wind- und
     Regenschutz zuerst, nur mit Freigabe des Nutzers).
+    *Umgesetzt: Balkon (auskragend oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, Brüstung)
+    und Markise (an der Wand, Ausfall, Neigung, wie weit ausgefahren, gestreift), beide mit
+    Schatten. Offen: Stellung aus Home Assistant und Steuerung.*
 11. **Schönere Bäume**: mehr Äste, einstellbar (Zahl, Ansatzhöhe, Spreizung), und eine
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung
     rechnet weiter mit der Krone als Körper und ihrer Lichtdurchlässigkeit.
+    *Umgesetzt: Kronenform (oval, rund, kegel-, säulenförmig), Zahl und Spreizung der Äste mit
+    Zweigen, runde Krone mit Laubbüscheln; die Verschattung nimmt die Krone als Körper ihrer Form.*
