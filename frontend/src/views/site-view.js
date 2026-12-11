@@ -61,6 +61,7 @@ class SunflowSite extends LitElement {
     _steps: { state: true },
     _help: { state: true },
     _leaders: { state: true },
+    _more: { state: true },
     _shading: { state: true },
     _shadingKey: { state: true },
     _shade: { state: true },
@@ -87,7 +88,7 @@ class SunflowSite extends LitElement {
       .tabs .add { padding: 0 8px; color: var(--sf-primary); }
       .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sf-primary); display: inline-block; }
       .stage { flex: 1; display: flex; gap: 10px; min-height: 0; }
-      .canvas { flex: 1; min-width: 0; position: relative; display: flex; }
+      .canvas { flex: 1; min-width: 0; position: relative; display: flex; container-type: inline-size; }
       sf-site-scene { flex: 1; min-width: 0; }
       .palette { width: 156px; flex-shrink: 0; overflow-y: auto; padding: 8px; border: 1px solid var(--sf-border); border-radius: 12px;
         background: var(--sf-surface); display: flex; flex-direction: column; gap: 4px; }
@@ -111,6 +112,15 @@ class SunflowSite extends LitElement {
       .viewbar button:hover { background: var(--sf-subtle); }
       .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
+      .viewbar .more { display: none; }
+      @container (max-width: 480px) {
+        /* On a narrow scene the extra tools open above the bar as a second row */
+        .viewbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); width: max-content; }
+        .viewbar .more { display: grid; order: 1; }
+        .viewbar .extra { display: none; order: -1; }
+        .viewbar.more-open .extra { display: grid; }
+        .viewbar.more-open::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
+      }
       .hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 14px;
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
@@ -175,6 +185,16 @@ class SunflowSite extends LitElement {
       .variants button.row:hover { background: var(--sf-subtle); }
       .variants .row .icon { color: #c2570c; }
       .variants .x { border: 0; background: none; color: var(--sf-muted); cursor: pointer; padding: 2px; display: grid; }
+      @media (max-width: 600px) {
+        /* One row on phones: the buttons shrink to their symbols, the tabs scroll */
+        .bar { flex-wrap: nowrap; gap: 6px; }
+        .bar h1 { font-size: 18px; white-space: nowrap; }
+        .bar.editing h1 { display: none; }
+        .bar .tabs { min-width: 0; flex: 0 1 auto; }
+        .bar .grow { flex: 1 0 0; }
+        .bar > button { flex-shrink: 0; width: 38px; padding: 0; justify-content: center; }
+        .bar .label { display: none; }
+      }
       @media (max-width: 900px) {
         :host { height: auto; }
         .stage { flex-direction: column; }
@@ -883,7 +903,7 @@ class SunflowSite extends LitElement {
   render() {
     const several = this._scenes.length > 1;
     return html`
-      <div class="bar">
+      <div class="bar ${this._editing ? "editing" : ""}">
         <h1>${t("Grundstück")}</h1>
         ${several || this._editing ? this._renderTabs() : nothing}
         <span class="grow"></span>
@@ -893,12 +913,16 @@ class SunflowSite extends LitElement {
               <button class="secondary square" ?disabled=${!this._steps.redo} title=${t("Wiederholen (Strg+Y)")} aria-label=${t("Wiederholen (Strg+Y)")} @click=${() => this._redo()}>${icon("redo")}</button>
               ${this._earlier && !this._dirty
                 ? html`<button class="secondary" ?disabled=${this._busy} title=${t("{count} frühere Fassungen gespeichert", { count: this._earlier })}
-                    @click=${() => this._restore()}>${icon("history", 18)}${t("Frühere Fassung")}</button>`
+                    aria-label=${t("Frühere Fassung")} @click=${() => this._restore()}>${icon("history", 18)}<span class="label">${t("Frühere Fassung")}</span></button>`
                 : nothing}
-              <button class="secondary" ?disabled=${!this._dirty || this._busy} @click=${() => this._discard()}>${t("Verwerfen")}</button>
-              <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} @click=${() => this._save()}>${icon("save", 18)}${t("Speichern")}</button>
-              <button class="secondary" @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}${t("Fertig")}</button>`
-          : html`<button class="secondary" @click=${() => { this._editing = true; }}>${icon("pencil", 18)}${t("Bearbeiten")}</button>`}
+              <button class="secondary" ?disabled=${!this._dirty || this._busy} title=${t("Verwerfen")} aria-label=${t("Verwerfen")}
+                @click=${() => this._discard()}>${icon("close", 18)}<span class="label">${t("Verwerfen")}</span></button>
+              <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
+                @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
+              <button class="secondary" title=${t("Fertig")} aria-label=${t("Fertig")}
+                @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
+          : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+              @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${!this._saved && this._site && !this._error
@@ -1026,21 +1050,24 @@ class SunflowSite extends LitElement {
   /** The tools of the view, floating over the scene. */
   _renderViewBar() {
     const scene = () => this._scene;
-    const tool = (symbol, label, action, pressed) => html`<button title=${label} aria-label=${label} aria-pressed=${pressed === undefined ? nothing : String(pressed)}
-      @click=${action}>${icon(symbol)}</button>`;
-    return html`<div class="viewbar" role="toolbar" aria-label=${t("Ansicht")}>
+    // Tools marked extra go behind "Mehr" on phones, where all of them do not fit in one row
+    const tool = (symbol, label, action, pressed, extra = false) => html`<button class=${extra ? "extra" : ""} title=${label} aria-label=${label}
+      aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
+    return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
       ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
       ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
-      ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25))}
-      ${tool("zoomOut", t("Verkleinern"), () => scene()?.zoom(0.8))}
+      ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}
+      ${tool("zoomOut", t("Verkleinern"), () => scene()?.zoom(0.8), undefined, true)}
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
-      ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders)}
-      ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid) : nothing}
+      ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
+      ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
-      ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help)}
+      ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}
+      <button class="more" title=${t("Mehr")} aria-label=${t("Mehr")} aria-expanded=${String(Boolean(this._more))}
+        @click=${() => { this._more = !this._more; }}>${icon("more")}</button>
     </div>`;
   }
 
