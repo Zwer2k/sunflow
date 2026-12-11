@@ -864,4 +864,9 @@ export default {
   "Die Szene aus der Datei passt nicht: {error}": "The scene from the file does not fit: {error}",
   "Die Szene aus der Datei konnte nicht geprüft werden: {error}": "The scene from the file could not be checked: {error}",
   "Punkt entfernen (Entf)": "Remove point (Del)",
+  "Wechselrichter": "Inverter",
+  "Montagehöhe": "Mounting height",
+  "Leitungspunkt ziehen; ein Doppelklick entfernt ihn": "Drag the line point; a double click removes it",
+  "Leitungspunkt einfügen": "Add a line point",
+  "Wechsel\u00adrichter": "Inverter",
 };

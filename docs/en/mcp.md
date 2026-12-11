@@ -137,4 +137,4 @@ Everything that can be set is in the schema; the most important parts:
 | `path` | a path or area: `shape` (rectangle, ellipse, polygon or line along `points`) and `material` (lawn, meadow, soil, bed, bark mulch, gravel, sand, paving, stone slabs, concrete, asphalt, wooden deck, water). With `height` (above the ground around it, negative: a hollow), `slope` and `direction` it shapes the terrain: a raised level, a bank, a dip; `edge` holds it with an embankment or a retaining wall. What stands on it stands at its height; later areas lie on earlier ones |
 | `street` | a street with sidewalks and centre line |
 | `stairs` | steps or a ramp (`form`) between two levels: without `rise` from the ground at its front end to the ground at its back end |
-| `battery`, `wallbox`, `grid`, `consumer` | devices, bound to a Sunflow device by `device` |
+| `battery`, `inverter`, `wallbox`, `grid`, `consumer` | devices, bound to a Sunflow device by `device`; `route` lays their line through points `[x, z]` |

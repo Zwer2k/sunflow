@@ -899,6 +899,20 @@ function battery(object) {
   return result(group, 2.4, { segments });
 }
 
+/** An inverter: a case on the wall or a post at its mounting height, with a display. */
+function inverter(object) {
+  const group = new THREE.Group();
+  const height = object.height ?? 0.6;
+  const mount = object.mount ?? 1;
+  group.add(box(object.width, height, object.depth, material("#eceef1", { roughness: 0.45 }), 0, mount));
+  group.add(box(object.width * 0.5, height * 0.18, 0.01, material("#1c2a3a"), 0, mount + height * 0.62, object.depth / 2 + 0.005, { cast: false }));
+  // A wall or post holds it when it hangs
+  if (mount > 0.05) group.add(box(Math.min(object.width, 0.12), mount, 0.08, material("#9aa1aa"), 0, 0, -object.depth / 2 + 0.04));
+  const led = box(0.03, 0.03, 0.01, new THREE.MeshStandardMaterial({ color: "#1d2a24", emissive: new THREE.Color("#2fe08c"), emissiveIntensity: 0 }), object.width * 0.32, mount + height * 0.62, object.depth / 2 + 0.006, { cast: false });
+  group.add(led);
+  return result(group, mount + height + 0.8, { led });
+}
+
 function grid(object) {
   const group = new THREE.Group();
   group.add(box(object.width, 1.3, object.depth, material("#9aa1aa")));
@@ -1317,7 +1331,7 @@ function consumer(object) {
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, tree, obstacle, path, street, stairs, consumer };
+const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
 const UP = new THREE.Vector3(0, 1, 0);
 // These lie on the ground and follow its slope; everything else stands upright
 const LYING = new Set(["street", "fence"]);
@@ -1345,7 +1359,7 @@ export function footprint(object) {
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
   building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
-  grid: [0.5, 0.35], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
+  grid: [0.5, 0.35], inverter: [0.45, 0.2], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
 };
 
 /** A path's shape; before shapes were told a path with points was a line. */

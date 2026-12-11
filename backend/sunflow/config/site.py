@@ -174,6 +174,14 @@ class ObjectBase(Strict):
     rotation: float = setting(0.0, description="Clockwise turn seen from above, in degrees.", level="basic", ge=-360, le=360)
     labels: Labels = setting(default_factory=Labels, description="Its label.")
     shading: Shading = setting(default_factory=Shading, description="How it shades others.")
+    route: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description=(
+            "For an object with an energy line (PV, battery, inverter, grid, wallbox, consumer): points the line passes on its way, "
+            "[x, z] on the plot in metres, in order from the object; empty: the short way with one bend."
+        ),
+        max_length=40,
+    )
 
 
 class RoofPart(Strict):
@@ -409,6 +417,17 @@ class GridConnection(ObjectBase):
     depth: float = setting(0.35, description="Depth in metres.", gt=0.1, le=5)
 
 
+class Inverter(ObjectBase):
+    """An inverter: the PV arrays of its forecast planes and a battery of the same device send their energy through it."""
+
+    kind: Literal["inverter"] = "inverter"
+    width: float = setting(0.45, description="Width in metres.", gt=0.1, le=5)
+    depth: float = setting(0.2, description="Depth in metres.", gt=0.05, le=5)
+    height: float = setting(0.6, description="Height of the case in metres.", gt=0.1, le=3)
+    mount: float = setting(1.0, description="Height of the case's lower edge above the ground in metres (0: standing on it).", level="basic", ge=0, le=10)
+    device: str | None = setting(None, description="The inverter shown (Sunflow device id).", level="basic", ui="device:inverter")
+
+
 class Consumer(ObjectBase):
     """A consumer shown by its power (hot water tank, e-bike charger …)."""
 
@@ -541,7 +560,7 @@ class Stairs(ObjectBase):
 
 
 SiteObject = Annotated[
-    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Consumer | Path | Street | Stairs,
+    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
     Field(discriminator="kind"),
 ]
 

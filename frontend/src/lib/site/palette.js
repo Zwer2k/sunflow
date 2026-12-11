@@ -53,6 +53,7 @@ export const PALETTE = [
     key: "energy", label: t("Energie"),
     items: [
       { key: "battery", icon: "battery", label: t("Speicher"), object: { kind: "battery" } },
+      { key: "inverter", icon: "inverter", label: t("Wechsel\u00adrichter"), object: { kind: "inverter" } },
       { key: "wallbox", icon: "wallbox", label: t("Wallbox"), object: { kind: "wallbox" } },
       { key: "grid", icon: "grid", label: t("Netz"), object: { kind: "grid" } },
       { key: "consumer", icon: "consumer", label: t("Verbraucher"), object: { kind: "consumer" } },

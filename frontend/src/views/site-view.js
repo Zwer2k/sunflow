@@ -573,6 +573,14 @@ class SunflowSite extends LitElement {
     this._points(id, (points, least) => (points.length > least ? points.filter((_, at) => at !== index) : points));
   }
 
+  /** The points an energy line passes, [x, z] on the plot; a new one goes in before the line's index-th node after the object. */
+  _route(id, change) {
+    this._change((site) => {
+      const object = site.objects.find((entry) => entry.id === id);
+      if (object) object.route = change(object.route ?? []);
+    });
+  }
+
   _cornerMove({ index, x, z }) {
     this._change((site) => Object.assign(this._outline(site)[index], { x, z }));
   }
@@ -921,6 +929,9 @@ class SunflowSite extends LitElement {
             @point-move=${(event) => this._pointMove(event.detail)}
             @point-add=${(event) => this._pointAdd(event.detail)}
             @point-remove=${(event) => this._pointRemove(event.detail)}
+            @route-move=${(event) => this._route(event.detail.id, (route) => route.map((point, at) => (at === event.detail.index ? [event.detail.x, event.detail.z] : point)))}
+            @route-add=${(event) => this._route(event.detail.id, (route) => [...route.slice(0, event.detail.index), [event.detail.x, event.detail.z], ...route.slice(event.detail.index)])}
+            @route-remove=${(event) => this._route(event.detail.id, (route) => route.filter((_, at) => at !== event.detail.index))}
             @height-add=${(event) => this._heights((points) => [...points, event.detail])}
             @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
             @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
