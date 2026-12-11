@@ -325,6 +325,11 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "gable"}, "pv": [{"surface": "roof_left"}]}, False, id="gable-has-no-left-slope"),
         pytest.param({"kind": "building", "roof": {"shape": "gable", "ridge": "depth"}, "pv": [{"surface": "roof_left"}]}, True, id="ridge-along-depth"),
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15}]}, True, id="flat-roof-racks"),
+        pytest.param(
+            {"kind": "building", "roof": {"shape": "shed"}, "pv": [{"surface": "roof_front", "tilt": 10, "facing": 180, "offset_up": 1.2, "row_spacing": 2.3}]},
+            True, id="rack-rows-at-a-set-distance",
+        ),
+        pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15, "row_spacing": 0.1}]}, False, id="rack-rows-too-close"),
         pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),

@@ -125,7 +125,7 @@ Rahmen der Szene: Maße in Metern; jedes Objekt hat seinen Mittelpunkt (`x` nach
 Straße), `rotation` im Uhrzeigersinn; `north` ist die Himmelsrichtung, in die die Rückseite des
 Grundstücks zeigt. PV-Felder liegen auf einer Fläche ihres Objekts (`roof_front`, `roof_left`,
 `facade_back` …), mehrere je Fläche; ihre Module werden zeilenweise von unten links gezählt und
-über `strings` auf Strings verteilt. Mit `tilt` über 0 stehen sie auf Gestellen und zeigen in
+über `strings` auf Strings verteilt. Mit `tilt` über 0 stehen sie auf Gestellen (erste Reihe bei `offset_up`, weitere im Abstand `row_spacing`) und zeigen in
 `facing` (Grad im Uhrzeigersinn von der Vorderseite des Objekts), auf jeder Dachfläche.
 
 Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
