@@ -13,6 +13,8 @@ const SNAP = 0.25;
 const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
+// Close enough to place points to a few centimetres
+const MAX_ZOOM = 30;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
 const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
@@ -116,6 +118,8 @@ export class SfSiteScene extends LitElement {
     .handle svg { width: 14px; height: 14px; }
     .handle.rotate { background: #ffffff; }
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+    .handle.remove { background: #c62828; border-color: #ffffff; color: #ffffff; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+    .handle.active { box-shadow: 0 0 0 3px #ffd34d; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
     .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
     .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
@@ -189,7 +193,7 @@ export class SfSiteScene extends LitElement {
       </div>
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
       <div class="handles">
-        ${this._handles.map((handle) => html`<button class="handle ${handle.type}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
+        ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
           @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
@@ -251,6 +255,8 @@ export class SfSiteScene extends LitElement {
 
   updated(changed) {
     if (!this._renderer) return;
+    // A chosen point belongs to what is being edited
+    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._activePoint = null;
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
@@ -307,7 +313,7 @@ export class SfSiteScene extends LitElement {
   }
 
   zoom(factor) {
-    this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), 6);
+    this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
     this._fit();
   }
 
@@ -973,8 +979,15 @@ export class SfSiteScene extends LitElement {
     this._handles = this._handleList(group);
   }
 
-  /** The handles shown: of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
+  /** The handles shown, and beside the point last touched a button that removes it (a double click needs a mouse). */
   _handleList(group) {
+    const list = this._baseHandles(group);
+    const of = this._activePoint && list.find((handle) => handle.key === this._activePoint);
+    return of ? [...list, { key: "remove-point", type: "remove", of, icon: "trash", title: t("Punkt entfernen (Entf)") }] : list;
+  }
+
+  /** The handles of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
+  _baseHandles(group) {
     if (!this.editing || !this.site) return [];
     if (this.terrainEdit) {
       // Each height point shows its height; dragging moves it, with Shift up and down
@@ -1035,6 +1048,7 @@ export class SfSiteScene extends LitElement {
 
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
+    if (handle.type === "remove") return this._handlePoint(handle.of);
     if (handle.type === "dim" && handle.index !== undefined) {
       const corners = this._cornerPoints();
       const a = corners[handle.index];
@@ -1102,7 +1116,7 @@ export class SfSiteScene extends LitElement {
       if (!point) continue;
       const [x, y] = project(point);
       // A height point's label is centred on its place whatever its width
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : ""}`;
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
     }
     const polygon = this.renderRoot.querySelector(".outline polygon");
     if (polygon) {
@@ -1130,6 +1144,14 @@ export class SfSiteScene extends LitElement {
   _handleDown(event, handle) {
     event.preventDefault();
     event.stopPropagation();
+    if (handle.type === "remove") {
+      this._removePoint(handle.of);
+      return;
+    }
+    if (handle.type === "height" || handle.type === "corner") {
+      this._activePoint = handle.key;
+      this._refreshHandles();
+    }
     if (handle.type === "add") {
       const point = this._handlePoint(handle);
       if (handle.own) {
@@ -1292,9 +1314,29 @@ export class SfSiteScene extends LitElement {
   }
 
   _handleDouble(handle) {
+    this._removePoint(handle);
+  }
+
+  /** Remove a point: a height point, a point of the selected area or path, or a corner of the plot. */
+  _removePoint(handle) {
+    this._activePoint = null;
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
+    this._refreshHandles();
+  }
+
+  /** The point last touched is removed (the Delete key); false when no point is chosen. */
+  removeActivePoint() {
+    const handle = this._activePoint && this._handles.find((entry) => entry.key === this._activePoint);
+    if (!handle) return false;
+    this._removePoint(handle);
+    return true;
+  }
+
+  _refreshHandles() {
+    const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
+    this._handles = this._handleList(group);
   }
 
   /** The footprint of the object about to be placed, following the pointer. */
@@ -1438,7 +1480,7 @@ export class SfSiteScene extends LitElement {
       if (drag.pinch) {
         const [a, b] = [...this._pointers.values()];
         if (!a || !b) return;
-        this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), 6);
+        this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), MAX_ZOOM);
         panBy((a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y);
         this._fit();
         return;
@@ -1516,6 +1558,7 @@ const SHADE_UNKNOWN = "#8d96a0";
 const HANDLE_ICONS = {
   move: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>`,
   plus: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  trash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>`,
   rotate: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>`,
 };
 
