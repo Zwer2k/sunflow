@@ -1553,6 +1553,17 @@ function consumer(object) {
     const tank = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.6, 14), material("#cfd5dc", { roughness: 0.5 }));
     tank.position.y = 0.8;
     group.add(tank);
+  } else if (object.figure === "heat_pump") {
+    // An outdoor unit on two feet: a light case, the fan's grille at its front
+    const [w, d] = [object.width ?? 1, object.depth ?? 0.4];
+    for (const x of [-w * 0.35, w * 0.35]) group.add(box(0.08, 0.12, d, material("#4a4f56"), x, 0, 0));
+    group.add(box(w, 0.85, d, material("#e7e9ec", { roughness: 0.6 }), 0, 0.12, 0));
+    const grille = mesh(new THREE.CircleGeometry(Math.min(w, 0.85) * 0.36, 24), material("#2b3036", { side: THREE.DoubleSide }), { cast: false });
+    grille.position.set(-w * 0.12, 0.12 + 0.425, d / 2 + 0.005);
+    group.add(grille);
+    const hub = mesh(new THREE.CircleGeometry(0.05, 12), material("#9aa0a8"), { cast: false });
+    hub.position.set(-w * 0.12, 0.12 + 0.425, d / 2 + 0.008);
+    group.add(hub);
   } else {
     group.add(box(object.width * 0.8, 0.7, object.depth * 0.8, material("#7b8794")));
   }

@@ -95,6 +95,11 @@ Gespeichert wird die Wahl nicht.
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
 
+Jedes Objekt lässt sich unter „Gerät und Energie“ an eine **Entität aus Home Assistant** binden;
+sein Schild zeigt dann deren Zustand (eine Temperatur, ein Schalter, ein Zähler). Eine Markise mit
+einer `cover`-Entität steht in der Szene so weit ausgefahren wie in echt. Die **Wärmepumpe** in der
+Palette ist ein Verbraucher in Form einer Außeneinheit; an ihr Gerät gebunden zeigt sie die Leistung.
+
 Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
 oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
 hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.

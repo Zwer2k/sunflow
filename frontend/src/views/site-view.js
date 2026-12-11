@@ -63,6 +63,8 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    _entities: { state: true },
+    _entityList: { state: true },
     // Objects chosen besides the selected one (Ctrl or Cmd and a click)
     _also: { state: true },
     _terrainTool: { state: true },
@@ -249,6 +251,8 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._entities = {};
+    this._entityList = null;
     this._terrainTool = "point";
     this._drawing = null;
     this._grid = true;
@@ -371,6 +375,40 @@ class SunflowSite extends LitElement {
     } catch {
       // The scene keeps the last values; the next poll tries again
     }
+    await this._refreshEntities();
+  }
+
+  /** The states of the Home Assistant entities bound to objects of the scene. */
+  async _refreshEntities() {
+    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort();
+    this._entityIds = ids.join(",");
+    if (!ids.length) {
+      this._entities = {};
+      return;
+    }
+    try {
+      const states = await api.sceneEntities(ids);
+      this._entities = Object.fromEntries(states.map((state) => [state.entity_id, state]));
+    } catch {
+      // The labels keep the last states
+    }
+  }
+
+  /** All of Home Assistant's entities, to bind one to an object: loaded once, when the editor asks. */
+  async _loadEntityList() {
+    if (this._entityList) return;
+    this._entityList = [];
+    try {
+      this._entityList = await api.sceneEntities();
+    } catch {
+      this._entityList = null;
+    }
+  }
+
+  updated() {
+    // A newly bound entity shows its state at once, not only at the next poll
+    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
+    if (this._site && ids !== this._entityIds) this._refreshEntities();
   }
 
   async _refreshSnow() {
@@ -1052,7 +1090,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._chosen().slice(1)}
             @select=${(event) => this._choose(event.detail)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
@@ -1099,7 +1137,7 @@ class SunflowSite extends LitElement {
         </div>
         ${this._editing
           ? html`<aside>
-              <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+              <sf-site-inspector .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}

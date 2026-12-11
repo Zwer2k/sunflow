@@ -215,6 +215,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Verbräuchen, Wechselrichter und Speicher auslegen.*
 9. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.
+   *Umgesetzt: Wärmepumpe als Außeneinheit (Verbraucher), jedes Objekt an eine Entität aus Home
+   Assistant gebunden, deren Zustand sein Schild zeigt; eine Markise folgt ihrer `cover`-Entität.
+   Offen: die Szene klein in der Live-Ansicht (rechnet ständig mit, darum erst mit einer Abwägung
+   der Last).*
 10. **Balkone und Markisen**: Balkon als Bauteil an der Fassade (statt behelfsweise als Carport),
     auf Stützen oder auskragend, mit Geländer in verschiedenen Arten (Stäbe, Glas, Lochblech,
     Mauerbrüstung) und eigener Höhe. Eine Markise daran oder an der Wand, ohne Stützen: frei
@@ -225,7 +229,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     Regenschutz zuerst, nur mit Freigabe des Nutzers).
     *Umgesetzt: Balkon (auskragend oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, Brüstung)
     und Markise (an der Wand, Ausfall, Neigung, wie weit ausgefahren, gestreift), beide mit
-    Schatten. Offen: Stellung aus Home Assistant und Steuerung.*
+    Schatten; die Stellung einer Markise aus ihrer `cover`-Entität. Offen: Steuerung.*
 11. **Schönere Bäume**: mehr Äste, einstellbar (Zahl, Ansatzhöhe, Spreizung), und eine
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung

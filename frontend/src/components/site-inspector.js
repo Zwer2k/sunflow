@@ -63,6 +63,7 @@ const FIELDS = {
   branch_spread: t("Spreizung der Äste"),
   style: t("Art"),
   device: t("Gerät"),
+  entity: t("Entität aus Home Assistant"),
   car_color: t("Farbe des Autos"),
   figure: t("Form"),
   material: t("Belag"),
@@ -129,7 +130,7 @@ export const OPTIONS = {
     wood: t("Holz"), picket: t("Lattenzaun"), metal: t("Stabmatten"), chain_link: t("Maschendraht"), wall: t("Mauer"),
     gabion: t("Gabionen"), hedge: t("Hecke"), planted: t("Bepflanzt"), pv: t("PV-Zaun"), none: t("keiner"),
   },
-  figure: { box: t("Kasten"), tank: t("Speicher/Kessel") },
+  figure: { box: t("Kasten"), tank: t("Speicher/Kessel"), heat_pump: t("Wärmepumpe (Außeneinheit)") },
   support: { cantilever: t("auskragend"), posts: t("auf Stützen") },
   railing: { bars: t("Stäbe"), glass: t("Glas"), perforated: t("Lochblech"), wall: t("Brüstung"), none: t("keins") },
   crown_shape: { oval: t("oval"), round: t("rund"), cone: t("kegelförmig"), column: t("säulenförmig") },
@@ -163,7 +164,7 @@ const DRAWN = {
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
 const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "doors", "crown_diameter", "pitch", "rise"]);
-const GENERAL = new Set(["device", "hub"]);
+const GENERAL = new Set(["device", "hub", "entity"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
@@ -217,6 +218,8 @@ function lineLength(points) {
 export class SfSiteInspector extends LitElement {
   static properties = {
     site: { attribute: false },
+    // Home Assistant's entities to bind to objects: entity_id and name
+    entityList: { attribute: false },
     // The height point chosen in the scene or the list, by its index
     activeHeight: { attribute: false },
     schema: { attribute: false },
@@ -465,6 +468,15 @@ export class SfSiteInspector extends LitElement {
     if (ui === "plane") {
       return html`<sf-picker label=${label} hide-values empty-label=${t("keine")} .options=${this._planeOptions()} .value=${value ?? ""}
         @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker>`;
+    }
+    if (ui === "entity" || ui.startsWith("entity:")) {
+      const domain = ui.split(":")[1];
+      const options = (this.entityList ?? []).filter((entry) => !domain || entry.entity_id.startsWith(`${domain}.`))
+        .map((entry) => ({ value: entry.entity_id, label: entry.name }));
+      // A bound entity stays choosable while the list is still loading
+      if (value && !options.some((option) => option.value === value)) options.unshift({ value, label: value });
+      return html`<sf-picker label=${label} empty-label=${t("keine")} .options=${options} .value=${value ?? ""}
+        @focusin=${() => this._emit("entities-wanted")} @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker>`;
     }
     if (ui.startsWith("device:")) {
       return html`<sf-picker label=${label} hide-values empty-label=${t("keins")} .options=${this._deviceOptions(ui.slice(7))} .value=${value ?? ""}

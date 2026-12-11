@@ -348,6 +348,24 @@ def _zones(snapshot: Snapshot) -> list[dict[str, Any]]:
     return sorted(zones, key=lambda zone: zone["name"].lower())
 
 
+@router.get("/scene/entities")
+async def get_scene_entities(request: Request, ids: str | None = None) -> list[dict[str, Any]]:
+    """Home Assistant's entities to bind to objects of a scene: with ids (comma separated) their state, else all of them to choose from."""
+    snapshot = await _snapshot(request)
+    wanted = [entity_id for entity_id in (ids or "").split(",") if entity_id] if ids else sorted(snapshot.states)
+    result = []
+    for entity_id in wanted:
+        state = snapshot.states.get(entity_id)
+        if state is None:
+            continue
+        attributes = state.get("attributes") or {}
+        entry: dict[str, Any] = {"entity_id": entity_id, "name": attributes.get("friendly_name") or entity_id}
+        if ids:
+            entry |= {"state": state.get("state"), "unit": attributes.get("unit_of_measurement"), "position": attributes.get("current_position")}
+        result.append(entry)
+    return result
+
+
 @router.get("/scene")
 async def get_site_scene(request: Request, id: str | None = None) -> dict[str, Any]:  # noqa: A002
     """A property scene (the first without an id) with what it needs: the location (sun), the roof planes, the schema, and all properties there are."""
