@@ -129,7 +129,7 @@ Everything that can be set is in the schema; the most important parts:
 
 | Part | Content |
 |---|---|
-| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through); `ground` (the cover where no area lies) |
+| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through, and `lines`: height lines `{points: [[x, z], …], height}` for banks and walls of earth, with which it runs straight; `form: "linear"` makes it straight without lines too); `ground` (the cover where no area lies) |
 | Location | `latitude`, `longitude` (GPS in degrees, north and east positive) and `altitude` for the sun's position; without them Home Assistant's location applies. `get_site_scene` names the one in force (`location`), Home Assistant's (`home`) and its zones with coordinates (`zones`) |
 | `building` | walls, floors, `roof` (gable, hip, shed, flat; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
 | `garage`, `carport`, `fence` | like small buildings; a fence carries modules on its sides as a PV fence |

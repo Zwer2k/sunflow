@@ -22,7 +22,9 @@ under "Edit".
 
 - **Labels** at the left and right give each object's value: power of the PV arrays, charge and
   power of battery and car, the house's consumption, import or export at the grid. Planned PV
-  arrays show their kWp. A dashed line leads from the label to its object.
+  arrays show their kWp. A dashed line leads from the label to its object. A click on a label
+  folds it to one small line and unfolds it again; the browser remembers that per property. In the
+  editor a label can also be set small for good.
 - **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
   through the inverter of their device when the scene shows one; it passes on what arrives on its
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
@@ -58,7 +60,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
    several times in a row. Esc cancels.
-2. **Select and move**: clicking an object selects it; only the selected object moves
+2. **Select and move**: the selected object shows in yellow how far it is to the next object or
+   the plot's edge in all four directions. Clicking an object selects it; only the selected object moves
    when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
    properties or Esc clear the selection.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
@@ -96,6 +99,11 @@ A **balcony** sits with its back edge on the wall: the height of its floor, its 
 or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
 without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast
 shade. Showing an awning's position from Home Assistant and moving it are planned for later.
+
+A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
+the **crown base** where its **branches** begin, their number and **spread**. In winter the
+branches stay. For the shade the crown counts as a body of its shape with the light it lets through
+with and without leaves.
 
 An object's settings are in folding sections:
 
@@ -167,7 +175,16 @@ With no object selected, the right side shows the property:
 - **Terrain**: the ground's cover, an even slope in percent with its direction, and **free
   terrain** from height points: a click into the scene sets a point, dragging moves it, Shift+drag
   raises and lowers it, a double click removes it. The ground passes through all points and runs
-  smoothly between them. Borders, paths and buildings follow it; buildings stand level on a base.
+  smoothly between them; with "linear" it runs straight between neighbouring points, and each
+  point shapes only its surroundings. Borders, paths and buildings follow it; buildings stand
+  level on a base.
+- **Height lines**: choose "Lines" in the note at the top and click point by point; "Line done" or
+  Esc ends it. Along a line the ground has its height (at first the ground's height at its first
+  point). You drag its points, the plus adds one, a double click removes one; Shift+drag raises
+  and lowers the whole line, and its height is also in the list under "Terrain". With height
+  lines the ground always runs straight: two lines a metre apart at 0 and 1 m give a ramp, three
+  (0 m, 1 m, 0 m) a bank, four (0, 1, 1, 0 m) a bank with a flat crest. Beyond the outermost line
+  the ground goes on at its height.
 - **Light and display**: brightness at night and by day, quality (low for weak devices), stars
   and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
   "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts

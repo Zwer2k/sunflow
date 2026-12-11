@@ -23,7 +23,9 @@ sie unter „Bearbeiten“ anpasst und speicherst.
 
 - **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
   Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
-  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
+  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt. Ein Klick auf ein
+  Schild klappt es zu einer kleinen Zeile ein und wieder auf; der Browser merkt sich das je
+  Grundstück. Im Editor lässt sich ein Schild auch fest klein stellen.
 - **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt. PV-Felder und ein Speicher
   laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
@@ -61,7 +63,8 @@ Gespeichert wird die Wahl nicht.
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
    hintereinander setzen. Esc bricht ab.
-2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
+2. **Auswählen und verschieben**: Beim gewählten Objekt stehen gelb die Abstände zum nächsten
+   Objekt oder zum Rand des Grundstücks in alle vier Richtungen. Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
    verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht. „Fertig“ im
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
@@ -100,6 +103,11 @@ oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder ke
 hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
 Beide werfen Schatten. Die Stellung einer Markise aus Home Assistant zu zeigen und sie zu fahren,
 ist für später geplant.
+
+Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
+säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Im
+Winter bleiben die Äste stehen. Für den Schatten zählt die Krone als Körper ihrer Form mit der
+Lichtdurchlässigkeit mit und ohne Laub.
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
@@ -171,8 +179,17 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
 - **Gelände**: Belag des Bodens, ein gleichmäßiges Gefälle in Prozent mit Richtung, und **freies
   Gelände** aus Höhenpunkten: Ein Klick in die Szene setzt einen Punkt, ziehen verschiebt ihn,
   Umschalt+Ziehen hebt und senkt ihn, ein Doppelklick entfernt ihn. Der Boden geht durch alle
-  Punkte und verläuft dazwischen weich. Ränder, Wege und Gebäude folgen ihm; Gebäude stehen
-  waagerecht auf einem Sockel.
+  Punkte und verläuft dazwischen weich; mit „Verlauf: geradlinig“ verläuft er gerade zwischen
+  benachbarten Punkten, und jeder Punkt formt nur seine Umgebung. Ränder, Wege und Gebäude
+  folgen ihm; Gebäude stehen waagerecht auf einem Sockel.
+- **Höhenlinien**: Oben im Hinweis „Linien“ wählen und Punkt für Punkt klicken, „Linie fertig“
+  oder Esc beendet sie. Entlang einer Linie hat der Boden ihre Höhe (beginnt bei der Höhe des
+  Bodens am ersten Punkt). Ihre Punkte ziehst du, das Plus fügt einen ein, ein Doppelklick
+  entfernt ihn; Umschalt+Ziehen hebt und senkt die ganze Linie, die Höhe steht auch in der
+  Liste unter „Gelände“. Mit Höhenlinien verläuft der Boden immer geradlinig: Zwei Linien einen
+  Meter auseinander auf 0 und 1 m ergeben eine Rampe, drei (0 m, 1 m, 0 m) einen Wall, vier
+  (0, 1, 1, 0 m) einen Wall mit flacher Krone. Hinter der äußersten Linie geht der Boden mit
+  ihrer Höhe weiter.
 - **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
   Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
   **Bewegung der Energie**: „flüssig“ (Standard) zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt

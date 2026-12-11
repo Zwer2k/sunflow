@@ -11,6 +11,7 @@ direction its back (-z) faces; so the front of an object turned by r faces north
 """
 
 from collections.abc import Callable
+import itertools
 import math
 from typing import Annotated, Any, Literal
 
@@ -152,6 +153,7 @@ class Labels(Strict):
 
     show: bool = setting(True, description="Show a label with its values.", level="basic")
     side: Literal["auto", "left", "right"] = setting("auto", description="Column the label stands in on wide screens.")
+    compact: bool = setting(False, description="Show it small: only its title and value in one line. A click on a label in the scene folds it too (remembered by the browser).")
 
 
 class Shading(Strict):
@@ -362,7 +364,14 @@ class Tree(ObjectBase):
     type: Literal["deciduous", "conifer"] = setting("deciduous", description="Deciduous (bare in winter) or conifer.", level="basic")
     height: float = setting(8.0, description="Total height in metres.", level="basic", gt=0.5, le=60)
     crown_diameter: float = setting(4.0, description="Diameter of the crown in metres.", level="basic", gt=0.3, le=40)
-    crown_base: float = setting(2.0, description="Height where the crown begins, in metres.", ge=0, le=40)
+    crown_base: float = setting(2.0, description="Height where the crown begins (where the branches start), in metres.", ge=0, le=40)
+    crown_shape: Literal["oval", "round", "cone", "column"] = setting(
+        "oval",
+        description="Shape of a deciduous tree's crown: oval (filling the height above the crown base), round (about as high as wide, at the top), cone (wide at the bottom, pointed) or column (narrow and upright, set its width small). Conifers are drawn as cones.",
+        level="basic",
+    )
+    branches: int = setting(5, description="How many main branches leave the trunk where the crown begins; they show in winter.", ge=2, le=12)
+    branch_spread: float = setting(40.0, description="How far the branches lean out from upright, in degrees.", ge=10, le=80)
     transmittance_leaf_on: float = setting(0.15, description="Light passing through the crown with leaves (0 to 1).", ge=0, le=1)
     transmittance_leaf_off: float = setting(0.6, description="Light passing through a deciduous crown without leaves (0 to 1).", ge=0, le=1)
 
@@ -646,8 +655,17 @@ class HeightPoint(Strict):
     height: float = setting(0.0, description="Height of the ground there over the plot's zero level, in metres.", level="basic", ge=-50, le=100)
 
 
+class HeightLine(Strict):
+    """A line along which the ground's height is known, such as the foot or the crest of a bank; the ground passes through it."""
+
+    points: list[tuple[float, float]] = setting(
+        description="The line's points [x, z] in metres on the plot, in order.", level="basic", min_length=2, max_length=100,
+    )
+    height: float = setting(0.0, description="Height of the ground along the line over the plot's zero level, in metres.", level="basic", ge=-50, le=100)
+
+
 class Terrain(Strict):
-    """The lie of the land: one even slope, or a free form through points of known height."""
+    """The lie of the land: one even slope, or a free form through points and lines of known height."""
 
     slope: float = setting(0.0, description="How much the ground falls, in percent (metres per 100 metres); 0 level.", level="basic", ge=0, le=60)
     direction: float = setting(
@@ -663,6 +681,23 @@ class Terrain(Strict):
             "one or two keep the even slope and move it). Empty: the even slope alone."
         ),
         level="basic", max_length=60,
+    )
+    lines: list[HeightLine] = setting(
+        default_factory=list,
+        description=(
+            "Height lines: lines along which the ground's height is known, such as the foot and the crest of a bank or wall of earth. "
+            "Two lines a metre apart at different heights give a ramp between them; with lines the ground runs straight between "
+            "everything known (form linear)."
+        ),
+        level="basic", max_length=20,
+    )
+    form: Literal["smooth", "linear"] = setting(
+        "smooth",
+        description=(
+            "How the ground runs between the height points: smooth (a thin-plate surface, bends gently and far around each point) "
+            "or linear (straight between neighbouring points and lines, each shaping only its surroundings). With height lines always linear."
+        ),
+        level="basic",
     )
 
     @model_validator(mode="after")
@@ -879,15 +914,118 @@ def smooth_surface(points: list[tuple[float, float, float]]) -> Callable[[float,
     return surface
 
 
+# Height lines are known every so many metres along them
+LINE_STEP = 1.0
+# At most this many places of known height for the linear ground
+MAX_SAMPLES = 1500
+
+
+def _line_samples(lines: list[HeightLine]) -> list[tuple[float, float, float]]:
+    """Places of known height along the height lines: their points and between them every LINE_STEP metres (wider for very long lines)."""
+    length = sum(math.hypot(bx - ax, bz - az) for line in lines for (ax, az), (bx, bz) in itertools.pairwise(line.points))
+    step = max(LINE_STEP, length / MAX_SAMPLES)
+    samples: list[tuple[float, float, float]] = []
+    for line in lines:
+        for (ax, az), (bx, bz) in itertools.pairwise(line.points):
+            parts = max(1, math.ceil(math.hypot(bx - ax, bz - az) / step))
+            samples.extend((ax + (bx - ax) * i / parts, az + (bz - az) * i / parts, line.height) for i in range(parts))
+        samples.append((*line.points[-1], line.height))
+    return samples
+
+
+def _circumcircle(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> tuple[float, float, float] | None:
+    """Centre and squared radius of the circle through three places; None when they lie in one line."""
+    d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+    if abs(d) < 1e-12:
+        return None
+    sa, sb, sc = a[0] ** 2 + a[1] ** 2, b[0] ** 2 + b[1] ** 2, c[0] ** 2 + c[1] ** 2
+    x = (sa * (b[1] - c[1]) + sb * (c[1] - a[1]) + sc * (a[1] - b[1])) / d
+    z = (sa * (c[0] - b[0]) + sb * (a[0] - c[0]) + sc * (b[0] - a[0])) / d
+    return x, z, (a[0] - x) ** 2 + (a[1] - z) ** 2
+
+
+def delaunay(places: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """Triangles over places, none with another place inside its circle (Bowyer-Watson), as indexes; as lib/site/build.js computes them."""
+    if len(places) < 3:
+        return []
+    xs, zs = [x for x, _ in places], [z for _, z in places]
+    span = max(max(xs) - min(xs), max(zs) - min(zs), 1.0) * 20
+    mx, mz = (max(xs) + min(xs)) / 2, (max(zs) + min(zs)) / 2
+    every = [*places, (mx - span, mz - span), (mx + span, mz - span), (mx, mz + span)]
+    count = len(places)
+    triangles: list[tuple[tuple[int, int, int], tuple[float, float, float] | None]] = []
+    first = (count, count + 1, count + 2)
+    triangles.append((first, _circumcircle(*(every[i] for i in first))))
+    for index in range(count):
+        x, z = every[index]
+        bad = [t for t in triangles if t[1] is not None and (x - t[1][0]) ** 2 + (z - t[1][1]) ** 2 < t[1][2] - 1e-9]
+        edges: dict[tuple[int, int], int] = {}
+        for (a, b, c), _ in bad:
+            for edge in ((a, b), (b, c), (c, a)):
+                key = (min(edge), max(edge))
+                edges[key] = edges.get(key, 0) + 1
+        triangles = [t for t in triangles if t not in bad]
+        for (a, b), seen in edges.items():
+            if seen == 1:
+                corners = (a, b, index)
+                triangles.append((corners, _circumcircle(*(every[i] for i in corners))))
+    return [corners for corners, circle in triangles if circle is not None and max(corners) < count]
+
+
+def linear_surface(points: list[tuple[float, float, float]]) -> Callable[[float, float], float]:
+    """A surface straight between points (x, z, value): flat triangles between neighbours (Delaunay), as the frontend computes it too.
+
+    Beyond the outermost points it keeps the value of the nearest edge. One or two points, or points
+    in one line, give the same as smooth_surface.
+    """
+    unique: dict[tuple[float, float], float] = {}
+    for x, z, value in points:
+        unique.setdefault((round(x, 6), round(z, 6)), value)
+    places = list(unique)
+    values = list(unique.values())
+    triangles = delaunay(places)
+    if not triangles:
+        return smooth_surface([(x, z, value) for (x, z), value in zip(places, values, strict=True)])
+    seen: dict[tuple[int, int], int] = {}
+    for a, b, c in triangles:
+        for edge in ((a, b), (b, c), (c, a)):
+            key = (min(edge), max(edge))
+            seen[key] = seen.get(key, 0) + 1
+    hull = [edge for edge, times in seen.items() if times == 1]
+
+    def surface(x: float, z: float) -> float:
+        for a, b, c in triangles:
+            (ax, az), (bx, bz), (cx, cz) = places[a], places[b], places[c]
+            det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+            u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det
+            v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det
+            if u >= -1e-9 and v >= -1e-9 and u + v <= 1 + 1e-9:
+                return u * values[a] + v * values[b] + (1 - u - v) * values[c]
+        # Beyond the known places: the value at the nearest place of the outer edge
+        best, nearest = math.inf, 0.0
+        for a, b in hull:
+            (ax, az), (bx, bz) = places[a], places[b]
+            length = (bx - ax) ** 2 + (bz - az) ** 2
+            t = min(max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length, 0.0), 1.0)
+            distance = (x - ax - t * (bx - ax)) ** 2 + (z - az - t * (bz - az)) ** 2
+            if distance < best:
+                best, nearest = distance, values[a] + t * (values[b] - values[a])
+        return nearest
+
+    return surface
+
+
 class Ground:
-    """The ground of a scene, prepared once to ask many places: its even slope, its free form through the height points, and the areas shaping it."""
+    """The ground of a scene, prepared once to ask many places: its even slope, its free form through the height points and lines, and the areas shaping it."""
 
     def __init__(self, scene: SiteScene) -> None:
         """Prepare the free form and the areas in their order."""
         self._scene = scene
         terrain = scene.terrain
-        # The height points bend the even slope: the surface runs through what each lies above or below it
-        self._free = smooth_surface([(p.x, p.z, p.height + _fall(terrain.slope, terrain.direction, p.x, p.z)) for p in terrain.points])
+        # The height points and lines bend the even slope: the surface runs through what each lies above or below it
+        known = [(p.x, p.z, p.height) for p in terrain.points] + _line_samples(terrain.lines)
+        lifted = [(x, z, height + _fall(terrain.slope, terrain.direction, x, z)) for x, z, height in known]
+        self._free = linear_surface(lifted) if terrain.lines or terrain.form == "linear" else smooth_surface(lifted)
         # Areas that shape the ground, later ones on earlier ones, each with the height its own is measured from
         self.levels: list[tuple[Path, float]] = []
         for obj in scene.objects:
