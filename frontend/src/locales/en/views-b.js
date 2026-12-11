@@ -863,4 +863,5 @@ export default {
   "Die Datei enthält keine Grundstücks-Szene.": "The file does not hold a property scene.",
   "Die Szene aus der Datei passt nicht: {error}": "The scene from the file does not fit: {error}",
   "Die Szene aus der Datei konnte nicht geprüft werden: {error}": "The scene from the file could not be checked: {error}",
+  "Punkt entfernen (Entf)": "Remove point (Del)",
 };

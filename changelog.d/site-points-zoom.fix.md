@@ -1,0 +1,1 @@
+Property page: paths, terraces and other laid areas show over the lawn or meadow they cross instead of flickering under it. A point of an area, a path, the plot or the terrain that was touched last gets a button to remove it, and the Delete key removes it (a double click still works, but needs a mouse). The editor zooms in five times further, to place points to a few centimetres.

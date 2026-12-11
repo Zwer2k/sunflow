@@ -1155,6 +1155,12 @@ function bankReach(site, object, outline) {
   };
 }
 
+// Plants lie lowest, then what is laid or built on them, so a path shows over the lawn it crosses
+const PLANTED = new Set(["lawn", "meadow", "soil", "bark"]);
+function coverLift(kind) {
+  return kind === "water" ? 0.11 : kind === "bed" ? 0.08 : PLANTED.has(kind) ? 0.03 : 0.05;
+}
+
 /**
  * An area of ground in its own frame: its cover draped over the ground below it, or, with a height
  * or slope of its own, its own surface held by a wall or a bank. Water gets a stone rim.
@@ -1181,7 +1187,7 @@ function area(group, object, look, site) {
     }
     return;
   }
-  const lift = kind === "water" ? 0.11 : kind === "bed" ? 0.08 : 0.04;
+  const lift = coverLift(kind);
   const top = (point) => below(point) + lift;
   if (kind === "water") {
     const rim = offsetOutline(outline, 0.2);
@@ -1204,10 +1210,11 @@ function path(object, look, site) {
   }
   const mat = areaMaterial(object.material ?? "paving", look);
   const width = object.width ?? 2;
+  const thick = coverLift(object.material ?? "paving");
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const onGround = (x, z) => v3(x, heightAt(site, ...toWorld(object, x, z)) - origin, z);
   points.forEach(([x, z], index) => {
-    group.add(disc(width, width, 0.04, mat, onGround(x, z).y).translateX(x).translateZ(z));
+    group.add(disc(width, width, thick, mat, onGround(x, z).y).translateX(x).translateZ(z));
     const next = points[index + 1];
     if (!next) return;
     const parts = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - z)));
@@ -1216,8 +1223,8 @@ function path(object, look, site) {
       const to = onGround(x + ((next[0] - x) * (part + 1)) / parts, z + ((next[1] - z) * (part + 1)) / parts);
       const middle = from.clone().lerp(to, 0.5);
       // A little longer than its piece, so the pieces close where the ground bends
-      const strip = box(width, 0.04, from.distanceTo(to) + 0.06, mat, middle.x, middle.y, middle.z, { cast: false });
-      strip.lookAt(to.x, to.y + 0.02, to.z);
+      const strip = box(width, thick, from.distanceTo(to) + 0.06, mat, middle.x, middle.y, middle.z, { cast: false });
+      strip.lookAt(to.x, to.y + thick / 2, to.z);
       group.add(strip);
     }
   });

@@ -467,6 +467,9 @@ class SunflowSite extends LitElement {
     } else if (command && key === "d" && this._selected) {
       event.preventDefault();
       this._duplicate(this._selected);
+    } else if ((event.key === "Delete" || event.key === "Backspace") && this._scene?.removeActivePoint()) {
+      // A chosen point goes first, the object only when none is chosen
+      event.preventDefault();
     } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
       event.preventDefault();
       this._remove(this._selected);
