@@ -67,6 +67,8 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    // How many modules of the selected object's arrays found room on their surfaces
+    _fit: { state: true },
     _editLabels: { state: true },
     _hidePalette: { state: true },
     _hideInspector: { state: true },
@@ -1138,7 +1140,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._chosen().slice(1)}
             @select=${(event) => this._choose(event.detail)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
@@ -1187,7 +1189,7 @@ class SunflowSite extends LitElement {
         </div>
         ${this._editing && !this._hideInspector
           ? html`<aside>
-              <sf-site-inspector .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+              <sf-site-inspector .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}

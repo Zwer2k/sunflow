@@ -25,6 +25,9 @@ function entityValue(state) {
   return words[value] ?? value;
 }
 
+// The place of a gap's length, filled frame by frame: Lit renders the span and never what is in it
+const GAP_TEXT = html`<span class="gap-text"></span>`;
+
 // Objects lying on the ground: no gap is measured to or from them
 const COVERING = new Set(["path", "street", "stairs"]);
 
@@ -260,7 +263,7 @@ export class SfSiteScene extends LitElement {
         : nothing}
       <div class="handles">
         ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
-          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
+          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.gap ? GAP_TEXT : handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
     `;
@@ -331,7 +334,7 @@ export class SfSiteScene extends LitElement {
     const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => this._builtOut?.[object.id] !== undefined && this._builtOut[object.id] !== this._out(object));
     if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("entities")) this._apply();
-    if (changed.has("selected") || changed.has("also") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
@@ -1123,6 +1126,17 @@ export class SfSiteScene extends LitElement {
       }
     }
     this._handles = this._handleList(group);
+    // How many modules of each array of the selected object found room, for the editor to tell when some do not
+    if (group) {
+      const drawn = {};
+      for (const modules of group.userData.arrays ?? []) drawn[`${modules.userData.wing ?? "own"}-${modules.userData.array}`] = modules.userData.modules;
+      // Told only when it changes: the page answers with an update
+      const fit = JSON.stringify({ id: this.selected, drawn });
+      if (fit !== this._fitTold) {
+        this._fitTold = fit;
+        this.dispatchEvent(new CustomEvent("fit", { detail: JSON.parse(fit) }));
+      }
+    }
   }
 
   /** The handles shown, and beside the point last touched a button that removes it (a double click needs a mouse). */
@@ -1401,7 +1415,9 @@ export class SfSiteScene extends LitElement {
     for (const element of this.renderRoot.querySelectorAll(".handle")) {
       const handle = this._handles.find((entry) => entry.key === element.dataset.key);
       if (handle?.gap) {
-        element.textContent = this._gapsNow?.[handle.gap] ? length(this._gapsNow[handle.gap].length) : "";
+        // The gap changes with every frame of a drag: its text goes into a span of its own, which Lit leaves alone
+        const text = element.querySelector(".gap-text");
+        if (text) text.textContent = this._gapsNow?.[handle.gap] ? length(this._gapsNow[handle.gap].length) : "";
         element.classList.add("gap");
       }
       const point = handle ? this._handlePoint(handle) : null;
@@ -1516,12 +1532,13 @@ export class SfSiteScene extends LitElement {
     if (drag.handle.type === "array") {
       const here = drag.at(event);
       if (!here || !drag.from) return;
-      const { across, up, offset, bottom } = drag.handle.mesh.userData.block;
+      const { across, up, offset, bottom, highest } = drag.handle.mesh.userData.block;
       const moved = here.sub(drag.from);
       const step = event.altKey ? 0.01 : 0.05;
-      // Not below the eave; sideways as far as wanted, the layout drops what no longer fits
+      // Not below the eave and not past the top, where rows would drop off and the block with its handle vanish;
+      // sideways the layout keeps it on the surface
       const dx = Math.round(moved.dot(across) / step) * step;
-      const dy = Math.max(Math.round(moved.dot(up) / step) * step, -bottom);
+      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, -bottom), Math.max((highest ?? Infinity) - bottom, 0));
       drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
       drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
       drag.moved = true;
