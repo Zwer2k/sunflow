@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.74
+
+### Fixed
+
+Areas and paths of the same cover that overlap (such as lawn over meadow) no longer flicker: the later one in the object list lies a little higher.
+
+The property editor gets a way out of a selected object: "Fertig (Esc)" in a note at the top of the scene and a × in the properties, so free space no longer has to be hit.
+
+On phones the button that ends editing ("Fertig") keeps its word next to the symbol.
+
 ## 0.80.73
 
 ### Fixed
