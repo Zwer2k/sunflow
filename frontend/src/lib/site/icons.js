@@ -17,6 +17,7 @@ const ICONS = {
   obstacle: `<path ${F} d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>`,
   battery: `<rect ${F} x="6" y="6" width="12" height="14.5" rx="2"/><rect x="6" y="6" width="12" height="14.5" rx="2"/><path d="M10 3.5h4"/><path d="M12.7 9.5 10 13.5h4l-2.7 4"/>`,
   wallbox: `<rect ${F} x="7" y="3.5" width="10" height="12" rx="2"/><rect x="7" y="3.5" width="10" height="12" rx="2"/><path d="M12.6 6.5 10.6 9.6h2.8l-2 3"/><path d="M12 15.5v2a3 3 0 0 0 3 3h2.5"/>`,
+  inverter: `<rect ${F} x="5" y="3.5" width="14" height="17" rx="2"/><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 9.5c1-2 2-2 3 0s2 2 3 0"/><path d="M8.5 15h7"/>`,
   grid: `<path ${F} d="M9 21 12 4l3 17z"/><path d="M9 21 12 4l3 17"/><path d="M6.5 8.5h11M8 13h8M9.7 17h4.6"/><path d="M6.5 8.5v2M17.5 8.5v2"/>`,
   consumer: `<path ${F} d="M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z"/><path d="M9 3.5V8M15 3.5V8"/><path d="M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z"/><path d="M12 17v3.5"/>`,
   tree: `<circle ${F} cx="12" cy="9.5" r="6"/><circle cx="12" cy="9.5" r="6"/><path d="M12 12v9M12 17l2.6-2.6M9 21h6"/>`,

@@ -140,4 +140,4 @@ Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
 | `path` | Weg oder Fläche: `shape` (Rechteck, Oval, Vieleck oder Linie über `points`) und `material` (Rasen, Wiese, Erde, Beet, Rindenmulch, Kies, Sand, Pflaster, Steinplatten, Beton, Asphalt, Holzdeck, Wasser). Mit `height` (über dem Boden ringsum, negativ: Senke), `slope` und `direction` formt sie das Gelände: Geländestufe, Hang, Mulde; `edge` hält sie mit Böschung oder Stützmauer. Was darauf steht, steht auf ihrer Höhe; spätere Flächen liegen auf früheren |
 | `street` | Straße mit Gehwegen und Mittellinie |
 | `stairs` | Treppe oder Rampe (`form`) zwischen zwei Höhen: ohne `rise` vom Boden an ihrem vorderen bis zum Boden an ihrem hinteren Ende |
-| `battery`, `wallbox`, `grid`, `consumer` | Geräte, über `device` an ein Sunflow-Gerät gebunden |
+| `battery`, `inverter`, `wallbox`, `grid`, `consumer` | Geräte, über `device` an ein Sunflow-Gerät gebunden; `route` legt den Weg ihrer Leitung über Punkte `[x, z]` |

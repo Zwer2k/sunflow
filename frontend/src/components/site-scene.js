@@ -407,34 +407,54 @@ export class SfSiteScene extends LitElement {
     return new THREE.Vector3(x, heightAt(this.site, x, z) + lift, z);
   }
 
-  /** A line along the ground from an object to the hub: first along x, then along z. */
-  _route(object, hub) {
-    const from = this._port(object, hub);
-    const to = this._port(hub, object);
-    const corner = this._onGround(to.x, from.z);
-    const points = [from, corner, to].filter((p, i, all) => i === 0 || p.distanceTo(all[i - 1]) > 0.05);
-    if (!this.site.objects.some(shapesGround)) return points;
+  /**
+   * A line along the ground from an object to where its energy goes: through the points of its
+   * route when it has them, else first along x, then along z. The points it is drawn through, and
+   * the nodes it is edited by (the two ends and the route's points).
+   */
+  _route(object, target) {
+    const drag = this._lineDrag?.id === object.id ? this._lineDrag : null;
+    const via = (object.route ?? []).map(([x, z], index) => (drag?.index === index ? this._onGround(drag.x, drag.z) : this._onGround(x, z)));
+    const from = this._port(object, via[0] ?? target);
+    const to = this._port(target, via.at(-1) ?? object);
+    const nodes = [from, ...via, to];
+    const corners = via.length ? nodes : [from, this._onGround(to.x, from.z), to];
+    const points = corners.filter((p, i, all) => i === 0 || p.distanceTo(all[i - 1]) > 0.05);
+    if (!this.site.objects.some(shapesGround)) return { nodes, points };
     // Over raised or sunken areas the line follows the ground metre by metre
-    return points.flatMap((point, index) => {
-      const next = points[index + 1];
-      if (!next) return [point];
-      const steps = Math.max(1, Math.ceil(Math.hypot(next.x - point.x, next.z - point.z)));
-      return Array.from({ length: steps }, (_, step) => this._onGround(point.x + ((next.x - point.x) * step) / steps, point.z + ((next.z - point.z) * step) / steps));
-    });
+    return {
+      nodes,
+      points: points.flatMap((point, index) => {
+        const next = points[index + 1];
+        if (!next) return [point];
+        const steps = Math.max(1, Math.ceil(Math.hypot(next.x - point.x, next.z - point.z)));
+        return Array.from({ length: steps }, (_, step) => this._onGround(point.x + ((next.x - point.x) * step) / steps, point.z + ((next.z - point.z) * step) / steps));
+      }),
+    };
   }
 
+  /**
+   * The energy lines: from each object with energy to where it goes. PV arrays and a battery go to
+   * the inverter of their device when the scene shows one, everything else to the house connection.
+   */
   _buildFlows() {
     const hub = this._hub();
     if (!hub) return;
+    const inverters = new Map(this.site.objects.filter((o) => o.kind === "inverter" && o.device).map((o) => [o.device, o]));
+    const planeDevice = new Map(this.planes.map((plane) => [plane.key, plane.device_id]));
     for (const object of this.site.objects) {
-      if (object.id === hub.id) continue;
       const kind = (object.pv ?? []).some((array) => array.plane && !array.planned) ? "pv"
         : object.kind === "battery" ? "battery"
+        : object.kind === "inverter" ? "inverter"
         : object.kind === "grid" ? "grid"
         : object.kind === "wallbox" ? "vehicle"
         : object.kind === "consumer" ? "load" : null;
       if (!kind) continue;
-      const points = this._route(object, hub);
+      const device = kind === "pv" ? planeDevice.get(object.pv.find((array) => array.plane && !array.planned).plane) : kind === "battery" ? object.device : null;
+      const target = (device && inverters.get(device)) || hub;
+      // The house's own PV only has a way to go when an inverter of its device stands elsewhere
+      if (target.id === object.id || object.id === hub.id && target === hub) continue;
+      const { nodes, points } = this._route(object, target);
       const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
       const total = lengths.reduce((s, l) => s + l, 0);
       const group = new THREE.Group();
@@ -450,7 +470,8 @@ export class SfSiteScene extends LitElement {
         group.add(track);
       });
       this._scene.add(group);
-      this._flows.push({ object, kind, points, lengths, total, trackMat, color: FLOW[kind === "grid" ? "import" : kind], count: 0, power: 0, out: true, phase: Math.random() });
+      const color = FLOW[kind === "grid" ? "import" : kind === "inverter" ? "pv" : kind];
+      this._flows.push({ object, kind, target, nodes, points, lengths, total, trackMat, color, count: 0, power: 0, out: true, phase: Math.random() });
     }
   }
 
@@ -554,6 +575,18 @@ export class SfSiteScene extends LitElement {
           });
         }
       }
+      if (object.kind === "inverter") {
+        const plant = (live?.pv ?? []).find((entry) => entry.device_id === object.device);
+        const battery = batteries.get(object.device);
+        const watts = plant ? (plant.power_w ?? 0) - (battery?.power_w ?? 0) : null;
+        if (group.userData.led) group.userData.led.material.emissiveIntensity = Math.abs(watts ?? 0) > ACTIVE_W ? 1.4 : 0;
+        if (show) {
+          labels.push({
+            id, side, title: object.name ?? plant?.name ?? t("Wechselrichter"), value: watts === null ? "–" : formatPower(Math.abs(watts)), color: FLOW.pv,
+            sub: plant ? ["PV", formatPower(Math.max(plant.power_w ?? 0, 0))] : null,
+          });
+        }
+      }
       if (object.kind === "consumer" && show) {
         const consumer = consumers.get(object.device);
         labels.push({ id, side, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
@@ -620,6 +653,13 @@ export class SfSiteScene extends LitElement {
         power = Math.abs(battery?.power_w ?? 0);
         // Charging flows from the house to the battery
         out = (battery?.power_w ?? 0) < 0;
+      } else if (flow.kind === "inverter") {
+        // What leaves the inverter on its AC side: the PV of its device less what its battery takes
+        const plant = (live?.pv ?? []).find((entry) => entry.device_id === object.device);
+        const battery = batteries.get(object.device);
+        const watts = (plant?.power_w ?? 0) - (battery?.power_w ?? 0);
+        power = Math.abs(watts);
+        out = watts > 0;
       } else if (flow.kind === "grid") {
         const watts = live?.grid_w ?? 0;
         power = Math.abs(watts);
@@ -1018,6 +1058,19 @@ export class SfSiteScene extends LitElement {
         handles.push({ key: `array-${mesh.userData.wing ?? "own"}-${mesh.userData.array}`, type: "array", icon: "move", mesh, title: t("Module auf der Fläche verschieben") });
       }
     }
+    // The points of its energy line: dragged, added on the plus between two, removed like the others
+    const flow = this._flows.find((entry) => entry.object.id === object.id);
+    if (flow) {
+      const route = object.route ?? [];
+      route.forEach((point, index) => handles.push({ key: `line-${index}`, type: "corner", line: true, index, title: t("Leitungspunkt ziehen; ein Doppelklick entfernt ihn") }));
+      for (let index = 0; index <= route.length; index++) {
+        // On pieces long enough to tell the plus from the points at their ends
+        const [a, b] = [flow.nodes[index], flow.nodes[index + 1]];
+        if (a && b && Math.hypot(b.x - a.x, b.z - a.z) >= 1.5) {
+          handles.push({ key: `line-add-${index}`, type: "add", line: true, index, icon: "plus", title: t("Leitungspunkt einfügen") });
+        }
+      }
+    }
     if (pointed(object)) {
       // A polygon's corners or a line's points are dragged; a new one goes in on the plus between two
       const points = object.points ?? [];
@@ -1049,6 +1102,15 @@ export class SfSiteScene extends LitElement {
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
     if (handle.type === "remove") return this._handlePoint(handle.of);
+    if (handle.line) {
+      const flow = this._flows.find((entry) => entry.object.id === this.selected);
+      if (!flow) return null;
+      const drag = this._lineDrag;
+      const nodes = flow.nodes.map((node, index) => (drag && index === drag.index + 1 ? this._onGround(drag.x, drag.z) : node));
+      if (handle.type === "corner") return nodes[handle.index + 1]?.clone().setY(nodes[handle.index + 1].y + 0.1) ?? null;
+      const [a, b] = [nodes[handle.index], nodes[handle.index + 1]];
+      return a && b ? this._onGround((a.x + b.x) / 2, (a.z + b.z) / 2, 0.1) : null;
+    }
     if (handle.type === "dim" && handle.index !== undefined) {
       const corners = this._cornerPoints();
       const a = corners[handle.index];
@@ -1154,6 +1216,10 @@ export class SfSiteScene extends LitElement {
     }
     if (handle.type === "add") {
       const point = this._handlePoint(handle);
+      if (handle.line) {
+        this.dispatchEvent(new CustomEvent("route-add", { detail: { id: this.selected, index: handle.index, x: this._round(point.x, event), z: this._round(point.z, event) } }));
+        return;
+      }
       if (handle.own) {
         const local = this._objects.get(this.selected).worldToLocal(point);
         this.dispatchEvent(new CustomEvent("point-add", { detail: { id: this.selected, index: handle.index, x: this._round(local.x, event), z: this._round(local.z, event) } }));
@@ -1259,6 +1325,9 @@ export class SfSiteScene extends LitElement {
       placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
       drag.value = rotation;
       this._readout(event, `${rotation}°`);
+    } else if (handle.line) {
+      this._lineDrag = { id: this.selected, index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
+      this._readout(event, `${length(this._lineDrag.x)} · ${length(this._lineDrag.z)}`);
     } else if (handle.own) {
       const local = drag.group.worldToLocal(ground.clone());
       this._pointDrag = { index: handle.index, x: this._round(local.x, event), z: this._round(local.z, event) };
@@ -1291,6 +1360,12 @@ export class SfSiteScene extends LitElement {
       }
       return;
     }
+    if (handle.line) {
+      const moved = this._lineDrag;
+      this._lineDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent("route-move", { detail: moved }));
+      return;
+    }
     if (handle.own) {
       const moved = this._pointDrag;
       this._pointDrag = null;
@@ -1321,6 +1396,7 @@ export class SfSiteScene extends LitElement {
   _removePoint(handle) {
     this._activePoint = null;
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
+    else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
     this._refreshHandles();

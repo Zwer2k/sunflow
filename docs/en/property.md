@@ -23,7 +23,9 @@ under "Edit".
 - **Labels** at the left and right give each object's value: power of the PV arrays, charge and
   power of battery and car, the house's consumption, import or export at the grid. Planned PV
   arrays show their kWp. A dashed line leads from the label to its object.
-- **Dots on the lines on the ground** show where the energy flows.
+- **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
+  through the inverter of their device when the scene shows one; it passes on what arrives on its
+  AC side (PV less what the battery takes). Everything else runs straight to the house connection.
 - **Moving the view**: dragging empty space shifts it, the right mouse button turns and tilts it,
   the mouse wheel or two fingers zoom.
 
@@ -79,13 +81,13 @@ below are the sun's height and direction and the times it rises and sets. The ch
 | Group | What there is |
 |---|---|
 | Building | house (gable, hip, shed or flat roof), garage, carport, garden shed |
-| Energy | battery, wallbox with the car, grid connection, loads, PV fence |
+| Energy | battery, inverter, wallbox with the car, grid connection, loads, PV fence |
 | Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
 | Surroundings | street, neighbour's house, obstacle |
 
 An object's settings are in folding sections:
 
-- **Device and energy**: which of Sunflow's devices the object shows (battery, wallbox, load),
+- **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),
   and for buildings "Energy meets here (house connection)": that is where the lines of the energy
   meet.
 - **Position and size**: position, rotation, width, depth, height or floors. Paths and areas can
@@ -103,6 +105,14 @@ An object's settings are in folding sections:
   windows and chimneys.
 - **Label**: whether the object has a label and on which side it stands.
 - **Advanced (all settings)**: everything as JSON, checked by the backend.
+
+### Lines
+
+Without anything set, a line takes the short way with one bend. With an object with energy
+selected, the scene shows the points of its line: the plus on a piece adds a point, points can be
+dragged, and the one clicked last is removed with the red button or the Delete key. That way the
+line follows the real cable, for example along the street instead of through the gardens. The line
+is for display only.
 
 ### PV arrays
 

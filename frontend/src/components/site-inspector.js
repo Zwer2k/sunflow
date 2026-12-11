@@ -15,6 +15,7 @@ export const KINDS = {
   carport: t("Carport"),
   fence: t("Zaun"),
   battery: t("Speicher"),
+  inverter: t("Wechselrichter"),
   wallbox: t("Wallbox"),
   grid: t("Netzanschluss"),
   consumer: t("Verbraucher"),
@@ -33,6 +34,7 @@ const FIELDS = {
   width: t("Breite"),
   depth: t("Tiefe"),
   height: t("Höhe"),
+  mount: t("Montagehöhe"),
   floors: t("Geschosse"),
   wall_color: t("Wände"),
   wall_material: t("Wandoberfläche"),
@@ -88,7 +90,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%",
 };
 // Angles get a slider beside their number: [from, to, step]
@@ -143,7 +145,7 @@ const DRAWN = {
 };
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
-const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "floors", "doors", "crown_diameter", "pitch", "rise"]);
+const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "doors", "crown_diameter", "pitch", "rise"]);
 const GENERAL = new Set(["device", "hub"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
@@ -501,6 +503,7 @@ export class SfSiteInspector extends LitElement {
 
   _deviceOptions(kind) {
     if (kind === "battery") return (this.live?.batteries ?? []).map((battery) => ({ value: battery.device_id, label: battery.name }));
+    if (kind === "inverter") return (this.live?.pv ?? []).map((plant) => ({ value: plant.device_id, label: plant.name }));
     const consumers = this.live?.consumers ?? [];
     return consumers.filter((consumer) => (kind === "vehicle") === (consumer.kind === "vehicle")).map((consumer) => ({ value: consumer.device_id, label: consumer.name }));
   }

@@ -24,7 +24,10 @@ sie unter „Bearbeiten“ anpasst und speicherst.
 - **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
   Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
   PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
-- **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt.
+- **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt. PV-Felder und ein Speicher
+  laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
+  seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
+  läuft direkt zum Hausanschluss.
 - **Ansicht bewegen**: Leere Fläche ziehen verschiebt, die rechte Maustaste dreht und neigt, das
   Mausrad oder zwei Finger zoomen.
 
@@ -81,15 +84,15 @@ Gespeichert wird die Wahl nicht.
 | Gruppe | Was es gibt |
 |---|---|
 | Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus |
-| Energie | Speicher, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
+| Energie | Speicher, Wechselrichter, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
-- **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wallbox,
-  Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort treffen sich
-  die Linien der Energie.
+- **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wechselrichter,
+  Wallbox, Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort
+  treffen sich die Linien der Energie.
 - **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Wege und Flächen
   können ein Vieleck oder eine Linie sein; ihre Punkte ziehst du in der Szene, das Plus dazwischen
   fügt einen ein, ein Doppelklick entfernt ihn.
@@ -105,6 +108,14 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Schornsteine bleiben die Module frei.
 - **Schild**: ob das Objekt ein Schild hat und auf welcher Seite es steht.
 - **Erweitert (alle Einstellungen)**: alles als JSON, geprüft vom Backend.
+
+### Leitungen
+
+Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ist ein Objekt mit Energie gewählt,
+zeigt die Szene die Punkte seiner Leitung: Das Plus auf einem Stück fügt einen Punkt ein, Punkte
+lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder der Entf-Taste
+entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
+Die Leitung dient nur der Anzeige.
 
 ### PV-Felder
 
