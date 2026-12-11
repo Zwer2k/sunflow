@@ -122,7 +122,8 @@ Frame of the scene: sizes in metres; every object has its centre (`x` to the rig
 the street) and `rotation` clockwise; `north` is the compass direction the back of the plot
 faces. PV arrays lie on a surface of their object (`roof_front`, `roof_left`, `facade_back` …),
 several per surface; their modules are counted row by row from the lower left and split over
-`strings`.
+`strings`. With `tilt` above 0 they stand on racks facing `facing` (degrees clockwise from the
+object's front), on any roof surface.
 
 Everything that can be set is in the schema; the most important parts:
 

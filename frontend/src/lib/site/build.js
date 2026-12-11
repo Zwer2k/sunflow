@@ -291,8 +291,9 @@ function flushArray(target, array, look) {
   return instanced;
 }
 
-/** An array on racks on a flat top: rows tilted towards facing, spaced so they shade each other little. */
+/** An array on racks: rows tilted towards facing, spaced so they shade each other little; on a slope the racks stand on it. */
 function rackArray(target, array, look) {
+  if (Math.abs(target.normal.y) < 0.999) return slopeRackArray(target, array, look);
   const W = target.p1.distanceTo(target.p0);
   const D = target.p3.distanceTo(target.p0);
   const tilt = (array.tilt ?? 0) * RAD;
@@ -341,13 +342,79 @@ function rackArray(target, array, look) {
   return instanced;
 }
 
+/**
+ * Racks on a roof slope: rows along the slope's own axes turned by facing, standing on the slope,
+ * filled from offset_up (or the margin) above the eave upwards; the modules face their own way.
+ */
+function slopeRackArray(target, array, look) {
+  const p0 = target.p0;
+  const ax = new THREE.Vector3().subVectors(target.p1, p0);
+  const W = ax.length();
+  ax.normalize();
+  const ay = new THREE.Vector3().subVectors(target.p3, p0);
+  const D = ay.length();
+  ay.normalize();
+  const n = target.normal.clone().normalize();
+  const tilt = (array.tilt ?? 0) * RAD;
+  const { mw, mh } = panels(1, array, look);
+  const gap = array.gap ?? 0.02;
+  const depth = mh * Math.cos(tilt);
+  const pitch = depth + 1.6 * mh * Math.sin(tilt) + gap;
+  const margin = array.margin ?? 0.3;
+  const low = array.offset_up ?? margin;
+  const facing = (array.facing ?? 0) * RAD;
+  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
+  // Straight up or down onto the slope
+  const onSlope = (point) => point.setY(p0.y - (n.x * (point.x - p0.x) + n.z * (point.z - p0.z)) / n.y);
+  const local = (point) => {
+    const d = point.clone().sub(p0);
+    return [d.dot(ax), d.dot(ay)];
+  };
+  const inside = (point) => {
+    const [x, y] = local(point);
+    return x >= margin && x <= W - margin && y >= low && y <= D - margin
+      && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+  };
+  const centre = onSlope(p0.clone().addScaledVector(ax, W / 2).addScaledVector(ay, D / 2));
+  const reach = Math.hypot(W, D);
+  const rowsAround = Math.ceil(reach / pitch);
+  const colsAround = Math.ceil(reach / (mw + gap));
+  const rows = new Map();
+  for (let row = -rowsAround; row <= rowsAround; row++) {
+    for (let col = -colsAround; col <= colsAround; col++) {
+      const x = col * (mw + gap) + (array.offset ?? 0);
+      const base = onSlope(centre.clone().addScaledVector(across, x).addScaledVector(back, row * pitch));
+      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => onSlope(base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2))));
+      if (corners.every(inside)) rows.set(row, [...(rows.get(row) ?? []), { base, x, up: local(base)[1] }]);
+    }
+  }
+  // From the lowest row up; in each row the modules nearest its middle
+  const ordered = [...rows.values()].sort((a, b) => a[0].up - b[0].up).slice(0, array.rows ?? Infinity);
+  const places = ordered
+    .flatMap((row) => [...row].sort((a, b) => Math.abs(a.x - (array.offset ?? 0)) - Math.abs(b.x - (array.offset ?? 0))).slice(0, array.columns ?? Infinity))
+    .slice(0, array.count ?? Infinity)
+    .map((place) => place.base);
+  if (!places.length) return null;
+  const { instanced } = panels(places.length, array, look);
+  const up = new THREE.Vector3(0, 1, 0);
+  const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
+  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
+  // High enough that the module's lower edge clears the slope under it
+  const slope = Math.acos(Math.min(Math.abs(n.y), 1));
+  const lift = 0.2 + (mh / 2) * Math.sin(tilt) + (Math.max(depth, mw) / 2) * Math.tan(slope);
+  const matrix = new THREE.Matrix4();
+  places.forEach((base, index) => instanced.setMatrixAt(index, matrix.copy(basis).setPosition(base.clone().addScaledVector(up, lift))));
+  return instanced;
+}
+
 /** The PV arrays of an object on its surfaces; each mesh knows its array and plane. */
 function addArrays(group, object, surfaces, look) {
   const arrays = [];
   (object.pv ?? []).forEach((array, index) => {
     const target = surfaces[array.surface];
     if (!target) return;
-    const modules = array.surface === "roof_top" && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
+    const modules = array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
     if (!modules) return;
     modules.userData.array = index;
     modules.userData.plane = array.plane;

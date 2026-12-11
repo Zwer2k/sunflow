@@ -130,8 +130,12 @@ class PvArray(Strict):
     offset_up: float | None = setting(
         None, description="Distance of the block's lower edge from the surface's lower edge (eave), in metres; none: from the margin.", level="basic", ge=0, le=50
     )
-    tilt: float = setting(0.0, description="On a flat roof: tilt of the mounting racks in degrees (0 flat).", ge=0, le=60)
-    facing: float = setting(0.0, description="On a flat roof: direction of the racks in degrees clockwise from the object's front.", ge=-180, le=360)
+    tilt: float = setting(
+        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", ge=0, le=60
+    )
+    facing: float = setting(
+        0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", ge=-180, le=360
+    )
     optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
 
 
@@ -910,8 +914,11 @@ def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray, wing: Win
     if wing is not None:
         front = (front + turn[wing.side]) % 360
         roof = wing.roof
+    # On racks the modules face their own way, on a flat roof as on a slope
+    if array.surface.startswith("roof_") and array.tilt:
+        return (front + array.facing) % 360, array.tilt
     if array.surface == "roof_top":
-        return ((front + array.facing) % 360 if array.tilt else None), array.tilt
+        return None, 0.0
     if array.surface.startswith("facade_"):
         return (front + turn[array.surface.removeprefix("facade_")]) % 360, 90.0
     side = array.surface.removeprefix("roof_")

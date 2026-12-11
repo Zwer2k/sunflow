@@ -368,17 +368,23 @@ def test_ids_are_unique() -> None:
 
 
 @pytest.mark.parametrize(
-    ("surface", "rotation", "azimuth", "tilt"),
+    ("surface", "rotation", "racks", "azimuth", "tilt"),
     [
-        pytest.param("roof_front", 0, 135.0, 10.0, id="front"),
-        pytest.param("roof_back", 0, 315.0, 20.0, id="back"),
-        pytest.param("roof_front", 90, 225.0, 10.0, id="turned-quarter"),
-        pytest.param("facade_left", 0, 225.0, 90.0, id="facade"),
+        pytest.param("roof_front", 0, {}, 135.0, 10.0, id="front"),
+        pytest.param("roof_back", 0, {}, 315.0, 20.0, id="back"),
+        pytest.param("roof_front", 90, {}, 225.0, 10.0, id="turned-quarter"),
+        pytest.param("facade_left", 0, {}, 225.0, 90.0, id="facade"),
+        # On racks the modules face their own way, whatever the slope under them
+        pytest.param("roof_front", 0, {"tilt": 15, "facing": 180}, 315.0, 15.0, id="racks-on-a-slope"),
+        pytest.param("roof_back", 90, {"tilt": 30, "facing": 0}, 225.0, 30.0, id="racks-turned"),
     ],
 )
-def test_surface_orientation(surface: str, rotation: float, azimuth: float, tilt: float) -> None:
-    """Compass direction of a surface: the scene's north, the object's turn and the side."""
-    building = {"id": "h", "kind": "building", "rotation": rotation, "roof": {"shape": "gable", "pitch_front": 10, "pitch_back": 20}, "pv": [{"surface": surface}]}
+def test_surface_orientation(surface: str, rotation: float, racks: dict[str, float], azimuth: float, tilt: float) -> None:
+    """Compass direction of a surface: the scene's north, the object's turn and the side, or the racks on it."""
+    building = {
+        "id": "h", "kind": "building", "rotation": rotation, "roof": {"shape": "gable", "pitch_front": 10, "pitch_back": 20},
+        "pv": [{"surface": surface, **racks}],
+    }
     scene = SiteScene.model_validate({"north": 315, "objects": [building]})
 
     assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)

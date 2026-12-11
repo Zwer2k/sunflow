@@ -106,8 +106,10 @@ An object's settings are in folding sections:
 
 ### PV arrays
 
-A PV array lies on a surface of its object: a roof side, a facade or a fence; on flat roofs on
-racks with their own tilt and direction. A surface can carry several arrays.
+A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (a tilt above 0
+under "Advanced": `tilt`, `facing`) the modules have their own tilt and direction, on flat roofs as
+on sloped ones, for example a flat shed roof with modules facing both ways; `offset_up` puts the
+first row that far above the eave. A surface can carry several arrays.
 
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
