@@ -54,6 +54,7 @@ const ICONS = {
   trash: `<path ${F} d="M6.5 7l1 13h9l1-13z"/><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
   close: `<path d="M6 6l12 12M18 6 6 18"/>`,
+  more: `<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>`,
   check: `<path d="M5 12.5l4.5 4.5L19 7.5"/>`,
   pencil: `<path ${F} d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3"/>`,
   save: `<path ${F} d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>`,
