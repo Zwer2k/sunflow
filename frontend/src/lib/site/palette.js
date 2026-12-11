@@ -39,6 +39,8 @@ export const PALETTE = [
         ],
       },
       { key: "carport", icon: "carport", label: t("Carport"), object: { kind: "carport" } },
+      { key: "balcony", icon: "balcony", label: t("Balkon"), object: { kind: "balcony" } },
+      { key: "awning", icon: "awning", label: t("Markise"), object: { kind: "awning" } },
       {
         key: "shed", icon: "shed", label: t("Gartenhaus"),
         object: {

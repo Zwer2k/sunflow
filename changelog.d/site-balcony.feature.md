@@ -1,0 +1,1 @@
+The property scene gets balconies (cantilever or on posts, railing of bars, glass, perforated sheet or a low wall) and awnings (on the wall without posts, projection, tilt, how far out, striped); both cast shade.

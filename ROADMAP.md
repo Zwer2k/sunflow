@@ -222,6 +222,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     Später steuerbar über eine Home-Assistant-Entität (`cover`): ihre Stellung aus Home Assistant
     zeigen, und Sunflow könnte sie nach Sonnenstand und Wetter selbst fahren (Wind- und
     Regenschutz zuerst, nur mit Freigabe des Nutzers).
+    *Umgesetzt: Balkon (auskragend oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, Brüstung)
+    und Markise (an der Wand, Ausfall, Neigung, wie weit ausgefahren, gestreift), beide mit
+    Schatten. Offen: Stellung aus Home Assistant und Steuerung.*
 11. **Schönere Bäume**: mehr Äste, einstellbar (Zahl, Ansatzhöhe, Spreizung), und eine
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung

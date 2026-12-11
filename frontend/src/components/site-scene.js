@@ -43,8 +43,8 @@ const CLICK_SLOP = 5;
 const MAX_ZOOM = 30;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
-const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
-const MIN_SIZE = { building: 2, garage: 2, carport: 2, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
+const RESIZABLE = new Set(["building", "garage", "carport", "balcony", "awning", "obstacle", "path", "street", "fence"]);
+const MIN_SIZE = { building: 2, garage: 2, carport: 2, balcony: 0.5, awning: 0.5, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
 const length = (value) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
 // Colours of the energy by where it comes from or goes

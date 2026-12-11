@@ -85,10 +85,15 @@ below are the sun's height and direction and the times it rises and sets. The ch
 
 | Group | What there is |
 |---|---|
-| Building | house (gable, hip, shed or flat roof), garage, carport, garden shed |
+| Building | house (gable, hip, shed or flat roof), garage, carport, garden shed, balcony, awning |
 | Energy | battery, inverter, wallbox with the car, grid connection, loads, PV fence |
 | Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
 | Surroundings | street, neighbour's house, obstacle |
+
+A **balcony** sits with its back edge on the wall: the height of its floor, its depth, cantilever
+or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
+without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast
+shade. Showing an awning's position from Home Assistant and moving it are planned for later.
 
 A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
 the **crown base** where its **branches** begin, their number and **spread**. In winter the

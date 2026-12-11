@@ -426,6 +426,42 @@ class GridConnection(ObjectBase):
     depth: float = setting(0.35, description="Depth in metres.", gt=0.1, le=5)
 
 
+class Balcony(ObjectBase):
+    """A balcony on a facade: its floor slab at a height, held by posts or jutting out, with a railing on its three open sides.
+
+    Its back edge (towards -z in its own frame) lies on the wall; it reaches out by its depth.
+    """
+
+    kind: Literal["balcony"] = "balcony"
+    width: float = setting(3.0, description="Width along the wall in metres.", level="basic", gt=0.5, le=30)
+    depth: float = setting(1.5, description="How far it reaches out from the wall in metres.", level="basic", gt=0.3, le=6)
+    height: float = setting(2.8, description="Height of its floor above the ground in metres.", level="basic", ge=0.2, le=60)
+    thickness: float = setting(0.2, description="Thickness of the floor slab in metres.", gt=0.05, le=1)
+    support: Literal["cantilever", "posts"] = setting("cantilever", description="Jutting out from the wall (cantilever) or on posts at its front corners.", level="basic")
+    railing: Literal["bars", "glass", "perforated", "wall", "none"] = setting(
+        "bars", description="Its railing: bars, glass panes, perforated sheet, a low wall, or none.", level="basic",
+    )
+    railing_height: float = setting(1.0, description="Height of the railing above the floor in metres.", ge=0.3, le=2)
+    color: str = setting("#d9d6d0", description="Colour of the slab, posts and railing.", level="basic", ui="color", pattern=COLOR)
+
+
+class Awning(ObjectBase):
+    """An awning on a wall or a balcony: fabric on folding arms without posts, falling to the front.
+
+    Its back edge (towards -z in its own frame) is fixed on the wall at its height; it reaches out
+    by its depth times how far it is extended.
+    """
+
+    kind: Literal["awning"] = "awning"
+    width: float = setting(4.0, description="Width in metres.", level="basic", gt=0.5, le=12)
+    depth: float = setting(3.0, description="Length of the fabric when fully out (its projection), in metres.", level="basic", gt=0.3, le=6)
+    height: float = setting(2.6, description="Height where it is fixed on the wall, in metres.", level="basic", ge=1, le=60)
+    tilt: float = setting(15.0, description="How steeply the fabric falls from the wall, in degrees.", level="basic", ge=0, le=60)
+    extension: float = setting(1.0, description="How far it is out: 0 rolled in, 1 fully out.", level="basic", ui="slider", ge=0, le=1)
+    color: str = setting("#c8553d", description="Colour of the fabric.", level="basic", ui="color", pattern=COLOR)
+    stripes: bool = setting(True, description="Fabric in stripes of its colour and white.")
+
+
 class Inverter(ObjectBase):
     """An inverter: the PV arrays of its forecast planes and a battery of the same device send their energy through it."""
 
@@ -569,7 +605,7 @@ class Stairs(ObjectBase):
 
 
 SiteObject = Annotated[
-    Building | Garage | Carport | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
+    Building | Garage | Carport | Balcony | Awning | Fence | Tree | Obstacle | Battery | Wallbox | GridConnection | Inverter | Consumer | Path | Street | Stairs,
     Field(discriminator="kind"),
 ]
 
