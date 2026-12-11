@@ -917,6 +917,7 @@ export default {
   "fährt ein": "closing",
   "zu Hause": "home",
   "weg": "away",
+  "und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle": "and {count} more: dragging and the arrow keys move all, Delete removes all",
   "Klicken klappt die Beschriftung auf": "Click to unfold the label",
   "Klicken klappt die Beschriftung ein": "Click to fold the label",
 };
