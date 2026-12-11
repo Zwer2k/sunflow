@@ -270,5 +270,6 @@ More weight charges more often, 0 % switches it off. The costs shown use the rea
 fixed tariff grid-friendly charging costs the losses and wear. With a dynamic tariff the exchange
 price is already in the import price, the weight amplifies it. Choose the net exchange price under
 Settings → Tariff & forecast (see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
-The plan view shows the weighted price as "Import price with grid signal", and the explanation of a
-grid charge names the surcharge.
+The plan view's chart "Prices" shows the import price, the exchange price and the weighted price as
+"Import price with grid signal"; estimated prices are dashed. The explanation of a grid charge names
+the surcharge.
