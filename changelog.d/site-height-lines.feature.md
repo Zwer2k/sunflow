@@ -1,0 +1,1 @@
+Free terrain gets height lines: drawn point by point in the scene, each holding the ground at its height along it. Two lines give a ramp, three a bank. With lines, or with the new form "linear", the ground runs straight between what is known instead of bending far around each height point. Ground on free terrain shades softly.
