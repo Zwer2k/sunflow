@@ -194,6 +194,9 @@ class SunflowSite extends LitElement {
         .bar .grow { flex: 1 0 0; }
         .bar > button { flex-shrink: 0; width: 38px; padding: 0; justify-content: center; }
         .bar .label { display: none; }
+        /* Leaving the editor keeps its word, so it is found */
+        .bar > button.keep { width: auto; padding: 0 10px; }
+        .bar > button.keep .label { display: inline; }
       }
       @media (max-width: 900px) {
         :host { height: auto; }
@@ -919,7 +922,7 @@ class SunflowSite extends LitElement {
                 @click=${() => this._discard()}>${icon("close", 18)}<span class="label">${t("Verwerfen")}</span></button>
               <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
-              <button class="secondary" title=${t("Fertig")} aria-label=${t("Fertig")}
+              <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
                 @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
           : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
               @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}

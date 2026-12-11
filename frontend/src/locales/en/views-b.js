@@ -542,6 +542,7 @@ export default {
   "Frühere Fassung nicht wiederhergestellt: {error}": "Earlier version not restored: {error}",
   "{count} frühere Fassungen gespeichert": "{count} earlier versions saved",
   "Frühere Fassung": "Earlier version",
+  "Bearbeiten beenden": "Stop editing",
   "Einfamilienhaus, Satteldach": "Detached house, gable roof",
   "Haus mit Gauben": "House with dormers",
   "Stadtvilla, Walmdach": "Town villa, hip roof",
