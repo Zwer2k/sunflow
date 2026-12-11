@@ -1,0 +1,1 @@
+On phones the property scene fills the screen down to the menu at the bottom; its labels keep their places while the view moves instead of swapping and overlapping. The property list in the menu works again (a second update hook of the page had replaced the first).
