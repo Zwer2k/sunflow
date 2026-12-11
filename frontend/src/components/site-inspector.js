@@ -30,8 +30,9 @@ export const KINDS = {
 // Names of the settings in the editor (the schema's descriptions explain them in the JSON view and to an assistant)
 const FIELDS = {
   name: t("Name"),
-  x: t("Position x"),
-  z: t("Position z"),
+  // Across the plot and along its depth; the height is a third axis of its own
+  x: t("links ↔ rechts"),
+  z: t("hinten ↔ vorn (Straße)"),
   rotation: t("Drehung"),
   width: t("Breite"),
   depth: t("Tiefe"),
@@ -1004,13 +1005,13 @@ export class SfSiteInspector extends LitElement {
       <h4>${t("Freies Gelände: Höhenpunkte")}</h4>
       <label class="check"><input type="checkbox" .checked=${this.terrainEdit} @change=${(event) => this._emit("terrain-edit", { on: event.target.checked })} /> ${t("Höhenpunkte in der Szene setzen")}</label>
       ${points.length
-        ? html`<div class="corner head"><span></span><span>x</span><span>z</span><span>${t("Höhe (m)")}</span><span></span></div>`
+        ? html`<div class="corner head"><span></span><span>${t("links ↔ rechts")}</span><span>${t("hinten ↔ vorn")}</span><span>${t("Höhe (m)")}</span><span></span></div>`
         : nothing}
       ${points.map((point, index) => html`<div class="corner ${index === this.activeHeight ? "active" : ""}" data-height=${index}
         @click=${() => this._emit("height-active", { index })} @focusin=${() => this._emit("height-active", { index })}>
         <span class="n">${index + 1}</span>
-        <input type="number" step="0.25" aria-label=${t("x von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
-        <input type="number" step="0.25" aria-label=${t("z von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
+        <input type="number" step="0.25" aria-label=${t("links ↔ rechts von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
+        <input type="number" step="0.25" aria-label=${t("hinten ↔ vorn von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
         <input type="number" step="0.05" aria-label=${t("Höhe von Punkt {number}", { number: index + 1 })} .value=${String(point.height ?? 0)} @change=${(event) => set(index, "height", event.target.value)} />
         <button class="icon-button small" title=${t("Höhenpunkt entfernen")} aria-label=${t("Höhenpunkt entfernen")}
           @click=${(event) => { event.stopPropagation(); this._emit("height-active", { index: null }); this._edit((scene) => scene.terrain.points.splice(index, 1)); }}>${icon("close", 14)}</button>

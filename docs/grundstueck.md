@@ -118,7 +118,10 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 - **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wechselrichter,
   Wallbox, Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort
   treffen sich die Linien der Energie.
-- **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Bei Gebäuden die Höhe
+- **Lage und Größe**: Position „links ↔ rechts“ und „hinten ↔ vorn (Straße)“ in Metern vom
+  Mittelpunkt des Grundstücks, nach rechts und zur Straße hin positiv; die Höhe ist eine eigene
+  Angabe. Im JSON unter „Erweitert“ und über MCP heißen die beiden `x` und `z`, wie in der
+  3D-Bibliothek der Szene, in der `y` nach oben zeigt. Dazu Drehung, Breite, Tiefe, Höhe oder Geschosse. Bei Gebäuden die Höhe
   einer Etage oder die **Wandhöhe bis zur Traufe** (verteilt sich gleich auf die Etagen); darunter
   steht, in welcher Höhe Traufe und First liegen. Verschieden hohe Etagen gehen unter „Erweitert“
   (`floor_heights`). Ein Flachdach hat eine **Attika** mit Höhe und Stärke, die Module nahe am Rand
