@@ -114,7 +114,10 @@ An object's settings are in folding sections:
 - **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),
   and for buildings "Energy meets here (house connection)": that is where the lines of the energy
   meet.
-- **Position and size**: position, rotation, width, depth, height or floors. Paths and areas can
+- **Position and size**: position, rotation, width, depth, height or floors. For buildings the
+  height of a floor or the **wall height up to the eaves** (spread evenly over the floors); below it
+  the heights of eaves and ridge. Floors of different heights go under "Advanced" (`floor_heights`).
+  A flat roof has a **parapet** with height and thickness, which shades modules near its edge. Paths and areas can
   be a polygon or a line; you drag their points in the scene, the plus between two adds one, a
   double click removes one.
 - **Height and slope** (paths and areas): an own height above the ground around, an own slope and

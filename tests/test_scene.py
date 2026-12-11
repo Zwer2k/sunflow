@@ -314,6 +314,40 @@ def test_a_height_line_needs_two_points() -> None:
     assert _valid({"terrain": {"lines": [{"points": [[0, 0], [1, 0]], "height": 1}]}})
 
 
+@pytest.mark.parametrize(
+    ("building", "storeys"),
+    [
+        pytest.param({}, [2.8, 2.8], id="floors-times-floor-height"),
+        pytest.param({"floors": 3, "wall_height": 9.3}, [3.0, 3.0, 3.0], id="wall-height-spread-over-the-floors"),
+        pytest.param({"floors": 2, "floor_heights": [3.2, 2.5], "wall_height": 9}, [3.2, 2.5], id="floor-heights-come-first"),
+    ],
+)
+def test_building_storeys(building: dict[str, Any], storeys: list[float]) -> None:
+    """A building's floors: all alike, spread over a wall height, or each its own."""
+    scene = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", **building}]})
+
+    assert scene.objects[0].storeys() == pytest.approx(storeys)
+
+
+@pytest.mark.parametrize(
+    "building",
+    [
+        pytest.param({"floors": 2, "floor_heights": [3.0]}, id="fewer-heights-than-floors"),
+        pytest.param({"floors": 3, "wall_height": 4}, id="walls-too-low-for-the-floors"),
+    ],
+)
+def test_building_heights_must_fit(building: dict[str, Any]) -> None:
+    """Heights that do not fit the floors are refused."""
+    assert not _valid({"objects": [{"id": "h", "kind": "building", **building}]})
+
+
+def test_flat_roof_parapet() -> None:
+    """A flat roof's parapet defaults to the low edge it always had."""
+    roof = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}}]}).objects[0].roof
+
+    assert (roof.parapet, roof.parapet_thickness) == (0.3, 0.1)
+
+
 def test_free_terrain_is_smooth_and_carries_the_areas() -> None:
     """A hill between level corners: the ground meets every point, rises smoothly towards the hill, and an area lies on it as the ground does."""
     corners = [[-10, -10, 0.0], [10, -10, 0.0], [10, 10, 0.0], [-10, 10, 0.0]]

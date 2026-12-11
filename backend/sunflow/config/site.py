@@ -59,6 +59,10 @@ class Roof(Strict):
     pitch_front: float = setting(35.0, description="Pitch in degrees of the front slope (left with the ridge along the depth); of all slopes on a hip roof.", level="basic", ge=0, le=75)
     pitch_back: float | None = setting(None, description="Pitch in degrees of the back slope (right); none: as the front.", level="basic", ge=0, le=75)
     overhang: float = setting(0.35, description="How far the roof reaches beyond the walls, in metres.", ge=0, le=2)
+    parapet: float = setting(
+        0.3, description="Flat roof: height of the parapet (Attika) around it above the roof's surface, in metres; it shades modules near the edge.", level="basic", ge=0, le=3,
+    )
+    parapet_thickness: float = setting(0.1, description="Flat roof: thickness of the parapet in metres.", ge=0.05, le=1)
     color: str = setting("#5f646c", description="Colour of the roofing.", level="basic", ui="color", pattern=COLOR)
     material: RoofMaterial = setting(
         "tiles",
@@ -296,7 +300,17 @@ class Building(WithPv):
     width: float = setting(10.0, description="Outer width of the walls in metres.", level="basic", gt=1, le=200)
     depth: float = setting(8.0, description="Outer depth of the walls in metres.", level="basic", gt=1, le=200)
     floors: int = setting(2, description="Full floors under the roof.", level="basic", ge=1, le=20)
-    floor_height: float = setting(2.8, description="Height of one floor in metres.", ge=2, le=6)
+    floor_height: float = setting(2.8, description="Height of one floor in metres (all floors alike, unless wall_height or floor_heights say otherwise).", level="basic", ge=2, le=6)
+    wall_height: float | None = setting(
+        None,
+        description="Height of the walls from the ground to the eaves (where the roof begins; on a flat roof its surface), plinth included, in metres. Spread evenly over the floors; none: plinth plus floors times floor height.",
+        level="basic", ge=1.5, le=150,
+    )
+    floor_heights: list[float] = setting(
+        default_factory=list,
+        description="Height of each floor from the bottom, in metres, where they differ; as many as floors. Takes the place of floor_height and wall_height.",
+        max_length=20,
+    )
     plinth: float = setting(0.3, description="Height of the base under the ground floor in metres.", ge=0, le=3)
     wall_color: str = setting("#b48c64", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
     wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
@@ -320,7 +334,21 @@ class Building(WithPv):
     @model_validator(mode="after")
     def _parts_fit(self) -> Building:
         _check_roof_parts(self.roof, self.roof_parts)
+        if self.floor_heights and len(self.floor_heights) != self.floors:
+            raise ValueError(f"floor_heights: {len(self.floor_heights)} heights for {self.floors} floors")
+        if any(not 1.5 <= height <= 10 for height in self.floor_heights):
+            raise ValueError("floor_heights: each between 1.5 and 10 metres")
+        if self.wall_height is not None and self.wall_height <= self.plinth + self.floors * 1.5:
+            raise ValueError(f"wall_height: too low for {self.floors} floors on a plinth of {self.plinth} m")
         return self
+
+    def storeys(self) -> list[float]:
+        """Height of each floor from the bottom, in metres, as drawn (lib/site/build.js storeys)."""
+        if self.floor_heights:
+            return list(self.floor_heights)
+        if self.wall_height is not None:
+            return [(self.wall_height - self.plinth) / self.floors] * self.floors
+        return [self.floor_height] * self.floors
 
 
 class Garage(WithPv):

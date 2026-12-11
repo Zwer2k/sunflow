@@ -514,11 +514,20 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     slopes.a = surface(a[0], a[1], a[3]);
   } else {
     group.add(box(w + 0.3, 0.25, d + 0.3, roofMat, 0, h));
-    for (const [x, z, bw, bd] of [[0, d / 2 + 0.1, w + 0.3, 0.1], [0, -d / 2 - 0.1, w + 0.3, 0.1], [w / 2 + 0.1, 0, 0.1, d + 0.3], [-w / 2 - 0.1, 0, 0.1, d + 0.3]]) {
-      group.add(box(bw, 0.35, bd, roofMat, x, h + 0.25, z));
+    // The parapet (Attika) round the roof: its inner face where the low edge always stood, as thick and high as set
+    const rise = roof.parapet ?? 0.3;
+    const t = roof.parapet_thickness ?? 0.1;
+    if (rise > 0) {
+      const edge = (side) => side + 0.15 - t / 2;
+      for (const [x, z, bw, bd] of [[0, edge(d / 2), w + 0.3, t], [0, -edge(d / 2), w + 0.3, t], [edge(w / 2), 0, t, d + 0.3], [-edge(w / 2), 0, t, d + 0.3]]) {
+        group.add(box(bw, rise + 0.05, bd, wallMat ?? roofMat, x, h + 0.25, z));
+      }
     }
     const y = h + 0.3;
-    slopes.top = surface(v3(-w / 2, y, d / 2), v3(w / 2, y, d / 2), v3(-w / 2, y, -d / 2), 0, v3(0, 1, 0));
+    // A thick parapet takes room from the modules
+    const inside = rise > 0 ? Math.max(0, t - 0.15) : 0;
+    const [x0, z0] = [w / 2 - inside, d / 2 - inside];
+    slopes.top = surface(v3(-x0, y, z0), v3(x0, y, z0), v3(-x0, y, -z0), 0, v3(0, 1, 0));
   }
   return { group, slopes };
 }
@@ -549,7 +558,9 @@ function facades(w, d, y0, y1) {
 }
 
 /** Windows on the facades without PV or openings set by hand, per floor; glowing by night through the shared glass material. */
-function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
+function windows(group, w, d, heights, plinth, glass, skip, door) {
+  const floors = heights.length;
+  const base = (floor) => heights.slice(0, floor).reduce((sum, height) => sum + height, 0);
   const sides = [
     ["facade_front", w, (pane, along, y) => pane.position.set(along, y, d / 2 + 0.03)],
     ["facade_back", w, (pane, along, y) => pane.position.set(along, y, -d / 2 - 0.03)],
@@ -565,7 +576,7 @@ function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
         // The door's place on the ground floor at the front
         if (door && name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
         const pane = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glass);
-        place(pane, along, plinth + floor * floorHeight + 1.55);
+        place(pane, along, plinth + base(floor) + 1.55);
         group.add(pane);
       }
     }
@@ -582,13 +593,14 @@ const FACADES = {
 const OPENING_SIZE = { window: [1.2, 1.3, 0.9], door: [1.0, 2.1, 0], french_door: [1.8, 2.1, 0], garage_door: [2.5, 2.2, 0] };
 
 /** Windows and doors set by hand: a frame and its pane or leaf, on the facade's outside. */
-function openings(group, list, w, d, plinth, floorHeight, look) {
+function openings(group, list, w, d, plinth, heights, look) {
+  const base = (floor) => heights.slice(0, Math.min(floor, heights.length)).reduce((sum, height) => sum + height, 0) + Math.max(0, floor - heights.length) * heights.at(-1);
   for (const opening of list) {
     const facade = FACADES[opening.facade ?? "front"];
     const [dw, dh, dsill] = OPENING_SIZE[opening.type ?? "window"] ?? OPENING_SIZE.window;
     const width = opening.width ?? dw;
     const height = opening.height ?? dh;
-    const y = plinth + (opening.floor ?? 0) * floorHeight + (opening.sill ?? dsill);
+    const y = plinth + base(opening.floor ?? 0) + (opening.sill ?? dsill);
     const at = facade.out.clone().multiplyScalar(facade.half(w, d)).addScaledVector(facade.along, opening.offset ?? 0);
     const turn = Math.atan2(facade.out.x, facade.out.z);
     const frame = box(width + 0.12, height + 0.12, 0.06, material("#e8e6e1"), 0, -0.06, 0, { cast: false });
@@ -697,13 +709,41 @@ function result(group, anchorY, extra = {}) {
 // A wing faces away from the side it is built onto
 const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
 
+/** Height of each floor of a building from the bottom, as Building.storeys in config/site.py. */
+export function storeys(object) {
+  const floors = Math.max(1, object.floors ?? 2);
+  if ((object.floor_heights ?? []).length === floors) return [...object.floor_heights];
+  if (object.wall_height) return Array(floors).fill((object.wall_height - (object.plinth ?? 0.3)) / floors);
+  return Array(floors).fill(object.floor_height ?? 2.8);
+}
+
+/** How high a building reaches: its eaves (the walls' top) and its ridge (the roof's top, a flat roof's parapet). */
+export function buildingHeights(object) {
+  const eave = (object.plinth ?? 0.3) + storeys(object).reduce((sum, height) => sum + height, 0);
+  const roof = object.roof ?? {};
+  const shape = roof.shape ?? "gable";
+  const along = (roof.ridge ?? "width") === "width" || shape === "shed" ? object.depth : object.width;
+  const across = (roof.ridge ?? "width") === "width" || shape === "shed" ? object.width : object.depth;
+  const o = roof.overhang ?? 0.35;
+  const tan = (pitch) => Math.tan((pitch * Math.PI) / 180);
+  let rise = 0;
+  if (shape === "gable") {
+    const [ta, tb] = [tan(roof.pitch_front ?? 35), tan(roof.pitch_back ?? roof.pitch_front ?? 35)];
+    rise = ((along + 2 * o) * ta * tb) / (ta + tb || 1);
+  } else if (shape === "hip") rise = (Math.min(along, across) / 2 + o) * tan(roof.pitch_front ?? 30);
+  else if (shape === "shed") rise = (along + 2 * o) * tan(roof.pitch_front ?? 20);
+  else rise = 0.3 + (roof.parapet ?? 0.3);
+  return { eave, ridge: eave + rise };
+}
+
 function building(object, look) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
-  const floors = Math.max(1, object.floors ?? 2);
-  const floorHeight = object.floor_height ?? 2.8;
+  const heights = storeys(object);
+  const floors = heights.length;
+  const floorHeight = heights[0];
   const plinth = object.plinth ?? 0.3;
-  const h = plinth + floors * floorHeight;
+  const h = plinth + heights.reduce((sum, height) => sum + height, 0);
   const wallKind = object.wall_material ?? "plaster";
   const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
   group.add(box(w, plinth, d, material("#6b6560")));
@@ -718,9 +758,9 @@ function building(object, look) {
   const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
   if (object.attached) busy.add("facade_back");
   const door = !object.attached && !busy.has("facade_front");
-  if ((object.windows ?? "auto") === "auto") windows(group, w, d, floors, floorHeight, plinth, look.glass, busy, door);
+  if ((object.windows ?? "auto") === "auto") windows(group, w, d, heights, plinth, look.glass, busy, door);
   if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
-  openings(group, placed, w, d, plinth, floorHeight, look);
+  openings(group, placed, w, d, plinth, heights, look);
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
   const arrays = addArrays(group, object, all, look);
   (object.wings ?? []).forEach((wing, index) => {
@@ -729,6 +769,8 @@ function building(object, look) {
     const wd = wing.depth ?? 4;
     const part = building({
       width: wing.width ?? 5, depth: wd, floors: wing.floors ?? floors, floor_height: floorHeight, plinth,
+      // A wing as high as the main house keeps its floors' heights
+      floor_heights: (wing.floors ?? floors) === floors ? heights : [],
       wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, roof: wing.roof ?? { ridge: "depth" },
       pv: wing.pv ?? [], windows: object.windows, chimney: false, attached: true,
     }, look);

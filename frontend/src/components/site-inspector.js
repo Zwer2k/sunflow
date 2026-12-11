@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
-import { heightAt, plotCorners } from "../lib/site/build.js";
+import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
@@ -50,6 +50,10 @@ const FIELDS = {
   doors: t("Tore"),
   type: t("Art"),
   crown_diameter: t("Krone"),
+  wall_height: t("Wandhöhe bis zur Traufe"),
+  floor_height: t("Höhe einer Etage"),
+  parapet: t("Attika (über dem Dach)"),
+  parapet_thickness: t("Stärke der Attika"),
   support: t("Halt"),
   railing: t("Geländer"),
   railing_height: t("Höhe des Geländers"),
@@ -104,7 +108,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°",
   thickness: "m", railing_height: "m",
 };
@@ -163,7 +167,7 @@ const DRAWN = {
 };
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
-const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "doors", "crown_diameter", "pitch", "rise"]);
+const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "floor_height", "wall_height", "doors", "crown_diameter", "pitch", "rise"]);
 const GENERAL = new Set(["device", "hub", "entity"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
@@ -585,6 +589,7 @@ export class SfSiteInspector extends LitElement {
       </div>
       ${general.length ? this._section("general", "bolt", t("Gerät und Energie"), general, { open: true }) : nothing}
       ${this._section("place", "move", t("Lage und Größe"), html`${this._fields(definition, object, "", placeable)}
+        ${object.kind === "building" ? this._renderBuildingHeights(object) : nothing}
         ${area && (object.shape === "polygon" || object.shape === "line")
           ? html`<p>${t("In der Szene: Punkte ziehen, das Plus dazwischen fügt einen ein, ein Doppelklick entfernt ihn.")}</p>`
           : nothing}`, { open: true })}
@@ -603,7 +608,9 @@ export class SfSiteInspector extends LitElement {
               : nothing}
             ${look}`)
         : nothing}
-      ${props.roof ? this._section("roof", "roof", t("Dach"), this._fields(resolve(this.schema, props.roof), object.roof ?? {}, "roof.")) : nothing}
+      ${props.roof ? this._section("roof", "roof", t("Dach"), this._fields(resolve(this.schema, props.roof), object.roof ?? {}, "roof.",
+        // The parapet belongs to a flat roof
+        (key) => !key.startsWith("parapet") || (object.roof?.shape ?? "gable") === "flat")) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
@@ -858,11 +865,23 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** What Sunflow reckons with where the scene names no yield per kWp: the climate data fetched for this place, else a rough value by the latitude. */
+  /** How high a building reaches as set: its eaves and the top of its roof. */
+  _renderBuildingHeights(object) {
+    const { eave, ridge } = buildingHeights(object);
+    const shown = (value) => `${(Math.round(value * 100) / 100).toLocaleString(locale())} m`;
+    return html`<p class="note">${(object.roof?.shape ?? "gable") === "flat"
+      ? t("Dach in {eave}, Oberkante der Attika in {ridge} Höhe", { eave: shown(eave + 0.3), ridge: shown(ridge) })
+      : t("Traufe in {eave}, First in {ridge} Höhe", { eave: shown(eave), ridge: shown(ridge) })}</p>`;
+  }
+
   _usualYield(place) {
     if (!place) return "";
     const climate = this.climate;
     const here = climate && Math.abs(climate.latitude - place.latitude) < 0.02 && Math.abs(climate.longitude - place.longitude) < 0.02;
-    return String(here ? Math.round(climate.optimal.yield) : usualYield(place.latitude));
+    // A grey hint, not a value: from the climate data, else roughly by the latitude
+    return here
+      ? t("{value} aus den Klimadaten", { value: Math.round(climate.optimal.yield) })
+      : t("≈ {value} geschätzt", { value: usualYield(place.latitude) });
   }
 
   /** Climate data of the place from PVGIS: asked only when the user allows it, with what is sent told before. */
