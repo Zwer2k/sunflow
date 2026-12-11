@@ -287,6 +287,8 @@ function flushArray(target, array, look) {
     origin: target.p0.clone(), across: u, up: v, normal: target.normal.clone(),
     centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
     offset: array.offset ?? 0, bottom: Math.min(...ys) - probe.mh / 2,
+    // How high its lower edge may go: its rows still fit below the surface's top
+    highest: Math.max(H - (array.margin ?? 0.3) - (Math.max(...ys) - Math.min(...ys) + probe.mh), 0),
   };
   return instanced;
 }

@@ -223,6 +223,8 @@ function lineLength(points) {
 export class SfSiteInspector extends LitElement {
   static properties = {
     site: { attribute: false },
+    // How many modules of each array of the selected object the scene placed: {id, drawn: {"own-0": 8, …}}
+    fit: { attribute: false },
     // Home Assistant's entities to bind to objects: entity_id and name
     entityList: { attribute: false },
     // The height point chosen in the scene or the list, by its index
@@ -640,6 +642,16 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
+  /** A note when not all modules of an array find room on its surface (the scene drops the others). */
+  _renderFit(object, array, index, wing) {
+    if (this.fit?.id !== object.id || !array.count) return nothing;
+    const drawn = this.fit.drawn[`${wing ?? "own"}-${index}`] ?? 0;
+    if (drawn >= array.count) return nothing;
+    return html`<div class="orientation warn">${drawn
+      ? t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count: array.count })
+      : t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+  }
+
   _renderArrays(object, wing = null) {
     const arrayDef = this.schema?.$defs?.PvArray;
     const moduleDef = this.schema?.$defs?.Module;
@@ -651,6 +663,7 @@ export class SfSiteInspector extends LitElement {
         <div class="card-head">${icon("pv", 16)}<span class="grow">${t("Feld {number}", { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
+        ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`, (key) => key !== "strings")}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
