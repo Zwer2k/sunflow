@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.80.68
+
+### New
+
+**Exchange price from Energy-Charts:** without an exchange price entity in Home Assistant, Sunflow can fetch the day-ahead prices of your bidding zone from Energy-Charts (Fraunhofer ISE) itself. Off by default; only you switch it on under Settings → Tariff & forecast → Exchange price. The service learns only the bidding zone (and your internet address); Sunflow asks at most every 30 minutes and names the source with its licence in the plan.
+
+**Grid-friendly by the exchange price:** under Settings → Planning → Grid-friendly, the plan can also charge and discharge by the exchange price, even with a fixed tariff: it charges from the grid where the exchange price is lowest and supplies the house from the battery where it is highest; wallbox and heating rod set to "Cost-optimal" follow it too. A weight (default 100 %) sets how strongly; the costs shown stay those of your real tariff. The plan view shows the weighted price, and the explanation of a grid charge names the surcharge.
+
+Property page: PV modules on racks can stand on any roof slope, not only on flat roofs, each array with its own tilt and direction (for example a flat shed roof with modules facing both ways); `offset_up` sets how far above the eave the first row stands.
+
+### Fixed
+
+Property page: the moving energy dots are drawn on a small canvas of their own instead of drawing the whole 3D scene again for every step, which kept the processor busy while energy flowed. They still hide behind buildings and trees. With that, new scenes move the energy smoothly (30 frames a second) by default again; a scene already saved keeps its setting under Light and display.
+
 ## 0.80.67
 
 ### New
