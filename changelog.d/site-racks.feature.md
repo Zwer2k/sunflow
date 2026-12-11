@@ -1,1 +1,0 @@
-Property page: PV modules on racks can stand on any roof slope, not only on flat roofs, each array with its own tilt and direction (for example a flat shed roof with modules facing both ways); `offset_up` sets how far above the eave the first row stands.
