@@ -65,6 +65,8 @@ class SunflowSite extends LitElement {
     _activeHeight: { state: true },
     // Objects chosen besides the selected one (Ctrl or Cmd and a click)
     _also: { state: true },
+    _terrainTool: { state: true },
+    _drawing: { state: true },
     _shading: { state: true },
     _shadingKey: { state: true },
     _shade: { state: true },
@@ -128,6 +130,9 @@ class SunflowSite extends LitElement {
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
       .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+      .hint .tools { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
+      .hint .tools button { background: none; }
+      .hint .tools button[aria-pressed="true"] { background: #ffffff; color: #14202e; }
       .variants { position: absolute; left: 10px; top: 10px; z-index: 2; width: min(300px, calc(100% - 20px)); padding: 8px; border-radius: 12px;
         background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); display: flex; flex-direction: column; gap: 2px; }
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
@@ -244,6 +249,8 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._terrainTool = "point";
+    this._drawing = null;
     this._grid = true;
     this._top = false;
     // Steps that can be taken back and done again, counted for the buttons
@@ -400,7 +407,9 @@ class SunflowSite extends LitElement {
       const sent = this._site;
       try {
         const result = await api.checkSiteScene(sent);
-        this._errors = result.errors;
+        // A height line being drawn has one point at first: no error yet
+        const drawing = (error) => this._drawing !== null && error.loc?.[0] === "terrain" && error.loc[1] === "lines" && error.loc[2] === this._drawing;
+        this._errors = result.errors.filter((error) => !drawing(error));
         // A newer change waits for its own check
         if (!result.errors.length && this._site === sent) {
           this._site = result.site;
@@ -421,6 +430,11 @@ class SunflowSite extends LitElement {
   }
 
   /** Change the site, remembering the state before for undo. */
+  willUpdate(changed) {
+    // Leaving the terrain or the editor ends a line being drawn
+    if (this._drawing !== null && (!this._terrainEdit || !this._editing) && (changed.has("_terrainEdit") || changed.has("_editing"))) this._finishLine();
+  }
+
   _change(mutate) {
     this._remembering();
     const site = structuredClone(this._site);
@@ -473,7 +487,9 @@ class SunflowSite extends LitElement {
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (event.key === "Escape") {
-      if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
+      if (this._drawing !== null) {
+        this._finishLine();
+      } else if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
         this._placing = null;
         this._variants = null;
         this._terrainEdit = false;
@@ -635,6 +651,38 @@ class SunflowSite extends LitElement {
       await this.updateComplete;
     }
     this._scene?.activate(index === null ? null : `height-${index}`);
+  }
+
+  /** A click on the ground while the terrain is edited: a height point, or the next point of the height line being drawn. */
+  _terrainClick({ x, z, height }) {
+    if (this._terrainTool !== "line") {
+      this._heights((points) => [...points, { x, z, height }]);
+      return;
+    }
+    if (this._drawing === null) {
+      // A new line at the ground's height where it begins
+      this._drawing = this._site?.terrain?.lines?.length ?? 0;
+      this._lines((lines) => { lines.push({ points: [[x, z]], height }); });
+    } else {
+      this._lines((lines) => { lines[this._drawing]?.points.push([x, z]); });
+    }
+  }
+
+  /** The height line being drawn is done; with a single point it is no line and goes. */
+  _finishLine() {
+    if (this._drawing === null) return;
+    const index = this._drawing;
+    this._drawing = null;
+    if ((this._site?.terrain?.lines?.[index]?.points.length ?? 0) < 2) this._lines((lines) => { lines.splice(index, 1); });
+  }
+
+  /** The height lines of free terrain, changed in a copy. */
+  _lines(change) {
+    this._change((site) => {
+      const lines = (site.terrain?.lines ?? []).map((line) => ({ ...line, points: line.points.map((point) => [...point]) }));
+      change(lines);
+      site.terrain = { ...(site.terrain ?? {}), lines };
+    });
   }
 
   /** The height points of free terrain, changed as a list. */
@@ -1028,7 +1076,16 @@ class SunflowSite extends LitElement {
             @route-move=${(event) => this._route(event.detail.id, (route) => route.map((point, at) => (at === event.detail.index ? [event.detail.x, event.detail.z] : point)))}
             @route-add=${(event) => this._route(event.detail.id, (route) => [...route.slice(0, event.detail.index), [event.detail.x, event.detail.z], ...route.slice(event.detail.index)])}
             @route-remove=${(event) => this._route(event.detail.id, (route) => route.filter((_, at) => at !== event.detail.index))}
-            @height-add=${(event) => this._heights((points) => [...points, event.detail])}
+            @height-add=${(event) => this._terrainClick(event.detail)}
+            @hline-move=${(event) => this._lines((lines) => { lines[event.detail.line].points[event.detail.index] = [event.detail.x, event.detail.z]; })}
+            @hline-set=${(event) => this._lines((lines) => { lines[event.detail.line].height = event.detail.height; })}
+            @hline-add=${(event) => this._lines((lines) => { lines[event.detail.line].points.splice(event.detail.index, 0, [event.detail.x, event.detail.z]); })}
+            @hline-remove=${(event) => this._lines((lines) => {
+              const line = lines[event.detail.line];
+              line.points.splice(event.detail.index, 1);
+              // A line needs two points: with one left it goes
+              if (line.points.length < 2) lines.splice(event.detail.line, 1);
+            })}
             @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
             @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
             @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}
@@ -1111,8 +1168,17 @@ class SunflowSite extends LitElement {
         <button @click=${() => { this._placing = null; }}>${t("Abbrechen (Esc)")}</button></div>`;
     }
     if (this._terrainEdit) {
-      return html`<div class="hint" role="status">${t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt")}
-        <button @click=${() => { this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
+      const tool = (name, label) => html`<button aria-pressed=${String(this._terrainTool === name)}
+        @click=${() => { this._finishLine(); this._terrainTool = name; }}>${label}</button>`;
+      const text = this._terrainTool === "line"
+        ? this._drawing !== null
+          ? t("Klicken setzt den nächsten Punkt")
+          : t("Klicken beginnt eine Linie · Umschalt+Ziehen hebt und senkt sie")
+        : t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt");
+      return html`<div class="hint" role="status">
+        <span class="tools">${tool("point", t("Punkte"))}${tool("line", t("Linien"))}</span>${text}
+        ${this._drawing !== null ? html`<button @click=${() => this._finishLine()}>${t("Linie fertig (Esc)")}</button>` : nothing}
+        <button @click=${() => { this._finishLine(); this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
     }
     if (this._plotEdit) {
       return html`<div class="hint" role="status">${t("Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie")}
