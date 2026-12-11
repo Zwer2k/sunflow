@@ -536,6 +536,7 @@ export class SfSiteInspector extends LitElement {
         </div>
         <button class="icon-button" title=${t("Duplizieren (Strg+D)")} aria-label=${t("Duplizieren (Strg+D)")} @click=${() => this._emit("duplicate", { id: object.id })}>${icon("duplicate")}</button>
         <button class="icon-button danger" title=${t("Entfernen (Entf)")} aria-label=${t("Entfernen (Entf)")} @click=${() => this._emit("remove", { id: object.id })}>${icon("trash")}</button>
+        <button class="icon-button" title=${t("Auswahl aufheben (Esc)")} aria-label=${t("Auswahl aufheben (Esc)")} @click=${() => this._emit("select", { id: null })}>${icon("close")}</button>
       </div>
       ${general.length ? this._section("general", "bolt", t("Gerät und Energie"), general, { open: true }) : nothing}
       ${this._section("place", "move", t("Lage und Größe"), html`${this._fields(definition, object, "", placeable)}

@@ -59,7 +59,8 @@ below are the sun's height and direction and the times it rises and sets. The ch
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
    several times in a row. Esc cancels.
 2. **Select and move**: clicking an object selects it; only the selected object moves
-   when dragged. Dragging any other object moves the view.
+   when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
+   properties or Esc clear the selection.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
    turns it. Width and depth in metres stand beside the edges.
 4. **Details**: the settings on the right belong to the selected object, or to the property

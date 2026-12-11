@@ -1175,6 +1175,13 @@ function coverLift(kind) {
   return kind === "water" ? 0.11 : kind === "bed" ? 0.08 : PLANTED.has(kind) ? 0.03 : 0.05;
 }
 
+/** How far a flat area or path lies over others of the same cover: later ones in the list a little higher, below the next cover's height. */
+function layerLift(site, object) {
+  const flat = (site?.objects ?? []).filter((entry) => entry.kind === "path" && !shapesGround(entry));
+  const rank = flat.findIndex((entry) => entry.id === object.id);
+  return rank < 0 ? 0 : (0.015 * rank) / flat.length;
+}
+
 /**
  * An area of ground in its own frame: its cover draped over the ground below it, or, with a height
  * or slope of its own, its own surface held by a wall or a bank. Water gets a stone rim.
@@ -1206,7 +1213,7 @@ function area(group, object, look, site) {
     }
     return;
   }
-  const lift = coverLift(kind);
+  const lift = coverLift(kind) + layerLift(site, object);
   const top = (point) => below(point) + lift;
   if (kind === "water") {
     const rim = offsetOutline(outline, 0.2);
@@ -1229,7 +1236,7 @@ function path(object, look, site) {
   }
   const mat = areaMaterial(object.material ?? "paving", look);
   const width = object.width ?? 2;
-  const thick = coverLift(object.material ?? "paving");
+  const thick = coverLift(object.material ?? "paving") + layerLift(site, object);
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const onGround = (x, z) => v3(x, heightAt(site, ...toWorld(object, x, z)) - origin, z);
   points.forEach(([x, z], index) => {
