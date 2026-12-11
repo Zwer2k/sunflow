@@ -795,6 +795,96 @@ function carport(object, look) {
   return result(group, h + 3, { arrays });
 }
 
+/** Boxes [w, h, d, x, y, z] (y their foot) as one mesh: many thin parts (bars, rails) at the cost of one. */
+function boxes(list, mat, options) {
+  const positions = [];
+  for (const [w, h, d, x, y, z] of list) {
+    const part = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    part.translate(x, y + h / 2, z);
+    positions.push(...part.getAttribute("position").array);
+    part.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** A balcony: its back edge on the wall (-z), reaching out by its depth, with a railing on its three open sides. */
+function balcony(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.8;
+  const t = object.thickness ?? 0.2;
+  const rh = object.railing_height ?? 1;
+  const mat = material(object.color ?? "#d9d6d0");
+  group.add(box(w, t, d, mat, 0, h - t, 0));
+  if ((object.support ?? "cantilever") === "posts") {
+    for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) group.add(box(0.12, h - t, 0.12, mat, x, 0, d / 2 - 0.08));
+  }
+  const railing = object.railing ?? "bars";
+  if (railing === "none") return result(group, h + rh);
+  // The three open sides: front, left, right, each as [length, centre x, centre z, along x]
+  const sides = [[w, 0, d / 2 - 0.03, true], [d, -w / 2 + 0.03, 0, false], [d, w / 2 - 0.03, 0, false]];
+  const rails = [];
+  for (const [length, x, z, alongX] of sides) {
+    rails.push(alongX ? [length, 0.05, 0.06, x, h + rh - 0.05, z] : [0.06, 0.05, length, x, h + rh - 0.05, z]);
+    if (railing === "bars") {
+      const count = Math.max(2, Math.round(length / 0.12));
+      for (let i = 0; i <= count; i++) {
+        const along = -length / 2 + (length * i) / count;
+        rails.push(alongX ? [0.025, rh - 0.05, 0.025, x + along, h, z] : [0.025, rh - 0.05, 0.025, x, h, z + along]);
+      }
+    } else {
+      const panel = railing === "glass" ? material("#bcd7e6", { transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        : railing === "perforated" ? material("#8d949b", { transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+        : mat;
+      const thick = railing === "wall" ? 0.12 : 0.02;
+      group.add(alongX ? box(length, rh - 0.05, thick, panel, x, h, z) : box(thick, rh - 0.05, length, panel, x, h, z));
+    }
+  }
+  group.add(boxes(rails, material("#5d6268")));
+  return result(group, h + rh);
+}
+
+/** A thin round bar from one place to another. */
+function strut(from, to, radius, mat) {
+  const along = to.clone().sub(from);
+  const part = mesh(new THREE.CylinderGeometry(radius, radius, along.length(), 6), mat);
+  part.position.copy(from).addScaledVector(along, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+  return part;
+}
+
+/** An awning: fixed on the wall at its height (-z), its fabric on two folding arms falling to the front, out as far as set. */
+function awning(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.6;
+  const tilt = ((object.tilt ?? 15) * Math.PI) / 180;
+  const out = d * Math.min(Math.max(object.extension ?? 1, 0), 1);
+  const back = -d / 2;
+  const frame = material("#e6e6e2");
+  // The cassette on the wall holds the rolled fabric
+  group.add(box(w + 0.1, 0.18, 0.22, frame, 0, h - 0.18, back + 0.11));
+  if (out < 0.05) return result(group, h + 0.5);
+  const front = v3(0, h - 0.1 - out * Math.sin(tilt), back + 0.22 + out * Math.cos(tilt));
+  const fabric = material(object.color ?? "#c8553d", { side: THREE.DoubleSide });
+  const light = material("#f2efe8", { side: THREE.DoubleSide });
+  // In stripes of about 30 cm, or plain
+  const strips = object.stripes === false ? 1 : Math.max(1, Math.round(w / 0.3));
+  for (let i = 0; i < strips; i++) {
+    const [x0, x1] = [-w / 2 + (w * i) / strips, -w / 2 + (w * (i + 1)) / strips];
+    const face = [v3(x0, h - 0.1, back + 0.22), v3(x1, h - 0.1, back + 0.22), v3(x1, front.y, front.z), v3(x0, front.y, front.z)];
+    group.add(polygons([face], strips > 1 && i % 2 ? light : fabric));
+  }
+  // The front bar with its valance, and the two arms from the wall below the cassette to its ends
+  group.add(box(w, 0.06, 0.06, frame, 0, front.y - 0.06, front.z));
+  group.add(box(w, 0.2, 0.01, fabric, 0, front.y - 0.26, front.z + 0.035));
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) group.add(strut(v3(x, h - 0.55, back + 0.05), v3(x, front.y - 0.03, front.z), 0.025, frame));
+  return result(group, h + 0.5);
+}
+
 /** Fences of every kind; a PV fence carries its arrays on its sides. */
 function fenceMeshes(group, style, length, height, depth, color, look) {
   const posts = Math.max(2, Math.round(length / 2.2) + 1);
@@ -1397,7 +1487,7 @@ function consumer(object) {
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
+const BUILDERS = { building, garage, carport, balcony, awning, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
 const UP = new THREE.Vector3(0, 1, 0);
 // These lie on the ground and follow its slope; everything else stands upright
 const LYING = new Set(["street", "fence"]);
@@ -1424,7 +1514,7 @@ export function footprint(object) {
 
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
-  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
+  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], balcony: [3, 1.5], awning: [4, 3], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
   grid: [0.5, 0.35], inverter: [0.45, 0.2], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
 };
 

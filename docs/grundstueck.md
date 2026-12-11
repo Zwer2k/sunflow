@@ -85,10 +85,16 @@ Gespeichert wird die Wahl nicht.
 
 | Gruppe | Was es gibt |
 |---|---|
-| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus |
+| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus, Balkon, Markise |
 | Energie | Speicher, Wechselrichter, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
+
+Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
+oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
+hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
+Beide werfen Schatten. Die Stellung einer Markise aus Home Assistant zu zeigen und sie zu fahren,
+ist für später geplant.
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 

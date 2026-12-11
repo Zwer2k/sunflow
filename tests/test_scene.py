@@ -260,6 +260,16 @@ def test_free_terrain_through_height_points(points: list[list[float]], slope: fl
     assert ground_height(scene, x, z) == pytest.approx(height, abs=1e-6)
 
 
+def test_balcony_and_awning() -> None:
+    """A balcony and an awning are objects of their own with their defaults; an awning is out between 0 and 1."""
+    scene = SiteScene.model_validate({"objects": [{"id": "b", "kind": "balcony"}, {"id": "a", "kind": "awning", "extension": 0.5}]})
+
+    balcony, awning = scene.objects
+    assert (balcony.support, balcony.railing, balcony.depth) == ("cantilever", "bars", 1.5)
+    assert (awning.extension, awning.tilt) == (0.5, 15.0)
+    assert not _valid({"objects": [{"id": "a", "kind": "awning", "extension": 1.5}]})
+
+
 def test_free_terrain_is_smooth_and_carries_the_areas() -> None:
     """A hill between level corners: the ground meets every point, rises smoothly towards the hill, and an area lies on it as the ground does."""
     corners = [[-10, -10, 0.0], [10, -10, 0.0], [10, 10, 0.0], [-10, 10, 0.0]]
