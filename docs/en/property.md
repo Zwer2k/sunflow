@@ -114,7 +114,10 @@ An object's settings are in folding sections:
 - **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),
   and for buildings "Energy meets here (house connection)": that is where the lines of the energy
   meet.
-- **Position and size**: position, rotation, width, depth, height or floors. For buildings the
+- **Position and size**: position "left ↔ right" and "back ↔ front (street)" in metres from the
+  plot's centre, positive to the right and towards the street; the height is a setting of its
+  own. In the JSON under "Advanced" and over MCP the two are `x` and `z`, as in the scene's 3D
+  library, where `y` points up. Then rotation, width, depth, height or floors. For buildings the
   height of a floor or the **wall height up to the eaves** (spread evenly over the floors); below it
   the heights of eaves and ridge. Floors of different heights go under "Advanced" (`floor_heights`).
   A flat roof has a **parapet** with height and thickness, which shades modules near its edge. Paths and areas can
