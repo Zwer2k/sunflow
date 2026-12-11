@@ -214,3 +214,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Verbräuchen, Wechselrichter und Speicher auslegen.*
 9. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.
+10. **Balkone und Markisen**: Balkon als Bauteil an der Fassade (statt behelfsweise als Carport)
+    und eine Markise daran, ein- und ausgefahren gezeichnet und in der Verschattung berücksichtigt.
+    Später steuerbar über eine Home-Assistant-Entität (`cover`): ihre Stellung aus Home Assistant
+    zeigen, und Sunflow könnte sie nach Sonnenstand und Wetter selbst fahren (Wind- und
+    Regenschutz zuerst, nur mit Freigabe des Nutzers).
