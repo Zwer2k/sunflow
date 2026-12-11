@@ -14,6 +14,27 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+// Glass materials the windows are spread over: the finest step of how many are lit
+const GLASSES = 12;
+
+/** A small stable hash of a text. */
+function paneHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
+/** Share of windows lit at a local time, once it is dark: many in the evening, few late at night, some in the early morning. */
+function litShare(date) {
+  const hour = date.getHours() + date.getMinutes() / 60;
+  const between = (from, to, a, b) => a + ((b - a) * (hour - from)) / (to - from);
+  if (hour >= 17 && hour < 22) return 0.5;
+  if (hour >= 22 && hour < 23.5) return between(22, 23.5, 0.5, 0.08);
+  if (hour >= 23.5 || hour < 5) return 0.08;
+  if (hour < 7) return between(5, 7, 0.08, 0.35);
+  return 0.35;
+}
+
 // Pointer travel in px up to which a press counts as a click
 const CLICK_SLOP = 5;
 const MAX_ZOOM = 30;
@@ -223,7 +244,10 @@ export class SfSiteScene extends LitElement {
     this._moon = new THREE.DirectionalLight("#9db4ff", 0.3);
     this._moon.position.set(-30, 40, 20);
     this._scene.add(this._hemi, this._sun, this._sun.target, this._moon);
-    this._glass = new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"), emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
+    // Windows share a few glass materials, each lit from its own share of the evening on, so only some glow
+    this._glasses = Array.from({ length: GLASSES }, () => new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"),
+      emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 }));
+    this._glass = this._glasses[0];
     // The moving energy dots are drawn on a small canvas of their own over the scene, which stays as it is
     this._dotCanvas = document.createElement("canvas");
     this._dotCanvas.className = "dots";
@@ -379,6 +403,11 @@ export class SfSiteScene extends LitElement {
     this._gridLines();
     for (const object of site.objects) {
       const group = buildObject(object, look, site);
+      // Each pane gets a glass by its object and place, so the same windows light up every evening
+      let pane = 0;
+      group.traverse((child) => {
+        if (child.isMesh && child.material === this._glass) child.material = this._glasses[paneHash(`${object.id}#${pane++}`) % GLASSES];
+      });
       group.userData.siteContent = true;
       group.userData.object = object;
       this._objects.set(object.id, group);
@@ -515,7 +544,9 @@ export class SfSiteScene extends LitElement {
     const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
     const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
     const load = live?.load_w ?? 0;
-    this._glass.emissiveIntensity = light.windows * (0.35 + 0.9 * Math.min(Math.max(load, 0) / 3000, 1));
+    const glow = light.windows * (0.35 + 0.9 * Math.min(Math.max(load, 0) / 3000, 1));
+    const share = litShare(this._now());
+    this._glasses.forEach((glass, index) => { glass.emissiveIntensity = (index + 0.5) / GLASSES < share ? glow : 0; });
     const labels = [];
     const hub = this._hub();
     for (const [id, group] of this._objects) {
