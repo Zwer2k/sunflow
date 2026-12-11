@@ -55,7 +55,7 @@ const ENTRIES = [
   ["standards", "Notstrom-Reserve", "notstrom backup eps reserve stromausfall"],
   ["standards", "Hausverbrauch pro Tag (Startwert)", "verbrauch kwh tag lastprognose"],
   ["standards", "Großverbraucher ausklammern ab", "großverbraucher sauna backofen last ausreißer"],
-  ["standards", "Netzdienlich", "netzdienlich einspeisegrenze 60 prozent peak"],
+  ["standards", "Netzdienlich", "netzdienlich einspeisegrenze 60 prozent peak börsenpreis netzsignal day-ahead"],
   ["standards", "Einspeisung möglichst unter", "einspeisegrenze export limit"],
   ["standards", "Netzbezug möglichst unter", "bezugsgrenze import limit spitzenlast"],
   ["standards", "Unsichere PV-Prognose", "risiko vorsichtig p10 unsicher wolken"],

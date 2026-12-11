@@ -250,3 +250,25 @@ With **Grid-friendly** Sunflow tries to avoid export and import peaks above the
 set limits by shifting battery and load charging. Every kWh above the limit counts like 20 ct
 extra in the plan. If a peak cannot be avoided, it is allowed. This is a soft goal and no
 replacement for a limit in the inverter.
+
+### By the exchange price
+
+With **Charge and discharge by the exchange price** the plan also follows the exchange price, even
+with a fixed tariff. A low exchange price means plenty of wind and solar power in the grid, a high
+one scarcity. Per quarter hour the exchange price's deviation from its mean over the plan, times the
+**weight** (default 100 %), counts as a surcharge on import and a bonus on export. If the exchange
+price is 5 ct below its mean, grid power costs 5 ct less in the plan; 5 ct above, 5 ct more. So:
+
+- The battery charges from the grid where the exchange price is lowest, if the difference times the
+  weight exceeds charging losses and wear. With a fixed tariff that is mostly 6–9 ct per kWh; grid
+  charging must be allowed.
+- Where the exchange price is high, the battery supplies the house instead of grid import.
+- Wallbox and heating rod set to "Cost-optimal" run rather at a low exchange price.
+- PV is rather stored than exported at a low or negative exchange price.
+
+More weight charges more often, 0 % switches it off. The costs shown use the real price; with a
+fixed tariff grid-friendly charging costs the losses and wear. With a dynamic tariff the exchange
+price is already in the import price, the weight amplifies it. Choose the net exchange price under
+Settings → Tariff & forecast (see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
+The plan view shows the weighted price as "Import price with grid signal", and the explanation of a
+grid charge names the surcharge.

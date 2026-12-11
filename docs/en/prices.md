@@ -57,6 +57,20 @@ Set the feed-in remuneration per inverter under Settings → Tariff & forecast:
 
 Both models need the net exchange price. If the import price is an exchange price itself (Nord
 Pool Core, EPEX Spot "Market Price"), Sunflow takes it without surcharges. Otherwise choose an
-"Exchange price" source below the feed-in remuneration, e.g. the "Market Price" sensor of EPEX
+source in the section "Exchange price" under Tariff & forecast, e.g. the "Market Price" sensor of EPEX
 Spot. Without an exchange price Sunflow only sees negative prices in a negative import price, and
 direct marketing uses the premium as a fixed rate.
+
+### Exchange price from Energy-Charts
+
+Without an exchange price in Home Assistant Sunflow can fetch it itself from
+[Energy-Charts](https://www.energy-charts.info) (Fraunhofer ISE): under Settings → Tariff &
+forecast → Exchange price tick "Fetch from Energy-Charts" and choose the bidding zone (Germany:
+DE-LU). This is a request to the internet; it starts off, and only you switch it on. The service
+learns the bidding zone and your connection's internet address, nothing else. Sunflow asks at most
+every 30 minutes for the day-ahead prices (quarter hours) from the last week until tomorrow; the week
+estimates the prices not published yet. If the service fails, Sunflow keeps planning with the prices
+fetched last as long as they last.
+
+An exchange price entity in Home Assistant takes precedence. The plan names the source with its
+licence (for DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).

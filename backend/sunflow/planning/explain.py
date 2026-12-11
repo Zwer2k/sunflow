@@ -61,6 +61,9 @@ class ChargeReason:
     limited_by: str | None
     headroom_at: datetime | None = None
     headroom_max_wh: float | None = None
+    # Grid friendly by the exchange price: the signal while charging (weighted) and in the dear period
+    signal: float = 0.0
+    dear_signal: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         """For the API: times as ISO strings, energy in Wh rounded."""
@@ -126,6 +129,7 @@ def charge_reasons(
             end += 1
         period = slots[last + 1 : end]
         dear = [slots[t].price for t in range(last + 1, end) if not cheap[t]]
+        dear_signal = [slots[t].grid_signal for t in range(last + 1, end) if not cheap[t]]
         stop = end - 1
         soc_after = slots[last].soc_wh
         limited_by, headroom_at, headroom_max = None, None, None
@@ -162,6 +166,8 @@ def charge_reasons(
                 limited_by=limited_by,
                 headroom_at=headroom_at,
                 headroom_max_wh=headroom_max,
+                signal=sum(g * slots[t].grid_signal for g, t in zip(grid, range(first, last + 1), strict=True)) / sum(grid),
+                dear_signal=sum(dear_signal) / len(dear_signal) if dear_signal else 0.0,
             )
         )
     return reasons
@@ -178,7 +184,8 @@ def plan_charge_reasons(result: PlanResult, config: SunflowConfig) -> list[Charg
     capacity = sum(spec.capacity_wh for spec in specs)
     return charge_reasons(
         result.plan.slots,
-        cheap_slots([slot.price for slot in result.plan.slots]),
+        # Grid friendly: cheap and dear as the plan weighs them, with the exchange price's signal
+        cheap_slots([slot.price + slot.grid_signal for slot in result.plan.slots]),
         buffers={buffer.slot: buffer.wh for buffer in result.buffers},
         headrooms=[(headroom.slot, headroom.max_wh) for headroom in result.headrooms],
         floor_wh=max(sum(spec.min_soc_wh for spec in specs), result.reserve_wh),

@@ -32,6 +32,7 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
 from sunflow.devices.site_values import site_values
 from sunflow.devices.vehicle_values import means_plugged
+from sunflow import energy_charts
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
@@ -710,6 +711,8 @@ class PlanResult:
     pv_spread: PvSpread | None = None
     # Snow on the modules now or ahead (planes, since/from, until, cause), None without
     snow: dict[str, Any] | None = None
+    # Exchange price from a service on the internet: its source and licence, to be named with it
+    exchange_attribution: dict[str, str] | None = None
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -1591,10 +1594,18 @@ def slot_feed_in(inputs: list[SlotInput], feed_in: FeedIn | None, exchange: list
     return result
 
 
+@dataclass(frozen=True, kw_only=True)
+class Exchange:
+    """The net exchange price per slot and, from a service on the internet, its source to name."""
+
+    points: list[PricePoint]
+    attribution: dict[str, str] | None = None
+
+
 async def exchange_prices(
     client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, tz: tzinfo
-) -> list[PricePoint] | None:
-    """The net exchange price per slot for the feed-in: the chosen entity, else an exchange import price.
+) -> Exchange | None:
+    """The net exchange price per slot: the chosen entity, else an exchange import price, else Energy-Charts where allowed.
 
     Beyond the published prices the usual ones of each hour; None without a source.
     """
@@ -1605,6 +1616,8 @@ async def exchange_prices(
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
         if state is not None and is_exchange(state, entry):
             entity_id = tariff.import_entity_id
+    if entity_id is None and tariff.energy_charts_zone:
+        return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
         return None
     entry = next((e for e in snapshot.entities if e["entity_id"] == entity_id), None)
@@ -1627,7 +1640,45 @@ async def exchange_prices(
             history = []
         factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
         points = extend_prices(points, [(moment, price * factor) for moment, price in history], horizon_end, tz)
-    return points or None
+    return Exchange(points=points) if points else None
+
+
+async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchange | None:
+    """The exchange price of a bidding zone from Energy-Charts; beyond the published ones the usual ones of each hour."""
+    try:
+        prices = await energy_charts.CACHE.get(zone, datetime.now(UTC))
+    except energy_charts.EnergyChartsError as err:
+        CONDITIONS.failed("exchange", "Exchange price of %s from Energy-Charts unavailable: %s", zone, err)
+        return None
+    CONDITIONS.ok("exchange")
+    ahead = [p for p in prices.points if p.end > start]
+    # The past days as the usual course of each hour, like an entity's history
+    history = [(p.start, p.price) for p in prices.points if p.end <= start]
+    points = extend_prices(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz)
+    if not points:
+        return None
+    return Exchange(
+        points=points,
+        attribution={"source": energy_charts.SOURCE, "licence": prices.licence, "link": energy_charts.LINK, "zone": zone},
+    )
+
+
+def with_grid_signal(inputs: list[SlotInput], exchange: list[PricePoint], share: float) -> list[SlotInput]:
+    """Grid friendly by the exchange price: per slot the share of its deviation from the mean as grid signal.
+
+    Cheap exchange prices mean plenty of (renewable) energy in the grid, dear ones scarcity; with
+    a fixed tariff the plan follows them only as far as the signal outweighs losses and wear.
+    """
+    market = Timeline(exchange)
+    values = [market.value(slot.start, "price") for slot in inputs]
+    known = [value for value in values if value is not None]
+    if not known or share <= 0:
+        return inputs
+    mean = fmean(known)
+    return [
+        replace(slot, grid_signal=share * (value - mean)) if value is not None else slot
+        for slot, value in zip(inputs, values, strict=True)
+    ]
 
 
 def curtailable_shares(
@@ -2116,12 +2167,21 @@ async def compute_plan(
     lap("load_forecast")
     settings = optimizer_settings(config, battery, battery_device.id)
     feed_in = feed_in_of(config, battery_device)
-    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if feed_in is not None and feed_in.model != "eeg_fixed" else None
+    signal = config.optimizer.grid_friendly and config.optimizer.grid_signal
+    wanted = signal or (feed_in is not None and feed_in.model != "eeg_fixed")
+    exchange = await timed("exchange_prices", exchange_prices(client, snapshot, config, start, tz)) if wanted else None
     if feed_in is not None and feed_in.model == "direct" and exchange is None:
         warnings.append(
             t("Direktvermarktung ohne Börsenpreis – geplant wird mit der eingetragenen Vergütung als festem Wert. Börsenpreis unter Einstellungen → Tarif & Prognose wählen.")
         )
-    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in, exchange)
+    if signal and exchange is None:
+        warnings.append(
+            t("Netzdienlich nach Börsenpreis ohne Börsenpreis – Quelle unter Einstellungen → Tarif & Prognose wählen.")
+        )
+    market = exchange.points if exchange is not None else None
+    inputs = slot_feed_in(build_inputs(start, prices, pv, load, feed_in_price(config, battery_device)), feed_in, market)
+    if signal and market is not None:
+        inputs = with_grid_signal(inputs, market, config.optimizer.grid_signal_pct / 100)
     if len(inputs) < MIN_HORIZON_HOURS * 4:
         warnings.append(t("Preise reichen nur wenige Stunden in die Zukunft."))
     raw_pv = [slot.pv_w for slot in inputs]
@@ -2323,6 +2383,7 @@ async def compute_plan(
         headrooms=headrooms,
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
+        exchange_attribution=exchange.attribution if exchange is not None else None,
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}

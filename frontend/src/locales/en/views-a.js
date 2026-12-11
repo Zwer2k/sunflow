@@ -426,4 +426,8 @@ export default {
   "Schnee auf den Modulen": "Snow on the modules",
   "Aktuelle Messung": "Current measurement",
   "Wetterverlauf für Schnee": "Weather history for snow",
+  "Netzdienlich nach Börsenpreis rechnet die Planung beim Laden {now} und bis dahin im Mittel {later} zum Preis (nicht in den angezeigten Kosten).": "Grid-friendly by exchange price, planning adds {now} to the price while charging and on average {later} until then (not in the costs shown).",
+  "Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.": "Grid-friendly by exchange price: how planning weighs the import price with the exchange price – charging rather where it is low, supplying from the battery where it is high. The costs shown use the real price.",
+  "Bezugspreis mit Netzsignal": "Import price with grid signal",
+  "Börsenpreis: {source}, Gebotszone {zone} · {licence}": "Exchange price: {source}, bidding zone {zone} · {licence}",
 };

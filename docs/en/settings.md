@@ -170,7 +170,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Charge from grid | "allowed when it pays off". |
 | PV forecast | "adapt to the system (learn from measurements)": learns from measurements per hour and cloud cover; details under Analysis. |
 | Correct by sun position (test) | For planes with Solcast history: a correction per sun elevation and direction, learned from up to two years (once a day); recognises shading that moves with the seasons. Replaces the correction by time of day for planes whose model was learned from at least 60 days and is better in the backtest. Backtest and shading map under Analysis. |
-| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. |
+| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. Optionally also **charge and discharge by the exchange price**, even with a fixed tariff, with a **weight** in percent (see [Planning](planning.md#by-the-exchange-price)). |
 | Uncertain PV forecast | "Cautious" plans more with the bad case of the forecast (Solcast p10). |
 | Weather for cloud cover | Weather entity used for learning per cloud cover. |
 
