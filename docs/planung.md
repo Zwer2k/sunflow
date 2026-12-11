@@ -276,5 +276,6 @@ Mehr Gewicht lädt öfter, 0 % schaltet es ab. Die angezeigten Kosten rechnen mi
 mit festem Tarif kostet netzdienliches Laden die Verluste und den Verschleiß. Mit dynamischem Tarif
 steckt der Börsenpreis schon im Bezugspreis, das Gewicht verstärkt ihn. Den reinen Börsenpreis wählst
 du unter Einstellungen → Tarif & Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
-Die Planansicht zeigt den so gewichteten Preis als „Bezugspreis mit Netzsignal“, und die Erklärung
-einer Netzladung nennt den Aufschlag.
+Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis, den Börsenpreis und den so gewichteten
+Preis als „Bezugspreis mit Netzsignal“; geschätzte Preise sind gestrichelt. Die Erklärung einer
+Netzladung nennt den Aufschlag.

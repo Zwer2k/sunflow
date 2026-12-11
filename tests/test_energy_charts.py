@@ -2,17 +2,21 @@
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi.testclient import TestClient
 import pytest
 from sunflow import energy_charts
 from sunflow.api import create_app
+from sunflow.api.plan import plan_response
+from sunflow.config.models import SunflowConfig
 from sunflow.config.store import ConfigStore
+from sunflow.devices.discovery import Snapshot
 from sunflow.energy_charts import EnergyChartsError, PriceCache, Prices, parse
 from sunflow.planning import plan
 from sunflow.planning.optimizer import BatterySpec, Settings, SlotInput, optimize
-from sunflow.planning.plan import energy_charts_prices, with_grid_signal
+from sunflow.planning.plan import PlanResult, energy_charts_prices, with_grid_signal
 from sunflow.planning.sources import PricePoint
 
 NOW = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
@@ -188,3 +192,49 @@ def test_only_its_own_endpoint_allows_energy_charts(tmp_path: Path) -> None:
     assert client.put("/api/v1/config/tariff", json={"fixed_price_ct": 30, "energy_charts_zone": "AT"}).json()["energy_charts_zone"] == "DE-LU"
     assert client.put("/api/v1/config/tariff/energy-charts", json={"zone": "XX"}).status_code == 422
     assert client.put("/api/v1/config/tariff/energy-charts", json={"zone": None}).json()["energy_charts_zone"] is None
+
+
+def test_plan_response_gives_the_exchange_price_within_the_plan() -> None:
+    """The exchange price is shown with the plan's slots, nothing before or after them."""
+    inputs = _fixed(4, [0.1] * 4)
+    result = optimize(inputs, BATTERY, Settings())
+    points = [PricePoint(start=NOW + i * SLOT, end=NOW + (i + 1) * SLOT, price=0.1, estimated=i > 3) for i in range(-2, 8)]
+
+    response = plan_response(PlanResult(plan=result, exchange=points), SunflowConfig())
+
+    assert [(p["start"], p["estimated"]) for p in response["exchange"]] == [(NOW + i * SLOT, False) for i in range(4)]
+
+
+class _Snapshots:
+    async def get(self, fresh: bool = False) -> Snapshot:
+        return Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
+
+
+async def _berlin(name: str, **_: object) -> dict[str, str]:
+    return {"time_zone": "Europe/Berlin"}
+
+
+@pytest.mark.parametrize(
+    ("zone", "status"),
+    [
+        pytest.param("DE-LU", 200, id="energy-charts"),
+        pytest.param(None, 404, id="no-source"),
+    ],
+)
+def test_exchange_price_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zone: str | None, status: int) -> None:
+    """The settings preview gets the exchange price as the plan uses it, with its source; 404 without one."""
+    ahead = [PricePoint(start=NOW, end=NOW + timedelta(hours=1), price=0.08)]
+
+    async def prices(zone: str, start: datetime, tz: object) -> plan.Exchange:
+        return plan.Exchange(points=ahead, attribution={"source": energy_charts.SOURCE, "zone": zone})
+
+    monkeypatch.setattr(plan, "energy_charts_prices", prices)
+    client = _client(tmp_path)
+    client.app.state.snapshots = _Snapshots()
+    client.app.state.ha = SimpleNamespace(command=_berlin)
+    client.put("/api/v1/config/tariff/energy-charts", json={"zone": zone})
+
+    response = client.get("/api/v1/tariff/exchange")
+
+    assert response.status_code == status
+    assert response.json().get("attribution", {}).get("zone") == zone
