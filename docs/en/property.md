@@ -160,7 +160,16 @@ With no object selected, the right side shows the property:
 - **Terrain**: the ground's cover, an even slope in percent with its direction, and **free
   terrain** from height points: a click into the scene sets a point, dragging moves it, Shift+drag
   raises and lowers it, a double click removes it. The ground passes through all points and runs
-  smoothly between them. Borders, paths and buildings follow it; buildings stand level on a base.
+  smoothly between them; with "linear" it runs straight between neighbouring points, and each
+  point shapes only its surroundings. Borders, paths and buildings follow it; buildings stand
+  level on a base.
+- **Height lines**: choose "Lines" in the note at the top and click point by point; "Line done" or
+  Esc ends it. Along a line the ground has its height (at first the ground's height at its first
+  point). You drag its points, the plus adds one, a double click removes one; Shift+drag raises
+  and lowers the whole line, and its height is also in the list under "Terrain". With height
+  lines the ground always runs straight: two lines a metre apart at 0 and 1 m give a ramp, three
+  (0 m, 1 m, 0 m) a bank, four (0, 1, 1, 0 m) a bank with a flat crest. Beyond the outermost line
+  the ground goes on at its height.
 - **Light and display**: brightness at night and by day, quality (low for weak devices), stars
   and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
   "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts

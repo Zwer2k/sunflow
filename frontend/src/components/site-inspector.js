@@ -192,6 +192,11 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
+/** Length of a line through points [x, z], in metres. */
+function lineLength(points) {
+  return points.slice(1).reduce((sum, [x, z], index) => sum + Math.hypot(x - points[index][0], z - points[index][1]), 0);
+}
+
 export class SfSiteInspector extends LitElement {
   static properties = {
     site: { attribute: false },
@@ -289,6 +294,7 @@ export class SfSiteInspector extends LitElement {
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
+      .corner.line { grid-template-columns: 20px 2fr 1.4fr 26px; }
       .corner.head { font-size: 11px; color: var(--sf-muted); }
       .corner.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
       .corner .n { width: 20px; height: 20px; border-radius: 50%; background: var(--sf-primary-bg); color: var(--sf-primary-text); font-size: 11px;
@@ -965,7 +971,31 @@ export class SfSiteInspector extends LitElement {
       ${points.length
         ? html`<button class="secondary wide" @click=${() => this._edit((scene) => { scene.terrain.points = []; })}>${icon("trash", 16)}${t("Alle Höhenpunkte entfernen")}</button>`
         : nothing}
-      <p>${t("Höhenpunkte sind Stellen, an denen du die Höhe des Bodens kennst (über dem Nullpunkt des Grundstücks). Der Boden geht durch alle Punkte und verläuft dazwischen weich. Ein oder zwei Punkte verschieben das gleichmäßige Gefälle, drei ergeben eine Ebene, mehr formen Kuppen und Mulden.")}</p>`;
+      <p>${t("Höhenpunkte sind Stellen, an denen du die Höhe des Bodens kennst (über dem Nullpunkt des Grundstücks). Der Boden geht durch alle Punkte und verläuft dazwischen weich. Ein oder zwei Punkte verschieben das gleichmäßige Gefälle, drei ergeben eine Ebene, mehr formen Kuppen und Mulden.")}</p>
+      ${this._renderLines(site)}`;
+  }
+
+  /** Height lines and how the ground runs between what is known. */
+  _renderLines(site) {
+    const lines = site.terrain?.lines ?? [];
+    const linear = lines.length > 0 || site.terrain?.form === "linear";
+    return html`
+      <h4>${t("Höhenlinien")}</h4>
+      ${lines.map((line, index) => html`<div class="corner line">
+        <span class="n">${index + 1}</span>
+        <span class="note">${t("{count} Punkte", { count: line.points.length })} · ${(Math.round(lineLength(line.points) * 10) / 10).toLocaleString(locale())} m</span>
+        <input type="number" step="0.05" aria-label=${t("Höhe von Linie {number}", { number: index + 1 })} .value=${String(line.height ?? 0)}
+          @change=${(event) => this._set(`terrain.lines.${index}.height`, Number(event.target.value))} />
+        <button class="icon-button small" title=${t("Höhenlinie entfernen")} aria-label=${t("Höhenlinie entfernen")}
+          @click=${() => this._edit((scene) => scene.terrain.lines.splice(index, 1))}>${icon("close", 14)}</button>
+      </div>`)}
+      <p>${t("Höhenlinien zeichnest du in der Szene: oben „Linien“ wählen, dann Punkt für Punkt klicken. Entlang einer Linie hat der Boden ihre Höhe. Zwei Linien einen Meter auseinander mit verschiedener Höhe ergeben eine Rampe, drei (unten, oben, unten) einen Wall.")}</p>
+      <label class="field">${t("Verlauf zwischen Punkten und Linien")}
+        <select .value=${linear ? "linear" : "smooth"} ?disabled=${lines.length > 0} @change=${(event) => this._set("terrain.form", event.target.value)}>
+          <option value="smooth">${t("weich (biegt sich weit um jeden Punkt)")}</option>
+          <option value="linear">${t("geradlinig (gerade zwischen Nachbarn)")}</option>
+        </select></label>
+      ${lines.length ? html`<p class="note">${t("Mit Höhenlinien verläuft der Boden immer geradlinig.")}</p>` : nothing}`;
   }
 
   /** A height point at each corner of the plot that has none yet, at the ground's height there now. */
