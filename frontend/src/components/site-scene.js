@@ -149,6 +149,7 @@ export class SfSiteScene extends LitElement {
       font: 600 11px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: none; }
     .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
       font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .handle.height.active { background: #ffd34d; border-color: #7a4f00; color: #1a1a1a; z-index: 2; box-shadow: 0 0 0 4px rgba(255, 211, 77, 0.45), 0 2px 8px rgba(0, 0, 0, 0.4); }
     .handle.hidden { display: none; }
     :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -282,7 +283,7 @@ export class SfSiteScene extends LitElement {
   updated(changed) {
     if (!this._renderer) return;
     // A chosen point belongs to what is being edited
-    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._activePoint = null;
+    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
@@ -1244,7 +1245,7 @@ export class SfSiteScene extends LitElement {
       return;
     }
     if (handle.type === "height" || handle.type === "corner") {
-      this._activePoint = handle.key;
+      this._setActive(handle.key);
       this._refreshHandles();
     }
     if (handle.type === "add") {
@@ -1425,9 +1426,22 @@ export class SfSiteScene extends LitElement {
     this._removePoint(handle);
   }
 
+  /** Choose a point from outside, by its handle key (e.g. "height-2"), or none. */
+  activate(key) {
+    this._activePoint = key;
+    this._refreshHandles();
+  }
+
+  /** The chosen point, told to the page (so a list can show it too). */
+  _setActive(key) {
+    if (this._activePoint === key) return;
+    this._activePoint = key;
+    this.dispatchEvent(new CustomEvent("point-active", { detail: { key } }));
+  }
+
   /** Remove a point: a height point, a point of the selected area or path, or a corner of the plot. */
   _removePoint(handle) {
-    this._activePoint = null;
+    this._setActive(null);
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
     else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));

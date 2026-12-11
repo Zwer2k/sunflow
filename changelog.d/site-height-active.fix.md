@@ -1,0 +1,1 @@
+A chosen height point is marked in the scene (yellow) and in the list of height points alike; choosing a row of the list marks the point in the scene, choosing a point in the scene marks and scrolls to its row.

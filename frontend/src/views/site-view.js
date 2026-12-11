@@ -62,6 +62,7 @@ class SunflowSite extends LitElement {
     _help: { state: true },
     _leaders: { state: true },
     _more: { state: true },
+    _activeHeight: { state: true },
     _shading: { state: true },
     _shadingKey: { state: true },
     _shade: { state: true },
@@ -569,6 +570,19 @@ class SunflowSite extends LitElement {
     return site.outline;
   }
 
+  /** Choose a height point from the list: the scene shows the points and marks this one. */
+  async _activateHeight(index) {
+    this._activeHeight = index;
+    if (index !== null && !this._terrainEdit) {
+      this._terrainEdit = true;
+      this._selected = null;
+      this._plotEdit = false;
+      this._placing = null;
+      await this.updateComplete;
+    }
+    this._scene?.activate(index === null ? null : `height-${index}`);
+  }
+
   /** The height points of free terrain, changed as a list. */
   _heights(change) {
     this._change((site) => {
@@ -962,7 +976,8 @@ class SunflowSite extends LitElement {
             @height-add=${(event) => this._heights((points) => [...points, event.detail])}
             @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
             @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
-            @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}></sf-site-scene>
+            @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}
+            @point-active=${(event) => { const key = event.detail.key ?? ""; this._activeHeight = key.startsWith("height-") ? Number(key.slice(7)) : null; }}></sf-site-scene>
           ${this._variants ? this._renderVariants() : nothing}
           ${this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
@@ -973,7 +988,8 @@ class SunflowSite extends LitElement {
         ${this._editing
           ? html`<aside>
               <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
-                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
+                @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
                 @export=${() => this._export()}
                 @import=${(event) => this._import(event.detail.text)}
