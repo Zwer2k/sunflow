@@ -200,8 +200,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt
    in der Verschattung; die Ertragsschätzung rechnet das vom Boden zurückgeworfene Licht und bei
    einem bifazialen PV-Zaun die Rückseite mit (deren Verschattung noch nicht); Schnee liegt nur
-   auf den Feldern der Flächen, für die Sunflow ihn erkennt. Rückseite bifazialer Module auf Gestellen
-   (zu 60 %). Offen: Horizont aus gelernten Daten, Belag je Stelle statt des Grundstücks insgesamt.*
+   auf den Feldern der Flächen, für die Sunflow ihn erkennt; die Rückstrahlung nach dem Belag rings
+   um jedes Feld; die Rückseite bifazialer Module auf Gestellen (zu 60 %). Offen: Horizont aus
+   gelernten Daten.*
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
    *Umgesetzt: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
@@ -219,7 +220,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    ausdrücklich freigibt: Ertrag je kWp jeder Fläche und der Horizont aus dem Geländemodell.
    Ertrag je Monat; Eigenverbrauch, Autarkie und Ersparnis gegen den gemessenen Verbrauch des
    letzten Jahres, mit und ohne geplante Felder, Speichergröße zum Durchspielen, Amortisation aus
-   den Kosten. Offen: Wechselrichter und Speicher selbst vorschlagen.*
+   den Kosten; Speichergröße, bis zu der sich jede kWh lohnt, und die Kappung anderer
+   Wechselrichtergrößen.*
 9. **Mehr Objekte**: Wärmepumpe, beliebige Home-Assistant-Entitäten an Objekte binden, die
    Szene klein in der Live-Ansicht.
    *Umgesetzt: Wärmepumpe als Außeneinheit (Verbraucher), jedes Objekt an eine Entität aus Home

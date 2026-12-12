@@ -246,8 +246,9 @@ minutes. The result is kept. When you change the scene, Sunflow says that it nee
 
 The **yield of a year** is an estimate: the yield per kWp of an optimally placed array at the
 place, converted to the direction and tilt of each array, less what shade costs its strings. A
-bifacial PV fence counts its rear side and the light the ground throws back, bifacial modules on
-racks their rear side at 60 % (the rows shade the ground below them). You enter the
+bifacial PV fence counts its rear side and the light the ground throws back, by the cover around
+each array (about 6 m around): sand and gravel more than lawn, asphalt less. Bifacial modules on
+racks count their rear side at 60 % (the rows shade the ground below them). You enter the
 starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
 or Sunflow takes a rough value by the latitude.
 
@@ -261,7 +262,9 @@ can be changed to try other batteries. Shown are the share used yourself, feed-i
 self-sufficiency and the savings a year with the mean import price and the feed-in rate of your
 configuration. With the cost of the planned arrays (or, without planned ones, of the whole plant)
 Sunflow tells after how many years they pay back. It needs measurements from every month of the
-last year.
+last year. For the **battery** Sunflow tells up to which size each further kWh still saves at least
+25 € a year (about 400 € per kWh over 15 years); for every **inverter** with an AC power what other
+sizes would cut off and from which size it stays under 1 %.
 
 The estimate takes two more losses off and names them below the table:
 

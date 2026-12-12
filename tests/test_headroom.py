@@ -165,3 +165,31 @@ def test_learned_spread_charges_less_at_night() -> None:
 
     assert _night_import(learned) < _night_import(solcast)
     assert learned.slots[SUN[-1]].soc_wh < solcast.slots[SUN[-1]].soc_wh
+
+
+@pytest.mark.parametrize(
+    ("wear", "hold"),
+    [
+        pytest.param(0.0, 0.5 * (0.326 - 0.226 / 0.81), id="no-wear"),
+        pytest.param(0.03, 0.5 * (0.326 - 0.226 / 0.81 - 0.03), id="small-wear"),
+        pytest.param(0.0617, 0.0, id="night-saves-nothing"),
+    ],
+)
+def test_hold_cost_after_wear(wear: float, hold: float) -> None:
+    """An empty kWh costs what night charging saves after losses and wear, never less than nothing."""
+    assert hold_cost(_slots(), 0.81, 0.0, wear) == pytest.approx(hold)
+
+
+def test_room_for_the_sunniest_day_when_night_charging_saves_nothing() -> None:
+    """As on Dec 12: 22.6 / 32.6 ct with 6.2 ct wear, the night only charged for the grid signal.
+
+    An empty kWh then costs nothing, so the room is the one for the sunniest learned day.
+    """
+    spread = PvSpread(ratios=[0.6, 0.8, 1.0, 1.2, 1.5, 2.0])
+    slots = _slots(2000.0)
+
+    with_wear = pv_headrooms(slots, _band(3000.0), 0.0, 19600.0, spread=spread, hold=hold_cost(slots, 0.81, 0.0, 0.0617))
+    without = pv_headrooms(slots, _band(3000.0), 0.0, 19600.0, spread=spread, hold=hold_cost(slots, 0.81, 0.0))
+
+    assert with_wear[0].wh == pytest.approx(len(SUN) * 0.25 * 2000.0)
+    assert with_wear[0].wh > without[0].wh

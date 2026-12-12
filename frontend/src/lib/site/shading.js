@@ -7,7 +7,7 @@
  * and how much of a year's direct light under a clear sky is lost.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crownBody, evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
+import { coverAt, crownBody, evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
 import { sceneDirection, sunPosition } from "./sun.js";
 
 export const ELEVATION_STEP = 5;
@@ -305,6 +305,8 @@ export async function computeShading({ site, groups, ground, location, planes = 
       matrix.premultiply(modules.matrixWorld);
       normal.setFromMatrixColumn(matrix, 1).normalize();
       facts.normal ??= normal.clone();
+      // Where the array stands, for the ground it sees
+      (facts.places ??= []).push(new THREE.Vector3().setFromMatrixPosition(matrix));
       // Just above the glass, so a module does not shade itself
       const points = samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, 0.07, z).applyMatrix4(matrix));
       const on = [];
@@ -386,6 +388,8 @@ export async function computeShading({ site, groups, ground, location, planes = 
   const lostBy = new Map(strings.map((string) => [string.string, string.lost_wired / 100]));
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
+    // The ground an array sees is the ground around it: what covers it there throws back its share
+    const albedo = groundAround(site, facts.places);
     const front = yearlyLight(facts.normal, cells, suns, diffuse, albedo);
     const behind = facts.normal.clone().negate();
     // Per kWp: the face's own yield from the climate data, else the place's yield scaled by the light the face gets
@@ -563,14 +567,18 @@ function clipping(site, location, planes, cells, yields) {
   for (const inverter of limited) {
     const behind = faces.filter((face) => planes.find((plane) => plane.key === face.array.plane)?.device_id === inverter.device);
     if (!behind.length) continue;
-    let all = 0;
-    let cut = 0;
+    // The power at every moment, kept to tell the clipping of other sizes too
+    const powers = [];
     clearYear(site, location, cells, (moment) => {
-      const power = behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0);
-      all += power;
-      cut += Math.max(power - inverter.ac_power_kw, 0);
+      powers.push(behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0));
     });
-    const share = all ? (cut / all) * clear : 0;
+    const all = powers.reduce((sum, power) => sum + power, 0);
+    const clippedAt = (limit) => (all ? (powers.reduce((sum, power) => sum + Math.max(power - limit, 0), 0) / all) * clear : 0);
+    const share = clippedAt(inverter.ac_power_kw);
+    const dc = behind.reduce((sum, { array }) => sum + array.kwp, 0);
+    // What other sizes would cut off: from half to the full kWp in steps of a tenth
+    const sizes = Array.from({ length: 6 }, (_, step) => Math.round(dc * (0.5 + step * 0.1) * 10) / 10)
+      .map((kw) => [kw, Math.round(clippedAt(kw) * 1000) / 10]);
     let clipped = 0;
     for (const { array } of behind) {
       array.clipped_kwh = Math.round(array.yield_kwh * share);
@@ -580,10 +588,31 @@ function clipping(site, location, planes, cells, yields) {
     result.push({
       object: inverter.id, device: inverter.device, ac_kw: inverter.ac_power_kw,
       dc_kwp: Math.round(behind.reduce((sum, { array }) => sum + array.kwp, 0) * 100) / 100,
-      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10,
+      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10, sizes,
     });
   }
   return result;
+}
+
+// How far around an array the ground counts for the light it throws back, and how finely it is looked at (metres)
+const GROUND_REACH = 6;
+const GROUND_STEP = 1.5;
+
+/** Share of the light the ground around some places throws back: the mean of the covers within GROUND_REACH of them. */
+function groundAround(site, places) {
+  const centre = places.reduce((sum, place) => sum.add(place), new THREE.Vector3()).divideScalar(places.length);
+  // As wide as the array itself plus the reach
+  const spread = Math.max(...places.map((place) => Math.hypot(place.x - centre.x, place.z - centre.z))) + GROUND_REACH;
+  let sum = 0;
+  let count = 0;
+  for (let x = -spread; x <= spread; x += GROUND_STEP) {
+    for (let z = -spread; z <= spread; z += GROUND_STEP) {
+      if (x * x + z * z > spread * spread) continue;
+      sum += ALBEDO[coverAt(site, centre.x + x, centre.z + z)] ?? 0.2;
+      count += 1;
+    }
+  }
+  return count ? sum / count : ALBEDO[site.ground ?? "lawn"] ?? 0.2;
 }
 
 /** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */
