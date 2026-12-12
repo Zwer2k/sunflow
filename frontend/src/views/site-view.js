@@ -66,6 +66,8 @@ class SunflowSite extends LitElement {
     _top: { state: true },
     _steps: { state: true },
     _help: { state: true },
+    // Measuring: two clicks in the scene give a distance
+    _measure: { state: true },
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
@@ -601,6 +603,10 @@ class SunflowSite extends LitElement {
   }
 
   _onKey(event) {
+    if (event.key === "Escape" && this._measure) {
+      this._measure = false;
+      return;
+    }
     if (!this._editing) return;
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
     const command = event.ctrlKey || event.metaKey;
@@ -1181,7 +1187,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
@@ -1341,8 +1347,9 @@ class SunflowSite extends LitElement {
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
-      ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
+      ${this._editing ? tool("gridLines", t("Raster (25 cm); Strg beim Ziehen fein (2,5 cm), Alt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
       ${this._editing
         ? html`<span class="sep extra"></span>
             ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
@@ -1682,7 +1689,7 @@ class SunflowSite extends LitElement {
       t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
       t("Ein Objekt anklicken wählt es aus; ist es ausgewählt, verschiebt ziehen es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
       t("Pfeiltasten schieben um 25 cm (mit Umschalt um 1 m), Strg+D dupliziert, Entf löscht."),
-      t("Strg+Z nimmt zurück, Strg+Y wiederholt. Alt beim Ziehen setzt frei statt im Raster, Esc bricht ab."),
+      t("Strg+Z nimmt zurück, Strg+Y wiederholt. Beim Ziehen rastet Strg auf ein Zehntel des Rasters, Alt setzt frei, Esc bricht ab."),
     ];
     return html`<div class="help" role="dialog" aria-label=${t("Bedienung")}>
       <ul>${[...(this._editing ? editing : []), ...view].map((line) => html`<li>${line}</li>`)}</ul>
