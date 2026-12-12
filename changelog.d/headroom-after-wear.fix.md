@@ -1,1 +1,0 @@
-Room for more sun: an empty kWh of battery room is now valued after charging losses and battery wear. When charging at night saves nothing at the tariff (for example when only the grid signal triggers it), the plan keeps room for the sunniest of the learned days, so a sunnier day than forecast no longer finds the battery full.

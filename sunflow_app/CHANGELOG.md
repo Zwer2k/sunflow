@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.80.87
+
+### New
+
+The yield estimate counts the light the ground throws back by the cover around each PV array (paths, terraces, gravel within about 6 m) instead of the plot's cover alone.
+
+Bifacial modules on racks count their rear side in the yield estimate (at 60 %, as the rows shade the ground below them), not only on a PV fence.
+
+The yield estimate suggests sizes: up to which battery size each further kWh still saves at least 25 € a year, and what other inverter sizes would cut off (with the smallest under 1 %).
+
+### Fixed
+
+Room for more sun: an empty kWh of battery room is now valued after charging losses and battery wear. When charging at night saves nothing at the tariff (for example when only the grid signal triggers it), the plan keeps room for the sunniest of the learned days, so a sunnier day than forecast no longer finds the battery full.
+
+The property scene uses less CPU while energy flows: it works out shadows and what hides the energy dots again only when shapes or the sun can have moved (with live values once a minute), and the page no longer hands it new but equal values with every poll.
+
 ## 0.80.86
 
 ### New
