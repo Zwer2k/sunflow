@@ -1676,7 +1676,7 @@ class SunflowSite extends LitElement {
 
   _renderHelp() {
     const view = [
-      t("Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen."),
+      t("Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen. Zwei Finger drehen die Ansicht, gemeinsam hoch oder runter geschoben neigen sie sie."),
     ];
     const editing = [
       t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
