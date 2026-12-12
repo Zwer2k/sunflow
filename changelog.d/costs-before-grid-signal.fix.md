@@ -1,3 +1,0 @@
-Grid friendly by the exchange price: costs and battery wear now come first. Sunflow plans the cheapest schedule without the exchange price and only then picks, among the schedules that cost no more, the one that fits the exchange price best. With a fixed tariff it no longer charges from the grid just because the exchange price is low; the weight setting is gone.
-
-Charge limit "except before bad-weather days": free PV may fill the battery above the limit before a dull day. The grid only charges above it when the battery between reserve and limit cannot bridge that day; a battery above the limit at dusk does not charge from the grid that night.
