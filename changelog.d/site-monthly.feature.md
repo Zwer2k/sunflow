@@ -1,1 +1,0 @@
-The property page's yield estimate shows the yield per month, and the self-use, self-sufficiency and savings a year against the consumption measured over the last year, with and without planned arrays, with a battery size to try and the payback from the plant's cost.

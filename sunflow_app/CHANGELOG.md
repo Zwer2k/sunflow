@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.80.86
+
+### New
+
+The yield estimate of the property page takes off what an inverter cuts off at its most AC power (clipping, with the DC/AC ratio) and what the modules' age costs since their year of installation.
+
+The property page's yield estimate shows the yield per month, and the self-use, self-sufficiency and savings a year against the consumption measured over the last year, with and without planned arrays, with a battery size to try and the payback from the plant's cost.
+
+### Fixed
+
+Vehicles: a charging restart now costs an adjustable amount of energy in the plan (2 kWh by default, for example the car heating its battery again). Small price differences, such as those from the grid signal, no longer pause charging; the car keeps charging at its smallest current instead. Set it per car under Settings → Vehicles → Charging.
+
+Chargers switched on and off only: the start cost and the "already running" state now come from the right consumer when several flexible consumers are planned.
+
 ## 0.80.85
 
 ### New
