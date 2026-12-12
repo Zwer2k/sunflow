@@ -249,6 +249,15 @@ bifacial PV fence counts its rear side and the light the ground throws back. You
 starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
 or Sunflow takes a rough value by the latitude.
 
+The estimate takes two more losses off and names them below the table:
+
+- **Clipping**: an inverter object with its "Most AC power" cuts the PV arrays of its forecast
+  planes there. Reckoned over a year of clear skies every ten minutes, with each module's shade,
+  counted by the share of direct light. Beside it stands the ratio of kWp to kW, so an inverter
+  can be checked before buying too.
+- **Ageing**: a PV array with "Installed in the year" loses the "Ageing of the modules" (under
+  "Location", usually 0.3 to 0.7 %) for each year since. Planned arrays are new.
+
 ### Climate data from PVGIS
 
 For a better estimate Sunflow can ask the PVGIS service of the European Commission (Joint Research

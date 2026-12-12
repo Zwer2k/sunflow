@@ -74,6 +74,16 @@ def test_leaves_by_season_and_hemisphere(month: int, latitude: float, leaves: bo
     assert leaves_on(datetime(2026, month, 15, tzinfo=UTC), latitude) is leaves
 
 
+def test_shading_keeps_clipping_and_ageing() -> None:
+    """The shading result keeps what inverters cut off and what age costs."""
+    array = {"object": "house", "index": 0, "plane": "p", "modules": 1, "leaf_on": [[100]], "leaf_off": [[100]], "lost": [0],
+             "kwp": 0.4, "yield_kwh": 350, "clipped_kwh": 12, "aged_kwh": 20}
+    inverter = {"object": "inv", "device": "sofar", "ac_kw": 0.3, "dc_kwp": 0.4, "clipped_kwh": 12, "clipped_pct": 3.1}
+    shading = SiteShading.model_validate({"key": "k", "computed": "2026-12-10T12:00:00+01:00", "cells": [[2, 13]], "arrays": [array], "inverters": [inverter]})
+
+    assert (shading.arrays[0].clipped_kwh, shading.inverters[0].clipped_pct) == (12, 3.1)
+
+
 def test_plane_power_from_the_strings_and_from_the_light() -> None:
     """A plane's power per sun cell comes from its strings as wired, by their modules; without strings from the light on its modules."""
     base = {"key": "k", "computed": "2026-12-10T12:00:00+01:00", "cells": [[2, 13], [5, 18]]}

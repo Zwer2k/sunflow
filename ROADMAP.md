@@ -188,8 +188,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    *Umgesetzt auf dem Branch: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle
    Zellen), Strings in Reihe mit den Optimierern, die sie haben; je String der Jahresverlust nur
    durch Licht, wie verschaltet, ohne und mit Optimierern überall. Sonnenstand für jeden Tag und
-   jede Uhrzeit wählbar, die Module zeigen dann ihren Schatten zu diesem Zeitpunkt. Offen:
-   Kappung am Wechselrichter, Alterung, Strings mit unterschiedlichen Modultypen.*
+   jede Uhrzeit wählbar, die Module zeigen dann ihren Schatten zu diesem Zeitpunkt. Kappung am
+   Wechselrichter (seine höchste AC-Leistung, über ein klares Jahr gerechnet) und Alterung der
+   Module nach Einbaujahr in der Ertragsschätzung. Offen: Strings mit unterschiedlichen Modultypen.*
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
    *Umgesetzt auf dem Branch: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt

@@ -141,6 +141,9 @@ class PvArray(Strict):
     facing: float = setting(
         0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front (180: towards its back).", level="basic", ge=-180, le=360
     )
+    installed: int | None = setting(
+        None, description="Year the modules were installed, for their ageing in the yield estimate; none: new (a planned array is always new).", level="basic", ge=1980, le=2100,
+    )
     stack: int = setting(
         1, description="With racks: modules one above the other on each rack (e.g. 2 landscape modules per rack), together tilted as one.", level="basic", ge=1, le=4,
     )
@@ -512,6 +515,11 @@ class Inverter(ObjectBase):
     height: float = setting(0.6, description="Height of the case in metres.", gt=0.1, le=3)
     mount: float = setting(1.0, description="Height of the case's lower edge above the ground in metres (0: standing on it).", level="basic", ge=0, le=10)
     device: str | None = setting(None, description="The inverter shown (Sunflow device id).", level="basic", ui="device:inverter")
+    ac_power_kw: float | None = setting(
+        None,
+        description="Most AC power it delivers, in kW (its rated output). The yield estimate cuts the PV arrays of its forecast planes there (clipping); none: no limit.",
+        level="basic", gt=0, le=200,
+    )
 
 
 class Consumer(ObjectBase):
@@ -803,6 +811,9 @@ class SiteScene(Strict):
     day_brightness: float = setting(1.0, description="Brightness by day (1 as computed, lower darker, higher brighter).", level="basic", ui="slider", ge=0.4, le=1.3)
     quality: Literal["high", "medium", "low"] = setting("high", description="Detail of shadows and edges; lower for weak tablets.", level="basic")
     effects: Effects = setting(default_factory=Effects, description="What the scene shows besides the objects.")
+    degradation: float = setting(
+        0.5, description="How much of their power modules lose each year, in percent, for the yield estimate of arrays with a year of installation.", ge=0, le=3,
+    )
 
     @model_validator(mode="before")
     @classmethod

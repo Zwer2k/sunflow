@@ -63,6 +63,8 @@ const FIELDS = {
   facing: t("Ausrichtung der Gestelle"),
   row_spacing: t("Reihenabstand"),
   stack: t("Module übereinander je Gestell"),
+  ac_power_kw: t("Höchste AC-Leistung"),
+  installed: t("Eingebaut im Jahr"),
   extension: t("Ausgefahren"),
   stripes: t("Gestreift"),
   crown_base: t("Kronenansatz"),
@@ -113,7 +115,7 @@ const COVERS = {
 };
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
-  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m",
+  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", ac_power_kw: "kW",
   thickness: "m", railing_height: "m",
 };
 // Angles get a slider beside their number: [from, to, step]
@@ -172,7 +174,7 @@ const DRAWN = {
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
 const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "floor_height", "wall_height", "doors", "crown_diameter", "pitch", "rise"]);
-const GENERAL = new Set(["device", "hub", "entity"]);
+const GENERAL = new Set(["device", "hub", "entity", "ac_power_kw"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
@@ -879,6 +881,10 @@ export class SfSiteInspector extends LitElement {
           .value=${(site.specific_yield ?? null) === null ? "" : String(site.specific_yield)} aria-label=${FIELDS.specific_yield}
           @change=${(event) => this._set("specific_yield", event.target.value === "" ? null : Number(event.target.value))} /><span class="unit">kWh/kWp</span></span></label>
       <p>${t("Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit den Klimadaten des Standorts, wenn du sie abgerufen hast, sonst mit einem groben Wert nach dem Breitengrad.")}</p>
+      <label class="field"><span>${t("Alterung der Module")}</span>
+        <span class="num wide-unit"><input type="number" step="0.1" min="0" max="3" .value=${String(site.degradation ?? 0.5)} aria-label=${t("Alterung der Module")}
+          @change=${(event) => this._set("degradation", event.target.value === "" ? 0.5 : Number(event.target.value))} /><span class="unit">${t("% im Jahr")}</span></span></label>
+      <p>${t("Wie viel Leistung Module im Jahr verlieren, üblich sind 0,3 bis 0,7 %. Zählt für PV-Felder mit Einbaujahr.")}</p>
       ${this._renderClimate(site, place)}
       ${this._renderHorizon(site)}`;
   }
