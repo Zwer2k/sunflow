@@ -819,6 +819,9 @@ class SiteScene(Strict):
     day_brightness: float = setting(1.0, description="Brightness by day (1 as computed, lower darker, higher brighter).", level="basic", ui="slider", ge=0.4, le=1.3)
     quality: Literal["high", "medium", "low"] = setting("high", description="Detail of shadows and edges; lower for weak tablets.", level="basic")
     effects: Effects = setting(default_factory=Effects, description="What the scene shows besides the objects.")
+    plant_cost_eur: float | None = setting(
+        None, description="What the planned PV arrays cost (or, without planned ones, the whole plant), in euros, for the payback in the yield estimate.", ge=0, le=10_000_000,
+    )
     degradation: float = setting(
         0.5, description="How much of their power modules lose each year, in percent, for the yield estimate of arrays with a year of installation.", ge=0, le=3,
     )

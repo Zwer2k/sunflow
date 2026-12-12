@@ -406,9 +406,9 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
     return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.monthly ?? null;
   };
-  months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
+  const profile = months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
   return {
-    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters,
+    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters, profile,
     specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
   };
 }
@@ -431,7 +431,7 @@ function clearYear(site, location, cells, visit) {
       const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
       const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
       const season = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
-      visit({ month: moment.getUTCMonth(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
+      visit({ month: moment.getUTCMonth(), hour: moment.getHours(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
     }
   }
 }
@@ -461,14 +461,18 @@ const MONTHS_TYPICAL = [0.025, 0.045, 0.08, 0.11, 0.125, 0.125, 0.13, 0.115, 0.0
  */
 function months(site, location, cells, yields, best, fetchedMonths) {
   const faces = arrayFaces(cells, yields);
-  if (!faces.length) return;
+  if (!faces.length) return null;
   const shaded = faces.map(() => new Array(12).fill(0));
   const unshaded = faces.map(() => new Array(12).fill(0));
   const reference = new Array(12).fill(0);
+  // How a month's power of all arrays falls on the hours of its days (local time), by their kWp
+  const hours = Array.from({ length: 12 }, () => new Array(24).fill(0));
   clearYear(site, location, cells, (moment) => {
     faces.forEach((face, at) => {
-      shaded[at][moment.month] += faceLight(face, moment);
+      const light = faceLight(face, moment);
+      shaded[at][moment.month] += light;
       unshaded[at][moment.month] += faceLight(face, moment, false);
+      hours[moment.month][moment.hour] += light * face.array.kwp;
     });
     reference[moment.month] += faceLight(best, moment, false);
   });
@@ -485,6 +489,54 @@ function months(site, location, cells, yields, best, fetchedMonths) {
     const total = weight.reduce((sum, value) => sum + value, 0);
     face.array.monthly_kwh = weight.map((value) => (total ? Math.round(((face.array.yield_kwh ?? 0) * value) / total) : 0));
   });
+  return hours.map((month) => {
+    const sum = month.reduce((total, value) => total + value, 0);
+    return month.map((value) => (sum ? Math.round((value / sum) * 10000) / 10000 : 0));
+  });
+}
+
+// What of a battery's capacity is used, and what comes back of what goes in
+const BATTERY_USE = 0.9;
+const BATTERY_EFFICIENCY = 0.9;
+
+/**
+ * Self-use of the estimated yield against the measured consumption, roughly: an average day of each
+ * month, hour by hour (profile: share of a month's yield per hour; usage.load_kwh: kWh per hour).
+ * A battery takes the day's surplus up to its usable capacity and gives it back in the hours short of
+ * power. Arrays: those counted (with or without planned ones). Null where months lack consumption.
+ */
+export function selfUse(arrays, profile, usage, batteryKwh) {
+  if (!profile || !usage?.load_kwh || usage.load_kwh.some((month) => !month)) return null;
+  const year = new Date().getFullYear();
+  const totals = { yield: 0, self: 0, export: 0, import: 0, load: 0 };
+  for (let month = 0; month < 12; month++) {
+    const days = new Date(year, month + 1, 0).getDate();
+    const produced = arrays.reduce((sum, array) => sum + (array.monthly_kwh?.[month] ?? 0), 0) / days;
+    let direct = 0;
+    let surplus = 0;
+    let short = 0;
+    for (let hour = 0; hour < 24; hour++) {
+      const made = produced * profile[month][hour];
+      const used = usage.load_kwh[month][hour];
+      direct += Math.min(made, used);
+      surplus += Math.max(made - used, 0);
+      short += Math.max(used - made, 0);
+    }
+    const stored = Math.min(surplus * BATTERY_EFFICIENCY, short, batteryKwh * BATTERY_USE);
+    const load = usage.load_kwh[month].reduce((sum, value) => sum + value, 0);
+    totals.yield += produced * days;
+    totals.self += (direct + stored) * days;
+    totals.export += (surplus - stored / BATTERY_EFFICIENCY) * days;
+    totals.import += (short - stored) * days;
+    totals.load += load * days;
+  }
+  const result = Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, Math.round(value)]));
+  result.self_pct = totals.yield ? Math.round((totals.self / totals.yield) * 100) : 0;
+  result.autarky_pct = totals.load ? Math.round((totals.self / totals.load) * 100) : 0;
+  // What it saves a year: the own power not bought, and what is fed in
+  result.saved_eur = usage.import_eur === null || usage.import_eur === undefined ? null
+    : Math.round(totals.self * usage.import_eur + totals.export * (usage.feed_in_eur ?? 0));
+  return result;
 }
 
 // Light of a clear sky without the sun on a face turned up (W/m²), and what reaches the grid of the light's power on the modules

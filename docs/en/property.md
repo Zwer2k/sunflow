@@ -250,6 +250,18 @@ bifacial PV fence counts its rear side and the light the ground throws back. You
 starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
 or Sunflow takes a rough value by the latitude.
 
+Below the table the **yield per month** shows as bars (planned arrays lighter on top): the light on
+each array month by month with its shade, weighed by the months' weather, from PVGIS where fetched,
+else typical for central Europe.
+
+**Self-use and savings** are reckoned against your consumption measured over the last year: an
+average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size
+can be changed to try other batteries. Shown are the share used yourself, feed-in, import,
+self-sufficiency and the savings a year with the mean import price and the feed-in rate of your
+configuration. With the cost of the planned arrays (or, without planned ones, of the whole plant)
+Sunflow tells after how many years they pay back. It needs measurements from every month of the
+last year.
+
 The estimate takes two more losses off and names them below the table:
 
 - **Clipping**: an inverter object with its "Most AC power" cuts the PV arrays of its forecast

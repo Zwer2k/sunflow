@@ -2,12 +2,14 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
+from sunflow.api.live import usage_profile
 from sunflow.config.models import DisplaySettings, ForecastPlane
 from sunflow.config.shading import shading_key
 from sunflow.config.site import Ground, SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
@@ -364,6 +366,28 @@ def test_shading_key_ignores_view_and_labels() -> None:
     changed = {"view": {"azimuth": 90}, "objects": [{"id": "b", "kind": "battery", "entity": "sensor.x", "route": [[1, 2]]}]}
 
     assert shading_key(SiteScene.model_validate(base), None) == shading_key(SiteScene.model_validate(changed), None)
+
+
+def test_usage_profile_by_month_and_hour() -> None:
+    """Measured consumption becomes kWh per hour of an average day in each month (local time); months without data stay empty."""
+    rows = [
+        {"start": "2026-01-15T07:00:00+00:00", "actual_load_w": 1000, "planned_price": 0.30},
+        {"start": "2026-01-16T07:15:00+00:00", "actual_load_w": 3000, "planned_price": 0.34},
+        {"start": "2026-01-16T08:00:00+00:00", "actual_load_w": None},
+    ]
+    result = usage_profile(rows, ZoneInfo("Europe/Berlin"))
+
+    assert result["import_eur"] == pytest.approx(0.32)
+    # 07:00 UTC is 08:00 in Berlin in January; the month lacks other hours, so it counts as missing
+    assert result["load_kwh"][0] is None
+    assert all(month is None for month in result["load_kwh"])
+
+
+def test_usage_profile_full_month() -> None:
+    """A month with every hour measured gives its 24 values."""
+    rows = [{"start": f"2026-03-10T{hour:02d}:00:00+00:00", "actual_load_w": 500} for hour in range(24)]
+
+    assert usage_profile(rows, ZoneInfo("UTC"))["load_kwh"][2] == [0.5] * 24
 
 
 def test_flat_roof_parapet() -> None:

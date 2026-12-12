@@ -8,7 +8,7 @@ import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
 import { PALETTE } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
-import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, sunCell } from "../lib/site/shading.js";
+import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -67,6 +67,9 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    // Consumption and prices for the self-use estimate (null: not asked yet), and a battery size to try
+    _usage: { state: true },
+    _tryBattery: { state: true },
     // How many modules of the selected object's arrays found room on their surfaces
     _fit: { state: true },
     _editLabels: { state: true },
@@ -157,6 +160,10 @@ class SunflowSite extends LitElement {
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
       .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
+      .shade h4 { margin: 6px 0 0; font-size: 13px; }
+      .shade table.selfuse td:not(:first-child), .shade table.selfuse th { text-align: right; white-space: nowrap; }
+      .shade .selfuse-inputs { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
+      .shade .selfuse-inputs input { width: 80px; }
       .shade .months { margin: 8px 0; }
       .shade .months figcaption { font-size: 12px; color: var(--sf-muted); margin-bottom: 2px; }
       .shade .months svg { width: 100%; height: auto; display: block; }
@@ -281,6 +288,8 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._usage = null;
+    this._tryBattery = null;
     this._openAsked = (event) => this._open(event.detail.id);
     this._resized = () => this.requestUpdate();
     this._entities = {};
@@ -1035,6 +1044,10 @@ class SunflowSite extends LitElement {
       this._learned = [];
       api.pvSun().then((sun) => { this._learned = sun.planes ?? []; }).catch(() => { this._learned = []; });
     }
+    if (this._shade.open && this._usage === null) {
+      this._usage = {};
+      api.sceneUsage().then((usage) => { this._usage = usage; }).catch(() => { this._usage = {}; });
+    }
   }
 
   /** Cast the rays in the scene as it stands, show the result on the modules and keep it with the property. */
@@ -1202,7 +1215,7 @@ class SunflowSite extends LitElement {
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
-          ${this._editing ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+          ${this._editing || this._shade.open ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
             @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
         </div>
         ${this._editing && !this._hideInspector
@@ -1389,6 +1402,7 @@ class SunflowSite extends LitElement {
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
             ${this._renderMonths(arrays)}
+            ${this._renderSelfUse(shading)}
             ${this._renderLosses(shading)}
             ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
             <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
@@ -1399,6 +1413,54 @@ class SunflowSite extends LitElement {
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
     </div>`;
+  }
+
+  /**
+   * Self-use and what it saves a year, against the consumption measured over the last year: the present
+   * arrays, and with the planned ones where there are any; a battery's size and the plant's cost to try.
+   */
+  _renderSelfUse(shading) {
+    const usage = this._usage;
+    if (!shading.profile || !usage?.load_kwh) return nothing;
+    if (usage.load_kwh.some((month) => !month)) {
+      return html`<p class="note">${t("Eigenverbrauch: Dafür braucht Sunflow den gemessenen Verbrauch aus jedem Monat des letzten Jahres; es fehlen noch Monate.")}</p>`;
+    }
+    const arrays = shading.arrays ?? [];
+    const measuredKwh = (this._live?.batteries ?? []).reduce((sum, battery) => sum + (battery.capacity_wh ?? 0), 0) / 1000;
+    const battery = this._tryBattery ?? Math.round(measuredKwh * 10) / 10;
+    const present = selfUse(arrays.filter((array) => !array.planned), shading.profile, usage, battery);
+    const planned = arrays.some((array) => array.planned) ? selfUse(arrays, shading.profile, usage, battery) : null;
+    if (!present) return nothing;
+    const columns = planned ? [[t("vorhanden"), present], [t("mit geplanten"), planned]] : [[t("im Jahr"), present]];
+    const kwh = (value) => `${number(value)} kWh`;
+    const rows = [
+      [t("Erzeugung"), (r) => kwh(r.yield)],
+      [t("selbst verbraucht"), (r) => `${kwh(r.self)} (${r.self_pct} %)`],
+      [t("eingespeist"), (r) => kwh(r.export)],
+      [t("aus dem Netz"), (r) => kwh(r.import)],
+      [t("Autarkie"), (r) => `${r.autarky_pct} %`],
+      [t("Ersparnis"), (r) => (r.saved_eur === null ? "–" : `${number(r.saved_eur)} €`)],
+    ];
+    const cost = this._site?.plant_cost_eur ?? null;
+    // With planned arrays the cost is theirs, paid back by what they add; else the whole plant's
+    const gain = planned && planned.saved_eur !== null && present.saved_eur !== null ? planned.saved_eur - present.saved_eur : present.saved_eur;
+    const payback = cost && gain > 0 ? cost / gain : null;
+    return html`<h4>${t("Eigenverbrauch und Ersparnis")}</h4>
+      <table class="selfuse">
+        <thead><tr><th></th>${columns.map(([label]) => html`<th>${label}</th>`)}</tr></thead>
+        <tbody>${rows.map(([label, show]) => html`<tr><td>${label}</td>${columns.map(([, result]) => html`<td>${show(result)}</td>`)}</tr>`)}</tbody>
+      </table>
+      <div class="selfuse-inputs">
+        <label>${t("Speicher")} <input type="number" min="0" max="100" step="0.5" .value=${String(battery)}
+          @change=${(event) => { this._tryBattery = event.target.value === "" ? null : Math.max(Number(event.target.value), 0); this.requestUpdate(); }} /> kWh</label>
+        <label>${planned ? t("Kosten der geplanten Felder") : t("Kosten der Anlage")} <input type="number" min="0" step="100" .value=${cost === null ? "" : String(cost)}
+          @change=${(event) => this._change((site) => { site.plant_cost_eur = event.target.value === "" ? null : Number(event.target.value); })} /> €</label>
+      </div>
+      ${payback ? html`<p>${t("Rechnet sich nach etwa {years} Jahren.", { years: number(payback, 1) })}</p>` : nothing}
+      <p class="note">${t("Grob: ein mittlerer Tag je Monat, Stunde für Stunde gegen deinen gemessenen Verbrauch des letzten Jahres; ein Speicher nimmt den Überschuss bis zu 90 % seiner Größe auf. Preise: der mittlere Bezugspreis ({import}) und die Einspeisevergütung ({feed}).", {
+        import: usage.import_eur === null || usage.import_eur === undefined ? "–" : `${number(usage.import_eur * 100, 1)} ct/kWh`,
+        feed: usage.feed_in_eur === null || usage.feed_in_eur === undefined ? "–" : `${number(usage.feed_in_eur * 100, 1)} ct/kWh`,
+      })}</p>`;
   }
 
   /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
