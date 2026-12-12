@@ -1,1 +1,0 @@
-The property scene uses less CPU while energy flows: it works out shadows and what hides the energy dots again only when shapes or the sun can have moved (with live values once a minute), and the page no longer hands it new but equal values with every poll.
