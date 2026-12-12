@@ -253,7 +253,8 @@ Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu 
 Der **Jahresertrag** ist eine Schätzung: der Ertrag je kWp einer optimal ausgerichteten Anlage am
 Ort, umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine
 Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden zurückgeworfene
-Licht mit. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
+Licht mit; zurückgeworfen wird nach dem Belag rings um jedes Feld (etwa 6 m weit), Sand und Kies
+mehr als Rasen, Asphalt weniger. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
 Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
 
 Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das
