@@ -56,6 +56,8 @@ function litShare(date) {
 }
 
 // Pointer travel in px up to which a press counts as a click
+// How long the view must rest before the dots are placed again
+const VIEW_REST_MS = 180;
 const CLICK_SLOP = 5;
 /** A snapping step, a tenth of it while Ctrl (Cmd) is held. */
 const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : step);
@@ -945,6 +947,7 @@ export class SfSiteScene extends LitElement {
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
+    this._viewChanged = performance.now();
     this._invalidate();
   }
 
@@ -987,7 +990,9 @@ export class SfSiteScene extends LitElement {
         return;
       }
       last = time;
-      if (moving && !this._drag) this._drawDots(time / 1000);
+      // While the view moves (a drag, the wheel) the dots wait: where they are hidden is worked out once it rests
+      const resting = !this._drag && time - (this._viewChanged ?? 0) > VIEW_REST_MS;
+      if (moving && resting) this._drawDots(time / 1000);
       else if (this._dotsShown) this._clearDots();
     };
     this._frame = requestAnimationFrame(tick);
@@ -1008,7 +1013,10 @@ export class SfSiteScene extends LitElement {
     const occluders = [];
     const collect = (object) => {
       if (!object.visible || object === this._ground || object.userData.track || object === this._ghostMesh) return;
-      if (object.isMesh && !(object.material.transparent && object.material.opacity < 0.5)) occluders.push(object);
+      if (object.isMesh && !(object.material.transparent && object.material.opacity < 0.5)) {
+        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+        occluders.push({ mesh: object, box: object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld) });
+      }
       for (const child of object.children) collect(child);
     };
     for (const child of this._scene.children) if (child.userData.siteContent) collect(child);
@@ -1017,6 +1025,7 @@ export class SfSiteScene extends LitElement {
     const projected = new THREE.Vector3();
     const ndc = new THREE.Vector2();
     const hits = [];
+    const corner = new THREE.Vector3();
     let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const flow of this._flows) {
       flow.track = [];
@@ -1030,7 +1039,10 @@ export class SfSiteScene extends LitElement {
         raycaster.setFromCamera(ndc, camera);
         raycaster.far = Math.max(raycaster.ray.origin.distanceTo(point) - 0.15, 0);
         hits.length = 0;
-        for (const mesh of occluders) {
+        // A cheap test of the box in the world first: most meshes are far off the ray
+        const ray = raycaster.ray;
+        for (const { mesh, box } of occluders) {
+          if (!ray.intersectBox(box, corner) || corner.distanceToSquared(ray.origin) > raycaster.far * raycaster.far) continue;
           mesh.raycast(raycaster, hits);
           if (hits.length) break;
         }
