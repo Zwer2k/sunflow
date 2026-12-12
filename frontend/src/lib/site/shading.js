@@ -16,6 +16,8 @@ const RAD = Math.PI / 180;
 const SOLAR_CONSTANT = 1361;
 // Light passing through a fence by its kind, where the scene tells nothing else
 const FENCE_LIGHT = { metal: 0.8, chain_link: 0.9, planted: 0.1 };
+// What of the light below racks reaches a bifacial module's rear side, against a free-standing one: the rows shade the ground
+const RACK_REAR = 0.6;
 // Light from the sky without the sun, against the direct light on a face turned to it (a clear day)
 const DIFFUSE = 0.12;
 // Share of the light the ground throws back, by its cover (as ALBEDO in config/site.py)
@@ -293,7 +295,10 @@ export async function computeShading({ site, groups, ground, location, planes = 
       planned: Boolean(spec?.planned), kwp: Math.round(modules.count * (spec?.module?.power_wp ?? 425)) / 1000,
     };
     // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
-    const facts = { strings: [], rear: object.kind === "fence" && spec?.module?.bifacial ? spec.module.bifaciality ?? 0.7 : 0, spec };
+    // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks partly (the rows
+    // shade the ground below them); flush on a roof or a facade it sees nothing
+    const free = object.kind === "fence" ? 1 : (spec?.tilt ?? 0) > 0 && spec?.surface?.startsWith("roof_") ? RACK_REAR : 0;
+    const facts = { strings: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
     yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);

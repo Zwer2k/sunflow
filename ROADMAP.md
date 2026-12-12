@@ -201,7 +201,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    in der Verschattung; die Ertragsschätzung rechnet das vom Boden zurückgeworfene Licht und bei
    einem bifazialen PV-Zaun die Rückseite mit (deren Verschattung noch nicht); Schnee liegt nur
    auf den Feldern der Flächen, für die Sunflow ihn erkennt; die Rückstrahlung nach dem Belag rings
-   um jedes Feld. Offen: Horizont aus gelernten Daten, Rückseite aufgeständerter Module.*
+   um jedes Feld; die Rückseite bifazialer Module auf Gestellen (zu 60 %). Offen: Horizont aus
+   gelernten Daten.*
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
    *Umgesetzt: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
