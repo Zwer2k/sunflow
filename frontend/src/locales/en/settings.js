@@ -458,7 +458,7 @@ export default {
   "Schattenmodus – einschalten unter Steuerung": "Shadow mode – switch on under Control",
   "Schnellstmöglich": "As fast as possible",
   "schont den Verdichter": "protects the compressor",
-  "Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung oder vor Tagen mit wenig PV. 100 % = keine Grenze.": "Spares the cells: Sunflow only charges higher for a due full charge or before days with little PV. 100 % = no limit.",
+  "Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung oder vor Tagen mit wenig PV, die der Speicher unter der Grenze nicht abdeckt. 100 % = keine Grenze.": "Spares the cells: Sunflow only charges higher for a due full charge or before days with little PV that the battery below the limit does not cover. 100 % = no limit.",
   "Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze.": "Spares the cells: Sunflow only charges higher for a due full charge. 100 % = no limit.",
   "Schwelle in Prozent": "Threshold in percent",
   "Sensor des Autos …": "Car sensor …",

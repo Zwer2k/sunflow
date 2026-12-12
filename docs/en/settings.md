@@ -158,7 +158,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 |---|---|
 | Home battery strategy (default) | Balanced, Absorb as much PV as possible, As self-sufficient as possible or Battery use. "What does … do?" expands the explanation. |
 | Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. |
-| Charge limit applies | "always" or "except before bad-weather days": if the preview (tomorrow up to 5 days) has a day with less PV than consumption, the battery may become full to store the PV before it. |
+| Charge limit applies | "always" or "except before bad-weather days": if on a day in the preview (tomorrow up to 5 days) the PV falls short of the consumption by more than the battery holds between reserve and limit, it may become full. A large battery so often keeps the limit before dull days too. |
 | Full charge every … days | To balance and calibrate the cells, preferably with PV; if it is not enough, in the next cheap tariff after which nothing would be fed in the next day. Empty = never on purpose. |
 | From the grid at the latest after … days | If the battery has not been full for that long (e.g. in winter), Sunflow fills it from the grid at the cheapest time. |
 | Aging at high SoC | Every kWh above the threshold (default 80 %) costs a small amount per hour (default 0.1 ct). Sunflow then charges as late as possible before the demand. Can be switched off. |

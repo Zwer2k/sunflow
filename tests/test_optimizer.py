@@ -1112,17 +1112,19 @@ def _daily_pv(start: datetime, kwh_per_day: list[float]) -> list[ForecastPoint]:
 
 
 @pytest.mark.parametrize(
-    ("mode", "pv_kwh", "lifted"),
+    ("mode", "pv_kwh", "load_w", "lifted"),
     [
-        pytest.param("always", [20, 3, 20], False, id="always-keeps-the-limit"),
-        pytest.param("unless_poor_days", [20, 3, 20], True, id="poor-tomorrow-lifts-it"),
-        pytest.param("unless_poor_days", [20, 20, 3, 20], True, id="poor-in-two-days-lifts-it"),
-        pytest.param("unless_poor_days", [20, 20, 20, 3], False, id="poor-day-too-far-ahead"),
-        pytest.param("unless_poor_days", [3, 20, 20], False, id="poor-today-does-not-count"),
+        pytest.param("always", [20, 3, 20], 1000, False, id="always-keeps-the-limit"),
+        pytest.param("unless_poor_days", [20, 3, 20], 1000, True, id="poor-tomorrow-lifts-it"),
+        pytest.param("unless_poor_days", [20, 20, 3, 20], 1000, True, id="poor-in-two-days-lifts-it"),
+        pytest.param("unless_poor_days", [20, 20, 20, 3], 1000, False, id="poor-day-too-far-ahead"),
+        pytest.param("unless_poor_days", [3, 20, 20], 1000, False, id="poor-today-does-not-count"),
+        # 12 kWh a day, 3 from PV: the 14 kWh below the limit cover the rest
+        pytest.param("unless_poor_days", [20, 3, 20], 500, False, id="battery-below-the-limit-covers-it"),
     ],
 )
-async def test_charge_limit_lifted_before_poor_pv_days(mode: str, pv_kwh: list[float], lifted: bool) -> None:
-    """With "unless_poor_days" a day with less PV than consumption ahead lifts the everyday limit."""
+async def test_charge_limit_lifted_before_poor_pv_days(mode: str, pv_kwh: list[float], load_w: float, lifted: bool) -> None:
+    """With "unless_poor_days" a poor day ahead lifts the limit, unless the battery below it covers that day."""
     from types import SimpleNamespace
     from zoneinfo import ZoneInfo
 
@@ -1130,11 +1132,10 @@ async def test_charge_limit_lifted_before_poor_pv_days(mode: str, pv_kwh: list[f
     import sunflow.planning.plan as plan_module
 
     tz = ZoneInfo("Europe/Berlin")
-    config = SunflowConfig(optimizer=OptimizerConfig(max_soc_pct=80, max_soc_mode=mode, poor_days_ahead=2))
+    config = SunflowConfig(optimizer=OptimizerConfig(max_soc_pct=80, max_soc_mode=mode, poor_days_ahead=2, backup_reserve=False))
     battery = BatterySpec(capacity_wh=20000, soc_wh=5000, min_soc_wh=2000, max_charge_w=5000, max_discharge_w=5000)
     begin = datetime(2026, 10, 26, 0, 0, tzinfo=tz)
-    # 500 W load: 12 kWh per day
-    inputs = [SlotInput(start=begin + i * SLOT, pv_w=0.0, load_w=500, price=0.3, feed_in=0.08) for i in range(192)]
+    inputs = [SlotInput(start=begin + i * SLOT, pv_w=0.0, load_w=load_w, price=0.3, feed_in=0.08) for i in range(192)]
     care = await plan_module.battery_care(
         None, config, {"roles": {}}, SimpleNamespace(ha_device_id="x", role_overrides={}),
         SimpleNamespace(states={}, devices=[], entities=[]), battery, inputs, tz, _daily_pv(begin, pv_kwh),
