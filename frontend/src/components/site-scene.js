@@ -329,6 +329,12 @@ export class SfSiteScene extends LitElement {
     if (!this._renderer) return;
     // A chosen point belongs to what is being edited
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
+    // Another property opens in its own view
+    if (changed.has("site") && this.site && this.site.id !== this._viewOf) {
+      this._viewOf = this.site.id;
+      this._homeView();
+      this._fit();
+    }
     this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
     // An awning moved by its cover is drawn anew
     const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => this._builtOut?.[object.id] !== undefined && this._builtOut[object.id] !== this._out(object));
@@ -349,10 +355,28 @@ export class SfSiteScene extends LitElement {
       this._azimuth = 180;
       this._tilt = VIEW_TILT.top;
     } else {
-      this._azimuth = VIEW_AZIMUTH;
-      this._tilt = VIEW_TILT.start;
+      this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
+      this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
     }
     this._fit();
+  }
+
+  /** The view as it is now, to keep as the scene's own (SceneView in config/site.py). */
+  currentView() {
+    const round = (value, step) => Math.round(value / step) * step;
+    return {
+      azimuth: ((round(this._azimuth, 1) % 360) + 360) % 360,
+      tilt: Math.min(Math.max(round(this._tilt, 0.01), VIEW_TILT.min), VIEW_TILT.max),
+      zoom: Math.min(Math.max(round(this._zoom, 0.01), 0.3), MAX_ZOOM),
+    };
+  }
+
+  /** Back to the scene's own view (or the usual one): its direction, tilt and nearness, the plot in the middle. */
+  _homeView() {
+    this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
+    this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
+    this._target.set(0, 0, 0);
+    this._zoom = this.site?.view?.zoom ?? 1;
   }
 
   get topView() {
@@ -362,10 +386,7 @@ export class SfSiteScene extends LitElement {
   /** Turn the view a quarter (+1 clockwise, -1 back) or reset it. */
   turn(step) {
     if (step === 0) {
-      this._azimuth = VIEW_AZIMUTH;
-      this._tilt = VIEW_TILT.start;
-      this._target.set(0, 0, 0);
-      this._zoom = 1;
+      this._homeView();
     } else {
       this._azimuth = Math.round((this._azimuth + step * 90) / 45) * 45;
     }

@@ -39,6 +39,7 @@ The toolbar below the scene, from the left:
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
+| Open with this view (editor only, under "More" on a phone) | keeps direction, tilt and zoom as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Alt while dragging places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |

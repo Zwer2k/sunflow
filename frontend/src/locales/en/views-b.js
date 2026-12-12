@@ -182,6 +182,7 @@ export default {
   "Die zuletzt gespeicherte Fassung wird durch die davor ersetzt. Fortfahren?": "The last saved version is replaced by the one before it. Continue?",
   "Die Änderungen an diesem Grundstück sind nicht gespeichert. Verwerfen und wechseln?": "The changes to this property are not saved. Discard them and switch?",
   "Dienst": "Service",
+  "Diese Ansicht beim Öffnen zeigen": "Open with this view",
   "Diese Prognosequelle hebt keine vergangenen Prognosen auf.": "This forecast source keeps no past forecasts.",
   "Dieses Grundstück löschen …": "Delete this property …",
   "Dieses Jahr": "This year",

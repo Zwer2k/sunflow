@@ -350,6 +350,13 @@ def test_rack_stack() -> None:
     assert not _valid({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [{**array, "stack": 5}]}]})
 
 
+def test_scene_view() -> None:
+    """A scene may keep the view it opens with; without one it opens from the front left."""
+    assert SiteScene.model_validate({}).view is None
+    assert SiteScene.model_validate({"view": {"azimuth": 135, "tilt": 1.1, "zoom": 1.6}}).view.azimuth == 135
+    assert not _valid({"view": {"azimuth": 400}})
+
+
 def test_flat_roof_parapet() -> None:
     """A flat roof's parapet defaults to the low edge it always had."""
     roof = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}}]}).objects[0].roof
