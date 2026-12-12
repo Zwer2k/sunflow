@@ -154,9 +154,9 @@ class SunflowSite extends LitElement {
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
         border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px; }
       .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
-      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
       .shade > * { flex-shrink: 0; }
       .shade .note { color: var(--sf-muted); font-size: 11px; }
       .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
