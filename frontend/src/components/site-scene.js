@@ -57,6 +57,43 @@ function litShare(date) {
 
 // Pointer travel in px up to which a press counts as a click
 const CLICK_SLOP = 5;
+// How near in px the pointer must come to a thin object's outline to pick it over the area below
+const PICK_SLOP = 6;
+
+/** The convex hull of points on screen (monotone chain). */
+function hull(points) {
+  const sorted = [...points].sort((p, q) => p.x - q.x || p.y - q.y);
+  const cross = (o, p, q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const half = (list) => {
+    const out = [];
+    for (const point of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], point) <= 0) out.pop();
+      out.push(point);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+
+/** How far a point lies from a convex outline in px: 0 inside. */
+function outlineDistance(outline, x, y) {
+  if (outline.length < 3) return Infinity;
+  let sign = 0;
+  let inside = true;
+  let nearest = Infinity;
+  outline.forEach((p, index) => {
+    const q = outline[(index + 1) % outline.length];
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    const side = Math.sign(dx * (y - p.y) - dy * (x - p.x));
+    if (side && sign && side !== sign) inside = false;
+    if (side) sign = side;
+    const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
+    nearest = Math.min(nearest, Math.hypot(x - p.x - t * dx, y - p.y - t * dy));
+  });
+  return inside ? 0 : nearest;
+}
 const MAX_ZOOM = 30;
 // Touch: pixels before two fingers decide between tilting and the rest; radians before they turn the view
 const TOUCH_DECIDE = 12;
@@ -1799,6 +1836,54 @@ export class SfSiteScene extends LitElement {
   }
 
   /** The ray under the pointer and where it meets the ground (the sloped plane through the plot's centre). */
+  /**
+   * The object under the pointer. Thin things (a fence or wall from above, a picket fence between its
+   * boards) are hard to hit with the ray, which then meets the area below: one whose outline on screen
+   * lies within a few pixels of the pointer wins over an area.
+   */
+  _pickAt(event, ray) {
+    const hit = ray.intersectObjects([...this._objects.values()], true)[0];
+    const id = hit?.object.userData.objectId ?? null;
+    const ground = (group) => ["path", "street"].includes(group?.userData.object?.kind);
+    if (id && !ground(this._objects.get(id))) return id;
+    const rect = this.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    let best = null;
+    for (const [other, group] of this._objects) {
+      if (!group.visible || ground(group)) continue;
+      const outline = this._screenOutline(group, rect);
+      if (!outline || outlineDistance(outline, px, py) > PICK_SLOP) continue;
+      const distance = this._camera.position.distanceTo(group.getWorldPosition(new THREE.Vector3()));
+      if (!best || distance < best.distance) best = { id: other, distance };
+    }
+    return best?.id ?? id;
+  }
+
+  /** The outline on screen, in pixels, of an object's box in its own frame (a rotated fence stays slim). */
+  _screenOutline(group, rect) {
+    group.updateMatrixWorld();
+    let box = group.userData.localBox;
+    if (!box) {
+      box = new THREE.Box3();
+      const inverse = group.matrixWorld.clone().invert();
+      group.traverse((child) => {
+        if (!child.isMesh || !child.geometry) return;
+        child.geometry.computeBoundingBox();
+        box.union(child.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, child.matrixWorld)));
+      });
+      group.userData.localBox = box;
+    }
+    if (box.isEmpty()) return null;
+    const points = [];
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      const point = new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld).project(this._camera);
+      if (point.z > 1) return null;
+      points.push({ x: ((point.x + 1) / 2) * rect.width, y: ((1 - point.y) / 2) * rect.height });
+    }
+    return hull(points);
+  }
+
   _groundAt(event) {
     const rect = this.getBoundingClientRect();
     const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1849,8 +1934,7 @@ export class SfSiteScene extends LitElement {
       }
       const picking = this.editing && !this.plotEdit;
       const { ray, ground } = this._groundAt(event);
-      const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
-      const id = hit?.object.userData.objectId ?? null;
+      const id = picking ? this._pickAt(event, ray) : null;
       // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
       // With Ctrl or Cmd a click adds an object to the choice or takes it out
       const toggle = event.ctrlKey || event.metaKey;
