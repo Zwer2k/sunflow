@@ -1719,6 +1719,15 @@ export function shapesGround(object) {
   return object.kind === "path" && !isLine(object) && ((object.height ?? 0) !== 0 || (object.slope ?? null) !== null);
 }
 
+/** What covers the ground at a place: the topmost area there, else the plot's own cover (as Ground.cover in config/site.py). */
+export function coverAt(site, x, z) {
+  let cover = site?.ground ?? "lawn";
+  for (const object of site?.objects ?? []) {
+    if (object.kind === "path" && holds(object, x, z)) cover = object.material ?? "paving";
+  }
+  return cover;
+}
+
 /** Whether a place of the plot lies on an area (as Path.holds). */
 function holds(object, x, z) {
   const shape = object.shape ?? "rectangle";
