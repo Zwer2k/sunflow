@@ -113,9 +113,10 @@ Beide werfen Schatten. Ist eine Markise an ihre `cover`-Entität gebunden, folgt
 sie aus Sunflow zu fahren, ist für später geplant.
 
 Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
-säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Im
-Winter bleiben die Äste stehen. Für den Schatten zählt die Krone als Körper ihrer Form mit der
-Lichtdurchlässigkeit mit und ohne Laub.
+säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Von
+den Ästen zweigen immer feinere Zweige bis an den Rand der Krone ab; im Winter zeigt der Baum sie
+kahl in voller Höhe. Für den Schatten zählt die Krone als Körper ihrer Form mit der
+Lichtdurchlässigkeit mit Laub (Voreinstellung 15 %) und ohne (60 %, die Zweige halten den Rest ab).
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 

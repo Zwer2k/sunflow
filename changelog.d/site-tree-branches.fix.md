@@ -1,0 +1,1 @@
+Deciduous trees: branches fork in four orders of ever finer twigs out to the edge of the crown, so a bare tree in winter keeps its full height and width; leaves are many even, round clumps over the crown instead of a few coarse balls.

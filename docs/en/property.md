@@ -109,9 +109,10 @@ without posts on a wall or balcony: height, projection, tilt and how far it is o
 shade. An awning bound to its `cover` entity follows its position; moving it from Sunflow is planned for later.
 
 A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
-the **crown base** where its **branches** begin, their number and **spread**. In winter the
-branches stay. For the shade the crown counts as a body of its shape with the light it lets through
-with and without leaves.
+the **crown base** where its **branches** begin, their number and **spread**. Ever finer branches
+fork off them out to the edge of the crown; in winter the tree shows them bare at full height. For
+the shade the crown counts as a body of its shape with the light it lets through with leaves
+(15 % by default) and without (60 %, the twigs hold back the rest).
 
 An object's settings are in folding sections:
 
