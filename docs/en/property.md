@@ -185,7 +185,8 @@ With no object selected, the right side shows the property:
   outside the scene rise above the horizon.
 - **Shape and size**: a rectangle with width and depth, or a free shape whose corners you drag in
   the scene (the plus adds a corner, a double click removes it). Each edge gets its border: hedge,
-  fence, wall or none. The edges show their length.
+  fence, wall or none. The edges show their length. A click on a border in the scene opens these
+  settings and marks its field.
 - **Terrain**: the ground's cover, an even slope in percent with its direction, and **free
   terrain** from height points: a click into the scene sets a point, dragging moves it, Shift+drag
   raises and lowers it, a double click removes it. The ground passes through all points and runs

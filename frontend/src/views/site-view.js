@@ -71,6 +71,8 @@ class SunflowSite extends LitElement {
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    // The plot border clicked in the scene, by its first corner: the settings show its field
+    _activeBorder: { state: true },
     // Consumption and prices for the self-use estimate (null: not asked yet), and a battery size to try
     _usage: { state: true },
     _tryBattery: { state: true },
@@ -673,7 +675,15 @@ class SunflowSite extends LitElement {
   }
 
   /** A click in the scene: chooses one object, or with Ctrl or Cmd adds it to the choice or takes it out. */
+  /** A click on a plot border: the plot's settings, with the border's field marked. */
+  _chooseBorder(index) {
+    this._selected = null;
+    this._also = [];
+    this._activeBorder = index;
+  }
+
   _choose({ id, toggle }) {
+    this._activeBorder = null;
     if (!toggle || !id) {
       this._selected = id;
       this._also = [];
@@ -1190,6 +1200,7 @@ class SunflowSite extends LitElement {
             .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
+            @border-select=${(event) => this._chooseBorder(event.detail.index)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
             @resize=${(event) => this._change((site) => {
@@ -1237,7 +1248,7 @@ class SunflowSite extends LitElement {
         ${this._editing && !this._hideInspector
           ? html`<aside>
               <sf-site-inspector .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
-                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
                 @export=${() => this._export()}

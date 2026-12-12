@@ -2242,6 +2242,8 @@ export function buildGround(site, look) {
       const part = new THREE.Group();
       // What kind of border it is, for the light it lets through (lib/site/shading.js)
       part.userData.border = corner.border;
+      // Which edge, from its first corner: a click on it opens the border's setting
+      part.userData.edge = index;
       fenceMeshes(part, corner.border, length, corner.border_height ?? 0.8, 0.5, corner.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
       part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
       part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);
