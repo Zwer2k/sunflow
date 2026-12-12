@@ -9,6 +9,7 @@ from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
 from sunflow.config.models import DisplaySettings, ForecastPlane
+from sunflow.config.shading import shading_key
 from sunflow.config.site import Ground, SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
@@ -348,6 +349,21 @@ def test_rack_stack() -> None:
 
     assert [a.stack for a in scene.objects[0].pv] == [1, 2]
     assert not _valid({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [{**array, "stack": 5}]}]})
+
+
+def test_scene_view() -> None:
+    """A scene may keep the view it opens with; without one it opens from the front left."""
+    assert SiteScene.model_validate({}).view is None
+    assert SiteScene.model_validate({"view": {"azimuth": 135, "tilt": 1.1, "zoom": 1.6}}).view.azimuth == 135
+    assert not _valid({"view": {"azimuth": 400}})
+
+
+def test_shading_key_ignores_view_and_labels() -> None:
+    """The view a scene opens with, a bound entity and an energy line's route leave the shading as it was."""
+    base = {"objects": [{"id": "b", "kind": "battery"}]}
+    changed = {"view": {"azimuth": 90}, "objects": [{"id": "b", "kind": "battery", "entity": "sensor.x", "route": [[1, 2]]}]}
+
+    assert shading_key(SiteScene.model_validate(base), None) == shading_key(SiteScene.model_validate(changed), None)
 
 
 def test_flat_roof_parapet() -> None:

@@ -148,26 +148,30 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 ## 8. Grundstück als 3D-Modell
 
-Die Seite „Grundstück“ (Branch `site-scene`, Prototyp) zeigt das Haus mit Dächern, PV-Feldern,
-Zäunen, Bäumen und Geräten in echten Maßen und echter Ausrichtung. Ziel ist, dass das Modell
-später auch Ertrag und Verschattung nach Sonnenstand mitrechnet. Alle Einstellungen kommen aus
+Die Seite „Grundstück“ (seit 0.80.67 auf Edge) zeigt das Haus mit Dächern, PV-Feldern,
+Zäunen, Bäumen und Geräten in echten Maßen und echter Ausrichtung, mit den Live-Werten. Sie
+rechnet Verschattung und eine Ertragsschätzung je Modul; in die Prognose geht das erst, wenn der
+Vergleich mit den Messwerten es stützt (8.4). Alle Einstellungen kommen aus
 einem Schema mit Beschreibung und Ebene (Regler im Editor oder „Erweitert“). Ein Assistent
 bearbeitet die Szene über den bestehenden MCP-Server, wenn der Nutzer das unter „Darf ändern“
 freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt denselben Weg.
 
 1. **Gebäudeteile**: Gauben, Anbauten und Winkelhäuser, Fenster und Türen frei setzbar,
    Vorlagen für Materialien und Baustile.
-   *Umgesetzt auf dem Branch: Anbauten, Dachaufbauten, Öffnungen, Materialien, Vorlagen, Stile.*
+   *Umgesetzt: Anbauten, Dachaufbauten, Öffnungen, Materialien, Vorlagen, Stile; Wandhöhe bis
+   zur Traufe oder Höhe je Etage, Attika auf Flachdächern; Balkone und Markisen (8.10).*
 2. **Grundstück**: freie Umrissform statt Rechteck, Straße und Einfahrt, Gelände mit Gefälle.
-   *Umgesetzt auf dem Branch: Umriss mit Rand je Kante, ein gleichmäßiges Gefälle, Straße mit
+   *Umgesetzt: Umriss mit Rand je Kante, ein gleichmäßiges Gefälle, Straße mit
    Gehwegen, Wege als Linienzug, Terrasse, Teich, Beet. Flächen mit eigenem Belag, eigener Höhe und
    eigenem Gefälle formen das Gelände: Geländestufen mit Stützmauer oder Böschung, Hänge, Senken.
-   Treppen und Rampen verbinden zwei Höhen von selbst. Freies Gelände aus Höhenpunkten: der Boden
-   geht durch alle Punkte und verläuft dazwischen weich (Thin-Plate-Spline), gleich gerechnet in
-   Backend und Oberfläche. Offen: Höhen aus einem Geländemodell (DGM) oder GPS-Spur übernehmen.*
+   Treppen und Rampen verbinden zwei Höhen von selbst. Freies Gelände aus Höhenpunkten und
+   Höhenlinien (Rampen, Wälle): der Boden geht durch alle und verläuft dazwischen weich
+   (Thin-Plate-Spline) oder geradlinig (Dreiecke), gleich gerechnet in Backend und Oberfläche;
+   Flächen ohne eigene Höhe werden an Stufen sauber geschnitten. Offen: Höhen aus einem
+   Geländemodell (DGM) oder GPS-Spur übernehmen (externer Dienst, nur mit Freigabe).*
 3. **Mehrere Grundstücke**: Stehen die Geräte auf mehreren Grundstücken, hat jedes seine Szene
    mit eigenem Standort.
-   *Umgesetzt auf dem Branch: bis zu 12 Szenen als Reiter, auch über MCP; Standort (GPS) je
+   *Umgesetzt: bis zu 12 Szenen als Reiter, auch über MCP; Standort (GPS) je
    Grundstück aus Home Assistant, einer Zone, eigenen Koordinaten oder vom Gerät in der Hand.
    Offen: Lernen und Planung rechnen den Sonnenstand weiter mit dem Standort von Home Assistant;
    Flächen auf einem weit entfernten Grundstück sollten den Standort ihrer Szene nehmen.*
@@ -175,7 +179,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
    PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
    Backend für die Prognose.
-   *Umgesetzt auf dem Branch: Berechnung im Browser im Raster der gelernten Korrektur (5° × 10°),
+   *Umgesetzt: Berechnung im Browser im Raster der gelernten Korrektur (5° × 10°),
    Module nach Verlust eingefärbt, Karte je PV-Feld neben der gelernten Korrektur, im Backend
    gespeichert mit Merker „veraltet“, über MCP lesbar. Abgleich mit den Messwerten in Zahlen, im
    Schattenbetrieb: die tiefsten und die höchsten Sonnenstände werden testweise aus dem Lernen
@@ -185,7 +189,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Fläche je Sonnenstand), Himmelslicht (Diffusanteil) mitrechnen.*
 5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
-   *Umgesetzt auf dem Branch: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle
+   *Umgesetzt: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle
    Zellen), Strings in Reihe mit den Optimierern, die sie haben; je String der Jahresverlust nur
    durch Licht, wie verschaltet, ohne und mit Optimierern überall. Sonnenstand für jeden Tag und
    jede Uhrzeit wählbar, die Module zeigen dann ihren Schatten zu diesem Zeitpunkt. Kappung am
@@ -193,22 +197,23 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Module nach Einbaujahr in der Ertragsschätzung. Offen: Strings mit unterschiedlichen Modultypen.*
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
-   *Umgesetzt auf dem Branch: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt
+   *Umgesetzt: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt
    in der Verschattung; die Ertragsschätzung rechnet das vom Boden zurückgeworfene Licht und bei
    einem bifazialen PV-Zaun die Rückseite mit (deren Verschattung noch nicht); Schnee liegt nur
    auf den Feldern der Flächen, für die Sunflow ihn erkennt. Offen: Horizont aus gelernten Daten,
    Rückseite aufgeständerter Module, Belag je Stelle statt des Grundstücks insgesamt.*
 7. **Bedienung**: Szene exportieren und importieren, einklappbare Beschriftungen, Maße und
    Abstände in der Draufsicht anzeigen, mehrere Objekte zusammen auswählen, Dokumentation der Seite.
-   *Umgesetzt auf dem Branch: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
+   *Umgesetzt: Editor mit Symbol-Palette, Platzieren per Klick, Anfassern für
    Größe und Drehung, Draufsicht, Raster, Wiederholen, Zoom mit zwei Fingern; Szene als Datei
    sichern und laden; Maße am gewählten Objekt und an den Kanten des Grundstücks; Anleitung der
    Seite (`docs/grundstueck.md`); Abstände vom gewählten Objekt zum nächsten und zum Rand;
    Schilder per Klick einklappbar; mehrere Objekte mit Strg/Cmd zusammen auswählen, verschieben und
    entfernen.*
 8. **Anlage planen**: PV-Felder vor dem Kauf oder vor einer Erweiterung durchspielen.
-   *Umgesetzt auf dem Branch: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
-   Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen; mit der
+   *Umgesetzt: Felder als „geplant“ markieren (heller gezeichnet, ohne Live-Werte),
+   Modultyp, Maße, Anzahl, Reihen und Lage wählen, den Block auf der Fläche ziehen, Gestelle mit
+   Neigung, Richtung, Reihenabstand und mehreren Modulen übereinander; mit der
    Verschattung je Feld kWp und eine grobe Ertragsschätzung in kWh, getrennt nach vorhanden und
    geplant. Klimadaten des Standorts von PVGIS (Europäische Kommission), wenn der Nutzer es
    ausdrücklich freigibt: Ertrag je kWp jeder Fläche und der Horizont aus dem Geländemodell.
