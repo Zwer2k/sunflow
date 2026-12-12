@@ -370,10 +370,14 @@ export async function computeShading({ site, groups, ground, location, planes = 
     return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.yield ?? null;
   };
   const south = sceneDirection(location.latitude >= 0 ? 180 : 0, site.north ?? 0);
-  const best = Math.max(...Array.from({ length: 13 }, (_, step) => {
+  // The best face at the place: towards the equator, at the tilt that gets the most light
+  const candidates = Array.from({ length: 13 }, (_, step) => {
     const tilt = step * 5 * RAD;
-    return yearlyLight(new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt)), cells, suns, diffuse, albedo).total;
-  }));
+    const normal = new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt));
+    return { normal, total: yearlyLight(normal, cells, suns, diffuse, albedo).total };
+  });
+  const best = Math.max(...candidates.map((candidate) => candidate.total));
+  const bestFace = candidates.find((candidate) => candidate.total === best).normal;
   const lostBy = new Map(strings.map((string) => [string.string, string.lost_wired / 100]));
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
@@ -394,10 +398,93 @@ export async function computeShading({ site, groups, ground, location, planes = 
     result.yield_kwh -= result.aged_kwh;
   }
   const inverters = clipping(site, location, planes, cells, yields);
+  /** PVGIS's yield per kWp in each month for the face a normal looks from, where it was fetched. */
+  const fetchedMonths = (normal) => {
+    if (!measured) return null;
+    const tilt = Math.acos(Math.min(Math.max(normal.y, -1), 1)) / RAD;
+    const azimuth = ((site.north ?? 0) + Math.atan2(normal.x, -normal.z) / RAD + 720) % 360;
+    const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.monthly ?? null;
+  };
+  months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
   return {
     computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters,
     specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
   };
+}
+
+/**
+ * A clear year at a place every ten minutes, four days apart (as sunCells): for each moment with the
+ * sun up, its month (0 January), the index of its cell, the sun's direction in the scene, the direct
+ * light of a clear sky (W/m²) and whether deciduous trees carry leaves.
+ */
+function clearYear(site, location, cells, visit) {
+  const index = new Map(cells.map((cell, at) => [cell.elevation * 100 + cell.azimuth, at]));
+  const year = new Date().getUTCFullYear();
+  for (let day = 0; day < 365; day += 4) {
+    for (let minute = 0; minute < 1440; minute += 10) {
+      const moment = new Date(Date.UTC(year, 0, 1 + day, 0, minute));
+      const { elevation, azimuth } = sunPosition(moment, location.latitude, location.longitude);
+      if (elevation < 1) continue;
+      const at = index.get(Math.floor(elevation / ELEVATION_STEP) * 100 + Math.floor((azimuth % 360) / AZIMUTH_STEP));
+      const flat = sceneDirection(azimuth, site.north ?? 0);
+      const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
+      const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
+      const season = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
+      visit({ month: moment.getUTCMonth(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
+    }
+  }
+}
+
+/** Per array: its face, and per sun cell the share of the direct light reaching its modules, with and without leaves. */
+function arrayFaces(cells, yields) {
+  return yields.filter(([, facts]) => facts.normal).map(([array, facts]) => {
+    const share = (rows) => cells.map((_, at) => rows.reduce((sum, row) => sum + Math.max(row[at], 0), 0) / (rows.length * 100));
+    return { array, facts, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off) };
+  });
+}
+
+/** The light on a face at a moment of a clear year (W/m²): the sun's as far as it reaches the modules, and the sky's. */
+const faceLight = (face, moment, shaded = true) => {
+  const reaching = !shaded ? 1 : moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at];
+  return moment.direct * Math.max(face.normal.dot(moment.sun), 0) * reaching + (SKY * (1 + face.normal.y)) / 2;
+};
+
+// How a year's yield of a well placed array in central Europe falls on the months (January first), from long-term
+// yield maps; its weather against the clear sky gives each month its share where no climate data were fetched
+const MONTHS_TYPICAL = [0.025, 0.045, 0.08, 0.11, 0.125, 0.125, 0.13, 0.115, 0.09, 0.065, 0.03, 0.02];
+
+/**
+ * A year's yield of each array spread over the months (kWh, January first, monthly_kwh): by the light its
+ * face gets in each month of a clear year as shaded, weighed by the weather of the months, from PVGIS for
+ * the array's face where it was fetched, else by MONTHS_TYPICAL against a clear year on the best face.
+ */
+function months(site, location, cells, yields, best, fetchedMonths) {
+  const faces = arrayFaces(cells, yields);
+  if (!faces.length) return;
+  const shaded = faces.map(() => new Array(12).fill(0));
+  const unshaded = faces.map(() => new Array(12).fill(0));
+  const reference = new Array(12).fill(0);
+  clearYear(site, location, cells, (moment) => {
+    faces.forEach((face, at) => {
+      shaded[at][moment.month] += faceLight(face, moment);
+      unshaded[at][moment.month] += faceLight(face, moment, false);
+    });
+    reference[moment.month] += faceLight(best, moment, false);
+  });
+  // The months the other way round south of the equator
+  const typical = MONTHS_TYPICAL.map((_, month) => MONTHS_TYPICAL[(month + (location.latitude < 0 ? 6 : 0)) % 12]);
+  const clearTotal = reference.reduce((sum, value) => sum + value, 0) || 1;
+  const weather = typical.map((share, month) => (reference[month] ? share / (reference[month] / clearTotal) : 0));
+  faces.forEach((face, at) => {
+    const pvgis = fetchedMonths(face.normal);
+    // PVGIS gives a month's weather and geometry unshaded: the scene adds its shade month by month
+    const weight = shaded[at].map((light, month) => (pvgis
+      ? (unshaded[at][month] ? pvgis[month] * (light / unshaded[at][month]) : 0)
+      : light * weather[month]));
+    const total = weight.reduce((sum, value) => sum + value, 0);
+    face.array.monthly_kwh = weight.map((value) => (total ? Math.round(((face.array.yield_kwh ?? 0) * value) / total) : 0));
+  });
 }
 
 // Light of a clear sky without the sun on a face turned up (W/m²), and what reaches the grid of the light's power on the modules
@@ -413,52 +500,29 @@ const PERFORMANCE = 0.86;
 function clipping(site, location, planes, cells, yields) {
   const limited = (site.objects ?? []).filter((object) => object.kind === "inverter" && object.ac_power_kw && object.device);
   if (!limited.length) return [];
-  const index = new Map(cells.map((cell, at) => [cell.elevation * 100 + cell.azimuth, at]));
+  const faces = arrayFaces(cells, yields);
   const clear = 1 - (site.diffuse_share ?? 0.5);
-  const year = new Date().getUTCFullYear();
   const result = [];
   for (const inverter of limited) {
-    const behind = yields.filter(([array, facts]) => facts.normal && planes.find((plane) => plane.key === array.plane)?.device_id === inverter.device);
+    const behind = faces.filter((face) => planes.find((plane) => plane.key === face.array.plane)?.device_id === inverter.device);
     if (!behind.length) continue;
-    // Per array: its power for a full sun, its face, and the share of the sun reaching its modules per cell
-    const members = behind.map(([array, facts]) => {
-      const share = (rows) => cells.map((_, at) => rows.reduce((sum, row) => sum + Math.max(row[at], 0), 0) / (rows.length * 100));
-      return { kw: array.kwp * facts.kept, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off) };
-    });
     let all = 0;
     let cut = 0;
-    for (let day = 0; day < 365; day += 4) {
-      for (let minute = 0; minute < 1440; minute += 10) {
-        const moment = new Date(Date.UTC(year, 0, 1 + day, 0, minute));
-        const { elevation, azimuth } = sunPosition(moment, location.latitude, location.longitude);
-        if (elevation < 1) continue;
-        const at = index.get(Math.floor(elevation / ELEVATION_STEP) * 100 + Math.floor((azimuth % 360) / AZIMUTH_STEP));
-        const flat = sceneDirection(azimuth, site.north ?? 0);
-        const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
-        const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
-        const direct = SOLAR_CONSTANT * 0.7 ** (air ** 0.678);
-        const month = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
-        const leaves = month >= 4 && month <= 9;
-        let power = 0;
-        for (const member of members) {
-          const reaching = at === undefined ? 0 : (leaves ? member.on : member.off)[at];
-          const light = direct * Math.max(member.normal.dot(sun), 0) * reaching + (SKY * (1 + member.normal.y)) / 2;
-          power += (member.kw * light * PERFORMANCE) / 1000;
-        }
-        all += power;
-        cut += Math.max(power - inverter.ac_power_kw, 0);
-      }
-    }
+    clearYear(site, location, cells, (moment) => {
+      const power = behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0);
+      all += power;
+      cut += Math.max(power - inverter.ac_power_kw, 0);
+    });
     const share = all ? (cut / all) * clear : 0;
     let clipped = 0;
-    for (const [array] of behind) {
+    for (const { array } of behind) {
       array.clipped_kwh = Math.round(array.yield_kwh * share);
       array.yield_kwh -= array.clipped_kwh;
       clipped += array.clipped_kwh;
     }
     result.push({
       object: inverter.id, device: inverter.device, ac_kw: inverter.ac_power_kw,
-      dc_kwp: Math.round(behind.reduce((sum, [array]) => sum + array.kwp, 0) * 100) / 100,
+      dc_kwp: Math.round(behind.reduce((sum, { array }) => sum + array.kwp, 0) * 100) / 100,
       clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10,
     });
   }

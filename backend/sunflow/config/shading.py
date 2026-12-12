@@ -56,6 +56,7 @@ class ArrayShading(Strict):
     unshaded_kwh: float | None = Field(default=None, ge=0, description="The same estimate without any shade.")
     clipped_kwh: float | None = Field(default=None, ge=0, description="What its inverter cuts off at its AC limit (clipping), already taken from yield_kwh.")
     aged_kwh: float | None = Field(default=None, ge=0, description="What the modules' ageing since their year of installation costs, already taken from yield_kwh.")
+    monthly_kwh: list[float] | None = Field(default=None, min_length=12, max_length=12, description="yield_kwh spread over the months, January first: the light on the array's face month by month as shaded, weighed by the months' weather (PVGIS where fetched, else typical for central Europe).")
 
     @model_validator(mode="after")
     def _one_row_per_module(self) -> ArrayShading:

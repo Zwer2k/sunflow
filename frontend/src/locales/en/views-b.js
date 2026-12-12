@@ -308,6 +308,8 @@ export default {
   "Gerät und Energie": "Device and energy",
   "Geschoss (0 = Erdgeschoss)": "Floor (0 = ground floor)",
   "Geschosse": "Floors",
+  "Geschätzter Ertrag je Monat": "Estimated yield per month",
+  "Geschätzter Ertrag je Monat (bis {top} kWh)": "Estimated yield per month (up to {top} kWh)",
   "geschätzter Jahresertrag": "estimated yield of a year",
   "Gespart": "Saved",
   "Gestreift": "Striped",

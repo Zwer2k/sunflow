@@ -154,9 +154,18 @@ class SunflowSite extends LitElement {
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
         border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px; }
       .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
-      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
+      .shade .months { margin: 8px 0; }
+      .shade .months figcaption { font-size: 12px; color: var(--sf-muted); margin-bottom: 2px; }
+      .shade .months svg { width: 100%; height: auto; display: block; }
+      .shade .months .axis { stroke: var(--sf-border); stroke-width: 1; }
+      .shade .months rect.present, .shade .months i.present { fill: #e0a100; background: #e0a100; }
+      .shade .months rect.planned, .shade .months i.planned { fill: #9fb4d8; background: #9fb4d8; }
+      .shade .months text { font-size: 9px; fill: var(--sf-muted); text-anchor: middle; }
+      .shade .months .legend { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--sf-muted); }
+      .shade .months .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
       .shade > * { flex-shrink: 0; }
       .shade .note { color: var(--sf-muted); font-size: 11px; }
       .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
@@ -1370,6 +1379,7 @@ class SunflowSite extends LitElement {
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            ${this._renderMonths(arrays)}
             ${this._renderLosses(shading)}
             ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
             <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
@@ -1380,6 +1390,34 @@ class SunflowSite extends LitElement {
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
     </div>`;
+  }
+
+  /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
+  _renderMonths(arrays) {
+    const sum = (planned) => Array.from({ length: 12 }, (_, month) => arrays
+      .filter((array) => Boolean(array.planned) === planned && array.monthly_kwh)
+      .reduce((total, array) => total + array.monthly_kwh[month], 0));
+    const [present, planned] = [sum(false), sum(true)];
+    const top = Math.max(...present.map((value, month) => value + planned[month]));
+    if (!top) return nothing;
+    const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
+    const [width, height, bar] = [300, 90, 16];
+    const y = (value) => (value / top) * (height - 14);
+    return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat")}>
+      <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
+      <svg viewBox="0 0 ${width} ${height + 14}" role="img">
+        <line x1="0" x2=${width} y1=${height} y2=${height} class="axis"></line>
+        ${names.map((name, month) => {
+          const x = month * (width / 12) + (width / 12 - bar) / 2;
+          const [a, b] = [y(present[month]), y(planned[month])];
+          return svg`<g><title>${name}: ${number(present[month])} kWh${planned[month] ? ` + ${number(planned[month])} kWh ${t("geplant")}` : ""}</title>
+            <rect class="present" x=${x} y=${height - a} width=${bar} height=${Math.max(a, 0)} rx="2"></rect>
+            ${b ? svg`<rect class="planned" x=${x} y=${height - a - b - (a ? 2 : 0)} width=${bar} height=${b} rx="2"></rect>` : nothing}
+            <text x=${x + bar / 2} y=${height + 11}>${name.slice(0, 1)}</text></g>`;
+        })}
+      </svg>
+      ${planned.some(Boolean) ? html`<div class="legend"><i class="present"></i>${t("vorhanden")}<i class="planned"></i>${t("geplant")}</div>` : nothing}
+    </figure>`;
   }
 
   /** What the inverters cut off at their AC limit and what the modules' age costs, already taken from kWh/Jahr. */
