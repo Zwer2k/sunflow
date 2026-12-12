@@ -261,7 +261,9 @@ can be changed to try other batteries. Shown are the share used yourself, feed-i
 self-sufficiency and the savings a year with the mean import price and the feed-in rate of your
 configuration. With the cost of the planned arrays (or, without planned ones, of the whole plant)
 Sunflow tells after how many years they pay back. It needs measurements from every month of the
-last year.
+last year. For the **battery** Sunflow tells up to which size each further kWh still saves at least
+25 € a year (about 400 € per kWh over 15 years); for every **inverter** with an AC power what other
+sizes would cut off and from which size it stays under 1 %.
 
 The estimate takes two more losses off and names them below the table:
 

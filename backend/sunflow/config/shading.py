@@ -100,6 +100,9 @@ class InverterShading(Strict):
     dc_kwp: float = Field(ge=0, description="The rated power of the arrays behind it in kWp.")
     clipped_kwh: float = Field(ge=0, description="What it cuts off in a year, roughly.")
     clipped_pct: float = Field(ge=0, le=100, description="That as percent of what the arrays would give without the limit.")
+    sizes: list[tuple[float, float]] = Field(
+        default_factory=list, max_length=20, description="What other sizes would cut off: [kW, percent] from half the arrays' kWp to all of it.",
+    )
 
 
 class SiteShading(Strict):

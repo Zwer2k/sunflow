@@ -562,14 +562,18 @@ function clipping(site, location, planes, cells, yields) {
   for (const inverter of limited) {
     const behind = faces.filter((face) => planes.find((plane) => plane.key === face.array.plane)?.device_id === inverter.device);
     if (!behind.length) continue;
-    let all = 0;
-    let cut = 0;
+    // The power at every moment, kept to tell the clipping of other sizes too
+    const powers = [];
     clearYear(site, location, cells, (moment) => {
-      const power = behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0);
-      all += power;
-      cut += Math.max(power - inverter.ac_power_kw, 0);
+      powers.push(behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0));
     });
-    const share = all ? (cut / all) * clear : 0;
+    const all = powers.reduce((sum, power) => sum + power, 0);
+    const clippedAt = (limit) => (all ? (powers.reduce((sum, power) => sum + Math.max(power - limit, 0), 0) / all) * clear : 0);
+    const share = clippedAt(inverter.ac_power_kw);
+    const dc = behind.reduce((sum, { array }) => sum + array.kwp, 0);
+    // What other sizes would cut off: from half to the full kWp in steps of a tenth
+    const sizes = Array.from({ length: 6 }, (_, step) => Math.round(dc * (0.5 + step * 0.1) * 10) / 10)
+      .map((kw) => [kw, Math.round(clippedAt(kw) * 1000) / 10]);
     let clipped = 0;
     for (const { array } of behind) {
       array.clipped_kwh = Math.round(array.yield_kwh * share);
@@ -579,7 +583,7 @@ function clipping(site, location, planes, cells, yields) {
     result.push({
       object: inverter.id, device: inverter.device, ac_kw: inverter.ac_power_kw,
       dc_kwp: Math.round(behind.reduce((sum, { array }) => sum + array.kwp, 0) * 100) / 100,
-      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10,
+      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10, sizes,
     });
   }
   return result;

@@ -21,6 +21,8 @@ const SCENES_MAX = 12;
 const REMEMBER = "sunflow.site";
 // Whether the lines from the labels to their objects are shown, per browser
 const LEADERS = "sunflow.site.leaders";
+// What a further kWh of battery must save a year to be worth it: about 400 € per kWh over 15 years
+const BATTERY_WORTH = 25;
 // While editing: the labels shown, the palette and the settings hidden (each browser remembers)
 const EDIT_LABELS = "sunflow.site.edit-labels";
 const HIDE_PALETTE = "sunflow.site.hide-palette";
@@ -1465,10 +1467,25 @@ class SunflowSite extends LitElement {
           @change=${(event) => this._change((site) => { site.plant_cost_eur = event.target.value === "" ? null : Number(event.target.value); })} /> €</label>
       </div>
       ${payback ? html`<p>${t("Rechnet sich nach etwa {years} Jahren.", { years: number(payback, 1) })}</p>` : nothing}
+      ${this._renderBatterySize(arrays, shading, usage)}
       <p class="note">${t("Grob: ein mittlerer Tag je Monat, Stunde für Stunde gegen deinen gemessenen Verbrauch des letzten Jahres; ein Speicher nimmt den Überschuss bis zu 90 % seiner Größe auf. Preise: der mittlere Bezugspreis ({import}) und die Einspeisevergütung ({feed}).", {
         import: usage.import_eur === null || usage.import_eur === undefined ? "–" : `${number(usage.import_eur * 100, 1)} ct/kWh`,
         feed: usage.feed_in_eur === null || usage.feed_in_eur === undefined ? "–" : `${number(usage.feed_in_eur * 100, 1)} ct/kWh`,
       })}</p>`;
+  }
+
+  /**
+   * How large a battery pays: the savings for sizes up to 20 kWh, and up to where each further kWh still saves
+   * BATTERY_WORTH a year (a battery's price per kWh spread over its life, roughly).
+   */
+  _renderBatterySize(arrays, shading, usage) {
+    if (usage.import_eur === null || usage.import_eur === undefined) return nothing;
+    const saved = Array.from({ length: 21 }, (_, kwh) => selfUse(arrays, shading.profile, usage, kwh)?.saved_eur ?? 0);
+    let worth = 0;
+    while (worth < 20 && saved[worth + 1] - saved[worth] >= BATTERY_WORTH) worth += 1;
+    return html`<p>${worth
+      ? t("Speicher: Bis etwa {kwh} kWh spart jede weitere kWh mindestens {eur} € im Jahr (zusammen {total} € mehr als ohne); darüber weniger.", { kwh: worth, eur: BATTERY_WORTH, total: number(saved[worth] - saved[0]) })
+      : t("Speicher: Schon die erste kWh spart weniger als {eur} € im Jahr.", { eur: BATTERY_WORTH })}</p>`;
   }
 
   /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
@@ -1499,6 +1516,15 @@ class SunflowSite extends LitElement {
     </figure>`;
   }
 
+  /** Other sizes of an inverter and what they would cut off, with the smallest that loses under one percent. */
+  _renderSizes(inverter) {
+    const sizes = inverter.sizes ?? [];
+    if (!sizes.length) return nothing;
+    const enough = sizes.find(([, pct]) => pct < 1);
+    return html`<br /><span class="note">${t("Andere Größen: {sizes}.", { sizes: sizes.map(([kw, pct]) => `${number(kw, 1)} kW ${number(pct, 1)} %`).join(" · ") })}
+      ${enough ? t("Unter 1 % Kappung ab etwa {kw} kW.", { kw: number(enough[0], 1) }) : nothing}</span>`;
+  }
+
   /** What the inverters cut off at their AC limit and what the modules' age costs, already taken from kWh/Jahr. */
   _renderLosses(shading) {
     const aged = (shading.arrays ?? []).reduce((sum, array) => sum + (array.aged_kwh ?? 0), 0);
@@ -1509,7 +1535,7 @@ class SunflowSite extends LitElement {
       ${inverters.map((inverter) => html`<li>${t("{name}: {dc} kWp an {ac} kW (Verhältnis {ratio}) – Kappung etwa {kwh} kWh im Jahr ({pct} %)", {
         name: name(inverter), dc: number(inverter.dc_kwp, 2), ac: number(inverter.ac_kw, 1), ratio: number(inverter.dc_kwp / inverter.ac_kw, 2),
         kwh: number(inverter.clipped_kwh), pct: number(inverter.clipped_pct, 1),
-      })}</li>`)}
+      })}${this._renderSizes(inverter)}</li>`)}
       ${aged ? html`<li>${t("Alterung der Module seit ihrem Einbau: etwa {kwh} kWh im Jahr weniger", { kwh: number(aged) })}</li>` : nothing}
     </ul>
     <p class="note">${t("Schon von kWh/Jahr abgezogen. Die Kappung ist grob geschätzt: über ein Jahr mit klarem Himmel, angerechnet nach dem Anteil direkten Lichts.")}</p>`;
