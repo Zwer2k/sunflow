@@ -1221,12 +1221,15 @@ async def last_full_charge(client: HAClient, entity_id: str | None, days: int) -
     return datetime.fromtimestamp(max(full) / 1000, UTC) if full else None
 
 
-def poor_pv_day(pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, days: int) -> date | None:
-    """First of the next days whose PV forecast is below the expected consumption.
+def poor_pv_day(
+    pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, days: int, usable_wh: float = 0.0
+) -> date | None:
+    """First of the next days whose PV forecast falls short of the expected consumption by more than usable_wh.
 
     Tomorrow and the following days up to days ahead; today does not count, its PV is
     what the battery is charged with now. Consumption is the mean of the load forecast,
-    the PV forecast the full range of the source (beyond the price horizon).
+    the PV forecast the full range of the source (beyond the price horizon). usable_wh is
+    what the battery holds below its limit: a day it covers needs no lifted limit.
     """
     if not inputs or not pv:
         return None
@@ -1240,7 +1243,7 @@ def poor_pv_day(pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, da
     # A day only counts when the forecast reaches past it (some sources leave out the night)
     last = max(point.end for point in pv).astimezone(tz)
     covered = [day for day in sorted(energy) if last >= datetime.combine(day, datetime.max.time(), tz) - timedelta(hours=4)]
-    return next((day for day in covered if energy[day] < daily_load_wh), None)
+    return next((day for day in covered if daily_load_wh - energy[day] > usable_wh), None)
 
 
 async def battery_care(
@@ -1263,13 +1266,17 @@ async def battery_care(
     options = config.optimizer
     care = BatteryCare()
     if options.max_soc_pct < 100:
+        limit_wh = battery.capacity_wh * options.max_soc_pct / 100
+        reserve_wh = battery.reserve_wh if battery.reserve_wh is not None else (
+            battery.capacity_wh * options.backup_reserve_pct / 100 if options.backup_reserve else 0.0
+        )
         poor = (
-            poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead)
+            poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead, max(limit_wh - max(battery.min_soc_wh, reserve_wh), 0.0))
             if options.max_soc_mode == "unless_poor_days"
             else None
         )
         if poor is None:
-            care.limit_wh = battery.capacity_wh * options.max_soc_pct / 100
+            care.limit_wh = limit_wh
         else:
             care.poor_day = poor
             care.notes.append(

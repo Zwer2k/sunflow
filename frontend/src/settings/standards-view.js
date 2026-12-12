@@ -234,7 +234,7 @@ class SunflowStandards extends LitElement {
               <span class="muted">%</span>
             </span>
             <span class="small muted help">${settings.max_soc_mode === "unless_poor_days"
-              ? t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung oder vor Tagen mit wenig PV. 100 % = keine Grenze.")
+              ? t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung oder vor Tagen mit wenig PV, die der Speicher unter der Grenze nicht abdeckt. 100 % = keine Grenze.")
               : t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze.")}</span>
           </label>
           ${settings.max_soc_pct < 100
