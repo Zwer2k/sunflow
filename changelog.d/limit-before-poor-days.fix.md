@@ -1,1 +1,0 @@
-Charge limit "except before bad-weather days": a dull day ahead lifts the limit only when its shortfall (consumption minus PV) is more than the battery holds between the reserve and the limit. A large battery keeps the limit, so the grid signal or cheap hours no longer charge it to 100 % before every dull day.
