@@ -104,7 +104,7 @@ outdoor unit; bound to its device it shows the power.
 A **balcony** sits with its back edge on the wall: the height of its floor, its depth, cantilever
 or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
 without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast
-shade. Showing an awning's position from Home Assistant and moving it are planned for later.
+shade. An awning bound to its `cover` entity follows its position; moving it from Sunflow is planned for later.
 
 A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
 the **crown base** where its **branches** begin, their number and **spread**. In winter the

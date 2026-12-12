@@ -348,7 +348,8 @@ export class SfSiteScene extends LitElement {
     if (shaping || sunMoved) this._shadowsAt = performance.now();
     this._invalidate(shaping || sunMoved);
     // An awning moved by its cover is drawn anew
-    const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => this._builtOut?.[object.id] !== undefined && this._builtOut[object.id] !== this._out(object));
+    // (also the first time: the states come only after the scene was first built)
+    const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => object.kind === "awning" && this._builtOut[object.id] !== this._out(object));
     if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("entities")) this._apply();
     if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
@@ -484,7 +485,7 @@ export class SfSiteScene extends LitElement {
     for (const object of site.objects) {
       // An awning out as far as its cover says
       const out = this._out(object);
-      if (out !== undefined) this._builtOut[object.id] = out;
+      this._builtOut[object.id] = out;
       const group = buildObject(out === undefined ? object : { ...object, extension: out }, look, site);
       // Each pane gets a glass by its object and place, so the same windows light up every evening
       let pane = 0;
