@@ -1255,6 +1255,45 @@ def test_running_charger_goes_on() -> None:
     assert on == list(range(len(on)))
 
 
+# Grid signal of the night that showed the pause (€/kWh): a little dearer right after now
+CAR_NIGHT_SIGNAL = [-0.061, -0.060, -0.064, -0.061, -0.066, -0.070, -0.071, -0.074, -0.077, -0.078,
+                    -0.081, -0.084, -0.088, -0.086, -0.089, -0.089]
+
+
+def _car_plan(restart_wh: float, running: bool) -> list[int]:
+    """Slots an 11 kW car charges 30 kWh in at a flat night price with the grid signal."""
+    from dataclasses import replace
+
+    from sunflow.planning.optimizer import FlexLoad
+
+    inputs = [
+        replace(slot, grid_signal=CAR_NIGHT_SIGNAL[i] if i < 16 else -0.09)
+        for i, slot in enumerate(_slots(6, price=lambda i: 0.2262 if i < 16 else 0.3262))
+    ]
+    car = FlexLoad(
+        name="Auto", energy_wh=30000, max_power_w=11000, available=[i < 20 for i in range(24)],
+        uses_battery=False, running=running, restart_wh=restart_wh, min_power_w=4140,
+    )
+    plan = optimize(inputs, BATTERY, Settings(), [car])
+    return [i for i, s in enumerate(plan.slots) if s.flex_w.get("Auto", 0) > 1]
+
+
+@pytest.mark.parametrize(
+    ("restart_wh", "running", "first"),
+    [
+        pytest.param(2000.0, True, 0, id="charging-goes-on"),
+        pytest.param(2000.0, False, 5, id="one-block-later"),
+        pytest.param(0.0, True, 5, id="no-restart-cost-pauses"),
+    ],
+)
+def test_car_restart_cost(restart_wh: float, running: bool, first: int) -> None:
+    """A restart costs the car heating its battery again: a few cents of grid signal are no reason to pause."""
+    on = _car_plan(restart_wh, running)
+
+    assert on == list(range(first, first + len(on)))
+    assert on[-1] < 16
+
+
 def test_condition_on_an_unknown_vehicle_keeps_the_gate_closed() -> None:
     """A car plugged in but not recognized yet: hot water waiting for it gets no PV or battery energy."""
     from sunflow.config.models import DeviceConfig, PriorityCondition

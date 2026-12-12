@@ -199,6 +199,10 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
   unbekannter Ladestand gilt dann als leer.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
   Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+- **Neustart des Ladens kostet** (Vorgabe 2 kWh): nach einer Pause heizt das Auto seinen Akku oft
+  erneut. Der Plan unterbricht das Laden nur, wo die Pause mehr spart als diese Energie zum
+  Tarifpreis (ohne Netzsignal); sonst lädt das Auto mit dem kleinsten Strom weiter. Lädt es gerade,
+  kostet das Weiterladen keinen Neustart. 0 erlaubt jede Pause.
 - **Ladegrenze im Auto:** begrenzt das Ziel im Plan, denn das Auto hört dort selbst auf.
 - **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
   Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf

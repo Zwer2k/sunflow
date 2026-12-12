@@ -94,6 +94,7 @@ from .vehicles import (
     recognize,
     soc_of,
     syncs_limit,
+    vehicle_current_limits,
     vehicle_max_power,
 )
 
@@ -139,6 +140,8 @@ FAST_URGENCY = 1.0
 CHARGE_RESERVE = 1.25
 # € per start of a battery charger: well above the solver's tolerance and small price steps
 CHARGER_START_COST = 0.05
+# Above this a loadpoint counts as charging right now
+CHARGING_W = 500.0
 # Heating 1 litre of water by 1 K takes 1.163 Wh
 WATER_WH_PER_LITRE_KELVIN = 1.163
 # Target of a heating own consumer when none is set (evcc loadpoints report their own)
@@ -386,6 +389,7 @@ def flex_loads(
             )
         }
         params = {p["name"]: p["effective"] for p in device_parameters(profile, device, snapshot)}
+        restart_wh, min_power = 0.0, 0.0
         kind = device_kind(profile, device, snapshot) or ("load" if "load" in profile["capabilities"] else "vehicle")
         usage = (usages or {}).get(device.id)
         max_power = params.get("max_power") or (usage.running_w if usage and usage.running_w else 0.0)
@@ -461,6 +465,11 @@ def flex_loads(
                         info.reason = t("Fahrzeug nicht angesteckt")
                     continue
                 info.vehicle_id, info.vehicle, info.vehicle_method = vehicle.id, vehicle.name, method
+                restart_wh = vehicle.restart_kwh * 1000
+                limits = vehicle_current_limits(params, vehicle)
+                # With phase switching it can go down to one phase
+                phases = 1 if "phase_switch" in profile else limits["phases"]
+                min_power = limits["min_current_a"] * PHASE_VOLTS * phases
                 card = recognized.card if method == "card" else None
                 if card is not None:
                     info.vehicle_card, info.vehicle_card_label = card.number, card.name or t("Karte {number}", number=card.number)
@@ -576,7 +585,9 @@ def flex_loads(
                 expected=info.expected_arrival is not None,
                 # Switched on and off only (a socket, no power steps or current): off or nearly full power
                 on_off="switch" in profile.get("roles", {}) and "current" not in profile.get("roles", {}) and not device.power_steps,
-                running="switch" in roles and roles["switch"].raw_state == "on",
+                running=("switch" in roles and roles["switch"].raw_state == "on") or charging_now(roles),
+                restart_wh=restart_wh,
+                min_power_w=min_power or FlexLoad.min_power_w,
                 # Charging a battery in pieces strains it (in the cold even more): one block if at all possible
                 start_cost=CHARGER_START_COST if device.charger is not None else None,
             )
@@ -584,6 +595,12 @@ def flex_loads(
         loads.append(load)
     loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, slot_starts[0], unknown).values())
     return loads, infos, warnings, storage_gates(config, BATTERY_PRIORITY_ID, by_device, storages)
+
+
+def charging_now(roles: dict[str, Any]) -> bool:
+    """Whether the charger draws power right now (a car charging: continuing costs no restart)."""
+    power = roles.get("charge_power") or roles.get("power")
+    return power is not None and (power.value or 0) >= CHARGING_W
 
 
 def storage_gates(

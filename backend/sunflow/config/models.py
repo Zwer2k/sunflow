@@ -158,6 +158,9 @@ class Vehicle(BaseModel):
     sync_charge_limit: bool = False
     # Wake the car when it does not start charging although the wallbox gives power
     wake: bool = True
+    # What a charging restart costs the car (kWh, e.g. heating its battery again in the cold):
+    # the plan pauses charging only where that saves more
+    restart_kwh: float = Field(default=2.0, ge=0, le=5)
 
 
 class ChargingCard(BaseModel):
