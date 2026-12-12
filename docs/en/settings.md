@@ -158,7 +158,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 |---|---|
 | Home battery strategy (default) | Balanced, Absorb as much PV as possible, As self-sufficient as possible or Battery use. "What does … do?" expands the explanation. |
 | Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. |
-| Charge limit applies | "always" or "except before bad-weather days": if on a day in the preview (tomorrow up to 5 days) the PV falls short of the consumption by more than the battery holds between reserve and limit, it may become full. A large battery so often keeps the limit before dull days too. |
+| Charge limit applies | "always" or "except before bad-weather days": if the preview (tomorrow up to 5 days) has a day with less PV than consumption, free PV may fill the battery above the limit. The grid only charges above it when that day lacks more than the battery holds between reserve and limit. Above the limit at dusk already, it does not charge from the grid that night. |
 | Full charge every … days | To balance and calibrate the cells, preferably with PV; if it is not enough, in the next cheap tariff after which nothing would be fed in the next day. Empty = never on purpose. |
 | From the grid at the latest after … days | If the battery has not been full for that long (e.g. in winter), Sunflow fills it from the grid at the cheapest time. |
 | Aging at high SoC | Every kWh above the threshold (default 80 %) costs a small amount per hour (default 0.1 ct). Sunflow then charges as late as possible before the demand. Can be switched off. |
@@ -170,7 +170,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Charge from grid | "allowed when it pays off". |
 | PV forecast | "adapt to the system (learn from measurements)": learns from measurements per hour and cloud cover; details under Analysis. |
 | Correct by sun position (test) | For planes with Solcast history: a correction per sun elevation and direction, learned from up to two years (once a day); recognises shading that moves with the seasons. Replaces the correction by time of day for planes whose model was learned from at least 60 days and is better in the backtest. Backtest and shading map under Analysis. |
-| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. Optionally also **charge and discharge by the exchange price**, even with a fixed tariff, with a **weight** in percent (see [Planning](planning.md#by-the-exchange-price)). |
+| Grid-friendly | Avoid export and import peaks above the set limits where it costs little. A soft goal, not a hard limit. Optionally also **charge and discharge by the exchange price**, even with a fixed tariff; costs and wear come first, the exchange price only picks among equally cheap plans (see [Planning](planning.md#by-the-exchange-price)). |
 | Uncertain PV forecast | "Cautious" plans more with the bad case of the forecast (Solcast p10). |
 | Weather for cloud cover | Weather entity used for learning per cloud cover. |
 

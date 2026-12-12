@@ -953,6 +953,8 @@ class BatteryCare:
     grid_blocked: frozenset[int] = frozenset()
     # A day with less PV than consumption ahead, for which the charge limit is lifted
     poor_day: date | None = None
+    # Lifted for PV only: the grid still charges up to here (the battery below it covers the poor day)
+    grid_limit_wh: float | None = None
     notes: list[str] = field(default_factory=list)
 
 
@@ -1270,18 +1272,25 @@ async def battery_care(
         reserve_wh = battery.reserve_wh if battery.reserve_wh is not None else (
             battery.capacity_wh * options.backup_reserve_pct / 100 if options.backup_reserve else 0.0
         )
-        poor = (
-            poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead, max(limit_wh - max(battery.min_soc_wh, reserve_wh), 0.0))
-            if options.max_soc_mode == "unless_poor_days"
-            else None
-        )
+        unless_poor = options.max_soc_mode == "unless_poor_days"
+        # Free PV may fill the battery before any dull day; the grid only before one the battery
+        # below the limit cannot bridge
+        poor = poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead) if unless_poor else None
+        usable_wh = max(limit_wh - max(battery.min_soc_wh, reserve_wh), 0.0)
+        short = poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead, usable_wh) if poor is not None else None
         if poor is None:
             care.limit_wh = limit_wh
         else:
-            care.poor_day = poor
+            care.poor_day = short or poor
+            care.grid_limit_wh = None if short is not None else limit_wh
             care.notes.append(
                 t(
                     "Wenig PV erwartet am {weekday} {date} – Ladegrenze ausgesetzt, der Speicher darf voll laden.",
+                    weekday=t(WEEKDAYS[short.weekday()]), date=short_date(short),
+                )
+                if short is not None
+                else t(
+                    "Wenig PV erwartet am {weekday} {date} – PV darf den Speicher über die Ladegrenze füllen, das Netz nicht.",
                     weekday=t(WEEKDAYS[poor.weekday()]), date=short_date(poor),
                 )
             )
@@ -2328,7 +2337,11 @@ async def compute_plan(
     warnings += flex_warnings
     care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
-        settings, soc_limit_wh=care.limit_wh, full_charge_slot=care.full_charge_slot, grid_charge_blocked=care.grid_blocked
+        settings,
+        soc_limit_wh=care.limit_wh,
+        grid_soc_limit_share=care.grid_limit_wh / battery.capacity_wh if care.grid_limit_wh is not None else None,
+        full_charge_slot=care.full_charge_slot,
+        grid_charge_blocked=care.grid_blocked,
     )
     if care.from_grid:
         # Explicitly wanted by the user: grid charging for the overdue full charge

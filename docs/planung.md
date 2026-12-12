@@ -261,22 +261,19 @@ zugelassen. Das ist ein weiches Ziel und kein Ersatz für eine Begrenzung im Wec
 
 Mit **Nach dem Börsenpreis laden und entladen** folgt der Plan zusätzlich dem Börsenpreis, auch mit
 festem Tarif. Ein niedriger Börsenpreis heißt viel Wind- und Sonnenstrom im Netz, ein hoher
-Knappheit. Je Viertelstunde zählt die Abweichung des Börsenpreises von seinem Mittel über den Plan,
-mal dem **Gewicht** (Standard 100 %), als Aufschlag auf den Bezug und als Zuschlag auf die
-Einspeisung. Liegt der Börsenpreis 5 ct unter dem Mittel, kostet Netzstrom im Plan also 5 ct weniger;
-liegt er 5 ct darüber, 5 ct mehr. Daraus folgt:
+Knappheit. Kosten und Verschleiß gehen dabei vor: Sunflow rechnet zuerst den günstigsten Plan ohne
+Börsenpreis. Unter den Plänen, die nicht mehr kosten, wählt es dann den, der am besten zum
+Börsenpreis passt. Daraus folgt:
 
-- Der Speicher lädt aus dem Netz, wo der Börsenpreis am niedrigsten ist, wenn der Unterschied mal
-  Gewicht die Ladeverluste und den Verschleiß übersteigt. Mit festem Tarif sind das meist 6–9 ct je
-  kWh; das Laden aus dem Netz muss erlaubt sein.
-- Wo der Börsenpreis hoch ist, versorgt der Speicher das Haus, statt Netzstrom zu beziehen.
-- Wallbox und Heizstab mit „Kostenoptimal“ laufen eher bei niedrigem Börsenpreis.
-- PV wird bei niedrigem oder negativem Börsenpreis eher gespeichert als eingespeist.
+- Der Speicher lädt nur aus dem Netz, wo es sich auch nach dem Tarif lohnt; Netzdienlich wählt
+  dann die Viertelstunden mit dem niedrigsten Börsenpreis.
+- Wo der Börsenpreis hoch ist, versorgt der Speicher eher das Haus, wenn das nichts kostet.
+- Wallbox und Heizstab mit „Kostenoptimal“ laufen bei gleichem Tarif eher bei niedrigem Börsenpreis.
+- PV wird bei gleicher Vergütung eher gespeichert, wenn der Börsenpreis niedrig ist.
 
-Mehr Gewicht lädt öfter, 0 % schaltet es ab. Die angezeigten Kosten rechnen mit dem echten Preis;
-mit festem Tarif kostet netzdienliches Laden die Verluste und den Verschleiß. Mit dynamischem Tarif
-steckt der Börsenpreis schon im Bezugspreis, das Gewicht verstärkt ihn. Den reinen Börsenpreis wählst
-du unter Einstellungen → Tarif & Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
+Mit festem Tarif wirkt Netzdienlich so vor allem auf den Zeitpunkt; es lädt nie aus dem Netz, nur
+weil der Börsenpreis niedrig ist. Den reinen Börsenpreis wählst du unter Einstellungen → Tarif &
+Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
 Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis, den Börsenpreis und den so gewichteten
 Preis als „Bezugspreis mit Netzsignal“; geschätzte Preise sind gestrichelt. Die Erklärung einer
 Netzladung nennt den Aufschlag.

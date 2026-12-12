@@ -22,7 +22,6 @@ class SunflowStandards extends LitElement {
     _gridAfter: { state: true },
     _exportLimit: { state: true },
     _importLimit: { state: true },
-    _signalPct: { state: true },
     _daily: { state: true },
     _largeLoad: { state: true },
     _agingThreshold: { state: true },
@@ -80,7 +79,6 @@ class SunflowStandards extends LitElement {
       if ("full_charge_grid_after_days" in changes) this._gridAfter = undefined;
       if ("export_limit_w" in changes) this._exportLimit = undefined;
       if ("import_limit_w" in changes) this._importLimit = undefined;
-      if ("grid_signal_pct" in changes) this._signalPct = undefined;
       if ("daily_consumption_kwh" in changes) this._daily = undefined;
       if ("large_load_threshold_w" in changes) this._largeLoad = undefined;
       if ("high_soc_threshold_pct" in changes) this._agingThreshold = undefined;
@@ -103,7 +101,7 @@ class SunflowStandards extends LitElement {
 
   /** Save edited numbers before the wizard moves on; false when they are invalid. */
   async saveIfChanged() {
-    const changed = [this._reserve, this._maxSoc, this._fullEvery, this._gridAfter, this._exportLimit, this._importLimit, this._signalPct, this._daily, this._largeLoad, this._agingThreshold, this._agingCost].some(
+    const changed = [this._reserve, this._maxSoc, this._fullEvery, this._gridAfter, this._exportLimit, this._importLimit, this._daily, this._largeLoad, this._agingThreshold, this._agingCost].some(
       (v) => v !== undefined,
     );
     return !changed || this._saveNumbers(this._settings);
@@ -160,14 +158,6 @@ class SunflowStandards extends LitElement {
         return false;
       }
       changes[key] = kw === null ? null : kw * 1000;
-    }
-    if (this._signalPct !== undefined) {
-      const pct = fromDisplay(this._signalPct, "%");
-      if (pct === undefined || pct === null || pct < 0 || pct > 300) {
-        this._error = t("Bitte ein Gewicht zwischen 0 und 300 % eingeben.");
-        return false;
-      }
-      changes.grid_signal_pct = pct;
     }
     if (this._agingThreshold !== undefined) {
       const threshold = fromDisplay(this._agingThreshold, "%");
@@ -234,7 +224,7 @@ class SunflowStandards extends LitElement {
               <span class="muted">%</span>
             </span>
             <span class="small muted help">${settings.max_soc_mode === "unless_poor_days"
-              ? t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung oder vor Tagen mit wenig PV, die der Speicher unter der Grenze nicht abdeckt. 100 % = keine Grenze.")
+              ? t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung, vor Tagen mit wenig PV mit kostenlosem PV-Strom, aus dem Netz nur, wenn der Speicher unter der Grenze den Tag nicht abdeckt. 100 % = keine Grenze.")
               : t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze.")}</span>
           </label>
           ${settings.max_soc_pct < 100
@@ -425,18 +415,8 @@ class SunflowStandards extends LitElement {
                         @change=${(e) => this._saveSettings({ grid_signal: e.target.checked })}>
                       ${t("Nach dem Börsenpreis laden und entladen, auch mit festem Tarif")}
                     </span>
-                    <span class="small muted help">${t("Ein niedriger Börsenpreis heißt viel Wind- und Sonnenstrom im Netz, ein hoher Knappheit. Sunflow lädt dann aus dem Netz, wenn er am niedrigsten ist, und versorgt das Haus aus dem Speicher, wenn er am höchsten ist; Wallbox und Heizstab mit „Kostenoptimal“ folgen ihm ebenso. Die Abweichung vom mittleren Börsenpreis zählt in der Planung als Mehr- oder Minderkosten (nicht in den angezeigten Kosten). Mit festem Tarif kostet jede so geladene kWh die Ladeverluste und den Verschleiß – geladen wird nur, wo der Unterschied das überwiegt. Braucht einen Börsenpreis (Einstellungen → Tarif & Prognose) und erlaubtes Laden aus dem Netz.")}</span>
+                    <span class="small muted help">${t("Ein niedriger Börsenpreis heißt viel Wind- und Sonnenstrom im Netz, ein hoher Knappheit. Kosten und Verschleiß gehen vor: Sunflow plant zuerst so günstig wie möglich und wählt erst unter gleich teuren Plänen den, der aus dem Netz lädt, wenn der Börsenpreis niedrig ist, und das Haus aus dem Speicher versorgt, wenn er hoch ist; ebenso für Wallbox und Heizstab mit „Kostenoptimal“. Netzdienlich kostet so nichts, wirkt mit festem Tarif aber vor allem auf den Zeitpunkt. Braucht einen Börsenpreis (Einstellungen → Tarif & Prognose).")}</span>
                   </label>
-                  ${settings.grid_signal
-                    ? html`<label class="field">
-                        <span class="field-label">${t("Gewicht des Börsenpreises")}</span>
-                        <span class="input-unit"><input inputmode="decimal" placeholder="100"
-                          .value=${this._signalPct ?? toDisplay(settings.grid_signal_pct, "%")}
-                          @input=${(e) => (this._signalPct = e.target.value)}
-                          @change=${() => this._saveNumbers(this._settings)}><span class="muted">%</span></span>
-                        <span class="small muted help">${t("100 %: als zahltest du den Börsenpreis. Geladen wird, wo Unterschied mal Gewicht die Ladeverluste und den Verschleiß übersteigt (mit festem Tarif meist 6–9 ct je kWh); mehr Gewicht lädt öfter, 0 % schaltet es ab. Mit dynamischem Tarif kommt der Börsenpreis schon über den Bezugspreis – das Gewicht verstärkt ihn.")}</span>
-                      </label>`
-                    : nothing}
                 </div>`
               : nothing}
           </div>

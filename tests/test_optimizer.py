@@ -1114,17 +1114,17 @@ def _daily_pv(start: datetime, kwh_per_day: list[float]) -> list[ForecastPoint]:
 @pytest.mark.parametrize(
     ("mode", "pv_kwh", "load_w", "lifted"),
     [
-        pytest.param("always", [20, 3, 20], 1000, False, id="always-keeps-the-limit"),
-        pytest.param("unless_poor_days", [20, 3, 20], 1000, True, id="poor-tomorrow-lifts-it"),
-        pytest.param("unless_poor_days", [20, 20, 3, 20], 1000, True, id="poor-in-two-days-lifts-it"),
-        pytest.param("unless_poor_days", [20, 20, 20, 3], 1000, False, id="poor-day-too-far-ahead"),
-        pytest.param("unless_poor_days", [3, 20, 20], 1000, False, id="poor-today-does-not-count"),
+        pytest.param("always", [30, 3, 30], 1000, False, id="always-keeps-the-limit"),
+        pytest.param("unless_poor_days", [30, 3, 30], 1000, True, id="poor-tomorrow-lifts-it"),
+        pytest.param("unless_poor_days", [30, 30, 3, 30], 1000, True, id="poor-in-two-days-lifts-it"),
+        pytest.param("unless_poor_days", [30, 30, 30, 3], 1000, False, id="poor-day-too-far-ahead"),
+        pytest.param("unless_poor_days", [3, 30, 30], 1000, False, id="poor-today-does-not-count"),
         # 12 kWh a day, 3 from PV: the 14 kWh below the limit cover the rest
-        pytest.param("unless_poor_days", [20, 3, 20], 500, False, id="battery-below-the-limit-covers-it"),
+        pytest.param("unless_poor_days", [20, 3, 20], 500, True, id="battery-below-the-limit-covers-it"),
     ],
 )
 async def test_charge_limit_lifted_before_poor_pv_days(mode: str, pv_kwh: list[float], load_w: float, lifted: bool) -> None:
-    """With "unless_poor_days" a poor day ahead lifts the limit, unless the battery below it covers that day."""
+    """With "unless_poor_days" a poor day ahead lifts the limit for PV; for the grid only if the battery below it falls short."""
     from types import SimpleNamespace
     from zoneinfo import ZoneInfo
 
@@ -1142,6 +1142,8 @@ async def test_charge_limit_lifted_before_poor_pv_days(mode: str, pv_kwh: list[f
     )
     assert (care.limit_wh is None) == lifted
     assert (care.poor_day is not None) == lifted
+    # 12 kWh a day with 3 from PV fit below the limit: the grid stays below it
+    assert care.grid_limit_wh == (16000 if load_w == 500 and lifted else None)
 
 
 def test_high_soc_aging_charges_just_in_time() -> None:
@@ -1388,3 +1390,47 @@ def test_morning_load_at_the_reserve(flexible: bool, lowest: float) -> None:
     assert min(soc) >= lowest - 1
     assert (sum(s.import_w for s in plan.slots[36:40]) < 100) == flexible
     assert soc[59] >= 6000 - 1
+
+
+def _night_then_dull_day(soc_wh: float, signal: bool) -> list[SlotInput]:
+    """Cheap night (slots 4-23), a dull day with a little surplus (slots 40-55), as on Dec 12."""
+    from dataclasses import replace
+
+    inputs = _slots(24, price=lambda i: 0.226 if 4 <= i < 24 else 0.326, pv=lambda i: 1500.0 if 40 <= i < 56 else 0.0, load=500)
+    return [replace(slot, grid_signal=(-0.10 if 4 <= i < 24 else -0.06) if signal else 0.0) for i, slot in enumerate(inputs)]
+
+
+@pytest.mark.parametrize(
+    ("soc_wh", "night_top"),
+    [
+        pytest.param(8000, 19000, id="grid-charges-up-to-the-limit"),
+        pytest.param(19500, 19500, id="above-the-limit-at-dusk-no-grid-charge"),
+    ],
+)
+def test_grid_stays_below_the_limit_lifted_for_pv(soc_wh: float, night_top: float) -> None:
+    """Limit lifted for PV only: the grid charges at most to the limit, PV may fill above it."""
+    battery = BatterySpec(capacity_wh=20000, soc_wh=soc_wh, min_soc_wh=2000, max_charge_w=10000, max_discharge_w=10000)
+    inputs = _night_then_dull_day(soc_wh, signal=False)
+
+    plan = optimize(inputs, battery, Settings(wear_ct_per_kwh=0.0, grid_soc_limit_share=0.95))
+
+    assert max(s.soc_wh for s in plan.slots[:40]) <= night_top + 1
+    assert max(s.soc_wh for s in plan.slots[40:56]) > 19000
+
+
+@pytest.mark.parametrize(
+    ("wear", "charges"),
+    [
+        pytest.param(0.0617, False, id="night-saves-nothing-after-wear"),
+        pytest.param(0.0, True, id="night-saves-without-wear"),
+    ],
+)
+def test_grid_signal_never_costs_money(wear: float, charges: bool) -> None:
+    """The grid signal only picks among equally cheap plans: it never charges from the grid at a loss."""
+    battery = BatterySpec(capacity_wh=20000, soc_wh=6000, min_soc_wh=2000, max_charge_w=10000, max_discharge_w=10000)
+    inputs = _night_then_dull_day(6000, signal=True)
+
+    plan = optimize(inputs, battery, Settings(wear_ct_per_kwh=wear * 100))
+
+    # Wh from the grid at night (a few hundred Wh may shift at equal cost)
+    assert (sum(s.charge_w for s in plan.slots[4:24]) / 4 > 1000) == charges
