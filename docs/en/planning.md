@@ -98,7 +98,9 @@ which does not know the learned corrections and is often too wide below and too 
   PV seldom came far below the plan, the buffer gets smaller and less is charged at night.
 - **Room for more sun**: room for as much more PV as is worth it. A kWh of room too little costs
   what the exported PV would replace; a kWh of room left empty is missing in the buffer (as much as
-  the buffer values it). The cheaper empty room is, the sunnier the days that fit in. If the PV was
+  the buffer values it, after losses and wear). The cheaper empty room is, the sunnier the days that
+  fit in. If charging at night saves nothing at the tariff, for example when only the grid signal
+  triggers it, there is room for the sunniest of the learned days. If the PV was
   mostly below the plan, little room is kept, but the buffer is small too.
 
 Under "State of charge" the plan then says from how many days it learned and where the PV mostly was.
