@@ -1,1 +1,0 @@
-Zooming the property page with energy flowing no longer stutters: the dots wait until the view rests, and finding what hides them tests each object's box before its mesh (about 200 ms per zoom step before, a single 70 ms once the view rests now).
