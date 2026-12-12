@@ -31,7 +31,8 @@ sie unter „Bearbeiten“ anpasst und speicherst.
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
   läuft direkt zum Hausanschluss.
 - **Ansicht bewegen**: Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt, die rechte Maustaste dreht und neigt, das
-  Mausrad oder zwei Finger zoomen.
+  Mausrad oder zwei Finger zoomen. Auf dem Smartphone drehen zwei Finger die Ansicht, gemeinsam hoch oder
+  runter geschoben neigen sie sie.
 
 Die Werkzeugleiste unter der Szene, von links:
 

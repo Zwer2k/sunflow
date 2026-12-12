@@ -55,6 +55,9 @@ function litShare(date) {
 // Pointer travel in px up to which a press counts as a click
 const CLICK_SLOP = 5;
 const MAX_ZOOM = 30;
+// Touch: pixels before two fingers decide between tilting and the rest; radians before they turn the view
+const TOUCH_DECIDE = 12;
+const TOUCH_TURN = 0.17;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
 const RESIZABLE = new Set(["building", "garage", "carport", "balcony", "awning", "obstacle", "path", "street", "fence"]);
@@ -1820,7 +1823,11 @@ export class SfSiteScene extends LitElement {
       if (this._pointers.size === 2) {
         // Two fingers: zoom by their distance, move the view by their middle
         const [a, b] = [...this._pointers.values()];
-        this._drag = { pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this._zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone() };
+        this._drag = {
+          pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, angle: Math.atan2(b.y - a.y, b.x - a.x),
+          zoom: this._zoom, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max),
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone(), mode: null,
+        };
         return;
       }
       if (event.button === 2) {
@@ -1887,8 +1894,25 @@ export class SfSiteScene extends LitElement {
       if (drag.pinch) {
         const [a, b] = [...this._pointers.values()];
         if (!a || !b) return;
+        const [dx, dy] = [(a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y];
+        const spread = Math.hypot(a.x - b.x, a.y - b.y) - drag.distance;
+        let turn = Math.atan2(b.y - a.y, b.x - a.x) - drag.angle;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        // Two fingers moved up or down together tilt; anything else zooms, turns and moves
+        if (!drag.mode && Math.hypot(dx, dy, spread) > TOUCH_DECIDE) {
+          drag.mode = Math.abs(dy) > 2 * Math.abs(dx) && Math.abs(spread) < TOUCH_DECIDE && Math.abs(turn) < TOUCH_TURN ? "tilt" : "free";
+        }
+        if (drag.mode === "tilt") {
+          this._tilt = Math.min(Math.max(drag.tilt + dy * 0.006, VIEW_TILT.min), VIEW_TILT.max);
+          this._fit();
+          return;
+        }
+        if (!drag.mode) return;
+        // A turn starts only past a small angle, so zooming does not twist the view
+        if (!drag.turning && Math.abs(turn) > TOUCH_TURN) drag.turning = Math.sign(turn) * TOUCH_TURN;
+        if (drag.turning) this._azimuth = drag.azimuth - ((turn - drag.turning) * 180) / Math.PI;
         this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), MAX_ZOOM);
-        panBy((a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y);
+        panBy(dx, dy);
         this._fit();
         return;
       }

@@ -888,7 +888,7 @@ export default {
   "Zeitraum Wirkungsgrade": "Efficiency period",
   "Zeiträume, in denen eine Fläche gegenüber den anderen deutlich weniger lieferte, oder alle Flächen bei Frost fast nichts. Nur zur Auswertung: Daraus soll Sunflow später lernen, wann Laub oder Schnee zu erwarten ist.": "Periods in which one plane delivered clearly less than the others, or all planes almost nothing in frost. For analysis only: Sunflow is to learn from them later when leaves or snow are to be expected.",
   "Ziegel": "Tiles",
-  "Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen.": "Dragging empty space or an object not selected moves the view, the right mouse button turns and tilts it, the wheel or two fingers zoom.",
+  "Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen. Zwei Finger drehen die Ansicht, gemeinsam hoch oder runter geschoben neigen sie sie.": "Dragging empty space or an object not selected moves the view, the right mouse button turns and tilts it, the wheel or two fingers zoom. Twisting two fingers turns the view, sliding them up or down together tilts it.",
   "Ziel {name}": "Target {name}",
   "Zone wählen …": "Choose a zone …",
   "zu": "closed",
