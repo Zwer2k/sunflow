@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.93
+
+### Fixed
+
+Property editor: a click on the plot's border (hedge, fence, wall) opens its setting; a thin object the click just missed now wins over a large crown or roof around it.
+
 ## 0.80.92
 
 ### New
