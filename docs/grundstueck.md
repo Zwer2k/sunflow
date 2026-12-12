@@ -109,8 +109,8 @@ Palette ist ein Verbraucher in Form einer Außeneinheit; an ihr Gerät gebunden 
 Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
 oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
 hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
-Beide werfen Schatten. Die Stellung einer Markise aus Home Assistant zu zeigen und sie zu fahren,
-ist für später geplant.
+Beide werfen Schatten. Ist eine Markise an ihre `cover`-Entität gebunden, folgt sie deren Stellung;
+sie aus Sunflow zu fahren, ist für später geplant.
 
 Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
 säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Im
