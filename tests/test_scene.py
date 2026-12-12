@@ -594,11 +594,27 @@ SHADING = {
     "strings": [
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
-            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "kwp": 0.85, "yield_kwh": 760.0,
             "leaf_on": [35, 100, 100], "leaf_off": [70, 100, 100],
         },
     ],
 }
+
+
+def test_a_pv_array_can_be_someone_elses() -> None:
+    """A neighbour's modules are kept in the scene, marked as not part of the own plant."""
+    scene = SiteScene.model_validate({"objects": [{"id": "end", "kind": "building", "pv": [{"surface": "roof_front", "foreign": True}, {"surface": "roof_back"}]}]})
+
+    assert [array.foreign for array in scene.objects[0].pv] == [True, False]
+
+
+def test_a_string_keeps_its_yield() -> None:
+    """A string's kWp and yield are kept with the shading, also when it spans several arrays."""
+    from sunflow.config.shading import SiteShading
+
+    string = SiteShading.model_validate(SHADING).strings[0]
+
+    assert (string.kwp, string.yield_kwh) == (0.85, 760.0)
 
 
 def test_shading_uses_the_cells_of_the_learned_correction() -> None:
@@ -656,7 +672,10 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     assert plane_light(shading, "solcast:other", 12.0, 134.0, leaves=True) is None
     # A string loses more than the light it misses; the summary tells how much and what optimizers would save
     assert client.get("/api/v1/scene/shading").json()["strings"] == [
-        {"string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0, "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11}
+        {
+            "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "kwp": 0.85, "yield_kwh": 760.0,
+        }
     ]
     assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
     assert string_power(shading, "inv:2", 12.0, 134.0, leaves=True) is None

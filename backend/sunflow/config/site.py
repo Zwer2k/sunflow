@@ -126,6 +126,11 @@ class PvArray(Strict):
         description="Planned, not installed yet (before buying, or an extension): drawn lighter, takes no part in the live values, and gets a yield estimate with the shading.",
         level="basic",
     )
+    foreign: bool = setting(
+        False,
+        description="Someone else's modules (e.g. a neighbour's roof): drawn and casting shade, but not part of the own plant: no yield, no strings, no live values.",
+        level="basic",
+    )
     module: Module = setting(default_factory=Module, description="The modules used.")
     rows: int | None = setting(None, description="Rows of modules; none: as many as fit.", level="basic", ge=1, le=60)
     columns: int | None = setting(None, description="Modules per row; none: as many as fit.", level="basic", ge=1, le=100)

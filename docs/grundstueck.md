@@ -179,6 +179,9 @@ demselben Reihenabstand. Mehrere Felder je Fläche sind möglich.
 - **geplant (noch nicht installiert)**: Das Feld gibt es noch nicht. Es wird heller gezeichnet,
   nimmt nicht an den Live-Werten teil und bekommt mit der Verschattung eine Ertragsschätzung. So
   lässt sich eine Anlage oder Erweiterung vor dem Kauf durchspielen.
+- **fremde Anlage (wirft nur Schatten)**: Die Module gehören nicht zu deiner Anlage, etwa auf dem
+  Dach des Nachbarn. Sie werden gezeichnet und werfen Schatten, bekommen aber keinen Ertrag,
+  keinen String und keine Live-Werte und fehlen in den Summen.
 
 ### Das Grundstück
 
@@ -246,8 +249,10 @@ Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu 
   den es übers Jahr verliert; „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
   gewählten Uhrzeit.
 - **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
-  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes.
-- **Strings: Ertragsverlust durch Schatten**: was der Schatten elektrisch kostet. In Reihe bremst
+  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
+  gehört die Prognosefläche; lesen sich zwei Felder trotzdem gleich, werden sie nummeriert.
+- **Strings: Ertrag und Verlust durch Schatten**: je String kWp und Jahresertrag, auch wenn er
+  über mehrere Felder geht, und was der Schatten elektrisch kostet. In Reihe bremst
   das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind
   davon frei. Die Spalten zeigen den Verlust nur nach dem Licht, wie der String verschaltet ist,
   ohne Optimierer und mit Optimierern an jedem Modul. So siehst du, ob sich Optimierer lohnen.

@@ -274,7 +274,9 @@ export async function computeShading({ site, groups, ground, location, planes = 
     return { vector: new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize(), hidden: elevation < horizonAt(site, azimuth) };
   });
   const world = occluders(site, groups, ground);
-  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? []).map((modules) => [id, group.userData.object, modules]));
+  // Someone else's modules only cast shade: they get no yield and no strings
+  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? [])
+    .filter((modules) => !modules.userData.foreign).map((modules) => [id, group.userData.object, modules]));
   const total = meshes.reduce((sum, [, , modules]) => sum + modules.count, 0);
   const matrix = new THREE.Matrix4();
   const normal = new THREE.Vector3();
@@ -397,6 +399,14 @@ export async function computeShading({ site, groups, ground, location, planes = 
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
     const rearYield = facts.rear ? facts.rear * (fetched(behind) ?? (specific * yearlyLight(behind, cells, suns, diffuse, albedo).total) / best) : 0;
     const lost = facts.strings.reduce((sum, string) => sum + (lostBy.get(string) ?? 0), 0) / facts.strings.length;
+    // Each string's part of the array: its modules, with what shade costs that string
+    facts.parts = new Map();
+    for (const string of facts.strings) {
+      const part = facts.parts.get(string) ?? { modules: 0, kwh: 0 };
+      part.modules += 1;
+      part.kwh += frontYield * (1 - (front.direct / front.total) * (lostBy.get(string) ?? 0)) + rearYield;
+      facts.parts.set(string, part);
+    }
     result.unshaded_kwh = Math.round(result.kwp * (frontYield + rearYield));
     // Shade takes from the direct part of the front's light only
     result.yield_kwh = Math.round(result.kwp * (frontYield * (1 - (front.direct / front.total) * lost) + rearYield));
@@ -416,6 +426,24 @@ export async function computeShading({ site, groups, ground, location, planes = 
     return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.monthly ?? null;
   };
   const profile = months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
+  // A string's yield: its parts of the arrays' yields after ageing and clipping, which may span several arrays
+  for (const string of strings) {
+    string.kwp = 0;
+    string.yield_kwh = 0;
+  }
+  const byKey = new Map(strings.map((string) => [string.string, string]));
+  for (const [result, facts] of yields) {
+    const total = [...(facts.parts?.values() ?? [])].reduce((sum, part) => sum + part.kwh, 0);
+    for (const [key, part] of facts.parts ?? []) {
+      const string = byKey.get(key);
+      string.kwp += (result.kwp * part.modules) / result.modules;
+      string.yield_kwh += total ? ((result.yield_kwh ?? 0) * part.kwh) / total : 0;
+    }
+  }
+  for (const string of strings) {
+    string.kwp = Math.round(string.kwp * 100) / 100;
+    string.yield_kwh = Math.round(string.yield_kwh);
+  }
   return {
     computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters, profile,
     specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
