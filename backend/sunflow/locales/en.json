@@ -229,6 +229,7 @@
   "Vorheizen nicht geplant: Raum- oder Außentemperatur fehlt.": "Preheating not planned: room or outside temperature is missing.",
   "Wallbox erlaubt nur {allowed} A statt der vorgegebenen {current} A – der Ladestrom kommt nicht an (z. B. Logikmodus oder Lastmanagement der Wallbox)": "Wallbox only allows {allowed} A instead of the requested {current} A – the charging current does not arrive (e.g. logic mode or load management of the wallbox)",
   "Wenig PV erwartet am {weekday} {date} – Ladegrenze ausgesetzt, der Speicher darf voll laden.": "Little PV expected on {weekday} {date} – charge limit suspended, the battery may charge fully.",
+  "Wenig PV erwartet am {weekday} {date} – PV darf den Speicher über die Ladegrenze füllen, das Netz nicht.": "Little PV expected on {weekday} {date} – PV may fill the battery above the charge limit, the grid may not.",
   "Wert von {entity} nicht lesbar – Übernahme wartet, bis das Gerät antwortet": "Value of {entity} not readable – taking over waits until the device answers",
   "Wärmepumpe entscheidet": "heat pump decides",
   "Wärmepumpe reicht": "heat pump copes",

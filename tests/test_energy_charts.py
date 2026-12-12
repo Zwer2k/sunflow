@@ -154,16 +154,14 @@ def test_grid_signal_is_the_deviation_from_the_mean() -> None:
 
 
 @pytest.mark.parametrize(
-    ("spread", "charges"),
+    "spread",
     [
-        # 30 ct between night and evening outweigh losses and wear
-        pytest.param(0.30, True, id="large-spread"),
-        # 2 ct do not
-        pytest.param(0.02, False, id="small-spread"),
+        pytest.param(0.30, id="large-spread"),
+        pytest.param(0.02, id="small-spread"),
     ],
 )
-def test_fixed_tariff_charges_where_the_exchange_price_is_low(spread: float, charges: bool) -> None:
-    """With the same import price all day the signal alone moves grid charging to the cheap exchange hours."""
+def test_fixed_tariff_never_charges_for_the_signal_alone(spread: float) -> None:
+    """With the same import price all day grid charging only costs losses and wear: costs come first."""
     # 4 h cheap at the exchange, then 8 h dear
     spot = [0.05 if i < 16 else 0.05 + spread for i in range(48)]
     inputs = _fixed(48, spot)
@@ -171,7 +169,7 @@ def test_fixed_tariff_charges_where_the_exchange_price_is_low(spread: float, cha
     result = optimize(inputs, BATTERY, Settings(wear_ct_per_kwh=3))
 
     grid_charge = sum(slot.charge_w for slot in result.slots[:16]) * 0.25
-    assert (grid_charge > 1000) is charges
+    assert grid_charge < 100
     # The costs shown are those of the real price
     assert result.cost == pytest.approx(sum(s.price * s.import_w - s.feed_in * s.export_w for s in result.slots) * 0.25 / 1000, abs=1e-6)
 

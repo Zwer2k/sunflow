@@ -257,21 +257,19 @@ replacement for a limit in the inverter.
 
 With **Charge and discharge by the exchange price** the plan also follows the exchange price, even
 with a fixed tariff. A low exchange price means plenty of wind and solar power in the grid, a high
-one scarcity. Per quarter hour the exchange price's deviation from its mean over the plan, times the
-**weight** (default 100 %), counts as a surcharge on import and a bonus on export. If the exchange
-price is 5 ct below its mean, grid power costs 5 ct less in the plan; 5 ct above, 5 ct more. So:
+one scarcity. Costs and wear come first: Sunflow first works out the cheapest plan without the
+exchange price. Among the plans that cost no more, it then picks the one that fits the exchange
+price best. So:
 
-- The battery charges from the grid where the exchange price is lowest, if the difference times the
-  weight exceeds charging losses and wear. With a fixed tariff that is mostly 6–9 ct per kWh; grid
-  charging must be allowed.
-- Where the exchange price is high, the battery supplies the house instead of grid import.
-- Wallbox and heating rod set to "Cost-optimal" run rather at a low exchange price.
-- PV is rather stored than exported at a low or negative exchange price.
+- The battery only charges from the grid where that pays at the tariff too; grid friendly then
+  picks the quarter hours with the lowest exchange price.
+- Where the exchange price is high, the battery rather supplies the house when that costs nothing.
+- Wallbox and heating rod set to "Cost-optimal" run rather at a low exchange price at equal tariff.
+- PV is rather stored at a low exchange price when the feed-in is the same.
 
-More weight charges more often, 0 % switches it off. The costs shown use the real price; with a
-fixed tariff grid-friendly charging costs the losses and wear. With a dynamic tariff the exchange
-price is already in the import price, the weight amplifies it. Choose the net exchange price under
-Settings → Tariff & forecast (see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
+With a fixed tariff grid friendly so mostly acts on the timing; it never charges from the grid just
+because the exchange price is low. Choose the net exchange price under Settings → Tariff & forecast
+(see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
 The plan view's chart "Prices" shows the import price, the exchange price and the weighted price as
 "Import price with grid signal"; estimated prices are dashed. The explanation of a grid charge names
 the surcharge.

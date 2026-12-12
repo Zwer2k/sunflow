@@ -160,7 +160,7 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 |---|---|
 | Strategie | Ausgewogen, Möglichst viel PV aufnehmen, Möglichst autark oder Speichernutzung. „Was macht …?“ klappt die Erklärung auf. |
 | Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. |
-| Ladegrenze gilt | „immer“ oder „außer vor Schlechtwetter-Tagen“: Fehlt in der Vorschau (morgen bis 5 Tage) an einem Tag mehr PV zum Verbrauch, als der Speicher zwischen Reserve und Grenze hält, darf er voll werden. Ein großer Speicher behält die Grenze also oft auch vor trüben Tagen. |
+| Ladegrenze gilt | „immer“ oder „außer vor Schlechtwetter-Tagen“: Ist in der Vorschau (morgen bis 5 Tage) ein Tag mit weniger PV als Verbrauch, darf kostenloser PV-Strom den Speicher über die Grenze füllen. Aus dem Netz lädt er nur dann darüber, wenn an dem Tag mehr fehlt, als der Speicher zwischen Reserve und Grenze hält. Liegt er abends schon über der Grenze, lädt er in dieser Nacht nicht aus dem Netz. |
 | Voll laden alle … Tage | Zum Ausgleichen und Kalibrieren der Zellen, bevorzugt mit PV; reicht sie nicht, im nächsten günstigen Tarif, nach dem am Folgetag nichts eingespeist würde. Leer = nie gezielt. |
 | Spätestens nach … aus dem Netz | War der Speicher so lange nicht voll (z. B. im Winter), lädt Sunflow ihn zur günstigsten Zeit aus dem Netz voll. |
 | Alterung bei hohem Ladestand | Jede kWh über der Schwelle (Vorgabe 80 %) kostet je Stunde einen kleinen Betrag (Vorgabe 0,1 ct). Sunflow lädt dann möglichst kurz vor dem Bedarf. Abschaltbar. |
@@ -172,7 +172,7 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 | Laden aus dem Netz | Erlaubt, wenn es sich rechnet. |
 | PV-Prognose anpassen | Lernt aus Messwerten je Stunde und Bewölkung, Details unter Analyse. |
 | Nach Sonnenstand korrigieren (Test) | Für Flächen mit Solcast-Historie: Korrektur je Sonnenhöhe und -richtung, aus bis zu zwei Jahren gelernt (einmal am Tag); erkennt Verschattung, die mit der Jahreszeit wandert. Ersetzt die Korrektur nach Uhrzeit für Flächen, deren Modell aus mindestens 60 Tagen gelernt hat und im Backtest besser ist. Backtest und Verschattungskarte unter Analyse. |
-| Netzdienlich | Einspeise- und Bezugsspitzen über den eingestellten Grenzen vermeiden, wo es wenig kostet. Ein weiches Ziel, keine harte Grenze. Dazu wahlweise **nach dem Börsenpreis laden und entladen**, auch mit festem Tarif, mit einem **Gewicht** in Prozent (siehe [Planung](planung.md#nach-dem-börsenpreis)). |
+| Netzdienlich | Einspeise- und Bezugsspitzen über den eingestellten Grenzen vermeiden, wo es wenig kostet. Ein weiches Ziel, keine harte Grenze. Dazu wahlweise **nach dem Börsenpreis laden und entladen**, auch mit festem Tarif; Kosten und Verschleiß gehen vor, der Börsenpreis wählt nur unter gleich teuren Plänen (siehe [Planung](planung.md#nach-dem-börsenpreis)). |
 | Unsichere PV-Prognose | Vorsichtig plant mehr mit dem schlechten Fall der Prognose (Solcast p10). |
 | Wetter für die Bewölkung | Wetter-Entität für das Lernen je Bewölkung. |
 
