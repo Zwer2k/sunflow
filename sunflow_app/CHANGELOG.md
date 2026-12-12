@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.80.85
+
+### New
+
+A property can keep the view its map opens with: "Open with this view" in the editor's view bar keeps direction, tilt and zoom; "Show all" returns to it.
+
+### Documentation
+
+The roadmap's section on the property scene says what is done now (height lines, building heights, racks, balconies) and no longer speaks of a branch.
+
 ## 0.80.84
 
 ### New

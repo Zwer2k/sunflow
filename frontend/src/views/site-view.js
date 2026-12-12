@@ -380,6 +380,14 @@ class SunflowSite extends LitElement {
     this._store(LEADERS, this._leaders ? "on" : "off");
   }
 
+  /** The view as it is now becomes the scene's own: it opens with it and "show all" returns to it. */
+  _keepView() {
+    const view = this._scene?.currentView();
+    if (!view) return;
+    // A change like any other: kept with "Speichern"
+    this._change((site) => { site.view = view; });
+  }
+
   /** Turn a remembered switch of the editor over. */
   _flip(name, key) {
     this[name] = !this[name];
@@ -1317,6 +1325,7 @@ class SunflowSite extends LitElement {
             ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
             ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
             ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
+            ${tool("pin", t("Diese Ansicht beim Öffnen zeigen"), () => this._keepView(), undefined, true)}
             <span class="sep extra"></span>`
         : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}

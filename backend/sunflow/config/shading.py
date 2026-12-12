@@ -33,6 +33,8 @@ MAX_VALUES = 2_000_000
 _LOOKS = frozenset({
     "name", "labels", "night_brightness", "day_brightness", "quality", "effects", "color", "wall_color", "car_color", "roof_color",
     "wall_material", "device", "hub", "figure", "ground", "markings", "sidewalks", "sidewalk_width", "railing",
+    # How the scene is looked at, what a label shows and where an energy line runs cast no shade
+    "view", "entity", "route", "stripes",
 })
 
 

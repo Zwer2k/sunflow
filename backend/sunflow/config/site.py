@@ -761,6 +761,14 @@ class Effects(Strict):
     )
 
 
+class SceneView(Strict):
+    """How the scene is looked at when it opens and after "show all"."""
+
+    azimuth: float = setting(225.0, description="Where the viewer stands around the plot, in degrees clockwise seen from above: 180 in front of it (street), 0 behind it, 225 front left.", ge=0, lt=360)
+    tilt: float = setting(0.82, description="How steeply the viewer looks down: 0.3 nearly level, 2.2 nearly from above (the scene's own scale).", ge=0.3, le=2.2)
+    zoom: float = setting(1.0, description="How near: 1 the whole plot in view, more is nearer.", ge=0.3, le=30)
+
+
 class SiteScene(Strict):
     """The property: the plot, where north is, its objects, and how the scene looks."""
 
@@ -814,6 +822,7 @@ class SiteScene(Strict):
     degradation: float = setting(
         0.5, description="How much of their power modules lose each year, in percent, for the yield estimate of arrays with a year of installation.", ge=0, le=3,
     )
+    view: SceneView | None = setting(None, description="The view the scene opens with and returns to with \"show all\"; none: from the front left.")
 
     @model_validator(mode="before")
     @classmethod
