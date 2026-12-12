@@ -57,6 +57,11 @@ function litShare(date) {
 
 // Pointer travel in px up to which a press counts as a click
 const CLICK_SLOP = 5;
+/** A snapping step, a tenth of it while Ctrl (Cmd) is held. */
+const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : step);
+
+// How near in px a click must come to an object's corner for a measure to start or end there
+const MEASURE_SNAP = 10;
 // How near in px the pointer must come to a thin object's outline to pick it over the area below
 const PICK_SLOP = 6;
 
@@ -162,6 +167,8 @@ export class SfSiteScene extends LitElement {
     plotEdit: { type: Boolean },
     // While editing: the height points of free terrain are set and dragged
     terrainEdit: { type: Boolean },
+    // Two clicks measure between two points (corners of objects snap); nothing is changed
+    measuring: { type: Boolean, reflect: true },
     // Grid in metres that moving and sizing snap to; 0 free
     snap: { type: Number },
     grid: { type: Boolean },
@@ -233,6 +240,12 @@ export class SfSiteScene extends LitElement {
       font: 600 12px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
     .readout.hidden { display: none; }
     :host([placing]) canvas { cursor: copy; }
+    :host([measuring]) canvas { cursor: crosshair; }
+    .measure { position: absolute; left: 0; top: 0; padding: 4px 9px; border-radius: 8px; background: rgba(15, 22, 38, 0.92); color: #ffffff;
+      border: 1px solid #ffd000; font: 600 13px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap;
+      transform: translate(-50%, -130%); }
+    .measure .sub { display: block; font-weight: 400; font-size: 11px; opacity: 0.85; }
+    .measure.hidden { display: none; }
     /* Narrow scenes (phones): every label one small line */
     @container (max-width: 560px) {
       .label { min-width: 0; padding: 3px 7px; border-radius: 8px; }
@@ -309,6 +322,7 @@ export class SfSiteScene extends LitElement {
           @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.gap ? GAP_TEXT : handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
+      <div class="measure hidden"></div>
     `;
   }
 
@@ -372,6 +386,7 @@ export class SfSiteScene extends LitElement {
     if (!this._renderer) return;
     // A chosen point belongs to what is being edited
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
+    if (changed.has("measuring")) this._setMeasure([]);
     // Another property opens in its own view
     if (changed.has("site") && this.site && this.site.id !== this._viewOf) {
       this._viewOf = this.site.id;
@@ -963,6 +978,7 @@ export class SfSiteScene extends LitElement {
         this._renderer.render(this._scene, this._camera);
         this._placeLabels();
         this._placeHandles();
+        this._placeMeasure();
         this._stale = false;
         this._shadowsStale = false;
       } else if (!due) {
@@ -1514,7 +1530,9 @@ export class SfSiteScene extends LitElement {
   }
 
   _round(value, event, step = this.snap) {
-    return step && !event.altKey ? Math.round(value / step) * step : Math.round(value * 100) / 100;
+    if (!step || event.altKey) return Math.round(value * 100) / 100;
+    const fine = fineStep(event, step);
+    return Math.round(Math.round(value / fine) * fine * 1000) / 1000;
   }
 
   _readout(event, text) {
@@ -1603,7 +1621,7 @@ export class SfSiteScene extends LitElement {
       if (!here || !drag.from) return;
       const { across, up, offset, bottom, highest } = drag.handle.mesh.userData.block;
       const moved = here.sub(drag.from);
-      const step = event.altKey ? 0.01 : 0.05;
+      const step = event.altKey ? 0.01 : fineStep(event, 0.05);
       // Not below the eave and not past the top, where rows would drop off and the block with its handle vanish;
       // sideways the layout keeps it on the surface
       const dx = Math.round(moved.dot(across) / step) * step;
@@ -1668,7 +1686,7 @@ export class SfSiteScene extends LitElement {
     } else if (handle.type === "rotate") {
       const at = drag.group.position;
       const angle = Math.atan2(-(ground.x - at.x), ground.z - at.z) / RAD;
-      const step = event.altKey ? 1 : ROTATE_SNAP;
+      const step = event.altKey ? 1 : fineStep(event, ROTATE_SNAP);
       const rotation = ((Math.round(angle / step) * step) % 360 + 360) % 360;
       placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
       drag.value = rotation;
@@ -1860,8 +1878,8 @@ export class SfSiteScene extends LitElement {
     return best?.id ?? id;
   }
 
-  /** The outline on screen, in pixels, of an object's box in its own frame (a rotated fence stays slim). */
-  _screenOutline(group, rect) {
+  /** An object's box in its own frame (a rotated fence stays slim), kept until the object is built again. */
+  _localBox(group) {
     group.updateMatrixWorld();
     let box = group.userData.localBox;
     if (!box) {
@@ -1874,6 +1892,12 @@ export class SfSiteScene extends LitElement {
       });
       group.userData.localBox = box;
     }
+    return box;
+  }
+
+  /** The outline on screen, in pixels, of an object's box in its own frame (a rotated fence stays slim). */
+  _screenOutline(group, rect) {
+    const box = this._localBox(group);
     if (box.isEmpty()) return null;
     const points = [];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
@@ -1882,6 +1906,103 @@ export class SfSiteScene extends LitElement {
       points.push({ x: ((point.x + 1) / 2) * rect.width, y: ((1 - point.y) / 2) * rect.height });
     }
     return hull(points);
+  }
+
+  /**
+   * The point to measure from or to under the pointer: a corner of an object near it (within a few
+   * pixels on screen), else where the pointer meets an object or the ground.
+   */
+  _measurePoint(event) {
+    const rect = this.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    let best = null;
+    for (const group of this._objects.values()) {
+      if (!group.visible) continue;
+      for (const corner of this._corners(group)) {
+        const screen = corner.clone().project(this._camera);
+        if (screen.z > 1) continue;
+        const distance = Math.hypot(((screen.x + 1) / 2) * rect.width - px, ((1 - screen.y) / 2) * rect.height - py);
+        if (distance <= MEASURE_SNAP && (!best || distance < best.distance)) best = { point: corner, distance };
+      }
+    }
+    if (best) return best.point;
+    const { ray, ground } = this._groundAt(event);
+    const hit = ray.intersectObjects([...this._objects.values()], true)[0];
+    return hit?.point.clone() ?? ground;
+  }
+
+  /**
+   * Where a measure snaps on an object: the corners of its footprint (its points for an area or a line,
+   * else its width and depth, without roof overhangs) at its foot and at its top.
+   */
+  _corners(group) {
+    const box = this._localBox(group);
+    if (box.isEmpty()) return [];
+    const object = group.userData.object ?? {};
+    const points = (object.points ?? []).length
+      ? object.points
+      : object.width && object.depth
+        ? [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [(sx * object.width) / 2, (sz * object.depth) / 2]))
+        : [[box.min.x, box.min.z], [box.min.x, box.max.z], [box.max.x, box.min.z], [box.max.x, box.max.z]];
+    const levels = object.kind === "path" || object.kind === "street" ? [box.max.y] : [box.min.y, box.max.y];
+    return points.flatMap(([x, z]) => levels.map((y) => new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld)));
+  }
+
+  /** The measured points (none, a start, or start and end) and where the pointer is while the end is open. */
+  _setMeasure(points, hover = null) {
+    this._measure = points;
+    if (!this._measureLine) {
+      const material = new THREE.LineBasicMaterial({ color: "#ffd000", depthTest: false, transparent: true });
+      this._measureLine = new THREE.Line(new THREE.BufferGeometry(), material);
+      this._measureLine.renderOrder = 1000;
+      const dot = new THREE.MeshBasicMaterial({ color: "#ffd000", depthTest: false, transparent: true });
+      this._measureDots = [0, 1].map(() => {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), dot);
+        mesh.renderOrder = 1001;
+        return mesh;
+      });
+      this._scene.add(this._measureLine, ...this._measureDots);
+    }
+    const ends = hover && points.length === 1 ? [points[0], hover] : points;
+    this._measureLine.visible = ends.length === 2;
+    if (ends.length === 2) this._measureLine.geometry.setFromPoints(ends);
+    this._measureDots.forEach((mesh, index) => {
+      mesh.visible = Boolean(points[index]);
+      if (points[index]) mesh.position.copy(points[index]);
+    });
+    this._measureEnds = ends;
+    this._invalidate();
+  }
+
+  /** The measure's text at the middle of its line: the length, and apart the run, the rise and the direction. */
+  _placeMeasure() {
+    const element = this.renderRoot.querySelector(".measure");
+    if (!element) return;
+    const ends = this.measuring ? this._measureEnds ?? [] : [];
+    const scale = (this._camera.top - this._camera.bottom) / this._zoom / Math.max(this.clientHeight, 1);
+    for (const mesh of this._measureDots ?? []) mesh.scale.setScalar(Math.max(scale * 5, 0.02));
+    if (ends.length !== 2) {
+      element.classList.add("hidden");
+      return;
+    }
+    const [a, b] = ends;
+    const run = Math.hypot(b.x - a.x, b.z - a.z);
+    const rise = b.y - a.y;
+    // Compass direction from the first point to the second: the scene's -z is north rotated by the plot's north
+    const bearing = ((Math.atan2(b.x - a.x, -(b.z - a.z)) / RAD + (this.site?.north ?? 0)) % 360 + 360) % 360;
+    const middle = a.clone().add(b).multiplyScalar(0.5).project(this._camera);
+    const rect = this.getBoundingClientRect();
+    const signed = `${rise >= 0 ? "+" : "−"}${length(Math.abs(rise))}`;
+    element.innerHTML = "";
+    element.append(length(a.distanceTo(b)));
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = `${t("waagrecht")} ${length(run)} · ${t("Höhe")} ${signed} · ${Math.round(bearing)}°`;
+    element.append(sub);
+    element.classList.remove("hidden");
+    element.style.left = `${Math.round(((middle.x + 1) / 2) * rect.width)}px`;
+    element.style.top = `${Math.round(((1 - middle.y) / 2) * rect.height)}px`;
   }
 
   _groundAt(event) {
@@ -1928,6 +2049,10 @@ export class SfSiteScene extends LitElement {
         return;
       }
       const pan = { pan: true, x: event.clientX, y: event.clientY, target: this._target.clone() };
+      if (this.measuring) {
+        this._drag = { ...pan, pan: false, measure: true };
+        return;
+      }
       if (this.editing && (this.placing || this.terrainEdit)) {
         this._drag = { ...pan, pan: false, place: true };
         return;
@@ -1939,7 +2064,8 @@ export class SfSiteScene extends LitElement {
       // With Ctrl or Cmd a click adds an object to the choice or takes it out
       const toggle = event.ctrlKey || event.metaKey;
       const chosen = id === this.selected || (this.also ?? []).includes(id);
-      if (picking && (!chosen || toggle)) {
+      // A chosen object with Ctrl held: a click takes it out of the choice, a drag moves it on the fine grid
+      if (picking && !chosen) {
         this._drag = { ...pan, pick: id, toggle };
         return;
       }
@@ -1953,7 +2079,7 @@ export class SfSiteScene extends LitElement {
         const others = [this.selected, ...(this.also ?? [])].filter((other) => other && other !== id).map((other) => this._objects.get(other)).filter(Boolean)
           .map((other) => ({ group: other, x: other.userData.object.x ?? 0, z: other.userData.object.z ?? 0 }));
         this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
-          from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others };
+          from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others, toggle };
       } else {
         this._drag = pan;
       }
@@ -1964,6 +2090,10 @@ export class SfSiteScene extends LitElement {
       // A dragged object moves its shadow; the view or the placing preview only the picture
       if (drag || this.placing) this._invalidate(Boolean(drag && (drag.id || drag.rotate)));
       if (!drag) {
+        if (this.measuring && this._measure?.length === 1) {
+          const point = this._measurePoint(event);
+          if (point) this._setMeasure([this._measure[0]], point);
+        }
         if (this.placing && this._ghostMesh) {
           const { ground } = this._groundAt(event);
           this._ghostMesh.visible = Boolean(ground);
@@ -2014,6 +2144,12 @@ export class SfSiteScene extends LitElement {
         this._fit();
         return;
       }
+      if (drag.measure) {
+        // A click sets a point; dragging moves the view instead
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) return;
+        drag.measure = false;
+        drag.pan = true;
+      }
       if (drag.place) {
         // A click places; dragging further moves the view instead
         if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
@@ -2025,7 +2161,8 @@ export class SfSiteScene extends LitElement {
         if (!ground) return;
         const angle = Math.atan2(ground.x - drag.group.position.x, ground.z - drag.group.position.z) / RAD;
         // Clockwise seen from above, in steps
-        const rotation = (Math.round((drag.rotation - (angle - drag.start)) / ROTATE_SNAP) * ROTATE_SNAP % 360 + 360) % 360;
+        const step = event.altKey ? 1 : fineStep(event, ROTATE_SNAP);
+        const rotation = Math.round(((Math.round((drag.rotation - (angle - drag.start)) / step) * step % 360 + 360) % 360) * 10) / 10;
         placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
         drag.value = rotation;
         drag.moved = true;
@@ -2059,7 +2196,10 @@ export class SfSiteScene extends LitElement {
       const drag = this._drag;
       this._drag = null;
       this._hideReadout();
-      if (drag?.place && event.type === "pointerup") {
+      if (drag?.measure && event.type === "pointerup") {
+        const point = this._measurePoint(event);
+        if (point) this._setMeasure(this._measure?.length === 1 ? [this._measure[0], point] : [point]);
+      } else if (drag?.place && event.type === "pointerup") {
         const { ground } = this._groundAt(event);
         if (!ground) return;
         const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
@@ -2068,6 +2208,8 @@ export class SfSiteScene extends LitElement {
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
       } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
         this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick, toggle: drag.toggle } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && drag.toggle) {
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id, toggle: true } }));
       } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && (this.also ?? []).length) {
         // A plain click on one of several chosen objects chooses it alone
         this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id } }));

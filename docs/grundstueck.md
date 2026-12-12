@@ -41,10 +41,11 @@ Die Werkzeugleiste unter der Szene, von links:
 | Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
 | Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
+| Messen | zwei Klicks in der Szene messen zwischen zwei Punkten: Länge, waagrechter Abstand, Höhenunterschied und Himmelsrichtung. Ecken von Objekten rasten ein; ein dritter Klick beginnt neu, Esc oder der Knopf beendet. Gespeichert wird nichts |
 | Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
 | Diese Ansicht beim Öffnen zeigen (nur im Editor, unter „Mehr“ auf dem Handy) | merkt sich Blickrichtung, Neigung und Zoom wie gerade gezeigt; die Karte öffnet so, und „Alles zeigen“ kehrt dorthin zurück. Gespeichert mit dem Grundstück |
 | Objekte, Eigenschaften, Schilder (nur im Editor) | blendet die Palette links und die Eigenschaften rechts aus und ein, für mehr Platz in der Szene; die Schilder sind im Editor zunächst aus und lassen sich hier zeigen. Jeder Browser merkt sich die Wahl |
-| Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Alt beim Ziehen setzt frei |
+| Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Strg beim Ziehen auf 2,5 cm, Alt setzt frei |
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
 | Verschattung der Module | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
@@ -87,6 +88,7 @@ Palette und rechts die Einstellungen.
 | Strg+D | dupliziert |
 | Entf | löscht |
 | Strg+Z, Strg+Y | nimmt zurück, wiederholt |
+| Strg beim Ziehen | rastet fein: ein Zehntel des Rasters (2,5 cm, beim Drehen 1,5°) |
 | Alt beim Ziehen | setzt frei statt im Raster |
 | Esc | bricht ab |
 

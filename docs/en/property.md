@@ -39,10 +39,11 @@ The toolbar below the scene, from the left:
 | Turn view left / right | turns by a quarter turn |
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
+| Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
 | Open with this view (editor only, under "More" on a phone) | keeps direction, tilt and zoom as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
-| Grid (only while editing) | objects snap to 25 cm; Alt while dragging places freely |
+| Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
 | Shading of the modules | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) |
 | How to use | the mouse and key commands in short |
@@ -84,6 +85,7 @@ left and the settings on the right.
 | Ctrl+D | duplicates |
 | Del | deletes |
 | Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl while dragging | snaps finely: a tenth of the grid (2.5 cm, 1.5° when turning) |
 | Alt while dragging | places freely instead of on the grid |
 | Esc | cancels |
 
