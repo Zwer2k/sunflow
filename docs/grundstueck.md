@@ -256,6 +256,15 @@ Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden
 Licht mit. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
 Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
 
+Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
+
+- **Kappung**: Hat ein Wechselrichter-Objekt seine „Höchste AC-Leistung“, schneidet er die
+  PV-Felder seiner Prognoseflächen dort ab. Gerechnet über ein Jahr mit klarem Himmel alle zehn
+  Minuten, mit dem Schatten jedes Moduls, angerechnet nach dem Anteil direkten Lichts. Daneben
+  steht das Verhältnis von kWp zu kW, so lässt sich auch ein Wechselrichter vor dem Kauf prüfen.
+- **Alterung**: Ein PV-Feld mit „Eingebaut im Jahr“ verliert je Jahr seit dem Einbau die
+  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %). Geplante Felder sind neu.
+
 ### Klimadaten von PVGIS
 
 Für eine bessere Schätzung kann Sunflow den Dienst PVGIS der Europäischen Kommission (Joint

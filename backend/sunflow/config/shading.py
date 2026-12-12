@@ -56,6 +56,8 @@ class ArrayShading(Strict):
         description="Estimated yield of a year in kWh: the place's yield per kWp, scaled by the array's direction and tilt and by what shade costs its strings as wired. A rough estimate, not a forecast.",
     )
     unshaded_kwh: float | None = Field(default=None, ge=0, description="The same estimate without any shade.")
+    clipped_kwh: float | None = Field(default=None, ge=0, description="What its inverter cuts off at its AC limit (clipping), already taken from yield_kwh.")
+    aged_kwh: float | None = Field(default=None, ge=0, description="What the modules' ageing since their year of installation costs, already taken from yield_kwh.")
 
     @model_validator(mode="after")
     def _one_row_per_module(self) -> ArrayShading:
@@ -86,6 +88,17 @@ class StringShading(Strict):
     leaf_off: list[int] = Field(description="The same without leaves on deciduous trees.")
 
 
+class InverterShading(Strict):
+    """An inverter with an AC limit: the PV arrays behind it and what it cuts off."""
+
+    object: str = Field(description="Id of the inverter object.")
+    device: str | None = Field(default=None, description="The Sunflow device it shows.")
+    ac_kw: float = Field(gt=0, description="Its most AC power in kW.")
+    dc_kwp: float = Field(ge=0, description="The rated power of the arrays behind it in kWp.")
+    clipped_kwh: float = Field(ge=0, description="What it cuts off in a year, roughly.")
+    clipped_pct: float = Field(ge=0, le=100, description="That as percent of what the arrays would give without the limit.")
+
+
 class SiteShading(Strict):
     """The shading of a scene's PV arrays, as computed in the browser."""
 
@@ -97,6 +110,7 @@ class SiteShading(Strict):
     )
     arrays: list[ArrayShading] = Field(max_length=200)
     strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
+    inverters: list[InverterShading] = Field(default_factory=list, max_length=50, description="Inverters with an AC limit and what they cut off (clipping).")
     specific_yield: float | None = Field(default=None, description="The yield per kWp of the best unshaded array at the place (kWh per kWp and year) the estimates were scaled with.")
     yield_source: Literal["pvgis", "reference"] = Field(
         default="reference",

@@ -156,6 +156,7 @@ class SunflowSite extends LitElement {
       .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
       .shade > * { flex-shrink: 0; }
       .shade .note { color: var(--sf-muted); font-size: 11px; }
       .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
@@ -1378,6 +1379,7 @@ class SunflowSite extends LitElement {
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            ${this._renderLosses(shading)}
             ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
             <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
             ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
@@ -1387,6 +1389,22 @@ class SunflowSite extends LitElement {
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
     </div>`;
+  }
+
+  /** What the inverters cut off at their AC limit and what the modules' age costs, already taken from kWh/Jahr. */
+  _renderLosses(shading) {
+    const aged = (shading.arrays ?? []).reduce((sum, array) => sum + (array.aged_kwh ?? 0), 0);
+    const inverters = shading.inverters ?? [];
+    if (!aged && !inverters.length) return nothing;
+    const name = (inverter) => this._site?.objects?.find((object) => object.id === inverter.object)?.name ?? t("Wechselrichter");
+    return html`<ul class="losses">
+      ${inverters.map((inverter) => html`<li>${t("{name}: {dc} kWp an {ac} kW (Verhältnis {ratio}) – Kappung etwa {kwh} kWh im Jahr ({pct} %)", {
+        name: name(inverter), dc: number(inverter.dc_kwp, 2), ac: number(inverter.ac_kw, 1), ratio: number(inverter.dc_kwp / inverter.ac_kw, 2),
+        kwh: number(inverter.clipped_kwh), pct: number(inverter.clipped_pct, 1),
+      })}</li>`)}
+      ${aged ? html`<li>${t("Alterung der Module seit ihrem Einbau: etwa {kwh} kWh im Jahr weniger", { kwh: number(aged) })}</li>` : nothing}
+    </ul>
+    <p class="note">${t("Schon von kWh/Jahr abgezogen. Die Kappung ist grob geschätzt: über ein Jahr mit klarem Himmel, angerechnet nach dem Anteil direkten Lichts.")}</p>`;
   }
 
   /** The moment the modules' shade is shown for, with the way to choose another. */

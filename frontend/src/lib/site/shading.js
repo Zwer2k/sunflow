@@ -293,7 +293,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
       planned: Boolean(spec?.planned), kwp: Math.round(modules.count * (spec?.module?.power_wp ?? 425)) / 1000,
     };
     // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
-    const facts = { strings: [], rear: object.kind === "fence" && spec?.module?.bifacial ? spec.module.bifaciality ?? 0.7 : 0 };
+    const facts = { strings: [], rear: object.kind === "fence" && spec?.module?.bifacial ? spec.module.bifaciality ?? 0.7 : 0, spec };
     yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);
@@ -387,11 +387,82 @@ export async function computeShading({ site, groups, ground, location, planes = 
     result.unshaded_kwh = Math.round(result.kwp * (frontYield + rearYield));
     // Shade takes from the direct part of the front's light only
     result.yield_kwh = Math.round(result.kwp * (frontYield * (1 - (front.direct / front.total) * lost) + rearYield));
+    // Ageing: an installed array has lost its share for each year since
+    const age = facts.spec?.installed && !result.planned ? Math.max(0, new Date().getFullYear() - facts.spec.installed) : 0;
+    facts.kept = (1 - (site.degradation ?? 0.5) / 100) ** age;
+    result.aged_kwh = Math.round(result.yield_kwh * (1 - facts.kept));
+    result.yield_kwh -= result.aged_kwh;
   }
+  const inverters = clipping(site, location, planes, cells, yields);
   return {
-    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings,
+    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters,
     specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
   };
+}
+
+// Light of a clear sky without the sun on a face turned up (W/m²), and what reaches the grid of the light's power on the modules
+const SKY = 100;
+const PERFORMANCE = 0.86;
+
+/**
+ * What inverters with an AC limit cut off (clipping), roughly: the arrays behind each (by the device of
+ * their forecast plane) through a clear year every ten minutes, each module's share of the sun as shaded,
+ * their power summed and cut at the limit. Clear days bring about the share of the year's light that is
+ * not diffuse, so that much of the clear-sky clipping counts. Takes it from the arrays' yields.
+ */
+function clipping(site, location, planes, cells, yields) {
+  const limited = (site.objects ?? []).filter((object) => object.kind === "inverter" && object.ac_power_kw && object.device);
+  if (!limited.length) return [];
+  const index = new Map(cells.map((cell, at) => [cell.elevation * 100 + cell.azimuth, at]));
+  const clear = 1 - (site.diffuse_share ?? 0.5);
+  const year = new Date().getUTCFullYear();
+  const result = [];
+  for (const inverter of limited) {
+    const behind = yields.filter(([array, facts]) => facts.normal && planes.find((plane) => plane.key === array.plane)?.device_id === inverter.device);
+    if (!behind.length) continue;
+    // Per array: its power for a full sun, its face, and the share of the sun reaching its modules per cell
+    const members = behind.map(([array, facts]) => {
+      const share = (rows) => cells.map((_, at) => rows.reduce((sum, row) => sum + Math.max(row[at], 0), 0) / (rows.length * 100));
+      return { kw: array.kwp * facts.kept, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off) };
+    });
+    let all = 0;
+    let cut = 0;
+    for (let day = 0; day < 365; day += 4) {
+      for (let minute = 0; minute < 1440; minute += 10) {
+        const moment = new Date(Date.UTC(year, 0, 1 + day, 0, minute));
+        const { elevation, azimuth } = sunPosition(moment, location.latitude, location.longitude);
+        if (elevation < 1) continue;
+        const at = index.get(Math.floor(elevation / ELEVATION_STEP) * 100 + Math.floor((azimuth % 360) / AZIMUTH_STEP));
+        const flat = sceneDirection(azimuth, site.north ?? 0);
+        const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
+        const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
+        const direct = SOLAR_CONSTANT * 0.7 ** (air ** 0.678);
+        const month = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
+        const leaves = month >= 4 && month <= 9;
+        let power = 0;
+        for (const member of members) {
+          const reaching = at === undefined ? 0 : (leaves ? member.on : member.off)[at];
+          const light = direct * Math.max(member.normal.dot(sun), 0) * reaching + (SKY * (1 + member.normal.y)) / 2;
+          power += (member.kw * light * PERFORMANCE) / 1000;
+        }
+        all += power;
+        cut += Math.max(power - inverter.ac_power_kw, 0);
+      }
+    }
+    const share = all ? (cut / all) * clear : 0;
+    let clipped = 0;
+    for (const [array] of behind) {
+      array.clipped_kwh = Math.round(array.yield_kwh * share);
+      array.yield_kwh -= array.clipped_kwh;
+      clipped += array.clipped_kwh;
+    }
+    result.push({
+      object: inverter.id, device: inverter.device, ac_kw: inverter.ac_power_kw,
+      dc_kwp: Math.round(behind.reduce((sum, [array]) => sum + array.kwp, 0) * 100) / 100,
+      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10,
+    });
+  }
+  return result;
 }
 
 /** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */
