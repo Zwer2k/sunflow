@@ -16,7 +16,7 @@ from sunflow.devices.discovery import Snapshot
 from sunflow.energy_charts import EnergyChartsError, PriceCache, Prices, parse
 from sunflow.planning import plan
 from sunflow.planning.optimizer import BatterySpec, Settings, SlotInput, optimize
-from sunflow.planning.plan import PlanResult, energy_charts_prices, with_grid_signal
+from sunflow.planning.plan import PlanResult, energy_charts_prices, past_exchange, with_grid_signal
 from sunflow.planning.sources import PricePoint
 
 NOW = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
@@ -136,6 +136,39 @@ async def test_energy_charts_prices_estimate_beyond_the_published(monkeypatch: p
     assert exchange.points[-1].end >= NOW + timedelta(hours=plan.HORIZON_HOURS)
     assert exchange.attribution == {"source": energy_charts.SOURCE, "licence": "CC BY 4.0", "link": energy_charts.LINK, "zone": "AT"}
 
+
+
+async def test_past_exchange_from_energy_charts_within_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The past prices come from the cached ones, only those inside the window."""
+    begin = NOW - timedelta(days=2)
+    points = [PricePoint(start=begin + i * SLOT, end=begin + (i + 1) * SLOT, price=i / 1000) for i in range(2 * 96)]
+
+    async def get(zone: str, now: datetime) -> Prices:
+        return Prices(zone=zone, points=points, licence="CC BY 4.0", fetched_at=NOW)
+
+    monkeypatch.setattr(energy_charts.CACHE, "get", get)
+    config = SunflowConfig.model_validate({"tariff": {"energy_charts_zone": "DE-LU"}})
+    snapshot = Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
+
+    past = await past_exchange(SimpleNamespace(), snapshot, config, NOW - timedelta(hours=1), NOW)
+
+    assert past == points[-4:]
+
+
+async def test_past_exchange_from_the_entity_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An exchange entity gives its hourly means, converted from its unit."""
+
+    async def hourly(client: object, entity_id: str, now: datetime, days: int) -> list[tuple[datetime, float]]:
+        return [(NOW - timedelta(hours=3), 120.0), (NOW - timedelta(hours=1), 80.0)]
+
+    monkeypatch.setattr(plan, "fetch_hourly_means", hourly)
+    config = SunflowConfig.model_validate({"tariff": {"exchange_entity_id": "sensor.epex"}})
+    state = {"entity_id": "sensor.epex", "state": "80", "attributes": {"unit_of_measurement": "EUR/MWh"}}
+    snapshot = Snapshot(entries=[], devices=[], entities=[], states={"sensor.epex": state}, energy_prefs=None)
+
+    past = await past_exchange(SimpleNamespace(), snapshot, config, NOW - timedelta(hours=2), NOW)
+
+    assert past == [PricePoint(start=NOW - timedelta(hours=1), end=NOW, price=pytest.approx(0.08))]
 
 def _fixed(n: int, spot: list[float]) -> list[SlotInput]:
     inputs = [SlotInput(start=NOW + i * SLOT, pv_w=0.0, load_w=500.0, price=0.30, feed_in=0.08) for i in range(n)]

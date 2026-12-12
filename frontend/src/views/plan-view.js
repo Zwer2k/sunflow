@@ -279,9 +279,12 @@ class SunflowPlan extends LitElement {
     this._loadPvAhead();
     this._loadRawPast();
     try {
+      const known = Boolean(this._plan?.exchange?.length);
       this._plan = await (fresh ? api.plan() : api.latestPlan());
       this._error = null;
       this._pending = null;
+      // The first plan tells whether the history needs the exchange price
+      if (!known && this._plan?.exchange?.length) await history.then(() => this._loadHistory());
     } catch (err) {
       // Not ready yet (just started, Home Assistant away) is no failure: the next poll brings the plan
       this._pending = err.status === 503 ? err.message : null;
@@ -623,27 +626,16 @@ class SunflowPlan extends LitElement {
     `;
   }
 
-  /** Import price with, where the plan uses them, the exchange price and the price weighted by it (grid friendly). */
+  /** Import price and, where the plan uses it, the exchange price; both measured before the plan. */
   _renderPrices(plan, slots, nowDate) {
     const exchange = plan.exchange ?? [];
-    // Times may come with different offsets: compared as moments
-    const spans = exchange.map((p) => ({ from: Date.parse(p.start), to: Date.parse(p.end), estimated: p.estimated }));
-    const market = (moment) => spans.find((p) => p.from <= Date.parse(moment) && Date.parse(moment) < p.to);
-    const signal = slots.some((s) => s.grid_signal);
-    const series = [
-      ...(exchange.length ? [{ name: t("Börsenpreis"), color: SERIES_COLORS[1], points: exchange }] : []),
-      ...(signal
-        ? [{
-            name: t("Bezugspreis mit Netzsignal"),
-            color: SERIES_COLORS[2],
-            // Estimated where the price or the exchange price behind the signal is not published yet
-            points: slots.map((s) => ({
-              start: s.start, end: s.end, price: s.price + s.grid_signal,
-              estimated: s.price_estimated || Boolean(market(s.start)?.estimated),
-            })),
-          }]
-        : []),
-    ];
+    const planStart = slots.length ? new Date(slots[0].start) : null;
+    const pastExchange = exchange.length
+      ? (this._history?.points ?? [])
+          .filter((p) => p.exchange !== null && p.exchange !== undefined && (!planStart || new Date(p.end) <= planStart))
+          .map((p) => ({ start: p.start, end: p.end, price: p.exchange }))
+      : [];
+    const series = exchange.length ? [{ name: t("Börsenpreis"), color: SERIES_COLORS[1], points: [...pastExchange, ...exchange] }] : [];
     return html`
       <h3>${series.length ? t("Preise") : t("Bezugspreis")} <span class="tag">${t("Vorschau")}</span></h3>
       ${series.length
@@ -659,9 +651,6 @@ class SunflowPlan extends LitElement {
         now: nowDate,
         series,
       })}
-      ${signal
-        ? html`<p class="small muted help">${t("Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.")}</p>`
-        : nothing}
     `;
   }
 
@@ -1148,7 +1137,8 @@ class SunflowPlan extends LitElement {
     }
     try {
       const hours = Math.ceil((until - start) / 3600_000);
-      const history = await api.history(hours, end.getTime() < Date.now() ? until : null);
+      // The exchange price only where the plan uses it: Energy-Charts is asked for nothing else
+      const history = await api.history(hours, end.getTime() < Date.now() ? until : null, Boolean(this._plan?.exchange?.length));
       if (key === `${this._historyHours}/${this._shift}`) {
         this._history = history;
         this._historyError = null;

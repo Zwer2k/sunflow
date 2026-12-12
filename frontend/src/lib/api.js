@@ -204,8 +204,8 @@ export const api = {
   weatherEntities: () => request("GET", "/weather/entities"),
   energy: (period) => request("GET", `/energy?period=${encodeURIComponent(period)}`),
   efficiency: (configDeviceId) => request("GET", `/config/devices/${encodeURIComponent(configDeviceId)}/efficiency`),
-  history: (hours = 24, end = null) =>
-    request("GET", `/history?hours=${hours}${end ? `&end=${encodeURIComponent(end.toISOString())}` : ""}`),
+  history: (hours = 24, end = null, exchange = false) =>
+    request("GET", `/history?hours=${hours}${end ? `&end=${encodeURIComponent(end.toISOString())}` : ""}${exchange ? "&exchange=true" : ""}`),
   shadow: (hours = 48) => request("GET", `/shadow?hours=${hours}`),
   setOptimizer: (settings) => request("PUT", "/config/optimizer", settings),
   costHistory: (days) => request("GET", `/costs/history?days=${days}`),
