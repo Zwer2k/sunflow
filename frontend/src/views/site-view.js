@@ -466,12 +466,13 @@ class SunflowSite extends LitElement {
     const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort();
     this._entityIds = ids.join(",");
     if (!ids.length) {
-      this._entities = {};
+      // The same empty states: a new object would tell the scene something changed
+      if (Object.keys(this._entities).length) this._entities = {};
       return;
     }
     try {
-      const states = await api.sceneEntities(ids);
-      this._entities = Object.fromEntries(states.map((state) => [state.entity_id, state]));
+      const states = Object.fromEntries((await api.sceneEntities(ids)).map((state) => [state.entity_id, state]));
+      if (JSON.stringify(states) !== JSON.stringify(this._entities)) this._entities = states;
     } catch {
       // The labels keep the last states
     }
@@ -646,6 +647,13 @@ class SunflowSite extends LitElement {
         }
       });
     }
+  }
+
+  /** The objects chosen besides the selected one, the same list while they stay the same (the scene redraws for a new one). */
+  _alsoList() {
+    const also = this._chosen().slice(1);
+    if (!this._alsoShown || this._alsoShown.join(",") !== also.join(",")) this._alsoShown = also;
+    return this._alsoShown;
   }
 
   /** All objects chosen: the selected one first, then those added with Ctrl or Cmd. */
@@ -1172,7 +1180,7 @@ class SunflowSite extends LitElement {
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
             .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
-            .also=${this._chosen().slice(1)}
+            .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
