@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.80.91
+
+### New
+
+Property editor: Ctrl (Cmd) while dragging, sizing or turning snaps to a tenth of the grid (2.5 cm, 1.5°); with Ctrl a drag on a chosen object moves it instead of taking it out of the choice.
+
+Property page: a measuring tool. The ruler in the bar below the scene measures between two clicked points (length, horizontal distance, height difference, compass direction); corners of objects snap.
+
+### Fixed
+
+An awning bound to a cover entity is drawn as far out as the cover says when the page opens; before, it stayed at its saved extension until the cover moved.
+
+Fences, walls and other thin objects can be picked in the property editor: a click a few pixels off them, or between the boards of a picket fence, chose the lawn or area below.
+
 ## 0.80.90
 
 ### Fixed
