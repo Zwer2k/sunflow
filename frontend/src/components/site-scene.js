@@ -31,6 +31,9 @@ const GAP_TEXT = html`<span class="gap-text"></span>`;
 // Objects lying on the ground: no gap is measured to or from them
 const COVERING = new Set(["path", "street", "stairs"]);
 
+// With only live values changing, shadows follow the sun this often
+const SHADOWS_EVERY_MS = 60 * 1000;
+
 // Glass materials the windows are spread over: the finest step of how many are lit
 const GLASSES = 12;
 
@@ -335,7 +338,12 @@ export class SfSiteScene extends LitElement {
       this._homeView();
       this._fit();
     }
-    this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
+    // Shadows and what hides the energy dots are worked out again only when shapes or the sun can have moved:
+    // a new scene, another moment, snow; live values only once a minute, for the sun's slow path
+    const shaping = ["site", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));
+    const sunMoved = changed.has("live") && performance.now() - (this._shadowsAt ?? -Infinity) > SHADOWS_EVERY_MS;
+    if (shaping || sunMoved) this._shadowsAt = performance.now();
+    this._invalidate(shaping || sunMoved);
     // An awning moved by its cover is drawn anew
     const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => this._builtOut?.[object.id] !== undefined && this._builtOut[object.id] !== this._out(object));
     if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
