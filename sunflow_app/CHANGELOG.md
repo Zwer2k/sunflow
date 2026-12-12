@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.88
+
+### New
+
+On touch screens two fingers turn the property view by twisting and tilt it by sliding up or down together, besides zooming and moving.
+
 ## 0.80.87
 
 ### New
