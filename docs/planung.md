@@ -103,8 +103,9 @@ eng ist:
   100). Lag die PV kaum je weit unter dem Plan, wird der Puffer kleiner und nachts weniger geladen.
 - **Platz für mehr Sonne**: Platz für so viel mehr PV, wie es sich lohnt. Eine kWh zu wenig Platz
   kostet, was die eingespeiste PV ersetzen würde; eine kWh Platz, die leer bleibt, fehlt im Puffer
-  (so viel, wie der Puffer sie bewertet). Je billiger leerer Platz ist, desto sonnigere Tage passen
-  hinein. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
+  (so viel, wie der Puffer sie bewertet, nach Ladeverlusten und Verschleiß). Je billiger leerer Platz
+  ist, desto sonnigere Tage passen hinein. Spart das Laden in der Nacht nach dem Tarif nichts, etwa
+  wenn nur das Netzsignal es auslöst, bleibt Platz für den sonnigsten der gelernten Tage. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
 
 Unter „Ladestand“ steht dann, aus wie vielen Tagen gelernt wurde und wo die PV meist lag.
 

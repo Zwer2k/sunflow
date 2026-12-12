@@ -1121,13 +1121,17 @@ def headroom_share(strategy: str, risk: float) -> float:
     return max(risk, PV_ABSORPTION_HEADROOM) if strategy in ("pv_absorption", "storage") else risk
 
 
-def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float) -> float:
-    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it."""
+def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float, wear: float = 0.0) -> float:
+    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it.
+
+    At the tariff after losses and wear: where cheap grid energy saves nothing (it may still charge
+    for the grid signal), an empty kWh costs nothing and the room is kept for the sunniest day.
+    """
     prices = [slot.price for slot in inputs]
     dear = [price for price, cheap in zip(prices, cheap_slots(prices), strict=True) if not cheap]
     if not dear:
         return 0.0
-    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip, 0.0)
+    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip - wear, 0.0)
 
 
 def pv_headrooms(
@@ -2365,7 +2369,12 @@ async def compute_plan(
         inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
         pv_spread,
-        hold_cost(inputs, (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge, premium),
+        hold_cost(
+            inputs,
+            (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge,
+            premium,
+            (lead.wear_ct_per_kwh if lead.wear_ct_per_kwh is not None else settings.wear_ct_per_kwh) / 100,
+        ),
         measured,
     ) if share > 0 or pv_spread is not None else []
     settings = replace(settings, headroom=tuple((h.slot, h.max_wh, h.penalty) for h in headrooms))
