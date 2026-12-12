@@ -266,7 +266,10 @@ Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den �
 Anteil selbst verbraucht, Einspeisung, Bezug, Autarkie und die Ersparnis im Jahr mit dem mittleren
 Bezugspreis und der Einspeisevergütung aus deiner Konfiguration. Mit den Kosten der geplanten
 Felder (oder ohne geplante: der ganzen Anlage) nennt Sunflow, nach wie vielen Jahren sie sich
-rechnen. Es braucht dafür Messwerte aus jedem Monat des letzten Jahres.
+rechnen. Es braucht dafür Messwerte aus jedem Monat des letzten Jahres. Für den **Speicher** nennt
+Sunflow, bis zu welcher Größe jede weitere kWh noch mindestens 25 € im Jahr spart (etwa 400 € je kWh
+über 15 Jahre); für jeden **Wechselrichter** mit AC-Leistung, was andere Größen kappen würden und ab
+welcher Größe es unter 1 % bleibt.
 
 Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
 
