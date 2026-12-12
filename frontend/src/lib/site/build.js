@@ -1106,13 +1106,191 @@ export function crownBody(object) {
   return { centre: base + crown / 2, half: crown / 2, radius: radius * narrow };
 }
 
-/** A limb from one place to another, thinning towards its end. */
-function limb(from, to, thick, thin, mat) {
+/** A small repeatable random source, so a tree looks the same every time it is drawn. */
+function seeded(text) {
+  let h = 2166136261;
+  for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+}
+
+/** Many geometries as one, so a tree costs one draw call for its wood and one for its leaves. */
+function merged(parts) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const index = [];
+  let offset = 0;
+  for (const { geometry, color } of parts) {
+    const pos = geometry.getAttribute("position");
+    const nor = geometry.getAttribute("normal");
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      if (color) colors.push(...(Array.isArray(color) ? color[i] : color));
+    }
+    const idx = geometry.getIndex();
+    if (idx) for (let i = 0; i < idx.count; i++) index.push(idx.getX(i) + offset);
+    else for (let i = 0; i < pos.count; i++) index.push(i + offset);
+    offset += pos.count;
+    geometry.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  if (colors.length) geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** A limb from one place to another, thinning towards its end, as geometry in the tree's frame. */
+function limb(from, to, thick, thin, sides = 6) {
   const along = to.clone().sub(from);
-  const part = mesh(new THREE.CylinderGeometry(thin, thick, along.length(), 6), mat);
-  part.position.copy(from).addScaledVector(along, 0.5);
-  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
-  return part;
+  const geometry = new THREE.CylinderGeometry(thin, thick, along.length(), sides, 1, true);
+  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize()));
+  geometry.translate(from.x + along.x / 2, from.y + along.y / 2, from.z + along.z / 2);
+  return { geometry };
+}
+
+/** How far the crown reaches from the trunk at a height (0 outside it). */
+function crownReach(object, y) {
+  const height = object.height ?? 8;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  if (object.crown_shape === "cone") {
+    const radius = (object.crown_diameter ?? 4) / 2;
+    return y < base || y > height ? 0 : radius * (1 - (y - base) / (height - base));
+  }
+  const body = crownBody(object);
+  const v = (y - body.centre) / body.half;
+  return Math.abs(v) >= 1 ? 0 : body.radius * Math.sqrt(1 - v * v);
+}
+
+/**
+ * The wood of a deciduous tree: the trunk, main branches from the crown base and three more
+ * orders of ever finer branches that fill the crown out to its edge, as a bare tree does.
+ */
+function treeWood(object, random, fine) {
+  const height = object.height ?? 8;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  const shape = object.crown_shape ?? "oval";
+  const trunk = Math.max(0.12, Math.min(radius * 0.09, height * 0.03));
+  const parts = [];
+  const top = base + crown * (shape === "column" ? 0.8 : 0.5);
+  parts.push(limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, top, 0), trunk, trunk * 0.45, 8));
+  // A point at the crown's edge, at a height and a direction around the trunk
+  const edge = (y, turn, share = 0.92) => {
+    const reach = crownReach(object, y) * share;
+    return new THREE.Vector3(Math.cos(turn) * reach, y, Math.sin(turn) * reach);
+  };
+  const within = (y) => Math.min(height - 0.15, Math.max(base + 0.2, y));
+  const spread = ((object.branch_spread ?? 40) * Math.PI) / 180;
+  const count = Math.round(object.branches ?? 5);
+  // Big crowns get more side branches, so the twigs stay about as dense at the edge
+  const sides = Math.max(2, Math.min(5, Math.round(1.5 + radius / 3)));
+  const grow = (from, to, thick, order, turn) => {
+    const thin = Math.max(0.012, thick * 0.55);
+    // A slight bend halfway, so a branch is not a straight rod
+    const mid = from.clone().lerp(to, 0.5);
+    const len = from.distanceTo(to);
+    mid.x += (random() - 0.5) * len * 0.15;
+    mid.y += random() * len * 0.08;
+    mid.z += (random() - 0.5) * len * 0.15;
+    const sidesOf = order >= 3 ? 3 : order === 2 ? 4 : 6;
+    parts.push(limb(from, mid, thick, (thick + thin) / 2, sidesOf), limb(mid, to, (thick + thin) / 2, thin, sidesOf));
+    if (order === 4 || (!fine && order >= 2)) return;
+    const children = order === 3 ? 3 + Math.round(len / 1.2) : sides + (order === 1 ? 1 : 0);
+    for (let i = 0; i < Math.min(children, 9); i++) {
+      const at = 0.35 + (0.6 * (i + random() * 0.7)) / children;
+      const start = at < 0.5 ? from.clone().lerp(mid, at * 2) : mid.clone().lerp(to, (at - 0.5) * 2);
+      const way = turn + (random() - 0.5) * (order === 3 ? 1.6 : 1.3);
+      let end;
+      if (order === 3) {
+        // The finest twigs: short, out and up from near the edge
+        const short = Math.min(1.2, 0.25 + random() * 0.6 + radius * 0.03);
+        end = start.clone().add(new THREE.Vector3(Math.cos(way) * short, short * (0.4 + random() * 0.6), Math.sin(way) * short));
+        const reach = crownReach(object, within(end.y));
+        const out = Math.hypot(end.x, end.z);
+        if (out > reach) {
+          end.x *= reach / out;
+          end.z *= reach / out;
+        }
+        end.y = within(end.y);
+      } else {
+        end = edge(within(start.y + (top + crown * 0.5 - start.y) * (0.15 + random() * 0.6)), way, 0.82 + random() * 0.14);
+      }
+      grow(start, end, thin * (order === 3 ? 0.6 : 0.85), order + 1, way);
+    }
+  };
+  for (let i = 0; i < count; i++) {
+    const turn = i * 2.39996 + random() * 0.5;
+    const start = new THREE.Vector3(0, base + (top - base) * (0.1 + (0.8 * i) / count), 0);
+    // A main branch leans out by the spread and ends at the crown's edge
+    const rise = Math.max(0.15, Math.cos(spread)) / Math.max(0.15, Math.sin(spread));
+    const end = edge(within(start.y + crownReach(object, start.y) * 0.8 * rise), turn, 0.8);
+    grow(start, end, trunk * 0.55, 1, turn);
+  }
+  return merged(parts);
+}
+
+/**
+ * The leaves: many overlapping round clumps of different size spread evenly over the crown's
+ * edge, on a closed body inside, lighter on top and in the sun, darker below.
+ */
+function treeLeaves(object, random, colors) {
+  const height = object.height ?? 8;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const body = crownBody(object);
+  const cone = object.crown_shape === "cone";
+  const column = object.crown_shape === "column";
+  // Clumps of about one to two and a half metres, smaller in narrow crowns
+  const clump = Math.max(0.45, Math.min(2.4, Math.min(radius, crown / 2) * (column ? 0.6 : 0.42)));
+  const count = Math.max(18, Math.min(90, Math.round((2.2 * Math.PI * radius * crown) / (clump * clump * 2.2))));
+  const [main, second] = colors;
+  const tint = new THREE.Color();
+  const parts = [];
+  const ball = (cx, cy, cz, size, flat, mix) => {
+    const geometry = new THREE.SphereGeometry(1, 14, 10);
+    const pos = geometry.getAttribute("position");
+    const color = [];
+    const phase = random() * 6.28;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const bump = 1 + 0.07 * Math.sin(x * 4 + phase) * Math.sin(z * 3.6 + y * 2 + phase);
+      const py = cy + y * size * flat * bump;
+      pos.setXYZ(i, cx + x * size * bump, py, cz + z * size * bump);
+      const up = Math.min(1, Math.max(0, (py - base) / Math.max(0.5, crown)));
+      const light = 0.68 + 0.3 * up + 0.1 * y;
+      tint.lerpColors(main, second, mix);
+      color.push([tint.r * light, tint.g * light, tint.b * light]);
+    }
+    geometry.computeVertexNormals();
+    parts.push({ geometry, color });
+  };
+  for (let i = 0; i < count; i++) {
+    // The golden spiral from bottom to top spreads them evenly over the edge
+    const share = (i + 0.5) / count;
+    const y = cone ? base + crown * (0.04 + share * 0.9) : body.centre - body.half * 0.92 * Math.cos(Math.PI * share);
+    const reach = crownReach(object, Math.min(height - 0.05, Math.max(base + 0.05, y)));
+    const size = Math.max(0.3, Math.min(clump * (0.75 + random() * 0.45), reach * 0.9 + 0.25));
+    const out = Math.max(0, reach - size * 0.7);
+    const turn = i * 2.39996 + random() * 0.4;
+    ball(Math.cos(turn) * out, y, Math.sin(turn) * out, size, 0.85, random());
+  }
+  // A closed body inside, so no light shows through gaps between the clumps
+  for (const share of cone ? [0.2, 0.45, 0.7] : [0.3, 0.55, 0.8]) {
+    const y = base + crown * share;
+    const reach = crownReach(object, y);
+    if (reach > 0.3) ball(0, y, 0, reach * 0.72, Math.min(1, (crown * 0.22) / reach + 0.3), 0.3);
+  }
+  return merged(parts);
 }
 
 function tree(object, look) {
@@ -1133,55 +1311,12 @@ function tree(object, look) {
     });
     return result(group, height + 1);
   }
-  const shape = object.crown_shape ?? "oval";
-  const body = crownBody(object);
-  // The trunk up into the crown, the branches from where the crown begins, each with two twigs
-  const top = crownBase + crown * 0.45;
-  group.add(limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, top, 0), trunk, trunk * 0.6, bark));
-  const count = Math.round(object.branches ?? 5);
-  const spread = ((object.branch_spread ?? 40) * Math.PI) / 180;
-  // Narrow crowns keep their branches close to the trunk
-  const lean = shape === "column" ? Math.min(spread, 0.35) : spread;
-  // Inside the leaves: a pointed or narrow crown holds shorter branches
-  const reach = Math.min(body.half * 1.5, Math.hypot(body.radius, body.half)) * (shape === "cone" || shape === "column" ? 0.55 : 0.85);
-  for (let i = 0; i < count; i++) {
-    const turn = i * 2.39996 + 0.3;
-    const start = new THREE.Vector3(0, crownBase + (crown * 0.25 * i) / count, 0);
-    const way = new THREE.Vector3(Math.sin(lean) * Math.cos(turn), Math.cos(lean), Math.sin(lean) * Math.sin(turn));
-    const end = start.clone().addScaledVector(way, reach * (0.75 + 0.25 * ((i * 7) % 3) / 2));
-    group.add(limb(start, end, trunk * 0.5, trunk * 0.15, bark));
-    for (const side of [-1, 1]) {
-      const from = start.clone().lerp(end, 0.6);
-      const twig = new THREE.Vector3(Math.sin(lean + 0.35) * Math.cos(turn + side * 0.6), Math.cos(lean + 0.35), Math.sin(lean + 0.35) * Math.sin(turn + side * 0.6));
-      group.add(limb(from, from.clone().addScaledVector(twig, reach * 0.4), trunk * 0.15, trunk * 0.06, bark));
-    }
-  }
+  const random = seeded(`${object.id}|${height}|${radius}|${object.branches}|${object.branch_spread}|${object.crown_shape}|${crownBase}`);
   const colors = look.season ? FOLIAGE[look.season] : FOLIAGE.summer;
+  // With leaves only the trunk and main branches show; bare, every order of branches
+  group.add(mesh(treeWood(object, random, !colors), material("#5a4332", { flatShading: false, side: THREE.DoubleSide })));
   if (!colors) return result(group, height + 1);
-  // The leaves: one even, round body of the crown's shape, with tufts around it in a second shade
-  const [main, second] = colors.map((color) => material(color, { flatShading: false, roughness: 1 }));
-  const leaves = shape === "cone"
-    ? mesh(new THREE.ConeGeometry(radius, crown, 20), main)
-    : mesh(new THREE.SphereGeometry(1, 20, 14), main);
-  if (shape === "cone") leaves.position.y = crownBase + crown / 2;
-  else {
-    leaves.scale.set(body.radius * 0.92, body.half * 0.92, body.radius * 0.92);
-    leaves.position.y = body.centre;
-  }
-  group.add(leaves);
-  const tufts = Math.max(14, count * 3);
-  for (let i = 0; i < tufts; i++) {
-    // Spread evenly over the crown by the golden angle, from low to high
-    const rise = 1 - (2 * (i + 0.5)) / tufts;
-    const around = i * 2.39996;
-    const width = shape === "cone" ? radius * (0.5 - rise * 0.4) : body.radius * Math.sqrt(1 - rise * rise);
-    const y = shape === "cone" ? crownBase + crown * (0.5 + rise * 0.4) : body.centre + body.half * rise * 0.85;
-    const tuft = mesh(new THREE.SphereGeometry(1, 12, 9), i % 3 === 1 ? second : main);
-    const size = Math.min(body.radius, body.half) * (shape === "column" ? 0.42 : 0.3);
-    tuft.scale.set(size, size * 0.85, size);
-    tuft.position.set(Math.cos(around) * width * 0.86, y, Math.sin(around) * width * 0.86);
-    group.add(tuft);
-  }
+  group.add(mesh(treeLeaves(object, random, colors.map((color) => new THREE.Color(color))), material("#ffffff", { flatShading: false, roughness: 1, vertexColors: true })));
   return result(group, height + 1);
 }
 
