@@ -1641,6 +1641,51 @@ class Exchange:
     attribution: dict[str, str] | None = None
 
 
+def exchange_entity(snapshot: Snapshot, config: SunflowConfig) -> str | None:
+    """The entity of the exchange price: the chosen one, else the import price where it is an exchange price."""
+    tariff = config.tariff
+    if tariff.exchange_entity_id is not None:
+        return tariff.exchange_entity_id
+    if tariff.import_entity_id:
+        state = snapshot.states.get(tariff.import_entity_id)
+        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
+        if state is not None and is_exchange(state, entry):
+            return tariff.import_entity_id
+    return None
+
+
+async def past_exchange(
+    client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, end: datetime
+) -> list[PricePoint]:
+    """The exchange price of a past window, from the same source as the plan's.
+
+    An entity from its hourly statistics; Energy-Charts from the cached prices, which reach some days back.
+    """
+    entity_id = exchange_entity(snapshot, config)
+    if entity_id is None:
+        if not config.tariff.energy_charts_zone:
+            return []
+        try:
+            prices = await energy_charts.CACHE.get(config.tariff.energy_charts_zone, datetime.now(UTC))
+        except energy_charts.EnergyChartsError:
+            return []
+        return [p for p in prices.points if p.end > start and p.start < end]
+    if (state := snapshot.states.get(entity_id)) is None:
+        return []
+    days = max(1, math.ceil((end - start).total_seconds() / 86400))
+    try:
+        hourly = await fetch_hourly_means(client, entity_id, end, days)
+    except HAError as err:
+        _LOGGER.debug("History of the exchange price unavailable: %s", err)
+        return []
+    factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
+    return [
+        PricePoint(start=moment, end=moment + timedelta(hours=1), price=price * factor)
+        for moment, price in hourly
+        if moment + timedelta(hours=1) > start and moment < end
+    ]
+
+
 async def exchange_prices(
     client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, tz: tzinfo
 ) -> Exchange | None:
@@ -1649,12 +1694,7 @@ async def exchange_prices(
     Beyond the published prices the usual ones of each hour; None without a source.
     """
     tariff = config.tariff
-    entity_id = tariff.exchange_entity_id
-    if entity_id is None and tariff.import_entity_id:
-        state = snapshot.states.get(tariff.import_entity_id)
-        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
-        if state is not None and is_exchange(state, entry):
-            entity_id = tariff.import_entity_id
+    entity_id = exchange_entity(snapshot, config)
     if entity_id is None and tariff.energy_charts_zone:
         return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:

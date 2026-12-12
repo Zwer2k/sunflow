@@ -270,6 +270,7 @@ price best. So:
 With a fixed tariff grid friendly so mostly acts on the timing; it never charges from the grid just
 because the exchange price is low. Choose the net exchange price under Settings → Tariff & forecast
 (see [Electricity prices](prices.md#exchange-price-from-energy-charts)).
-The plan view's chart "Prices" shows the import price, the exchange price and the weighted price as
-"Import price with grid signal"; estimated prices are dashed. The explanation of a grid charge names
-the surcharge.
+The plan view's chart "Prices" shows the import price and the exchange price, also for the past
+hours; estimated prices are dashed. Sunflow reads the past exchange price from the same source as
+the planning: for an entity from its hourly values in Home Assistant, for Energy-Charts from the
+prices already loaded for the last 8 days. The explanation of a grid charge names the surcharge.

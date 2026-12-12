@@ -274,6 +274,8 @@ Börsenpreis passt. Daraus folgt:
 Mit festem Tarif wirkt Netzdienlich so vor allem auf den Zeitpunkt; es lädt nie aus dem Netz, nur
 weil der Börsenpreis niedrig ist. Den reinen Börsenpreis wählst du unter Einstellungen → Tarif &
 Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
-Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis, den Börsenpreis und den so gewichteten
-Preis als „Bezugspreis mit Netzsignal“; geschätzte Preise sind gestrichelt. Die Erklärung einer
+Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis und den Börsenpreis, auch für die
+vergangenen Stunden; geschätzte Preise sind gestrichelt. Den vergangenen Börsenpreis liest Sunflow
+aus derselben Quelle wie die Planung: bei einer Entität aus ihren Stundenwerten in Home Assistant,
+bei Energy-Charts aus den schon geladenen Preisen der letzten 8 Tage. Die Erklärung einer
 Netzladung nennt den Aufschlag.
