@@ -179,6 +179,11 @@ class FlexLoad:
     running: bool = False
     # On/off: € per switching on, instead of ON_OFF_START_COST (a battery charger: higher)
     start_cost: float | None = None
+    # Wh a restart costs at the slot's tariff (a car heats its battery again): pauses
+    # between charging pieces must save more than that; running counts as on before slot 0
+    restart_wh: float = 0.0
+    # With restart_wh: least power while charging (e.g. 6 A); below it the charge counts as paused
+    min_power_w: float = 1380.0
 
     @property
     def gated(self) -> bool:
@@ -241,6 +246,8 @@ ON_OFF_START_COST = 0.01
 CURTAIL_COST = 0.01
 # Above this share of the capacity the battery counts as full when choosing actions
 FULL_FRACTION = 0.98
+# Slots from now in which a restart is planned with binaries (more only slows the solver)
+RESTART_SLOTS = 48
 # Cost per W of change between consecutive slots (import, export, flexible loads): far below
 # any price difference, it only picks the calm solution among equally cheap ones
 SMOOTHING_COST = 1e-8
@@ -824,8 +831,12 @@ def optimize(
     on_off_slots: list[tuple[int, list[tuple[int, int]]]] = []
     on_off_starts: list[int] = []
     for k, load in enumerate(flex):
-        if load.on_off:
-            slots = [(t, total + i) for i, t in enumerate(t for t in range(n) if upper[f[k][t]] > 0)]
+        if load.on_off or load.restart_wh > 0:
+            usable = (t for t in range(n) if upper[f[k][t]] > 0)
+            if not load.on_off:
+                first_end = load.needs(n)[0][1]
+                usable = (t for t in usable if t < min(first_end, RESTART_SLOTS))
+            slots = [(t, total + i) for i, t in enumerate(usable)]
             total += len(slots)
             on_off_slots.append((k, slots))
             on_off_starts.extend(range(total, total + len(slots)))
@@ -846,15 +857,22 @@ def optimize(
         add_gate(battery_slots, c, sum(b.max_charge_w for b in batteries), None, battery_after)
     starts = iter(on_off_starts)
     for k, slots in on_off_slots:
+        load = flex[k]
         previous: tuple[int, int] | None = None
         for t, b in slots:
             power = upper[f[k][t]]
-            # Off, or between the minimum share and full power
             gate_rows.append(({f[k][t]: 1, b: -power}, 0.0))
-            gate_rows.append(({f[k][t]: -1, b: ON_OFF_MIN_SHARE * power}, 0.0))
+            # Off, or between the minimum and full power: "on" while not charging would hide a pause
+            least = ON_OFF_MIN_SHARE * power if load.on_off else min(load.min_power_w, power)
+            gate_rows.append(({f[k][t]: -1, b: least}, 0.0))
             # Switched on in this slot: on now and not in the slot right before
             start = next(starts)
-            cost[start] = load.start_cost if load.start_cost is not None else ON_OFF_START_COST
+            if load.on_off:
+                cost[start] = load.start_cost if load.start_cost is not None else ON_OFF_START_COST
+            else:
+                slot = inputs[t]
+                # At the tariff without the grid signal: a restart is a loss, never grid friendly
+                cost[start] = load.restart_wh / 1000 * max(slot.price + slot.import_penalty, 0.0)
             before = {previous[1]: -1} if previous is not None and previous[0] == t - 1 else {}
             # Running now: on in the first slot is no new start
             on_before = 1.0 if t == 0 and load.running else 0.0
