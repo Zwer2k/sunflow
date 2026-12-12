@@ -1856,27 +1856,33 @@ export class SfSiteScene extends LitElement {
 
   /** The ray under the pointer and where it meets the ground (the sloped plane through the plot's centre). */
   /**
-   * The object under the pointer. Thin things (a fence or wall from above, a picket fence between its
-   * boards) are hard to hit with the ray, which then meets the area below: one whose outline on screen
-   * lies within a few pixels of the pointer wins over an area.
+   * The object or plot border under the pointer: {id} or {edge} (the border's first corner), else empty.
+   * The ray decides first; thin things it misses (a fence from above, a picket fence between its boards)
+   * win over the area below when their outline on screen lies within a few pixels of the pointer.
    */
   _pickAt(event, ray) {
-    const hit = ray.intersectObjects([...this._objects.values()], true)[0];
-    const id = hit?.object.userData.objectId ?? null;
     const ground = (group) => ["path", "street"].includes(group?.userData.object?.kind);
-    if (id && !ground(this._objects.get(id))) return id;
+    const borders = this._ground ? this._ground.children.filter((part) => part.userData.edge !== undefined) : [];
+    const [hit] = ray.intersectObjects([...this._objects.values(), ...borders], true);
+    let edge;
+    for (let node = hit?.object; node && edge === undefined; node = node.parent) edge = node.userData.edge;
+    if (edge !== undefined) return { edge };
+    const id = hit?.object.userData.objectId ?? null;
+    if (id && !ground(this._objects.get(id))) return { id };
     const rect = this.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     let best = null;
-    for (const [other, group] of this._objects) {
-      if (!group.visible || ground(group)) continue;
+    // The slimmest outline wins: a big crown or roof around the pointer must not hide the fence it missed
+    const near = (group, found) => {
       const outline = this._screenOutline(group, rect);
-      if (!outline || outlineDistance(outline, px, py) > PICK_SLOP) continue;
-      const distance = this._camera.position.distanceTo(group.getWorldPosition(new THREE.Vector3()));
-      if (!best || distance < best.distance) best = { id: other, distance };
-    }
-    return best?.id ?? id;
+      if (!outline || outlineDistance(outline, px, py) > PICK_SLOP) return;
+      const area = Math.abs(outline.reduce((sum, p, i) => sum + p.x * outline[(i + 1) % outline.length].y - outline[(i + 1) % outline.length].x * p.y, 0)) / 2;
+      if (!best || area < best.area) best = { found, area };
+    };
+    for (const [other, group] of this._objects) if (group.visible && !ground(group)) near(group, { id: other });
+    for (const part of borders) near(part, { edge: part.userData.edge });
+    return best?.found ?? (id ? { id } : {});
   }
 
   /** An object's box in its own frame (a rotated fence stays slim), kept until the object is built again. */
@@ -2060,14 +2066,14 @@ export class SfSiteScene extends LitElement {
       }
       const picking = this.editing && !this.plotEdit;
       const { ray, ground } = this._groundAt(event);
-      const id = picking ? this._pickAt(event, ray) : null;
+      const { id = null, edge = null } = picking ? this._pickAt(event, ray) : {};
       // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
       // With Ctrl or Cmd a click adds an object to the choice or takes it out
       const toggle = event.ctrlKey || event.metaKey;
       const chosen = id === this.selected || (this.also ?? []).includes(id);
       // A chosen object with Ctrl held: a click takes it out of the choice, a drag moves it on the fine grid
-      if (picking && !chosen) {
-        this._drag = { ...pan, pick: id, toggle };
+      if (picking && (!chosen || edge !== null)) {
+        this._drag = { ...pan, pick: id, edge, toggle };
         return;
       }
       if (id && ground && event.shiftKey) {
@@ -2207,6 +2213,8 @@ export class SfSiteScene extends LitElement {
         // On the terrain a click sets a height point at the ground's height there; else it places the object picked
         if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
+      } else if (drag?.edge !== null && drag?.edge !== undefined && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
+        this.dispatchEvent(new CustomEvent("border-select", { detail: { index: drag.edge } }));
       } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
         this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick, toggle: drag.toggle } }));
       } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && drag.toggle) {

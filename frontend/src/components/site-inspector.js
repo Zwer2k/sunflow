@@ -198,6 +198,8 @@ const MODULES = [
   [t("Älteres Modul, 300 Wp (0,99 × 1,65 m)"), 0.992, 1.65, 300],
 ];
 const BORDERS = ["none", "hedge", "wood", "picket", "metal", "chain_link", "wall", "gabion", "planted"];
+// The rectangle's sides by the corner they start at, as plotCorners (lib/site/build.js) orders them
+const EDGES = { back: 0, right: 1, front: 2, left: 3 };
 const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t("links")], ["right", t("rechts")]];
 
 /** The schema's own definition behind a property ($ref, or one of anyOf with null). */
@@ -234,6 +236,8 @@ export class SfSiteInspector extends LitElement {
     entityList: { attribute: false },
     // The height point chosen in the scene or the list, by its index
     activeHeight: { attribute: false },
+    // The plot border clicked in the scene, by its first corner (rectangle: back, right, front, left)
+    activeBorder: { attribute: false },
     schema: { attribute: false },
     selected: {},
     planes: { attribute: false },
@@ -328,7 +332,7 @@ export class SfSiteInspector extends LitElement {
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
       .corner.line { grid-template-columns: 20px 2fr 1.4fr 26px; }
       .corner.head { font-size: 11px; color: var(--sf-muted); }
-      .corner.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
+      .corner.active, .field.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
       .corner .n { width: 20px; height: 20px; border-radius: 50%; background: var(--sf-primary-bg); color: var(--sf-primary-text); font-size: 11px;
         font-weight: 600; display: grid; place-items: center; }
       .orientation { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); }
@@ -374,6 +378,11 @@ export class SfSiteInspector extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has("activeBorder") && this.activeBorder !== null && this.activeBorder !== undefined) {
+      const field = this.renderRoot.querySelector(`[data-edge="${this.activeBorder}"]`);
+      field?.scrollIntoView({ block: "nearest" });
+      field?.querySelector("select")?.focus({ preventScroll: true });
+    }
     // A point chosen in the scene shows in the list
     if (changed.has("activeHeight") && this.activeHeight !== null && this.activeHeight !== undefined) {
       this.renderRoot.querySelector(`[data-height="${this.activeHeight}"]`)?.scrollIntoView({ block: "nearest" });
@@ -446,8 +455,8 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** A folding section with its symbol; it stays as the user left it, also for the next object. */
-  _section(key, symbol, title, content, { badge, open = false } = {}) {
-    return html`<details class="section" ?open=${this._open[key] ?? open} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
+  _section(key, symbol, title, content, { badge, open = false, force = false } = {}) {
+    return html`<details class="section" ?open=${force || (this._open[key] ?? open)} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
       <summary>${icon(symbol, 18)}<span class="grow">${title}</span>${badge !== undefined ? html`<span class="badge">${badge}</span>` : nothing}${icon("chevron", 16)}</summary>
       <div class="body">${content}</div>
     </details>`;
@@ -759,6 +768,8 @@ export class SfSiteInspector extends LitElement {
     const props = this.schema.properties;
     const only = (...keys) => this._fields(this.schema, site, "", (key) => keys.includes(key));
     const free = (site.outline?.length ?? 0) >= 3;
+    // A border clicked in the scene shows its field, also when the section was closed
+    const border = this.activeBorder !== null && this.activeBorder !== undefined;
     return html`
       <div class="head">
         <span class="kind">${icon("outline", 26)}</span>
@@ -778,7 +789,7 @@ export class SfSiteInspector extends LitElement {
           <button aria-pressed=${!free} @click=${() => this._rectangle()}>${t("Rechteck")}</button>
           <button aria-pressed=${free} @click=${() => this._freeForm()}>${t("Freie Form")}</button>
         </div>
-        ${free ? this._renderCorners(site) : html`${only("width", "depth")}${this._renderBorders(site)}`}`, { open: true })}
+        ${free ? this._renderCorners(site) : html`${only("width", "depth")}${this._renderBorders(site)}`}`, { open: true, force: border })}
       ${this._section("terrain", "terrain", t("Gelände"), html`
         ${only("ground")}
         ${this._fields(resolve(this.schema, props.terrain), site.terrain ?? {}, "terrain.")}
@@ -998,7 +1009,7 @@ export class SfSiteInspector extends LitElement {
 
   _renderBorders(site) {
     return html`<h4>${t("Ränder (Hecke, Zaun, Mauer)")}</h4>
-      ${SIDES.map(([side, label]) => html`<label class="field half"><span>${label}</span>
+      ${SIDES.map(([side, label]) => html`<label class="field half ${EDGES[side] === this.activeBorder ? "active" : ""}" data-edge=${EDGES[side]}><span>${label}</span>
         <select @change=${(event) => this._set(`borders.${side}.style`, event.target.value)}>
           ${BORDERS.map((style) => html`<option value=${style} ?selected=${style === (site.borders?.[side]?.style ?? (side === "front" ? "none" : "hedge"))}>${OPTIONS.style[style]}</option>`)}
         </select></label>`)}`;
@@ -1008,7 +1019,7 @@ export class SfSiteInspector extends LitElement {
     return html`
       <label class="check"><input type="checkbox" .checked=${this.plotEdit} @change=${(event) => this._emit("plot-edit", { on: event.target.checked })} /> ${t("Ecken in der Szene ziehen")}</label>
       <h4>${t("Ecken (x, z in Metern) und der Rand bis zur nächsten Ecke")}</h4>
-      ${site.outline.map((corner, index) => html`<div class="corner">
+      ${site.outline.map((corner, index) => html`<div class="corner ${index === this.activeBorder ? "active" : ""}" data-edge=${index}>
         <span class="n">${index + 1}</span>
         <input type="number" step="0.25" aria-label=${t("x von Ecke {number}", { number: index + 1 })} .value=${String(corner.x)} @change=${(event) => this._set(`outline.${index}.x`, Number(event.target.value))} />
         <input type="number" step="0.25" aria-label=${t("z von Ecke {number}", { number: index + 1 })} .value=${String(corner.z)} @change=${(event) => this._set(`outline.${index}.z`, Number(event.target.value))} />

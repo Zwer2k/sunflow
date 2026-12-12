@@ -192,7 +192,8 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   der Szene über den Horizont ragen.
 - **Form und Größe**: Rechteck mit Breite und Tiefe oder freie Form, deren Ecken du in der Szene
   ziehst (Plus fügt eine Ecke ein, Doppelklick entfernt sie). Jede Kante bekommt ihren Rand:
-  Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge.
+  Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge. Ein Klick auf einen Rand in der
+  Szene öffnet diese Einstellungen und markiert sein Feld.
 - **Gelände**: Belag des Bodens, ein gleichmäßiges Gefälle in Prozent mit Richtung, und **freies
   Gelände** aus Höhenpunkten: Ein Klick in die Szene setzt einen Punkt, ziehen verschiebt ihn,
   Umschalt+Ziehen hebt und senkt ihn, ein Doppelklick entfernt ihn. Der Boden geht durch alle
