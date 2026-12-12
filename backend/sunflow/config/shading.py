@@ -35,6 +35,8 @@ _LOOKS = frozenset({
     "wall_material", "device", "hub", "figure", "ground", "markings", "sidewalks", "sidewalk_width", "railing",
     # How the scene is looked at, what a label shows and where an energy line runs cast no shade
     "view", "entity", "route", "stripes",
+    # What the plant costs only changes its payback
+    "plant_cost_eur",
 })
 
 
@@ -58,6 +60,7 @@ class ArrayShading(Strict):
     unshaded_kwh: float | None = Field(default=None, ge=0, description="The same estimate without any shade.")
     clipped_kwh: float | None = Field(default=None, ge=0, description="What its inverter cuts off at its AC limit (clipping), already taken from yield_kwh.")
     aged_kwh: float | None = Field(default=None, ge=0, description="What the modules' ageing since their year of installation costs, already taken from yield_kwh.")
+    monthly_kwh: list[float] | None = Field(default=None, min_length=12, max_length=12, description="yield_kwh spread over the months, January first: the light on the array's face month by month as shaded, weighed by the months' weather (PVGIS where fetched, else typical for central Europe).")
 
     @model_validator(mode="after")
     def _one_row_per_module(self) -> ArrayShading:
@@ -111,6 +114,10 @@ class SiteShading(Strict):
     arrays: list[ArrayShading] = Field(max_length=200)
     strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
     inverters: list[InverterShading] = Field(default_factory=list, max_length=50, description="Inverters with an AC limit and what they cut off (clipping).")
+    profile: list[list[float]] | None = Field(
+        default=None, min_length=12, max_length=12,
+        description="Per month (January first) the share of its yield in each hour of the day (local time, 24 values), for the self-use estimate.",
+    )
     specific_yield: float | None = Field(default=None, description="The yield per kWp of the best unshaded array at the place (kWh per kWp and year) the estimates were scaled with.")
     yield_source: Literal["pvgis", "reference"] = Field(
         default="reference",

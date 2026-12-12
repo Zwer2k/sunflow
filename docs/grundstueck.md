@@ -256,6 +256,18 @@ Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden
 Licht mit. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
 Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
 
+Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das
+Licht auf jedes Feld Monat für Monat mit seinem Schatten, gewichtet mit dem Wetter der Monate, aus
+PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa.
+
+**Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
+Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den Überschuss bis zu
+90 % seiner Größe auf; seine Größe lässt sich ändern, um andere Speicher durchzuspielen. Dazu der
+Anteil selbst verbraucht, Einspeisung, Bezug, Autarkie und die Ersparnis im Jahr mit dem mittleren
+Bezugspreis und der Einspeisevergütung aus deiner Konfiguration. Mit den Kosten der geplanten
+Felder (oder ohne geplante: der ganzen Anlage) nennt Sunflow, nach wie vielen Jahren sie sich
+rechnen. Es braucht dafür Messwerte aus jedem Monat des letzten Jahres.
+
 Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
 
 - **Kappung**: Hat ein Wechselrichter-Objekt seine „Höchste AC-Leistung“, schneidet er die
