@@ -1234,6 +1234,8 @@ class SunflowSite extends LitElement {
             @route-move=${(event) => this._route(event.detail.id, (route) => route.map((point, at) => (at === event.detail.index ? [event.detail.x, event.detail.z] : point)))}
             @route-add=${(event) => this._route(event.detail.id, (route) => [...route.slice(0, event.detail.index), [event.detail.x, event.detail.z], ...route.slice(event.detail.index)])}
             @route-remove=${(event) => this._route(event.detail.id, (route) => route.filter((_, at) => at !== event.detail.index))}
+            @port-move=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.port = [event.detail.x, event.detail.z]; })}
+            @port-remove=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.port = null; })}
             @height-add=${(event) => this._terrainClick(event.detail)}
             @hline-move=${(event) => this._lines((lines) => { lines[event.detail.line].points[event.detail.index] = [event.detail.x, event.detail.z]; })}
             @hline-set=${(event) => this._lines((lines) => { lines[event.detail.line].height = event.detail.height; })}

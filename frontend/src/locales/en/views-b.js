@@ -52,6 +52,7 @@ export default {
   "Andere": "Other",
   "Andere Größen: {sizes}.": "Other sizes: {sizes}.",
   "Anhalten": "Pause",
+  "Anschlusspunkt der Leitungen ziehen; ein Doppelklick setzt ihn zurück": "Drag where the energy lines meet it; a double click resets it",
   "Ansicht nach links drehen": "Turn view left",
   "Ansicht nach rechts drehen": "Turn view right",
   "Anzahl Module": "Number of modules",

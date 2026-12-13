@@ -154,7 +154,9 @@ zeigt die Szene die Punkte seiner Leitung: Ziehen an der Leitung legt dort einen
 verschiebt ihn, das Plus auf einem Stück fügt einen Punkt ein, Punkte
 lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder der Entf-Taste
 entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
-Die Leitung dient nur der Anzeige.
+Das grüne Quadrat am gewählten Objekt ist sein Anschlusspunkt: Dort verlassen oder erreichen die
+Leitungen das Objekt, etwa den Hausanschluss im Keller. Es lässt sich ziehen; ein Doppelklick oder die
+Entf-Taste setzt es zurück auf die Mitte der Seite zur Leitung. Die Leitung dient nur der Anzeige.
 
 ### PV-Felder
 
