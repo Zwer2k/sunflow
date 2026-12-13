@@ -484,8 +484,16 @@ export class SfSiteScene extends LitElement {
     return direction.map((v) => (Math.abs(v) < 0.38 ? 0 : Math.sign(v)));
   }
 
-  zoom(factor) {
+  zoom(factor, event = null) {
+    const before = event && this._groundAt(event).ground;
     this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
+    this._fit();
+    if (!before) return;
+    // Around the pointer: the ground under it stays there
+    this._camera.updateMatrixWorld();
+    const after = this._groundAt(event).ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -before.y), new THREE.Vector3());
+    if (!after) return;
+    this._target.add(new THREE.Vector3(before.x - after.x, 0, before.z - after.z));
     this._fit();
   }
 
@@ -2131,7 +2139,7 @@ export class SfSiteScene extends LitElement {
     const canvas = this._renderer.domElement;
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, event);
     }, { passive: false });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerleave", () => {
