@@ -148,7 +148,8 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
 ### Leitungen
 
-Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ist ein Objekt mit Energie gewählt,
+Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ein Klick auf die Leitung wählt das
+Objekt, von dem sie ausgeht. Ist ein Objekt mit Energie gewählt,
 zeigt die Szene die Punkte seiner Leitung: Das Plus auf einem Stück fügt einen Punkt ein, Punkte
 lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder der Entf-Taste
 entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
