@@ -1,0 +1,1 @@
+Property editor: each energy line can be laid to its own place at the house or inverter it goes to: with the device selected, a green square at the end of its line drags it; a double click resets it to the shared connection point.

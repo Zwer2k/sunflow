@@ -227,6 +227,7 @@ export default {
   "Einzelgarage": "Single garage",
   "Empfehlung konnte nicht übernommen werden: {error}": "Could not apply recommendation: {error}",
   "Empfehlungen": "Recommendations",
+  "Ende der Leitung am Ziel ziehen; ein Doppelklick setzt es zurück": "Drag the end of the line at its target; a double click resets it",
   "Energie": "Energy",
   "Energie je Monat nach Herkunft": "Energy per month by origin",
   "Energie läuft hier zusammen (Hausanschluss)": "Energy meets here (house connection)",

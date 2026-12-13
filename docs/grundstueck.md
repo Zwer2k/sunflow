@@ -156,7 +156,9 @@ lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder de
 entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
 Das grüne Quadrat am gewählten Objekt ist sein Anschlusspunkt: Dort verlassen oder erreichen die
 Leitungen das Objekt, etwa den Hausanschluss im Keller. Es lässt sich ziehen; ein Doppelklick oder die
-Entf-Taste setzt es zurück auf die Mitte der Seite zur Leitung. Die Leitung dient nur der Anzeige.
+Entf-Taste setzt es zurück auf die Mitte der Seite zur Leitung. Ist ein Gerät gewählt, sitzt ein
+weiteres grünes Quadrat am Ende seiner Leitung am Haus oder Wechselrichter: Damit lässt sich jede
+Leitung einzeln an eine eigene Stelle des Ziels legen. Die Leitung dient nur der Anzeige.
 
 ### PV-Felder
 

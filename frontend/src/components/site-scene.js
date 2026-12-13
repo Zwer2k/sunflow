@@ -577,7 +577,7 @@ export class SfSiteScene extends LitElement {
   _port(object, toward) {
     if (object.port) {
       const group = this._objects.get(object.id);
-      const [x, z] = this._portDrag?.id === object.id ? [this._portDrag.x, this._portDrag.z] : object.port;
+      const [x, z] = this._portDrag?.id === object.id && !this._portDrag.entry ? [this._portDrag.x, this._portDrag.z] : object.port;
       if (group) {
         const at = group.localToWorld(new THREE.Vector3(x, 0, z));
         return this._onGround(at.x, at.z);
@@ -588,6 +588,14 @@ export class SfSiteScene extends LitElement {
     const dz = toward.z - object.z;
     if (Math.abs(dx) * depth > Math.abs(dz) * width) return this._onGround(object.x + Math.sign(dx) * (width / 2 + 0.3), object.z);
     return this._onGround(object.x, object.z + Math.sign(dz) * (depth / 2 + 0.3));
+  }
+
+  /** A point of an object's own frame, on the ground. */
+  _inFrame(object, [x, z]) {
+    const group = this._objects.get(object.id);
+    if (!group) return null;
+    const at = group.localToWorld(new THREE.Vector3(x, 0, z));
+    return this._onGround(at.x, at.z);
   }
 
   /** A point just over the ground at a place. */
@@ -604,7 +612,8 @@ export class SfSiteScene extends LitElement {
     const drag = this._lineDrag?.id === object.id ? this._lineDrag : null;
     const via = (object.route ?? []).map(([x, z], index) => (drag?.index === index ? this._onGround(drag.x, drag.z) : this._onGround(x, z)));
     const from = this._port(object, via[0] ?? target);
-    const to = this._port(target, via.at(-1) ?? object);
+    const entry = this._portDrag?.entry && this._portDrag.id === object.id ? [this._portDrag.x, this._portDrag.z] : object.entry;
+    const to = (entry && this._inFrame(target, entry)) ?? this._port(target, via.at(-1) ?? object);
     const nodes = [from, ...via, to];
     const corners = via.length ? nodes : [from, this._onGround(to.x, from.z), to];
     const points = corners.filter((p, i, all) => i === 0 || p.distanceTo(all[i - 1]) > 0.05);
@@ -1316,6 +1325,7 @@ export class SfSiteScene extends LitElement {
     // The points of its energy line: dragged, added on the plus between two, removed like the others
     const flow = this._flows.find((entry) => entry.object.id === object.id);
     if (flow) {
+      handles.push({ key: "entry", type: "corner", port: true, entry: true, title: t("Ende der Leitung am Ziel ziehen; ein Doppelklick setzt es zurück") });
       const route = object.route ?? [];
       route.forEach((point, index) => handles.push({ key: `line-${index}`, type: "corner", line: true, index, title: t("Leitungspunkt ziehen; ein Doppelklick entfernt ihn") }));
       for (let index = 0; index <= route.length; index++) {
@@ -1437,6 +1447,12 @@ export class SfSiteScene extends LitElement {
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
     if (handle.type === "remove") return this._handlePoint(handle.of);
+    if (handle.entry) {
+      const flow = this._flows.find((entry) => entry.object.id === this.selected);
+      if (!flow) return null;
+      const end = this._route(flow.object, flow.target).nodes.at(-1);
+      return end.setY(end.y + 0.1);
+    }
     if (handle.port) {
       const object = this._objects.get(this.selected)?.userData.object;
       const flow = object && this._flows.find((entry) => entry.object.id === object.id || entry.target.id === object.id);
@@ -1739,6 +1755,13 @@ export class SfSiteScene extends LitElement {
       placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
       drag.value = rotation;
       this._readout(event, `${rotation}°`);
+    } else if (handle.entry) {
+      const target = this._flows.find((entry) => entry.object.id === this.selected)?.target;
+      const frame = target && this._objects.get(target.id);
+      if (!frame) return;
+      const local = frame.worldToLocal(ground.clone());
+      this._portDrag = { id: this.selected, entry: true, x: this._round(local.x, event), z: this._round(local.z, event) };
+      this._readout(event, `${length(this._portDrag.x)} · ${length(this._portDrag.z)}`);
     } else if (handle.port) {
       const local = drag.group.worldToLocal(ground.clone());
       this._portDrag = { id: this.selected, x: this._round(local.x, event), z: this._round(local.z, event) };
@@ -1787,7 +1810,7 @@ export class SfSiteScene extends LitElement {
     if (handle.port) {
       const moved = this._portDrag;
       this._portDrag = null;
-      if (drag.moved && moved) this.dispatchEvent(new CustomEvent("port-move", { detail: moved }));
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent(moved.entry ? "entry-move" : "port-move", { detail: { id: moved.id, x: moved.x, z: moved.z } }));
       return;
     }
     if (handle.line) {
@@ -1840,7 +1863,7 @@ export class SfSiteScene extends LitElement {
     this._setActive(null);
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
     else if (handle.hline !== undefined) this.dispatchEvent(new CustomEvent("hline-remove", { detail: { line: handle.hline, index: handle.index } }));
-    else if (handle.port) this.dispatchEvent(new CustomEvent("port-remove", { detail: { id: this.selected } }));
+    else if (handle.port) this.dispatchEvent(new CustomEvent(handle.entry ? "entry-remove" : "port-remove", { detail: { id: this.selected } }));
     else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
