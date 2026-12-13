@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.81.2
+
+### Fixed
+
+Property editor: a click on an energy line selects the object it comes from instead of the lawn below, and the plus between two line points hides when it would sit on a point, so a click on the point no longer adds a new one.
+
 ## 0.81.1
 
 ### New
