@@ -148,7 +148,9 @@ object it comes from. With an object with energy
 selected, the scene shows the points of its line: dragging the line lays a new point there and moves
 it, the plus on a piece adds a point, points can be
 dragged, and the one clicked last is removed with the red button or the Delete key. That way the
-line follows the real cable, for example along the street instead of through the gardens. The line
+line follows the real cable, for example along the street instead of through the gardens. The green square at the selected object is its connection point, where the lines leave or reach it, such
+as the house connection in the cellar. It can be dragged; a double click or the Delete key resets it to
+the middle of the side facing the line. The line
 is for display only.
 
 ### PV arrays

@@ -363,7 +363,7 @@ def test_scene_view() -> None:
 def test_shading_key_ignores_view_and_labels() -> None:
     """The view a scene opens with, a bound entity and an energy line's route leave the shading as it was."""
     base = {"objects": [{"id": "b", "kind": "battery"}]}
-    changed = {"view": {"azimuth": 90}, "objects": [{"id": "b", "kind": "battery", "entity": "sensor.x", "route": [[1, 2]]}]}
+    changed = {"view": {"azimuth": 90}, "objects": [{"id": "b", "kind": "battery", "entity": "sensor.x", "route": [[1, 2]], "port": [1, 0]}]}
 
     assert shading_key(SiteScene.model_validate(base), None) == shading_key(SiteScene.model_validate(changed), None)
 
@@ -484,6 +484,8 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "inverter", "pv": [{"surface": "roof_top"}]}, False, id="inverter-has-no-pv"),
         pytest.param({"kind": "battery", "route": [[2, 3], [2, -4]]}, True, id="line-through-points"),
         pytest.param({"kind": "battery", "route": [[2, 3, 1]]}, False, id="line-point-has-two-values"),
+        pytest.param({"kind": "building", "port": [3, -4.25]}, True, id="connection-point"),
+        pytest.param({"kind": "building", "port": [3]}, False, id="connection-point-has-two-values"),
         pytest.param({"kind": "stairs", "form": "ramp", "rise": 0.8, "material": "wood", "railing": "both"}, True, id="ramp"),
         pytest.param({"kind": "stairs", "width": 0.1}, False, id="stairs-too-narrow"),
         pytest.param({"kind": "path", "shape": "ellipse", "material": "water"}, True, id="pond"),

@@ -231,6 +231,7 @@ export class SfSiteScene extends LitElement {
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
     .handle.remove { background: #c62828; border-color: #ffffff; color: #ffffff; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
     .handle.active { box-shadow: 0 0 0 3px #ffd34d; }
+    .handle.port { background: #2e9e4f; border-color: #ffffff; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 4px; z-index: 2; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
     .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
     .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
@@ -330,7 +331,7 @@ export class SfSiteScene extends LitElement {
             class=${this._activePoint?.startsWith(`hline-${index}-`) ? "active" : ""}></polyline>`)}</svg>`
         : nothing}
       <div class="handles">
-        ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
+        ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.port ? "port" : ""} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
           @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.gap ? GAP_TEXT : handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
@@ -574,6 +575,14 @@ export class SfSiteScene extends LitElement {
 
   /** Where a line leaves an object: the middle of its side towards the hub, at the ground. */
   _port(object, toward) {
+    if (object.port) {
+      const group = this._objects.get(object.id);
+      const [x, z] = this._portDrag?.id === object.id ? [this._portDrag.x, this._portDrag.z] : object.port;
+      if (group) {
+        const at = group.localToWorld(new THREE.Vector3(x, 0, z));
+        return this._onGround(at.x, at.z);
+      }
+    }
     const { width, depth } = footprint(object);
     const dx = toward.x - object.x;
     const dz = toward.z - object.z;
@@ -1300,6 +1309,10 @@ export class SfSiteScene extends LitElement {
         handles.push({ key: `array-${mesh.userData.wing ?? "own"}-${mesh.userData.array}`, type: "array", icon: "move", mesh, title: t("Module auf der Fläche verschieben") });
       }
     }
+    // Where its energy lines leave or enter it
+    if (this._flows.some((entry) => entry.object.id === object.id || entry.target.id === object.id)) {
+      handles.push({ key: "port", type: "corner", port: true, title: t("Anschlusspunkt der Leitungen ziehen; ein Doppelklick setzt ihn zurück") });
+    }
     // The points of its energy line: dragged, added on the plus between two, removed like the others
     const flow = this._flows.find((entry) => entry.object.id === object.id);
     if (flow) {
@@ -1424,6 +1437,13 @@ export class SfSiteScene extends LitElement {
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
     if (handle.type === "remove") return this._handlePoint(handle.of);
+    if (handle.port) {
+      const object = this._objects.get(this.selected)?.userData.object;
+      const flow = object && this._flows.find((entry) => entry.object.id === object.id || entry.target.id === object.id);
+      if (!flow) return null;
+      const toward = flow.object.id === object.id ? flow.nodes[1] : flow.nodes.at(-2);
+      return this._port(object, toward).setY(this._port(object, toward).y + 0.1);
+    }
     if (handle.line) {
       const flow = this._flows.find((entry) => entry.object.id === this.selected);
       if (!flow) return null;
@@ -1719,6 +1739,10 @@ export class SfSiteScene extends LitElement {
       placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
       drag.value = rotation;
       this._readout(event, `${rotation}°`);
+    } else if (handle.port) {
+      const local = drag.group.worldToLocal(ground.clone());
+      this._portDrag = { id: this.selected, x: this._round(local.x, event), z: this._round(local.z, event) };
+      this._readout(event, `${length(this._portDrag.x)} · ${length(this._portDrag.z)}`);
     } else if (handle.line) {
       this._lineDrag = { id: this.selected, index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
       this._readout(event, `${length(this._lineDrag.x)} · ${length(this._lineDrag.z)}`);
@@ -1758,6 +1782,12 @@ export class SfSiteScene extends LitElement {
       const moved = this._hlineDrag;
       this._hlineDrag = null;
       if (drag.moved && moved) this.dispatchEvent(new CustomEvent(moved.set ? "hline-set" : "hline-move", { detail: moved }));
+      return;
+    }
+    if (handle.port) {
+      const moved = this._portDrag;
+      this._portDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent("port-move", { detail: moved }));
       return;
     }
     if (handle.line) {
@@ -1810,6 +1840,7 @@ export class SfSiteScene extends LitElement {
     this._setActive(null);
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
     else if (handle.hline !== undefined) this.dispatchEvent(new CustomEvent("hline-remove", { detail: { line: handle.hline, index: handle.index } }));
+    else if (handle.port) this.dispatchEvent(new CustomEvent("port-remove", { detail: { id: this.selected } }));
     else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
@@ -2167,7 +2198,11 @@ export class SfSiteScene extends LitElement {
       const scale = (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight;
       const panBy = (dx, dy) => {
         const right = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 0);
-        const up = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 1);
+        const up = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 1).setY(0);
+        // Seen at a slant the ground is foreshortened up the screen: the view moves farther there so
+        // the ground stays under the pointer
+        const forward = up.length();
+        up.divideScalar(Math.max(forward, 0.2) ** 2);
         const move = right.multiplyScalar(-dx * scale).add(up.multiplyScalar(dy * scale));
         this._target.copy(drag.target).add(new THREE.Vector3(move.x, 0, move.z));
       };

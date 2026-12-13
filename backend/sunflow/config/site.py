@@ -204,6 +204,13 @@ class ObjectBase(Strict):
         ),
         max_length=40,
     )
+    port: tuple[float, float] | None = setting(
+        None,
+        description=(
+            "Where energy lines leave or enter it, [x, z] in metres from its middle in its own frame (turns with it); "
+            "none: the middle of the side facing the line."
+        ),
+    )
 
 
 class RoofPart(Strict):
