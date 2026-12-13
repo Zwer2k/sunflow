@@ -162,7 +162,8 @@ on sloped ones, for example a flat shed roof with modules facing both ways. `fac
 from the object's front (90: to its left, 180: to its back). `offset_up` puts the
 first row exactly that far above the eave, on a flat roof that far from the roof's edge the modules
 face; `columns` gives the modules per row, `offset` moves them sideways, `row_spacing` sets the distance from row to row (unset:
-with room for the shadow at a low sun). Rows standing back to back and facing opposite ways are two
+with room for the shadow at a low sun). With modules lying flat (tilt 0) a row spacing above the module's
+height leaves room between the rows, for example a walkway. Rows standing back to back and facing opposite ways are two
 arrays with the same row spacing. An east-west tent on a flat roof is two arrays with `facing` 90
 and 270 whose `offset_up` makes their backs meet in the middle. A surface can carry several arrays.
 

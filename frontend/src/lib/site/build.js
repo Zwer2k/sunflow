@@ -217,11 +217,13 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
   const gap = Math.max(array.gap ?? 0.02, 0);
   const margin = array.margin ?? 0.3;
   const start = array.offset_up ?? margin;
-  const fitRows = Math.floor((H - start - margin + gap) / (mh + gap));
+  // Row to row: the module and its gap, or more when a row spacing leaves room between the rows
+  const pitch = Math.max(mh + gap, array.row_spacing || 0);
+  const fitRows = Math.floor((H - start - margin - mh) / pitch) + 1;
   const rows = Math.max(0, Math.min(fitRows, array.rows ?? Infinity));
   const places = [];
   for (let row = 0; row < rows; row++) {
-    const top = start + (row + 1) * (mh + gap);
+    const top = start + row * pitch + mh + gap;
     // A hip roof's end narrows towards the ridge
     const free = W - 2 * margin - 2 * inset * (top / H);
     const fit = Math.floor((free + gap) / (mw + gap));
@@ -233,7 +235,7 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
     for (let col = 0; col < cols; col++) {
       if (array.count && places.length >= array.count) return places;
       const x = left + col * (mw + gap) + mw / 2;
-      const y = start + row * (mh + gap) + mh / 2;
+      const y = start + row * pitch + mh / 2;
       // Dormers, roof windows and chimneys keep their place free
       if (blocked.some(([x0, x1, y0, y1]) => x + mw / 2 > x0 && x - mw / 2 < x1 && y + mh / 2 > y0 && y - mh / 2 < y1)) continue;
       places.push([x, y]);

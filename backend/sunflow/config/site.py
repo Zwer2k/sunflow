@@ -156,7 +156,8 @@ class PvArray(Strict):
     row_spacing: float | None = setting(
         None,
         description=(
-            "With racks: distance from one row to the next, in metres; none: the module's depth plus room for its shadow at a low sun. "
+            "Distance from one row to the next, in metres. With racks; none: the module's depth plus room for its shadow at a low sun. "
+            "Lying flat; none: the module and its gap (more leaves a walkway between the rows). "
             "Rows standing back to back and facing opposite ways are two arrays with the same spacing."
         ),
         level="basic", ge=0.3, le=20,
