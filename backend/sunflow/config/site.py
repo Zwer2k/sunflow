@@ -211,6 +211,13 @@ class ObjectBase(Strict):
             "none: the middle of the side facing the line."
         ),
     )
+    entry: tuple[float, float] | None = setting(
+        None,
+        description=(
+            "Where its own energy line reaches the object it goes to (the house, an inverter), [x, z] in metres from that "
+            "object's middle in its frame; none: that object's connection point."
+        ),
+    )
 
 
 class RoofPart(Strict):

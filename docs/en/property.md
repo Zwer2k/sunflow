@@ -150,7 +150,8 @@ it, the plus on a piece adds a point, points can be
 dragged, and the one clicked last is removed with the red button or the Delete key. That way the
 line follows the real cable, for example along the street instead of through the gardens. The green square at the selected object is its connection point, where the lines leave or reach it, such
 as the house connection in the cellar. It can be dragged; a double click or the Delete key resets it to
-the middle of the side facing the line. The line
+the middle of the side facing the line. With a device selected, another green square sits at the end
+of its line at the house or inverter: with it each line can be laid to a place of its own there. The line
 is for display only.
 
 ### PV arrays
