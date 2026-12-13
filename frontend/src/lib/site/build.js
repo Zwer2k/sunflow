@@ -330,61 +330,74 @@ function rowPitch(array, depth, mh, tilt) {
   return Math.max(array.row_spacing || depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02), MIN_PITCH);
 }
 
-function rackArray(target, array, look) {
-  if (Math.abs(target.normal.y) < 0.999) return slopeRackArray(target, array, look);
-  const W = target.p1.distanceTo(target.p0);
-  const D = target.p3.distanceTo(target.p0);
+// How far the lowest edge of a module on racks stands above a roof slope
+const RACK_CLEARANCE = 0.1;
+
+/**
+ * Racks on a roof, sloped or flat: rows turned by facing, standing on it. The first row stands right at
+ * offset_up (or the margin) above the eave, the next ones row_spacing further up; an even number of
+ * modules in a row stands either side of its middle. The modules face their own way.
+ */
+/**
+ * Racks on a flat roof, laid out in their own frame: the first row stands offset_up (or the margin) in
+ * from the roof's edge the modules face, the next ones row_spacing further back; columns stand either
+ * side of the roof's middle, moved by offset. Each module is set only where it fits.
+ */
+function flatRackArray(target, array, look) {
+  const p0 = target.p0;
+  const ax = new THREE.Vector3().subVectors(target.p1, p0);
+  const W = ax.length();
+  ax.normalize();
+  const ay = new THREE.Vector3().subVectors(target.p3, p0);
+  const D = ay.length();
+  ay.normalize();
   const tilt = (array.tilt ?? 0) * RAD;
-  const probe = panels(1, array, look);
-  const { mw, mh } = probe;
-  // A rack holds stack modules one above the other: it is that long up its tilt
+  const { mw, mh } = panels(1, array, look);
+  const gap = array.gap ?? 0.02;
   const { stack, rack } = rackStack(array, mh);
   const depth = rack * Math.cos(tilt);
-  // Row distance: as set, else the rack's footprint plus room for its shadow at a low sun
   const pitch = rowPitch(array, depth, rack, tilt);
-  const racks = Math.ceil((array.count ?? Infinity) / stack);
-  const span = Math.hypot(W, D);
+  const step = Math.max(mw + gap, MIN_STEP);
   const margin = array.margin ?? 0.3;
   const facing = (array.facing ?? 0) * RAD;
-  // The rack's frame: across (u) and towards the back (v) of the rows, turned by facing
-  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
-  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
-  const centre = target.p0.clone().lerp(target.p1, 0.5).lerp(target.p3.clone().lerp(target.p1.clone().add(target.p3).sub(target.p0), 0.5), 0.5);
+  // Clockwise seen from above, as the object's rotation: 90 turns the modules from its front to its left
+  const across = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+  const back = new THREE.Vector3(Math.sin(facing), 0, -Math.cos(facing));
+  const EPS = 1e-6;
   const inside = (point) => {
-    const local = point.clone().sub(target.p0);
-    const x = local.dot(new THREE.Vector3().subVectors(target.p1, target.p0).normalize());
-    const y = local.dot(new THREE.Vector3().subVectors(target.p3, target.p0).normalize());
-    return x >= margin && x <= W - margin && y >= margin && y <= D - margin
+    const d = point.clone().sub(p0);
+    const [x, y] = [d.dot(ax), d.dot(ay)];
+    return x >= margin - EPS && x <= W - margin + EPS && y >= margin - EPS && y <= D - margin + EPS
       && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   };
+  // The roof in the racks' frame: along the rows (u) and towards their back (v)
+  const corners = [p0, target.p1, target.p1.clone().add(target.p3).sub(p0), target.p3];
+  const us = corners.map((corner) => corner.clone().sub(p0).dot(across));
+  const vs = corners.map((corner) => corner.clone().sub(p0).dot(back));
+  const middle = (Math.min(...us) + Math.max(...us)) / 2 + (array.offset ?? 0);
+  const front = Math.min(...vs) + (array.offset_up ?? margin);
+  const at = (u, v) => p0.clone().addScaledVector(across, u).addScaledVector(back, v).setY(p0.y);
+  const count = array.columns ?? Math.floor((Math.max(...us) - Math.min(...us)) / step) + 1;
+  const edges = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
   const places = [];
-  const rows = Math.floor(span / pitch);
-  const cols = Math.floor(span / Math.max(mw + (array.gap ?? 0.02), MIN_STEP));
-  for (let row = 0; row < rows && places.length < racks; row++) {
-    if (array.rows && row >= array.rows) break;
-    for (let col = 0; col < cols; col++) {
-      const x = (col - (cols - 1) / 2) * (mw + (array.gap ?? 0.02)) + (array.offset ?? 0);
-      const y = (row - (rows - 1) / 2) * pitch;
-      const base = centre.clone().addScaledVector(across, x).addScaledVector(back, y);
-      const corners = [-1, 1].flatMap((sx) => [-0.5, 0.5].map((sy) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, sy * depth)));
-      if (corners.every(inside) && places.length < racks) places.push(base);
+  const racks = Math.ceil((array.count ?? Infinity) / stack);
+  for (let row = 0; row < (array.rows ?? Infinity) && places.length < racks; row++) {
+    const v = front + row * pitch + depth / 2;
+    if (v - depth / 2 > Math.max(...vs)) break;
+    for (let col = 0; col < count && places.length < racks; col++) {
+      const base = at(middle + (col - (count - 1) / 2) * step, v);
+      const ends = edges.map(([sx, sy]) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2));
+      if (ends.every(inside)) places.push(base);
     }
   }
   if (!places.length) return null;
   const up = new THREE.Vector3(0, 1, 0);
   const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
-  return stackedPanels(places.map((base) => base.clone().addScaledVector(up, 0.25 + (rack / 2) * Math.sin(tilt))), array, look, across, normal, mh);
+  return stackedPanels(places.map((base) => base.clone().addScaledVector(up, RACK_CLEARANCE + (rack / 2) * Math.sin(tilt))), array, look, across, normal, mh);
 }
 
-// How far the lowest edge of a module on racks stands above a roof slope
-const RACK_CLEARANCE = 0.1;
-
-/**
- * Racks on a roof slope: rows turned by facing, standing on the slope. The first row stands right at
- * offset_up (or the margin) above the eave, the next ones row_spacing further up; an even number of
- * modules in a row stands either side of its middle. The modules face their own way.
- */
-function slopeRackArray(target, array, look) {
+function rackArray(target, array, look) {
+  if (Math.abs(target.normal.y) >= 0.999) return flatRackArray(target, array, look);
   const p0 = target.p0;
   const ax = new THREE.Vector3().subVectors(target.p1, p0);
   const W = ax.length();
@@ -405,8 +418,9 @@ function slopeRackArray(target, array, look) {
   const low = array.offset_up ?? margin;
   const offset = array.offset ?? 0;
   const facing = (array.facing ?? 0) * RAD;
-  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
-  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
+  // Clockwise seen from above, as the object's rotation: 90 turns the modules from its front to its left
+  const across = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+  const back = new THREE.Vector3(Math.sin(facing), 0, -Math.cos(facing));
   // Straight up or down onto the slope
   const onSlope = (point) => point.setY(p0.y - (n.x * (point.x - p0.x) + n.z * (point.z - p0.z)) / n.y);
   const local = (point) => {
