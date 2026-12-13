@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.82.0
+
+Stable release with the changes of the Edge versions below.
+
+### Highlights
+
+- **Property page – PV arrays:** racks on flat roofs are laid out as set (first row, modules per row, sideways shift; east-west tents back to back), and their direction now turns the same way in the scene and in the orientation check. Every array takes a row spacing and a gap between the modules in a row, also when lying flat. The strings table shows kWp and yearly yield per string; an array can be marked as someone else's plant that only casts shade.
+- **Property page – energy lines:** drag a line to bend it, move the point where lines enter the house, or lay each line to its own place there.
+- **Property page – view:** the mouse wheel zooms towards the pointer and more gently, dragging keeps the ground under the mouse, and switching to the editor keeps the zoom.
+
 ## 0.81.8
 
 ### Fixed
