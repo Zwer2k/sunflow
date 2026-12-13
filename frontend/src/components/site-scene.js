@@ -66,6 +66,16 @@ const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : 
 const MEASURE_SNAP = 10;
 // How near in px the pointer must come to a thin object's outline to pick it over the area below
 const PICK_SLOP = 6;
+/** How far, in pixels, a plus between two points keeps from them to show. */
+const ADD_CLEARANCE = 24;
+
+/** Distance on screen from (x, y) to the piece from p to q. */
+function segmentDistance(p, q, x, y) {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x + t * dx - x, p.y + t * dy - y);
+}
 
 /** The convex hull of points on screen (monotone chain). */
 function hull(points) {
@@ -1511,6 +1521,8 @@ export class SfSiteScene extends LitElement {
       line.setAttribute("x2", Math.round(x2));
       line.setAttribute("y2", Math.round(y2));
     }
+    const points = this._handles.filter((handle) => handle.type === "corner" || handle.type === "height")
+      .map((handle) => this._handlePoint(handle)).filter(Boolean).map(project);
     for (const element of this.renderRoot.querySelectorAll(".handle")) {
       const handle = this._handles.find((entry) => entry.key === element.dataset.key);
       if (handle?.gap) {
@@ -1520,9 +1532,11 @@ export class SfSiteScene extends LitElement {
         element.classList.add("gap");
       }
       const point = handle ? this._handlePoint(handle) : null;
-      element.classList.toggle("hidden", !point);
+      const [x, y] = point ? project(point) : [0, 0];
+      // A plus too close to a point on screen would catch the clicks meant for the point
+      const crowded = point && handle.type === "add" && points.some(([px, py]) => Math.hypot(px - x, py - y) < ADD_CLEARANCE);
+      element.classList.toggle("hidden", !point || crowded);
       if (!point) continue;
-      const [x, y] = project(point);
       // A height point's label is centred on its place whatever its width
       element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" || handle.type === "lineheight" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
     }
@@ -1895,6 +1909,19 @@ export class SfSiteScene extends LitElement {
     };
     for (const [other, group] of this._objects) if (group.visible && !ground(group)) near(group, { id: other });
     for (const part of borders) near(part, { edge: part.userData.edge });
+    // The nearest energy line chooses the object it comes from, even over a lawn or path
+    let line = PICK_SLOP;
+    for (const flow of this._flows) {
+      const screen = flow.points.map((point) => {
+        const projected = point.clone().project(this._camera);
+        return { x: ((projected.x + 1) / 2) * rect.width, y: ((1 - projected.y) / 2) * rect.height };
+      });
+      const distance = Math.min(...screen.slice(1).map((q, i) => segmentDistance(screen[i], q, px, py)));
+      if (distance <= line) {
+        line = distance;
+        best = { found: { id: flow.object.id }, area: 0 };
+      }
+    }
     return best?.found ?? (id ? { id } : {});
   }
 
