@@ -172,6 +172,9 @@ arrays with the same row spacing. A surface can carry several arrays.
 - **planned (not installed yet)**: the array does not exist yet. It is drawn lighter, takes no
   part in the live values and gets a yield estimate with the shading. That way a plant or an
   extension can be tried out before it is bought.
+- **someone else's plant (only casts shade)**: the modules are not part of your plant, for
+  example on a neighbour's roof. They are drawn and cast shade, but get no yield, no string and
+  no live values, and are left out of the sums.
 
 ### The property
 
@@ -238,8 +241,10 @@ minutes. The result is kept. When you change the scene, Sunflow says that it nee
   it loses over the year; "Shade at the moment" shows the shade on the chosen day at the chosen
   time.
 - **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
-  the module shaded most; below, the sums for what is installed and what is planned.
-- **Strings: yield lost to shade**: what the shade costs electrically. In series the weakest
+  the module shaded most; below, the sums for what is installed and what is planned. The name
+  includes the forecast plane; where two arrays still read the same, they are numbered.
+- **Strings: yield and loss from shade**: per string its kWp and yearly yield, also when it spans
+  several arrays, and what the shade costs electrically. In series the weakest
   group of cells slows all others down until its bypass diode bridges it; modules with an
   optimizer are free of that. The columns show the loss by the light alone, as the string is
   wired, without optimizers and with an optimizer on every module. That tells whether optimizers

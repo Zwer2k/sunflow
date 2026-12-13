@@ -612,14 +612,14 @@ export class SfSiteScene extends LitElement {
     const inverters = new Map(this.site.objects.filter((o) => o.kind === "inverter" && o.device).map((o) => [o.device, o]));
     const planeDevice = new Map(this.planes.map((plane) => [plane.key, plane.device_id]));
     for (const object of this.site.objects) {
-      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned) ? "pv"
+      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned && !array.foreign) ? "pv"
         : object.kind === "battery" ? "battery"
         : object.kind === "inverter" ? "inverter"
         : object.kind === "grid" ? "grid"
         : object.kind === "wallbox" ? "vehicle"
         : object.kind === "consumer" ? "load" : null;
       if (!kind) continue;
-      const device = kind === "pv" ? planeDevice.get(object.pv.find((array) => array.plane && !array.planned).plane) : kind === "battery" ? object.device : null;
+      const device = kind === "pv" ? planeDevice.get(object.pv.find((array) => array.plane && !array.planned && !array.foreign).plane) : kind === "battery" ? object.device : null;
       const target = (device && inverters.get(device)) || hub;
       // The house's own PV only has a way to go when an inverter of its device stands elsewhere
       if (target.id === object.id || object.id === hub.id && target === hub) continue;
@@ -674,10 +674,10 @@ export class SfSiteScene extends LitElement {
     for (const group of this._objects.values()) {
       for (const modules of group.userData.arrays ?? []) {
         // Planned modules are not there yet: the measured power belongs to the others
-        if (modules.userData.plane && !modules.userData.planned) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
+        if (modules.userData.plane && !modules.userData.planned && !modules.userData.foreign) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
       }
     }
-    const arrayPower = (modules) => (modules.userData.planned ? 0
+    const arrayPower = (modules) => (modules.userData.planned || modules.userData.foreign ? 0
       : (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1)));
     const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
     const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
@@ -689,7 +689,8 @@ export class SfSiteScene extends LitElement {
     const hub = this._hub();
     for (const [id, group] of this._objects) {
       const object = group.userData.object;
-      const arrays = group.userData.arrays ?? [];
+      // Someone else's modules only cast shade: no power, no label
+      const arrays = (group.userData.arrays ?? []).filter((modules) => !modules.userData.foreign);
       const show = object.labels?.show !== false;
       const side = object.labels?.side ?? "auto";
       let pv = 0;

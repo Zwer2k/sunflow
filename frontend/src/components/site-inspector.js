@@ -104,6 +104,7 @@ const FIELDS = {
   columns: t("Module je Reihe"),
   power_wp: t("Leistung"),
   planned: t("geplant (noch nicht installiert)"),
+  foreign: t("fremde Anlage (wirft nur Schatten)"),
   specific_yield: t("Ertrag einer optimalen Anlage hier"),
   rise: t("Höhenunterschied"),
   railing: t("Geländer"),

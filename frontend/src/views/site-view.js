@@ -1099,8 +1099,20 @@ class SunflowSite extends LitElement {
     const object = this._site?.objects.find((entry) => entry.id === array.object);
     const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
     const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const plane = this._planes.find((entry) => entry.key === array.plane)?.name;
     const name = object?.name ?? KINDS[object?.kind] ?? array.object;
-    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface].filter(Boolean).join(" · ");
+    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface, plane].filter(Boolean).join(" · ");
+  }
+
+  /** The arrays' names, numbered where two would read the same. */
+  _arrayNames(arrays) {
+    const names = arrays.map((array) => this._arrayName(array));
+    const seen = new Map();
+    return names.map((name) => {
+      if (names.filter((other) => other === name).length < 2) return name;
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      return `${name} · ${t("Feld {number}", { number: seen.get(name) })}`;
+    });
   }
 
   /** The moment the scene shows instead of now: the chosen day at the chosen time; null for now. The same object while nothing changes. */
@@ -1384,6 +1396,7 @@ class SunflowSite extends LitElement {
     const stale = shading && this._shadingKey && shading.key !== this._shadingKey;
     const arrays = shading?.arrays ?? [];
     const chosen = arrays[Math.min(state.array, arrays.length - 1)];
+    const names = this._arrayNames(arrays);
     const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
     return html`<div class="shade" role="dialog" aria-label=${t("Verschattung der Module")}>
       <h3><span>${t("Verschattung der Module")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
@@ -1412,7 +1425,7 @@ class SunflowSite extends LitElement {
               <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
                 <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
-                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button><br />
+                <td><button class="link" aria-pressed=${array === chosen}>${names[index]}</button><br />
                   <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
                 <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
                 <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
@@ -1576,17 +1589,20 @@ class SunflowSite extends LitElement {
   /** Per string what shade costs it over a clear year: by the light alone, as wired, without and with optimizers everywhere. */
   _renderStrings(strings) {
     return html`
-      <h4>${t("Strings: Ertragsverlust durch Schatten")}</h4>
+      <h4>${t("Strings: Ertrag und Verlust durch Schatten")}</h4>
       <table>
-        <thead><tr><th>${t("String")}</th><th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
+        <thead><tr><th>${t("String")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+          <th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
           <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
         <tbody>${strings.map((string) => html`<tr>
           <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
             : t("{modules} Module in Reihe", { modules: string.modules })}</span></td>
+          <td>${(string.kwp ?? null) === null ? "–" : number(string.kwp, 2)}</td><td>${(string.yield_kwh ?? null) === null ? "–" : number(string.yield_kwh)}</td>
           <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
       </table>
-      <p>${t("Bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
+      <p>${t("kWh/Jahr: der Teil des Ertrags der Felder, den die Module des Strings liefern, so wie er verschaltet und verschattet ist; ein String kann über mehrere Felder gehen.")}</p>
+      <p>${t("Verlust bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
   }
 
   /** The sun's day and time for the scene: any day of the year, the time of day, a run through the day. */

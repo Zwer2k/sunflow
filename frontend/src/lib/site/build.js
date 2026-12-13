@@ -479,6 +479,7 @@ function addArrays(group, object, surfaces, look) {
     modules.userData.modules = modules.count;
     modules.userData.wp = array.module?.power_wp ?? 425;
     modules.userData.planned = Boolean(array.planned);
+    modules.userData.foreign = Boolean(array.foreign);
     group.add(modules);
     arrays.push(modules);
   });
