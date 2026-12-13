@@ -1919,7 +1919,13 @@ export class SfSiteScene extends LitElement {
       const distance = Math.min(...screen.slice(1).map((q, i) => segmentDistance(screen[i], q, px, py)));
       if (distance <= line) {
         line = distance;
-        best = { found: { id: flow.object.id }, area: 0 };
+        // The piece between two of its nodes (ends and route points) a new point goes into
+        const nodes = flow.nodes.map((node) => {
+          const projected = node.clone().project(this._camera);
+          return { x: ((projected.x + 1) / 2) * rect.width, y: ((1 - projected.y) / 2) * rect.height };
+        });
+        const pieces = nodes.slice(1).map((q, i) => segmentDistance(nodes[i], q, px, py));
+        best = { found: { id: flow.object.id, piece: pieces.indexOf(Math.min(...pieces)) }, area: 0 };
       }
     }
     return best?.found ?? (id ? { id } : {});
@@ -2106,7 +2112,7 @@ export class SfSiteScene extends LitElement {
       }
       const picking = this.editing && !this.plotEdit;
       const { ray, ground } = this._groundAt(event);
-      const { id = null, edge = null } = picking ? this._pickAt(event, ray) : {};
+      const { id = null, edge = null, piece = null } = picking ? this._pickAt(event, ray) : {};
       // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
       // With Ctrl or Cmd a click adds an object to the choice or takes it out
       const toggle = event.ctrlKey || event.metaKey;
@@ -2114,6 +2120,11 @@ export class SfSiteScene extends LitElement {
       // A chosen object with Ctrl held: a click takes it out of the choice, a drag moves it on the fine grid
       if (picking && (!chosen || edge !== null)) {
         this._drag = { ...pan, pick: id, edge, toggle };
+        return;
+      }
+      // Dragging the line of the selected object lays a new point of it there
+      if (picking && piece !== null && id === this.selected) {
+        this._drag = { x: event.clientX, y: event.clientY, lineInsert: true, id, index: piece };
         return;
       }
       if (id && ground && event.shiftKey) {
@@ -2135,7 +2146,7 @@ export class SfSiteScene extends LitElement {
       if (this._pointers.has(event.pointerId)) this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const drag = this._drag;
       // A dragged object moves its shadow; the view or the placing preview only the picture
-      if (drag || this.placing) this._invalidate(Boolean(drag && (drag.id || drag.rotate)));
+      if (drag || this.placing) this._invalidate(Boolean(drag && !drag.lineInsert && (drag.id || drag.rotate)));
       if (!drag) {
         if (this.measuring && this._measure?.length === 1) {
           const point = this._measurePoint(event);
@@ -2191,6 +2202,19 @@ export class SfSiteScene extends LitElement {
         this._fit();
         return;
       }
+      if (drag.lineInsert) {
+        if (!drag.started && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) return;
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
+        if (!drag.started) {
+          drag.started = true;
+          this.dispatchEvent(new CustomEvent("route-add", { detail: { id: drag.id, index: drag.index, x, z } }));
+        }
+        this._lineDrag = { id: drag.id, index: drag.index, x, z };
+        this._readout(event, `${length(x)} · ${length(z)}`);
+        return;
+      }
       if (drag.measure) {
         // A click sets a point; dragging moves the view instead
         if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) return;
@@ -2243,7 +2267,12 @@ export class SfSiteScene extends LitElement {
       const drag = this._drag;
       this._drag = null;
       this._hideReadout();
-      if (drag?.measure && event.type === "pointerup") {
+      if (drag?.lineInsert) {
+        const moved = this._lineDrag;
+        this._lineDrag = null;
+        if (drag.started && moved) this.dispatchEvent(new CustomEvent("route-move", { detail: moved }));
+        this._refreshHandles();
+      } else if (drag?.measure && event.type === "pointerup") {
         const point = this._measurePoint(event);
         if (point) this._setMeasure(this._measure?.length === 1 ? [this._measure[0], point] : [point]);
       } else if (drag?.place && event.type === "pointerup") {
