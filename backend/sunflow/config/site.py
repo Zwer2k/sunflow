@@ -162,10 +162,10 @@ class PvArray(Strict):
         ),
         level="basic", ge=0.3, le=20,
     )
-    column_spacing: float | None = setting(
+    column_gap: float | None = setting(
         None,
-        description="Distance from one module to the next along a row (centre to centre), in metres; none: the module and its gap.",
-        level="basic", ge=0.2, le=20,
+        description="Free gap between neighbouring modules in a row, in metres (e.g. room between racks); none: the gap.",
+        level="basic", ge=0, le=20,
     )
     optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
 

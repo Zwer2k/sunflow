@@ -173,9 +173,9 @@ auf dem Flachdach so weit von der Dachkante, zu der die Module zeigen; `columns`
 je Reihe, `offset` verschiebt sie zur Seite,
 `row_spacing` den Abstand von Reihe zu Reihe (ohne Angabe mit Platz für den Schatten bei tiefer
 Sonne). Bei flach liegenden Modulen (Neigung 0) lässt ein Reihenabstand über der Modulhöhe Platz
-zwischen den Reihen, etwa für einen Laufweg. „Spaltenabstand“ (`column_spacing`) macht dasselbe
-entlang der Reihe. Beide zählen von Mitte zu Mitte, ohne Angabe liegen die Module nur mit ihrem
-schmalen Abstand (`gap`) nebeneinander. Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
+zwischen den Reihen, etwa für einen Laufweg. Der Reihenabstand zählt von Mitte zu Mitte.
+„Modulabstand in der Reihe“ (`column_gap`) ist die freie Lücke zwischen den Modulen einer Reihe;
+ohne Angabe liegen sie nur mit dem schmalen Modulabstand (`gap`) nebeneinander. Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
 demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mit `facing` 90 und
 270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
 Felder je Fläche sind möglich.

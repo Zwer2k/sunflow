@@ -1,1 +1,1 @@
-PV arrays lying flat on a roof, facade or fence (tilt 0) take a row spacing too, and every array a column spacing ("Spaltenabstand", `column_spacing`): more than the module's size leaves room between rows or modules, for example a walkway. Both are named "centre to centre" in the editor now.
+PV arrays lying flat on a roof, facade or fence (tilt 0) take a row spacing too ("Reihenabstand (Mitte zu Mitte)"), and every array a gap between the modules in a row ("Modulabstand in der Reihe", `column_gap`), for example room for a walkway or between racks.

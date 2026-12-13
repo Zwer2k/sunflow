@@ -219,8 +219,8 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
   const start = array.offset_up ?? margin;
   // Row to row: the module and its gap, or more when a row spacing leaves room between the rows
   const pitch = Math.max(mh + gap, array.row_spacing || 0);
-  // Module to module along a row, likewise
-  const step = Math.max(mw + gap, array.column_spacing || 0);
+  // Module to module along a row: the module and the gap in the row
+  const step = mw + Math.max(array.column_gap ?? gap, 0);
   const fitRows = Math.floor((H - start - margin - mh) / pitch) + 1;
   const rows = Math.max(0, Math.min(fitRows, array.rows ?? Infinity));
   const places = [];
@@ -361,7 +361,7 @@ function flatRackArray(target, array, look) {
   const { stack, rack } = rackStack(array, mh);
   const depth = rack * Math.cos(tilt);
   const pitch = rowPitch(array, depth, rack, tilt);
-  const step = Math.max(mw + gap, array.column_spacing || 0, MIN_STEP);
+  const step = Math.max(mw + Math.max(array.column_gap ?? gap, 0), MIN_STEP);
   const margin = array.margin ?? 0.3;
   const facing = (array.facing ?? 0) * RAD;
   // Clockwise seen from above, as the object's rotation: 90 turns the modules from its front to its left
@@ -417,7 +417,7 @@ function rackArray(target, array, look) {
   const { stack, rack } = rackStack(array, mh);
   const depth = rack * Math.cos(tilt);
   const pitch = rowPitch(array, depth, rack, tilt);
-  const step = Math.max(mw + gap, array.column_spacing || 0, MIN_STEP);
+  const step = Math.max(mw + Math.max(array.column_gap ?? gap, 0), MIN_STEP);
   const margin = array.margin ?? 0.3;
   const low = array.offset_up ?? margin;
   const offset = array.offset ?? 0;
