@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.81.3
+
+### Fixed
+
+Property editor: with an object selected, dragging its energy line lays a new point there and moves it, instead of moving the whole device.
+
 ## 0.81.2
 
 ### Fixed
