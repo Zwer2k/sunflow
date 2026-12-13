@@ -61,7 +61,8 @@ const FIELDS = {
   thickness: t("Stärke der Platte"),
   tilt: t("Neigung"),
   facing: t("Ausrichtung der Gestelle"),
-  row_spacing: t("Reihenabstand"),
+  row_spacing: t("Reihenabstand (Mitte zu Mitte)"),
+  column_gap: t("Modulabstand in der Reihe"),
   stack: t("Module übereinander je Gestell"),
   ac_power_kw: t("Höchste AC-Leistung"),
   installed: t("Eingebaut im Jahr"),
@@ -116,7 +117,7 @@ const COVERS = {
 };
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
-  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", ac_power_kw: "kW",
+  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
   thickness: "m", railing_height: "m",
 };
 // Angles get a slider beside their number: [from, to, step]
@@ -681,7 +682,7 @@ export class SfSiteInspector extends LitElement {
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
           // Direction and spacing of racks only matter with racks; racks stand on roofs only
-          (key) => key !== "strings" && !(["facing", "row_spacing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
+          (key) => key !== "strings" && !(["facing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
