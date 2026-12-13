@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.81.1
+
+### New
+
+Property shading: the strings table shows each string's kWp and yearly yield, also across several arrays; array names include the forecast plane and are numbered where they repeat; a PV array can be marked as someone else's plant, which only casts shade.
+
 ## 0.81.0
 
 Stable release with the changes of the Edge versions below.
