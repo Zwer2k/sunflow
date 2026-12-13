@@ -58,6 +58,8 @@ function litShare(date) {
 // Pointer travel in px up to which a press counts as a click
 // How long the view must rest before the dots are placed again
 const VIEW_REST_MS = 180;
+/** Zoom per pixel the wheel turns: a usual notch (100) zooms by about 6 %. */
+const WHEEL_ZOOM = 0.0006;
 const CLICK_SLOP = 5;
 /** A snapping step, a tenth of it while Ctrl (Cmd) is held. */
 const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : step);
@@ -2147,7 +2149,9 @@ export class SfSiteScene extends LitElement {
     const canvas = this._renderer.domElement;
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, event);
+      // By how far the wheel turned: a notch zooms a little, a touchpad's many small steps add up smoothly
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1);
+      this.zoom(Math.exp(-Math.min(Math.max(pixels, -120), 120) * WHEEL_ZOOM), event);
     }, { passive: false });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerleave", () => {
