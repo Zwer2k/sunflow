@@ -29,7 +29,7 @@ under "Edit".
   through the inverter of their device when the scene shows one; it passes on what arrives on its
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
 - **Moving the view**: dragging empty space or an object not selected shifts it, the right mouse button turns and tilts it,
-  the mouse wheel or two fingers zoom. On a phone, twisting two fingers turns the view, sliding them up or down
+  the mouse wheel (towards the pointer) or two fingers zoom. On a phone, twisting two fingers turns the view, sliding them up or down
   together tilts it.
 
 The toolbar below the scene, from the left:

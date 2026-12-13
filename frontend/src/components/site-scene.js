@@ -369,7 +369,14 @@ export class SfSiteScene extends LitElement {
     this._dotCanvas.className = "dots";
     this._renderer.domElement.after(this._dotCanvas);
     this._raycaster = new THREE.Raycaster();
-    this._resize = new ResizeObserver(() => this._fit());
+    // A new size (the editor's panels, a turned phone) keeps the scale: metres per pixel stay as they were
+    this._resize = new ResizeObserver(() => {
+      const unit = this._unit;
+      this._fit();
+      if (!unit || !this._unit) return;
+      this._zoom = Math.min(Math.max((this._zoom * this._unit) / unit, 0.4), MAX_ZOOM);
+      this._fit();
+    });
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
     this._seen = new IntersectionObserver(([entry]) => {
@@ -484,8 +491,16 @@ export class SfSiteScene extends LitElement {
     return direction.map((v) => (Math.abs(v) < 0.38 ? 0 : Math.sign(v)));
   }
 
-  zoom(factor) {
+  zoom(factor, event = null) {
+    const before = event && this._groundAt(event).ground;
     this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
+    this._fit();
+    if (!before) return;
+    // Around the pointer: the ground under it stays there
+    this._camera.updateMatrixWorld();
+    const after = this._groundAt(event).ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -before.y), new THREE.Vector3());
+    if (!after) return;
+    this._target.add(new THREE.Vector3(before.x - after.x, 0, before.z - after.z));
     this._fit();
   }
 
@@ -976,6 +991,7 @@ export class SfSiteScene extends LitElement {
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
+    this._unit = this.clientHeight ? (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight : null;
     this._viewChanged = performance.now();
     this._invalidate();
   }
@@ -2131,7 +2147,7 @@ export class SfSiteScene extends LitElement {
     const canvas = this._renderer.domElement;
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, event);
     }, { passive: false });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerleave", () => {
