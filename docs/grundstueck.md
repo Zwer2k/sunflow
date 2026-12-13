@@ -167,10 +167,15 @@ Zaun. Auf Gestellen (beim Feld „Neigung“ über 0, dazu „Ausrichtung der Ge
 und „Reihenabstand“; im JSON `tilt`, `facing`, `row_spacing`; „Module übereinander je Gestell“,
 `stack`, legt z. B. zwei quer liegende Module auf ein Gestell) haben die Module ihre eigene
 Neigung und Richtung, auf Flachdächern wie auf geneigten Dächern, etwa ein flaches Pultdach mit
-Modulen in beide Richtungen. `offset_up` setzt die erste Reihe genau so weit über die Traufe,
+Modulen in beide Richtungen. `facing` zählt im Uhrzeigersinn von der Vorderseite des Objekts
+(90: nach links, 180: nach hinten). `offset_up` setzt die erste Reihe genau so weit über die Traufe,
+auf dem Flachdach so weit von der Dachkante, zu der die Module zeigen; `columns` gibt die Module
+je Reihe, `offset` verschiebt sie zur Seite,
 `row_spacing` den Abstand von Reihe zu Reihe (ohne Angabe mit Platz für den Schatten bei tiefer
 Sonne). Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
-demselben Reihenabstand. Mehrere Felder je Fläche sind möglich.
+demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mit `facing` 90 und
+270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
+Felder je Fläche sind möglich.
 
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“

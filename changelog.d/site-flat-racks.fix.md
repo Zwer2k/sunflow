@@ -1,0 +1,3 @@
+Racks on a flat roof are laid out like on a sloped one: `offset_up` sets how far the first row stands from the roof's edge the modules face, `columns` the modules per row and `offset` moves them sideways; `rows` counts only rows on the roof. East-west tents are two arrays facing 90 and 270 with their backs meeting. Existing racks on flat roofs may move to these places.
+
+The direction of racks (`facing`) turns clockwise in the scene, as its description and the orientation check say; before, an array facing 90 or 270 was drawn and shaded towards the opposite side. Arrays at 90 or 270 now face the other way in the scene.
