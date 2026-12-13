@@ -369,7 +369,14 @@ export class SfSiteScene extends LitElement {
     this._dotCanvas.className = "dots";
     this._renderer.domElement.after(this._dotCanvas);
     this._raycaster = new THREE.Raycaster();
-    this._resize = new ResizeObserver(() => this._fit());
+    // A new size (the editor's panels, a turned phone) keeps the scale: metres per pixel stay as they were
+    this._resize = new ResizeObserver(() => {
+      const unit = this._unit;
+      this._fit();
+      if (!unit || !this._unit) return;
+      this._zoom = Math.min(Math.max((this._zoom * this._unit) / unit, 0.4), MAX_ZOOM);
+      this._fit();
+    });
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
     this._seen = new IntersectionObserver(([entry]) => {
@@ -984,6 +991,7 @@ export class SfSiteScene extends LitElement {
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
+    this._unit = this.clientHeight ? (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight : null;
     this._viewChanged = performance.now();
     this._invalidate();
   }
