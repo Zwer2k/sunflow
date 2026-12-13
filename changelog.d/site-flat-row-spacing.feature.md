@@ -1,1 +1,0 @@
-PV arrays lying flat on a roof, facade or fence (tilt 0) take a row spacing too ("Reihenabstand (Mitte zu Mitte)"), and every array a gap between the modules in a row ("Modulabstand in der Reihe", `column_gap`), for example room for a walkway or between racks.
