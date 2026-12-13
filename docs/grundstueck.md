@@ -150,7 +150,8 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
 Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ein Klick auf die Leitung wählt das
 Objekt, von dem sie ausgeht. Ist ein Objekt mit Energie gewählt,
-zeigt die Szene die Punkte seiner Leitung: Das Plus auf einem Stück fügt einen Punkt ein, Punkte
+zeigt die Szene die Punkte seiner Leitung: Ziehen an der Leitung legt dort einen neuen Punkt an und
+verschiebt ihn, das Plus auf einem Stück fügt einen Punkt ein, Punkte
 lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder der Entf-Taste
 entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
 Die Leitung dient nur der Anzeige.

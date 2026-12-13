@@ -145,7 +145,8 @@ An object's settings are in folding sections:
 
 Without anything set, a line takes the short way with one bend. A click on the line selects the
 object it comes from. With an object with energy
-selected, the scene shows the points of its line: the plus on a piece adds a point, points can be
+selected, the scene shows the points of its line: dragging the line lays a new point there and moves
+it, the plus on a piece adds a point, points can be
 dragged, and the one clicked last is removed with the red button or the Delete key. That way the
 line follows the real cable, for example along the street instead of through the gardens. The line
 is for display only.
