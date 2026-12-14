@@ -110,7 +110,9 @@ as they take at most 60 % of the screen:
   [highest target by hand](settings.md#loads), "Default" (with its value) undoes the change. Without pinned loads
   the block is not shown.
 - **Today** sums up the energy meters: PV generated, consumed, grid import, exported,
-  inverter/battery losses, self-sufficiency and self-consumption.
+  inverter/battery losses, self-sufficiency and self-consumption. Where an inverter has no yield
+  meter of its own (or one that also counts the battery's discharge, as with SolarEdge StorEdge),
+  Sunflow takes its own PV string meters from the integration for PV generated.
 - **Inverter/battery losses** (below the energy flow, average of the last minutes): the balance
   of PV, grid and battery minus the measured house consumption, i.e. conversion losses and the
   devices' own consumption. Under **Today** the value also contains the battery's standby use

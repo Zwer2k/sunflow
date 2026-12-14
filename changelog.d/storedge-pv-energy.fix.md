@@ -1,0 +1,1 @@
+SolarEdge StorEdge (solaredge_modbus and solaredge_modbus_multi): PV generated no longer counts the battery's discharge. The inverter's AC energy meter is no longer used; a plant without a yield meter of its own counts its PV with Sunflow's PV string meters from the integration (issue #4).

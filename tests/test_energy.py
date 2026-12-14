@@ -380,3 +380,36 @@ def test_meter_grid_of_the_load_device(
 
     assert sources.origin["grid_import"] == origin
     assert sources.meter_grid == meter_grid
+
+
+@pytest.mark.parametrize(
+    ("profile", "counter", "pv"),
+    [
+        pytest.param("solaredge_modbus_multi/storedge", None, ["sensor.sunflow_string_1_energy"], id="hybrid-without-yield-counter"),
+        pytest.param("huawei_solar/pv_only", "hw_accumulated_yield_energy", ["sensor.inverter_total_yield"], id="own-yield-counter-wins"),
+    ],
+)
+def test_pv_from_sunflows_string_counters(library: ProfileLibrary, profile: str, counter: str | None, pv: list[str]) -> None:
+    """A plant without a yield counter of its own counts its PV with Sunflow's energy sensors of its strings."""
+    from sunflow.analysis.energy import energy_sources
+    from sunflow.config.models import DeviceConfig, SunflowConfig
+    from sunflow.devices.discovery import Snapshot
+
+    entities = [
+        {
+            "entity_id": "sensor.sunflow_string_1_energy", "unique_id": "entry_string_inv:1_energy", "platform": "sunflow_ems",
+            "device_id": "d_sunflow", "config_entry_id": "s", "disabled_by": None,
+        },
+        {
+            "entity_id": "sensor.sunflow_string_1_power", "unique_id": "entry_string_inv:1_power", "platform": "sunflow_ems",
+            "device_id": "d_sunflow", "config_entry_id": "s", "disabled_by": None,
+        },
+    ]
+    entities += [
+        {"entity_id": "sensor.inverter_total_yield", "unique_id": key, "device_id": "d_inv", "config_entry_id": "e", "disabled_by": None}
+        for key in [counter] if key
+    ]
+    snapshot = Snapshot(entries=[], devices=[], entities=entities, states={}, energy_prefs=None)
+    config = SunflowConfig(devices=[DeviceConfig(id="inv", ha_device_id="d_inv", profile=profile, profile_version=1, name="WR")])
+
+    assert energy_sources(config, library.profiles, snapshot).statistics["pv"] == pv

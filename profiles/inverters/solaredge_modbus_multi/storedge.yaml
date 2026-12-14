@@ -40,7 +40,8 @@ roles:
   # plus the import; the battery's share is in the AC output of the hybrid
   grid_export_power: {key: "M[0-9]_ac_power", unit: W, optional: true}
   load_power: {key: ac_power, unit: W, minus: grid_export_power, optional: true}
-  pv_energy: {key: ac_energy_kwh, unit: kWh, optional: true}
+  # No pv_energy: the inverter's AC energy counter also counts what the battery gives off (it is a
+  # hybrid), so Sunflow counts the PV from pv_power itself (issue #4)
   grid_import_energy: {key: "M[0-9]_imported_kwh", unit: kWh, optional: true}
   grid_export_energy: {key: "M[0-9]_exported_kwh", unit: kWh, optional: true}
 
