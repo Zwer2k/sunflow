@@ -1,1 +1,0 @@
-Property editor: "Propose the horizon from the measurements" enters the far horizon Sunflow learned: up to which height of the sun in each direction all forecast planes stay dark under a clear sky although the sun stands in front of them. A proposal to check; it needs planes with at least two months of history that know a high sun. MCP: `horizon` in `get_pv_sun`.

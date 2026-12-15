@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.82.2
+
+### New
+
+Property editor: "Propose the horizon from the measurements" enters the far horizon Sunflow learned: up to which height of the sun in each direction all forecast planes stay dark under a clear sky although the sun stands in front of them. A proposal to check; it needs planes with at least two months of history that know a high sun. MCP: `horizon` in `get_pv_sun`.
+
+The property page reckons strings with modules of different types (for example old and new ones after an extension): a string carries one current, so modules that could carry more are held back, or weaker ones are passed by. The strings table names this loss and the yield estimate takes it off. Each module gets a "current at the working point (Impp)"; unset it is guessed from power and size. Strings of alike modules stay as they were.
+
+### Documentation
+
+The property page says clearly that its yields, savings and payback times are approximations from a simplified model, not promised values: a note under the table of PV arrays, the conditions next to the payback time, and a section "Accuracy" in the guide with the main simplifications.
+
 ## 0.82.1
 
 ### Fixed
