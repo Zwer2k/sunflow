@@ -259,6 +259,7 @@ export class SfSiteInspector extends LitElement {
     climate: { attribute: false },
     pvgis: { type: Boolean },
     fetching: { type: Boolean },
+    horizonNote: { attribute: false },
     _geoError: { state: true },
     _open: { state: true },
     _json: { state: true },
@@ -973,6 +974,10 @@ export class SfSiteInspector extends LitElement {
         <button class="icon-button small" aria-label=${t("Entfernen")} title=${t("Entfernen")} @click=${() => change((list) => list.splice(index, 1))}>${icon("close", 14)}</button>
       </div>`)}
       <button class="secondary wide" @click=${() => change((list) => list.push([180, 5]))}>${icon("plus", 16)}${t("Richtung hinzufügen")}</button>
+      ${(this.planes ?? []).length
+        ? html`<button class="secondary wide" @click=${() => this._emit("horizon-learn")}>${icon("terrain", 16)}${t("Horizont aus den Messwerten vorschlagen")}</button>
+            ${this.horizonNote ? html`<p role="status">${this.horizonNote}</p>` : nothing}`
+        : nothing}
       <p>${t("Berge, Wald oder Häuser außerhalb der Szene: je Himmelsrichtung (0 Nord, 90 Ost, 180 Süd), wie viele Grad sie über den Horizont ragen. Dazwischen wird gemittelt; steht die Sonne tiefer, zählt sie in der Verschattung als verdeckt.")}</p>`;
   }
 

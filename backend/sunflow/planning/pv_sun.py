@@ -140,6 +140,8 @@ class SunCorrection:
     level: float = 1.0
     # By uncertainty class: how far from p10 towards p50 the measurement lies (1 = p50)
     spread_weights: dict[int, float] = field(default_factory=dict)
+    # Per cell and clear/cloudy the measured and the forecast energy (Wh) it was learned from
+    measured: dict[tuple[bool, int, int], tuple[float, float]] = field(default_factory=dict)
 
     def factor(self, elevation: float, azimuth: float, clear: bool) -> float:
         """Correction for a sun position."""
@@ -228,6 +230,7 @@ def fit(samples: list[Sample]) -> SunCorrection:
         total = sums[(s.clear, *_cell(s.elevation, s.azimuth))]
         total[0] += s.actual_wh
         total[1] += s.forecast_wh
+    correction.measured = {cell: (actual, forecast) for cell, (actual, forecast) in sums.items()}
     # Hourly samples hit the azimuth in steps: empty cells next to data get their neighbourhood
     cells = {
         (clear, e + de, (a + da) % AZIMUTH_CELLS)

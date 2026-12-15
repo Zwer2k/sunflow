@@ -207,7 +207,13 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   Längengrad, oder der Standort des Geräts in deiner Hand. Dazu die Höhe über dem Meer, der
   Ertrag einer optimalen Anlage am Ort, die [Klimadaten von PVGIS](#klimadaten-von-pvgis) und der
   **Horizont in der Ferne**: je Himmelsrichtung, wie viele Grad Berge, Wald oder Häuser außerhalb
-  der Szene über den Horizont ragen.
+  der Szene über den Horizont ragen. „Horizont aus den Messwerten vorschlagen“ trägt ein, was
+  Sunflow gelernt hat: bis zu welcher Sonnenhöhe in jeder Richtung alle Prognoseflächen bei klarem
+  Himmel dunkel bleiben, obwohl die Sonne vor ihnen steht. Es braucht dafür Flächen mit mindestens
+  zwei Monaten Historie, die auch eine hohe Sonne kennen. Der Vorschlag ist zu prüfen: Nahe Bäume
+  oder Häuser, die alle Flächen zugleich verschatten, zählen mit; stehen sie schon in der Szene,
+  senkst du die Höhe in ihrer Richtung wieder. Was nur eine Fläche verschattet, gilt als nah und
+  bleibt außen vor.
 - **Form und Größe**: Rechteck mit Breite und Tiefe oder freie Form, deren Ecken du in der Szene
   ziehst (Plus fügt eine Ecke ein, Doppelklick entfernt sie). Jede Kante bekommt ihren Rand:
   Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge. Ein Klick auf einen Rand in der

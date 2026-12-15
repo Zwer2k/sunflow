@@ -30,6 +30,7 @@ from sunflow.planning.learning_sources import (
     plane_optimizer_temperatures,
 )
 from sunflow.planning.plan import cloud_coverage, exchange_prices, weather_entity
+from sunflow.planning.pv_horizon import learned_horizon
 from sunflow.planning.sources import (
     ForecastPoint,
     PricePoint,
@@ -280,6 +281,8 @@ async def get_pv_sun(request: Request, refresh: bool = False) -> dict[str, Any]:
         "computed_at": runner.sun_learned_at.isoformat() if runner.sun_learned_at else None,
         "error": runner.sun_error,
         "planes": [plane.as_dict() for plane in runner.sun_planes],
+        # What hides a low sun from every plane, as a proposal for the property scene's horizon
+        "horizon": [[direction, height] for direction, height in learned_horizon(runner.sun_planes)],
         "episodes": [episode.as_dict() for episode in runner.soiling.episodes],
         "season": await _season(request, runner),
         # Snow on the modules now or ahead, as the latest plan follows it

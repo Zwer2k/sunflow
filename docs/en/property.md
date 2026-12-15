@@ -197,7 +197,12 @@ With no object selected, the right side shows the property:
   longitude, or the location of the device in your hand. Also the height above sea level, the
   yield of an optimal array at the place, the [climate data from PVGIS](#climate-data-from-pvgis)
   and the **far horizon**: per compass direction, how many degrees mountains, forest or houses
-  outside the scene rise above the horizon.
+  outside the scene rise above the horizon. "Propose the horizon from the measurements" enters
+  what Sunflow learned: up to which height of the sun in each direction all forecast planes stay
+  dark under a clear sky although the sun stands in front of them. It needs planes with at least
+  two months of history that know a high sun too. The proposal is to be checked: near trees or
+  houses that shade all planes at once count too; where they already stand in the scene, lower
+  the height in their direction again. What shades one plane only counts as near and is left out.
 - **Shape and size**: a rectangle with width and depth, or a free shape whose corners you drag in
   the scene (the plus adds a corner, a double click removes it). Each edge gets its border: hedge,
   fence, wall or none. The edges show their length. A click on a border in the scene opens these
