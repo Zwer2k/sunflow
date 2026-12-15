@@ -296,6 +296,25 @@ The estimate takes two more losses off and names them below the table:
 - **Ageing**: a PV array with "Installed in the year" loses the "Ageing of the modules" (under
   "Location", usually 0.3 to 0.7 %) for each year since. Planned arrays are new.
 
+### Accuracy
+
+All yields, losses, savings and payback times on this page are **approximations from a simplified
+model, not promised values**. They help to compare variants and to find gross mistakes; before
+buying they replace neither a yield report nor the offer of a specialist company. The main
+simplifications:
+
+- Without PVGIS the yield per kWp is estimated from the latitude alone; with PVGIS it is still a
+  mean of many years, single years differ from it (often by 5 to 10 %).
+- The shade comes from the scene as you built it: heights, distances and trees are as exact as
+  your entries. Reckoned is the direct light under clear skies; the light from the sky (diffuse)
+  counts as a flat share.
+- Self-use and savings take an average day per month instead of real weather; on changeable days
+  the real self-use is lower.
+- Prices stay as they are today; maintenance, interest, taxes and a battery's ageing are left
+  out. The battery suggestion reckons with about 400 € per kWh over 15 years.
+- Inverter, cables, soiling and the modules' temperature are only in the starting value as a flat
+  share.
+
 ### Climate data from PVGIS
 
 For a better estimate Sunflow can ask the PVGIS service of the European Commission (Joint Research

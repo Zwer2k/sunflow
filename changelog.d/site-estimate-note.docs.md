@@ -1,0 +1,1 @@
+The property page says clearly that its yields, savings and payback times are approximations from a simplified model, not promised values: a note under the table of PV arrays, the conditions next to the payback time, and a section "Accuracy" in the guide with the main simplifications.

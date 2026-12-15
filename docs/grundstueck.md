@@ -306,6 +306,25 @@ Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
 - **Alterung**: Ein PV-Feld mit „Eingebaut im Jahr“ verliert je Jahr seit dem Einbau die
   „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %). Geplante Felder sind neu.
 
+### Genauigkeit
+
+Alle Erträge, Verluste, Einsparungen und Amortisationszeiten auf dieser Seite sind **Näherungen
+aus einem vereinfachten Modell, keine zugesagten Werte**. Sie helfen, Varianten zu vergleichen und
+grobe Fehler zu finden; vor einem Kauf ersetzen sie weder ein Ertragsgutachten noch das Angebot
+eines Fachbetriebs. Die wichtigsten Vereinfachungen:
+
+- Der Ertrag je kWp ist ohne PVGIS nur nach dem Breitengrad geschätzt; auch mit PVGIS ist er ein
+  langjähriges Mittel, einzelne Jahre weichen davon ab (oft 5 bis 10 %).
+- Der Schatten kommt aus der Szene, wie du sie gebaut hast: Höhen, Abstände und Bäume sind so genau
+  wie deine Angaben. Gerechnet wird das direkte Licht bei klarem Himmel; das Licht vom Himmel
+  (diffus) zählt pauschal.
+- Eigenverbrauch und Ersparnis nehmen einen mittleren Tag je Monat statt echter Wetterverläufe;
+  an wechselhaften Tagen liegt der echte Eigenverbrauch darunter.
+- Die Preise bleiben, wie sie heute sind; Wartung, Zinsen, Steuern und die Alterung eines Speichers
+  fehlen. Der Speichervorschlag rechnet mit etwa 400 € je kWh über 15 Jahre.
+- Wechselrichter, Kabel, Verschmutzung und Temperatur der Module sind nur pauschal im Ausgangswert
+  enthalten.
+
 ### Klimadaten von PVGIS
 
 Für eine bessere Schätzung kann Sunflow den Dienst PVGIS der Europäischen Kommission (Joint

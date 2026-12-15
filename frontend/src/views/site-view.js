@@ -181,6 +181,7 @@ class SunflowSite extends LitElement {
       .shade .months .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
       .shade > * { flex-shrink: 0; }
       .shade .note { color: var(--sf-muted); font-size: 11px; }
+      .shade .caveat { padding: 6px 9px; border-left: 3px solid var(--sf-warn-text); background: var(--sf-warn-bg); border-radius: 4px; color: var(--sf-warn-text); }
       .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
       .shade svg.map rect.now { fill: none; stroke: var(--sf-text); stroke-width: 2; }
       .sunpanel { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: min(520px, calc(100% - 24px)); padding: 12px 14px;
@@ -1446,6 +1447,7 @@ class SunflowSite extends LitElement {
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            <p class="caveat">${t("Alle Werte hier sind Näherungen aus einem vereinfachten Modell, keine zugesagten Erträge oder Einsparungen. Vor einem Kauf ersetzen sie weder ein Ertragsgutachten noch das Angebot eines Fachbetriebs.")}</p>
             ${this._renderMonths(arrays)}
             ${this._renderSelfUse(shading)}
             ${this._renderLosses(shading)}
@@ -1501,7 +1503,7 @@ class SunflowSite extends LitElement {
         <label>${planned ? t("Kosten der geplanten Felder") : t("Kosten der Anlage")} <input type="number" min="0" step="100" .value=${cost === null ? "" : String(cost)}
           @change=${(event) => this._change((site) => { site.plant_cost_eur = event.target.value === "" ? null : Number(event.target.value); })} /> €</label>
       </div>
-      ${payback ? html`<p>${t("Rechnet sich nach etwa {years} Jahren.", { years: number(payback, 1) })}</p>` : nothing}
+      ${payback ? html`<p>${t("Rechnet sich nach etwa {years} Jahren – bei gleichbleibenden Preisen und gleichem Verbrauch, ohne Wartung, Zinsen und Alterung des Speichers.", { years: number(payback, 1) })}</p>` : nothing}
       ${this._renderBatterySize(arrays, shading, usage)}
       <p class="note">${t("Grob: ein mittlerer Tag je Monat, Stunde für Stunde gegen deinen gemessenen Verbrauch des letzten Jahres; ein Speicher nimmt den Überschuss bis zu 90 % seiner Größe auf. Preise: der mittlere Bezugspreis ({import}) und die Einspeisevergütung ({feed}).", {
         import: usage.import_eur === null || usage.import_eur === undefined ? "–" : `${number(usage.import_eur * 100, 1)} ct/kWh`,
