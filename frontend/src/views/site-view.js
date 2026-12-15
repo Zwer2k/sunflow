@@ -94,6 +94,7 @@ class SunflowSite extends LitElement {
     _climate: { state: true },
     _pvgis: { state: true },
     _fetching: { state: true },
+    _horizonNote: { state: true },
   };
 
   static styles = [
@@ -1063,6 +1064,30 @@ class SunflowSite extends LitElement {
     }
   }
 
+  /**
+   * The horizon as the measurements show it (planning/pv_horizon.py): up to where every forecast plane that
+   * can tell stays dark under a clear sky. Taken into the scene as a proposal, to check and adjust.
+   */
+  async _learnHorizon() {
+    this._horizonNote = t("Sunflow sieht in den Messwerten nach …");
+    try {
+      const sun = await api.pvSun();
+      const points = sun.horizon ?? [];
+      if (!points.length) {
+        this._horizonNote = sun.computing
+          ? t("Sunflow lernt gerade aus den Messwerten. Bitte in einigen Minuten noch einmal versuchen.")
+          : t("Die Messwerte zeigen keinen Horizont: Entweder scheint die Sonne auch tief stehend frei auf die Flächen, oder es gibt noch zu wenige klare Stunden mit tiefer Sonne.");
+        return;
+      }
+      this._change((site) => { site.horizon = points.map(([direction, height]) => [direction, height]); });
+      this._horizonNote = t("Übernommen: bis {height}° hoch. Bitte prüfen: Auch nahe Bäume oder Häuser, die alle Flächen zugleich verschatten, zählen hier mit. Stehen sie schon in der Szene, die Höhe in ihrer Richtung wieder senken.", {
+        height: number(Math.max(...points.map(([, height]) => height)), Math.max(...points.map(([, height]) => height)) % 1 ? 1 : 0),
+      });
+    } catch (err) {
+      this._horizonNote = t("Horizont nicht ermittelt: {error}", { error: err.message });
+    }
+  }
+
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
     this._shade = { ...this._shade, open: !this._shade.open };
@@ -1266,7 +1291,8 @@ class SunflowSite extends LitElement {
               <sf-site-inspector .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
-                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
+                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching} .horizonNote=${this._horizonNote}
+                @horizon-learn=${() => this._learnHorizon()}
                 @export=${() => this._export()}
                 @import=${(event) => this._import(event.detail.text)}
                 @climate-fetch=${() => this._fetchClimate()}
