@@ -24,6 +24,7 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import pv_strings, site_status
 from sunflow.ha import HAClient, HAError
 from sunflow.planning.forecast_export import as_response, export_forecasts
+from sunflow.planning.grid_fees import with_grid_fees
 from sunflow.planning.learning_sources import (
     learning_candidates,
     module_temperature_sources,
@@ -310,13 +311,17 @@ async def get_tariff_series(
 ) -> dict[str, Any]:
     """Return the import price schedule (€/kWh) of the given or configured source."""
     tariff = request.app.state.store.load().tariff
+    # The time-variable grid fee belongs to the tariff in use, not to another source being looked at
+    fees = tariff.grid_fees if entity_id in (None, tariff.import_entity_id) else None
     entity_id = entity_id or tariff.import_entity_id
     if entity_id is None:
         if tariff.fixed_price_ct is None:
             raise HTTPException(status_code=404, detail="No price source configured")
         start = _slot_start()
-        point = PricePoint(start=start, end=start + timedelta(hours=hours), price=tariff.fixed_price_ct / 100)
-        return {"entity_id": None, "adapter": "fixed", "points": [asdict(point)]}
+        points = [PricePoint(start=start, end=start + timedelta(hours=hours), price=tariff.fixed_price_ct / 100)]
+        if fees is not None and fees.windows:
+            points = with_grid_fees(points, fees, await _local_tz(request))
+        return {"entity_id": None, "adapter": "fixed", "points": [asdict(p) for p in points]}
     snapshot = await _snapshot(request)
     if (state := snapshot.states.get(entity_id)) is None:
         raise HTTPException(status_code=404, detail=f"Unknown entity {entity_id}")
@@ -328,6 +333,7 @@ async def get_tariff_series(
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err
+    points = with_grid_fees(points, fees, await _local_tz(request))
     return {
         "entity_id": entity_id,
         "adapter": detect_price_adapter(state.get("attributes", {}), (entry or {}).get("platform")),

@@ -37,6 +37,7 @@ from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
 
+from .grid_fees import with_grid_fees
 from .habits import (
     ConsumerUsage,
     Departure,
@@ -2154,6 +2155,8 @@ async def compute_plan(
         price_source = "fixed"
     else:
         warnings.append(t("Kein Bezugspreis – geplant wird nur auf Eigenverbrauch."))
+    # Time-variable grid fees: the high or low tariff's difference to the standard one, at its times
+    prices = with_grid_fees(prices, config.tariff.grid_fees, tz)
 
     lap("prices")
     # PV forecast of all used planes

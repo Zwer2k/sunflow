@@ -1,6 +1,6 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Literal
 import uuid
 
@@ -414,6 +414,80 @@ class DeviceConfig(BaseModel):
     short_name: str | None = Field(default=None, max_length=8)
 
 
+# A time of day of a grid fee window, in quarter hours ("17:00", "20:15")
+QUARTER_HOUR = r"^([01]\d|2[0-3]):(00|15|30|45)$"
+
+
+class GridFeeWindow(BaseModel):
+    """A daily time window in which the high or the low grid fee holds, in local time."""
+
+    start: str = Field(pattern=QUARTER_HOUR)
+    # Earlier than the start: past midnight; "00:00": until the end of the day
+    end: str = Field(pattern=QUARTER_HOUR)
+    level: Literal["high", "low"]
+    # The quarters of the year in which it holds (the grid operator sets them per quarter)
+    quarters: list[Literal[1, 2, 3, 4]] = Field(default_factory=lambda: [1, 2, 3, 4], min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def _has_a_length(self) -> GridFeeWindow:
+        if self.start == self.end:
+            raise ValueError(t("Ein Zeitfenster braucht verschiedene Zeiten für Beginn und Ende."))
+        return self
+
+    def covers(self, day: date, clock: time) -> bool:
+        """Whether it holds at a local time of a day."""
+        if (day.month - 1) // 3 + 1 not in self.quarters:
+            return False
+        start, end = time.fromisoformat(self.start), time.fromisoformat(self.end)
+        return start <= clock < end if start < end else clock >= start or clock < end
+
+
+class GridFees(BaseModel):
+    """Time-variable grid fees (Germany: section 14a EnWG, module 3) as on the grid operator's price sheet.
+
+    The import price holds the standard grid fee; in the windows of the high and the low tariff the
+    difference to it comes on top, with VAT.
+    """
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    standard_ct: float = Field(ge=0, le=100)
+    high_ct: float = Field(ge=0, le=100)
+    low_ct: float = Field(ge=0, le=100)
+    # VAT on these prices; 0 when they are entered gross
+    vat_pct: float = Field(default=19.0, ge=0, le=50)
+    windows: list[GridFeeWindow] = Field(default_factory=list, max_length=16)
+    # First day it holds; earlier days are priced without it (costs of the past)
+    since: date | None = None
+
+    @model_validator(mode="after")
+    def _levels_in_order(self) -> GridFees:
+        if not self.low_ct <= self.standard_ct <= self.high_ct:
+            raise ValueError(t("Der Niedrigtarif darf nicht über dem Standardtarif liegen, der Hochtarif nicht darunter."))
+        return self
+
+    @model_validator(mode="after")
+    def _windows_apart(self) -> GridFees:
+        # A day of each quarter, quarter hour by quarter hour: at most one window may hold
+        for month in (1, 4, 7, 10):
+            day = date(2001, month, 1)
+            for minutes in range(0, 24 * 60, 15):
+                clock = time(minutes // 60, minutes % 60)
+                if sum(window.covers(day, clock) for window in self.windows) > 1:
+                    raise ValueError(t("Zwei Zeitfenster überschneiden sich um {time} Uhr.", time=clock.strftime("%H:%M")))
+        return self
+
+    def delta(self, day: date, clock: time) -> float:
+        """What a kWh costs more (high tariff) or less (low tariff) than at the standard grid fee, in €/kWh as paid."""
+        if self.since is not None and day < self.since:
+            return 0.0
+        for window in self.windows:
+            if window.covers(day, clock):
+                level = self.high_ct if window.level == "high" else self.low_ct
+                return (level - self.standard_ct) * (1 + self.vat_pct / 100) / 100
+        return 0.0
+
+
 class TariffConfig(BaseModel):
     """Where the import price comes from: an entity, else a fixed price."""
 
@@ -430,6 +504,8 @@ class TariffConfig(BaseModel):
     # Bidding zone whose exchange price Sunflow may fetch from Energy-Charts when no entity gives
     # one; None: not allowed. Only the user sets it (PUT /config/tariff/energy-charts)
     energy_charts_zone: str | None = None
+    # Time-variable grid fees on top of the import price; None: the price holds all of the grid fee
+    grid_fees: GridFees | None = None
 
 
 class ForecastPlane(BaseModel):

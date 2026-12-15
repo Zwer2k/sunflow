@@ -112,6 +112,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Zeitvariable Netzentgelte (§ 14a EnWG, Modul 3)**: Netzentgelt je Zeitfenster als Aufschlag
    auf den Bezugspreis.
+   *Umgesetzt: Standard-, Hoch- und Niedrigtarif mit Zeitfenstern je Quartal unter Tarif &
+   Prognose; der Unterschied zum Standardtarif zählt in Planung, Preisverlauf und Kosten, bei
+   festem Preis wie bei dynamischen Tarifen.*
 2. **Solarspitzengesetz**: Bei negativen Preisen keine Vergütung, bei Neuanlagen ohne
    Smart-Meter-Gateway 60 % Einspeisegrenze; beides in der Planung berücksichtigen.
 3. **Preisprognose verbessern**: Statt Mittel der letzten zwei Wochen ein Modell aus Wochentag,
