@@ -1603,11 +1603,15 @@ class SunflowSite extends LitElement {
         <tbody>${strings.map((string) => html`<tr>
           <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
-            : t("{modules} Module in Reihe", { modules: string.modules })}</span></td>
+            : t("{modules} Module in Reihe", { modules: string.modules })}${string.lost_mismatch
+              ? html`<br /><b>${t("verschiedene Modultypen: −{percent} %", { percent: number(string.lost_mismatch, 1) })}</b>` : nothing}</span></td>
           <td>${(string.kwp ?? null) === null ? "–" : number(string.kwp, 2)}</td><td>${(string.yield_kwh ?? null) === null ? "–" : number(string.yield_kwh)}</td>
           <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
       </table>
       <p>${t("kWh/Jahr: der Teil des Ertrags der Felder, den die Module des Strings liefern, so wie er verschaltet und verschattet ist; ein String kann über mehrere Felder gehen.")}</p>
+      ${strings.some((string) => string.lost_mismatch)
+        ? html`<p>${t("Verschiedene Modultypen: Ein String führt überall denselben Strom. Module, die mehr könnten, werden gebremst; schwächere überbrückt ihre Bypass-Diode, wenn das mehr bringt. Der Verlust gilt bei jedem Licht und ist in „so“ und in kWh/Jahr enthalten. Gerechnet mit dem Strom im Arbeitspunkt jedes Moduls (Impp), ohne Angabe geschätzt aus Leistung und Größe.")}</p>`
+        : nothing}
       <p>${t("Verlust bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
   }
 

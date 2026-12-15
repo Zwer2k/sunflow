@@ -469,6 +469,8 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15, "row_spacing": 0.1}]}, False, id="rack-rows-too-close"),
         pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"power_wp": 300, "current_a": 9.3}}]}, True, id="module-with-its-current"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"current_a": 0}}]}, False, id="module-current-must-be-positive"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "strings": [{"string": "inv:1", "count": 10}, {"string": "inv:2"}]}]}, True, id="split-strings"),
         pytest.param({"kind": "building", "wings": [{"roof": {"ridge": "depth"}, "pv": [{"surface": "roof_left"}]}]}, True, id="wing-slope"),
@@ -620,6 +622,22 @@ def test_a_string_keeps_its_yield() -> None:
     assert (string.kwp, string.yield_kwh) == (0.85, 760.0)
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        pytest.param({}, 0.0, id="alike-modules"),
+        pytest.param({"lost_mismatch": 10.6}, 10.6, id="different-module-types"),
+    ],
+)
+def test_a_string_keeps_what_its_module_types_cost(given: dict[str, float], kept: float) -> None:
+    """What modules of different types lose in one string is kept with it; shadings saved before have none."""
+    from sunflow.config.shading import SiteShading
+
+    shading = SiteShading.model_validate(SHADING | {"strings": [SHADING["strings"][0] | given]})
+
+    assert shading.strings[0].lost_mismatch == kept
+
+
 def test_shading_uses_the_cells_of_the_learned_correction() -> None:
     """The modelled shading and the correction learned by the sun's position share their cells, so they can be compared one by one."""
     from sunflow.config import shading
@@ -677,7 +695,7 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     assert client.get("/api/v1/scene/shading").json()["strings"] == [
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
-            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "kwp": 0.85, "yield_kwh": 760.0,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "lost_mismatch": 0.0, "kwp": 0.85, "yield_kwh": 760.0,
         }
     ]
     assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
