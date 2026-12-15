@@ -47,6 +47,23 @@ async def test_daily_costs_and_savings() -> None:
 
 
 @pytest.mark.parametrize(
+    ("prices", "statistics", "import_cost"),
+    [
+        # The price sensor's history holds the tariff's price alone: the grid fee of each hour comes on top
+        pytest.param(PriceSource(entity_id="sensor.price", fixed=None, extra=lambda hour: 0.05), HOURS, 4 * 0.35, id="on-the-sensors-history"),
+        # Sunflow's own recording is the price planned with, which held the fee already
+        pytest.param(PriceSource(entity_id="sensor.price", fixed=None, recorded=dict.fromkeys(HOURS, 0.30), extra=lambda hour: 0.05), [], 4 * 0.30, id="not-twice-on-the-recording"),
+        pytest.param(PriceSource(entity_id=None, fixed=0.30, extra=lambda hour: 0.05), [], 4 * 0.35, id="on-a-fixed-price"),
+    ],
+)
+async def test_a_variable_grid_fee_counts_in_the_costs(prices: PriceSource, statistics: list[datetime], import_cost: float) -> None:
+    """What the grid fee adds in an hour is part of that hour's price, once."""
+    (day,) = await cost_history(Client(statistics, [], 0.30), SOURCES, prices, 0.08, 2, BERLIN)
+
+    assert day["import_cost"] == pytest.approx(import_cost)
+
+
+@pytest.mark.parametrize(
     ("statistics", "states", "recorded", "import_cost", "unpriced"),
     [
         # The recorder stopped the statistics (attributes above 16 KB): the states go on

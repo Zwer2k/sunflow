@@ -35,6 +35,26 @@ sensor right away and configure the surcharges in the integration.
 Prices Sunflow fetches through an action are cached for 15 minutes. Exchanges publish tomorrow's
 prices around noon; until then Sunflow plans with what is known.
 
+## Time-variable grid fees (Germany: § 14a EnWG, module 3)
+
+With a controllable consumer (wallbox, heat pump, battery) registered and module 3 chosen, the
+grid fee depends on the time of day: the grid operator names a standard, a high and a low tariff
+and their time windows, per quarter. Under Settings → Tariff & forecast → "Enter a time-variable
+grid fee" you enter the three prices from your grid operator's price sheet (mostly net, plus the
+VAT; 0 % for gross prices) and the time windows with start, end, tariff and the quarters they
+hold in. A window may reach past midnight.
+
+Your import price holds the standard tariff. In a time window Sunflow adds the difference:
+(high or low tariff − standard tariff) × (1 + VAT). That holds for fixed prices and dynamic
+tariffs alike, in planning, in the price chart and in the costs. A fixed price thus gets cheap and
+dear hours, and Sunflow charges battery and car in the low tariff where it pays after losses and
+wear. "In force since" names the first day; earlier days are costed without it (hours whose price
+Sunflow recorded itself count as they were planned).
+
+Do not enter it when your provider already reckons the time windows into its price, such as the
+Octopus sensor "… with Variable Grid Fee". The grid fee reduction of module 1 is a fixed amount a
+year and does not change the price per kWh.
+
 ## Beyond the published prices
 
 Sunflow plans up to 96 hours ahead, but dynamic tariffs only know today and – from around noon –

@@ -36,6 +36,28 @@ einzustellen.
 Preise, die Sunflow über eine Aktion abfragt, werden 15 Minuten zwischengespeichert. Die Preise
 für morgen veröffentlichen die Börsen gegen Mittag; vorher plant Sunflow mit dem, was bekannt ist.
 
+## Zeitvariable Netzentgelte (§ 14a EnWG, Modul 3)
+
+Wer eine steuerbare Verbrauchseinrichtung (Wallbox, Wärmepumpe, Speicher) angemeldet und Modul 3
+gewählt hat, zahlt je nach Uhrzeit ein anderes Netzentgelt: Der Netzbetreiber nennt einen
+Standard-, einen Hoch- und einen Niedrigtarif und die Zeitfenster dazu, je Quartal. Unter
+Einstellungen → Tarif & Prognose → „Zeitvariables Netzentgelt eintragen“ trägst du die drei
+Preise aus dem Preisblatt deines Netzbetreibers ein (meist netto, dazu die Mehrwertsteuer; bei
+Bruttopreisen 0 %), dazu die Zeitfenster mit Beginn, Ende, Tarif und den Quartalen, in denen sie
+gelten. Ein Fenster darf über Mitternacht reichen.
+
+Dein Bezugspreis enthält den Standardtarif. In einem Zeitfenster rechnet Sunflow den Unterschied
+dazu: (Hoch- oder Niedrigtarif − Standardtarif) × (1 + MwSt.). Das gilt für feste Preise wie für
+dynamische Tarife, in der Planung, im Preisverlauf und in den Kosten. Mit einem festen Preis
+entstehen so günstige und teure Stunden, und Sunflow lädt Speicher und Auto im Niedrigtarif, wenn
+es sich nach Verlusten und Verschleiß rechnet. „Gilt seit“ nennt den ersten Tag; frühere Tage
+rechnet die Kostenübersicht ohne (Stunden, deren Preis Sunflow selbst aufgezeichnet hat, zählen
+so, wie sie geplant wurden).
+
+Nicht eintragen, wenn dein Anbieter die Zeitfenster schon in seinen Preis einrechnet, etwa der
+Octopus-Sensor „… with Variable Grid Fee“. Die Netzentgelt-Ermäßigung nach Modul 1 ist ein fester
+Betrag im Jahr und ändert den Preis je kWh nicht.
+
 ## Über die veröffentlichten Preise hinaus
 
 Sunflow plant bis zu 96 Stunden voraus. Dynamische Tarife kennen aber nur heute und – ab etwa
