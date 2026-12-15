@@ -104,6 +104,7 @@ const FIELDS = {
   rows: t("Reihen"),
   columns: t("Module je Reihe"),
   power_wp: t("Leistung"),
+  current_a: t("Strom im Arbeitspunkt (Impp)"),
   planned: t("geplant (noch nicht installiert)"),
   foreign: t("fremde Anlage (wirft nur Schatten)"),
   specific_yield: t("Ertrag einer optimalen Anlage hier"),
@@ -116,7 +117,7 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
   thickness: "m", railing_height: "m",
 };
@@ -701,7 +702,7 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${t("Modul")}</span>
       <select @change=${(event) => {
         const preset = MODULES[Number(event.target.value)];
-        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3] }; });
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
         ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}

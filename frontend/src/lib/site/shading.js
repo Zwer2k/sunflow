@@ -210,6 +210,32 @@ function seriesPower(currents) {
   return sorted.reduce((best, current, index) => Math.max(best, current * (index + 1)), 0);
 }
 
+/**
+ * The same for groups of different modules: each group [current, voltage]. The string runs at one
+ * current; the groups that can carry it add their voltages, the others are passed by. Returns the
+ * most power and the current it runs at.
+ */
+function mixedPower(groups) {
+  const sorted = [...groups].sort((a, b) => b[0] - a[0]);
+  let volts = 0;
+  let best = { power: 0, current: 0 };
+  for (const [current, voltage] of sorted) {
+    volts += voltage;
+    if (current * volts > best.power) best = { power: current * volts, current };
+  }
+  return best;
+}
+
+/**
+ * A module's current at its working point (Impp, in A): from its data sheet, else guessed from its power
+ * and size (about 31.5 V with up to 60 cells in a row, 41.5 V for the long ones with 72).
+ */
+export function moduleCurrent(module = {}) {
+  if (module.current_a) return module.current_a;
+  const long = Math.max(module.height ?? 1.722, module.width ?? 1.134);
+  return (module.power_wp ?? 425) / (long < 1.9 ? 31.5 : 41.5);
+}
+
 /** The string a module of an array hangs on: by the array's parts in order, else the plane's one string, else a key of its own. */
 function stringOf(spec, index, plane, fallback) {
   const parts = spec?.strings ?? [];
@@ -230,19 +256,37 @@ function stringOf(spec, index, plane, fallback) {
  */
 function stringLosses(members, cells) {
   return [...members.entries()].map(([string, modules]) => {
+    // Modules of different types: each one's power and current against the first's, its voltage from both.
+    // Alike modules all get 1, and the string reckons as with currents alone
+    const [first] = modules;
+    const rated = modules.map((module) => {
+      const power = module.power / first.power;
+      const current = module.current / first.current;
+      return { power, current, voltage: power / current };
+    });
+    // Unshaded and in the same light the string runs at one current: a module that cannot carry it is passed
+    // by, one that could carry more is held back. What each keeps of its power (1 with an optimizer)
+    const inSeries = (index) => !modules[index].optimizer;
+    const matched = mixedPower(rated.flatMap(({ current, voltage }, index) => (inSeries(index) ? [[current, voltage], [current, voltage], [current, voltage]] : [])));
+    modules.forEach((module, index) => {
+      module.matched = !inSeries(index) ? 1 : rated[index].current >= matched.current ? matched.current / rated[index].current : 0;
+    });
+    const all = rated.reduce((sum, { power }) => sum + 3 * power, 0);
+    const mismatch = 1 - rated.reduce((sum, { power }, index) => sum + 3 * power * modules[index].matched, 0) / all;
     const sums = { light: 0, wired: 0, series: 0, optimized: 0, free: 0 };
     const share = { on: [], off: [] };
     cells.forEach((cell, at) => {
-      const free = modules.reduce((sum, module) => sum + 3 * module.free[at], 0);
+      const free = modules.reduce((sum, module, index) => sum + 3 * rated[index].power * module.free[at], 0);
       for (const leaves of ["on", "off"]) {
         const groups = modules.map((module) => Array.from(module[leaves].subarray(at * 3, at * 3 + 3)));
-        const alone = groups.map(seriesPower);
+        // A module on its own: its groups in series, at its own power
+        const alone = groups.map((lights, index) => rated[index].power * seriesPower(lights));
+        const serial = (use) => mixedPower(groups.flatMap((lights, index) => (use(index) ? lights.map((light) => [rated[index].current * light, rated[index].voltage]) : []))).power;
         const power = {
-          light: groups.flat().reduce((sum, current) => sum + current, 0),
-          series: seriesPower(groups.flat()),
+          light: groups.reduce((sum, lights, index) => sum + rated[index].power * lights.reduce((part, light) => part + light, 0), 0),
+          series: serial(() => true),
           optimized: alone.reduce((sum, value) => sum + value, 0),
-          wired: seriesPower(groups.filter((_, index) => !modules[index].optimizer).flat())
-            + alone.reduce((sum, value, index) => sum + (modules[index].optimizer ? value : 0), 0),
+          wired: serial(inSeries) + alone.reduce((sum, value, index) => sum + (inSeries(index) ? 0 : value), 0),
         };
         for (const key of Object.keys(power)) sums[key] += cell[leaves] * power[key];
         sums.free += cell[leaves] * free;
@@ -250,9 +294,13 @@ function stringLosses(members, cells) {
       }
     });
     const lost = (key) => Math.min(Math.max(Math.round((1 - sums[key] / sums.free) * 100), 0), 100);
+    // What shade costs beyond the mismatch of the module types, which takes its share in any light
+    const shade = mismatch < 1 ? Math.min(Math.max(1 - (sums.wired / sums.free) / (1 - mismatch), 0), 1) : 0;
+    for (const module of modules) module.shade = shade;
     return {
       string, plane: modules[0].plane, modules: modules.length, optimizers: modules.filter((module) => module.optimizer).length,
       lost_light: lost("light"), lost_wired: lost("wired"), lost_series: lost("series"), lost_optimized: lost("optimized"),
+      lost_mismatch: Math.round(mismatch * 1000) / 10,
       leaf_on: share.on, leaf_off: share.off,
     };
   });
@@ -300,7 +348,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
     // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks partly (the rows
     // shade the ground below them); flush on a roof or a facade it sees nothing
     const free = object.kind === "fence" ? 1 : (spec?.tilt ?? 0) > 0 && spec?.surface?.startsWith("roof_") ? RACK_REAR : 0;
-    const facts = { strings: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
+    const facts = { strings: [], members: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
     yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);
@@ -350,7 +398,12 @@ export async function computeShading({ site, groups, ground, location, planes = 
       const string = stringOf(spec, index, plane, `array:${id}/${wing ?? ""}/${modules.userData.array}`);
       facts.strings.push(string);
       if (!members.has(string)) members.set(string, []);
-      members.get(string).push({ ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)) });
+      const member = {
+        ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)),
+        power: spec?.module?.power_wp ?? 425, current: moduleCurrent(spec?.module),
+      };
+      members.get(string).push(member);
+      facts.members.push(member);
       done += 1;
       if (performance.now() - last > 40) {
         progress(done / total);
@@ -387,7 +440,6 @@ export async function computeShading({ site, groups, ground, location, planes = 
   });
   const best = Math.max(...candidates.map((candidate) => candidate.total));
   const bestFace = candidates.find((candidate) => candidate.total === best).normal;
-  const lostBy = new Map(strings.map((string) => [string.string, string.lost_wired / 100]));
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
     // The ground an array sees is the ground around it: what covers it there throws back its share
@@ -398,18 +450,21 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const frontYield = fetched(facts.normal) ?? (specific * front.total) / best;
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
     const rearYield = facts.rear ? facts.rear * (fetched(behind) ?? (specific * yearlyLight(behind, cells, suns, diffuse, albedo).total) / best) : 0;
-    const lost = facts.strings.reduce((sum, string) => sum + (lostBy.get(string) ?? 0), 0) / facts.strings.length;
-    // Each string's part of the array: its modules, with what shade costs that string
+    // Per kWp of each module: shade takes from the direct part of the front's light only, as its string is wired;
+    // a string of different module types holds back those that could carry more current, in any light
+    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade) + rearYield) * member.matched);
+    // Each string's part of the array: its modules, with what shade and mismatch cost that string
     facts.parts = new Map();
-    for (const string of facts.strings) {
+    facts.strings.forEach((string, index) => {
       const part = facts.parts.get(string) ?? { modules: 0, kwh: 0 };
       part.modules += 1;
-      part.kwh += frontYield * (1 - (front.direct / front.total) * (lostBy.get(string) ?? 0)) + rearYield;
+      part.kwh += perKwp[index];
       facts.parts.set(string, part);
-    }
+    });
+    // What the module types cost the array, for the clipping
+    facts.matched = facts.members.reduce((sum, member) => sum + member.matched, 0) / facts.members.length;
     result.unshaded_kwh = Math.round(result.kwp * (frontYield + rearYield));
-    // Shade takes from the direct part of the front's light only
-    result.yield_kwh = Math.round(result.kwp * (frontYield * (1 - (front.direct / front.total) * lost) + rearYield));
+    result.yield_kwh = Math.round((result.kwp * perKwp.reduce((sum, value) => sum + value, 0)) / perKwp.length);
     // Ageing: an installed array has lost its share for each year since
     const age = facts.spec?.installed && !result.planned ? Math.max(0, new Date().getFullYear() - facts.spec.installed) : 0;
     facts.kept = (1 - (site.degradation ?? 0.5) / 100) ** age;
@@ -598,7 +653,7 @@ function clipping(site, location, planes, cells, yields) {
     // The power at every moment, kept to tell the clipping of other sizes too
     const powers = [];
     clearYear(site, location, cells, (moment) => {
-      powers.push(behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * faceLight(face, moment) * PERFORMANCE) / 1000, 0));
+      powers.push(behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * face.facts.matched * faceLight(face, moment) * PERFORMANCE) / 1000, 0));
     });
     const all = powers.reduce((sum, power) => sum + power, 0);
     const clippedAt = (limit) => (all ? (powers.reduce((sum, power) => sum + Math.max(power - limit, 0), 0) / all) * clear : 0);

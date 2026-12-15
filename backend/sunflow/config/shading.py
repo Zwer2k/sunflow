@@ -87,6 +87,10 @@ class StringShading(Strict):
     lost_wired: int = Field(ge=0, le=100, description="Percent lost as the string is wired: in series, with the optimizers it has.")
     lost_series: int = Field(ge=0, le=100, description="Percent lost without any optimizer.")
     lost_optimized: int = Field(ge=0, le=100, description="Percent lost with an optimizer on every module.")
+    lost_mismatch: float = Field(
+        default=0, ge=0, le=100,
+        description="Percent its modules lose even unshaded because they differ in current (module types in one string), as wired; part of lost_wired and taken from yield_kwh.",
+    )
     kwp: float | None = Field(default=None, ge=0, description="Rated power of its modules in kWp.")
     yield_kwh: float | None = Field(default=None, ge=0, description="Its share of the arrays' estimated yield in a year, in kWh, as wired and shaded.")
     leaf_on: list[int] = Field(description="Per sun cell: percent of its unshaded power the string delivers as wired, with leaves on the trees.")

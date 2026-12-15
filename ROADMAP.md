@@ -194,7 +194,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    durch Licht, wie verschaltet, ohne und mit Optimierern überall. Sonnenstand für jeden Tag und
    jede Uhrzeit wählbar, die Module zeigen dann ihren Schatten zu diesem Zeitpunkt. Kappung am
    Wechselrichter (seine höchste AC-Leistung, über ein klares Jahr gerechnet) und Alterung der
-   Module nach Einbaujahr in der Ertragsschätzung. Offen: Strings mit unterschiedlichen Modultypen.*
+   Module nach Einbaujahr in der Ertragsschätzung. Strings mit unterschiedlichen Modultypen: der
+   String führt einen Strom (Impp je Modul, sonst geschätzt), stärkere Module werden gebremst oder
+   schwächere überbrückt.*
 6. **Umgebung**: Horizont aus gelernten Daten oder von Hand, Bodenreflexion (Albedo) für
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
    *Umgesetzt: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt

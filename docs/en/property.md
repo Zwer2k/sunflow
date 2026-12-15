@@ -259,7 +259,11 @@ minutes. The result is kept. When you change the scene, Sunflow says that it nee
   group of cells slows all others down until its bypass diode bridges it; modules with an
   optimizer are free of that. The columns show the loss by the light alone, as the string is
   wired, without optimizers and with an optimizer on every module. That tells whether optimizers
-  pay off.
+  pay off. With **modules of different types** in one string (for example old and new ones after an
+  extension) it still carries one current: modules that could carry more are held back, weaker ones
+  are passed by through their bypass diode when that brings more. The table names this loss at the
+  string; it holds in any light and is part of the yield. Reckoned with each module's "Current at
+  the working point (Impp)" from its data sheet; unset, Sunflow guesses it from power and size.
 - **Map per PV array**: the share of shade by the sun's height and direction from the scene, and
   beside it what Sunflow learned for the same forecast plane from the measurements. If the strong
   cells are in the same places, the scene fits; otherwise something casting shade is missing or

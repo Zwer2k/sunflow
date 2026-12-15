@@ -77,6 +77,14 @@ class Module(Strict):
     width: float = setting(1.134, description="Short side of the module in metres.", level="basic", gt=0.2, le=3)
     height: float = setting(1.722, description="Long side of the module in metres.", level="basic", gt=0.2, le=3)
     power_wp: float = setting(425.0, description="Rated power in watt peak, for yield estimates.", level="basic", gt=0, le=1500)
+    current_a: float | None = setting(
+        None,
+        description=(
+            "Current at the working point (Impp) in ampere, from the data sheet. It counts when modules of different types hang in one string: "
+            "the string runs at one current, so stronger modules are held back or weaker ones passed by. None: guessed from power and size."
+        ),
+        level="basic", gt=0, le=30,
+    )
     orientation: Literal["portrait", "landscape"] = setting("portrait", description="Long side up the slope (portrait) or along it (landscape).", level="basic")
     color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
     bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")

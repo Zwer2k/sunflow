@@ -270,6 +270,11 @@ Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu 
   das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind
   davon frei. Die Spalten zeigen den Verlust nur nach dem Licht, wie der String verschaltet ist,
   ohne Optimierer und mit Optimierern an jedem Modul. So siehst du, ob sich Optimierer lohnen.
+  Hängen **Module verschiedener Typen** in einem String (etwa alte und neue nach einer Erweiterung),
+  führt er trotzdem nur einen Strom: Module, die mehr könnten, werden gebremst, schwächere überbrückt
+  ihre Bypass-Diode, wenn das mehr bringt. Diesen Verlust nennt die Tabelle beim String, er gilt bei
+  jedem Licht und ist im Ertrag enthalten. Gerechnet wird mit dem „Strom im Arbeitspunkt (Impp)“
+  jedes Moduls aus dem Datenblatt; ohne Angabe schätzt Sunflow ihn aus Leistung und Größe.
 - **Karte je PV-Feld**: der Schattenanteil je Sonnenhöhe und -richtung aus der Szene, daneben,
   was Sunflow für dieselbe Prognosefläche aus den Messwerten gelernt hat. Liegen die kräftigen
   Felder an denselben Stellen, passt die Szene; sonst fehlt ein Schattenwerfer oder er steht anders.
