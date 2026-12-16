@@ -2,12 +2,15 @@
 
 Where the sun stands in front of a plane under a clear sky and the plane still delivers next to
 nothing, something hides the sun. What hides it from every plane that can tell, in a direction, is
-proposed as the horizon there: hills, woods or buildings beyond the modelled scene. Near things that
-shade all planes alike count too, so it is a proposal to check, not a measurement of the terrain.
+proposed as the horizon there: hills, woods or buildings beyond the modelled scene. What the property
+scene already shades is left out, so the proposal holds only what the scene does not explain. Near
+things that shade all planes alike and are not in the scene count too, so it is a proposal to check,
+not a measurement of the terrain.
 """
 
 import math
 
+from .pv_scene import PlaneModel
 from .pv_sun import AZIMUTH_CELLS, AZIMUTH_STEP, ELEVATION_STEP, PlaneSun, SunCorrection
 
 # Clear forecast energy (Wh) a cell needs to tell something: a few clear hours
@@ -29,6 +32,8 @@ MIN_FACING = 0.2
 DEFAULT_TILT = 30.0
 # Higher than this is no far horizon
 MAX_ELEVATION = 45.0
+# The scene explains a dark cell when it gives the plane at most this share of its unshaded power there
+EXPLAINED = 0.6
 
 
 def _facing(orientation: dict[str, float], elevation: float, azimuth: float) -> float:
@@ -53,28 +58,35 @@ def _level(correction: SunCorrection, orientation: dict[str, float] | None) -> f
     return actual / forecast if forecast >= MIN_LEVEL_WH and actual > 0 else None
 
 
-def _verdict(correction: SunCorrection, orientation: dict[str, float] | None, level: float, row: int, column: int) -> str | None:
+def _verdict(
+    correction: SunCorrection, orientation: dict[str, float] | None, level: float, scene: PlaneModel | None, row: int, column: int
+) -> str | None:
     """What a plane tells about the sun in a cell: dark, edge, lit, or None when it cannot tell."""
     actual, forecast = correction.measured.get((True, row, column), (0.0, 0.0))
     if forecast < MIN_CELL_WH or not _in_front(orientation, row, column):
         return None
     share = actual / forecast / level
+    # What the scene shades there itself (with or without leaves) needs no horizon: a dark cell tells
+    # nothing about what lies behind, a half-dark one is the scene's own edge
+    explained = scene is not None and (row, column) in scene and min(scene[(row, column)]) <= EXPLAINED
     if share <= DARK:
-        return "dark"
+        return None if explained else "dark"
+    if explained:
+        return "lit"
     # Without its direction a plane may see the sky's light only: it can tell darkness, not a free sun
     if orientation is None:
         return None
     return "lit" if share >= LIT else "edge"
 
 
-def _plane_horizon(plane: PlaneSun, column: int) -> float | None:
+def _plane_horizon(plane: PlaneSun, scene: PlaneModel | None, column: int) -> float | None:
     """How high the sun stays hidden from a plane in a direction (degrees); None when it has no say there."""
     correction = plane.correction
     if correction is None or correction.days < MIN_DAYS or (level := _level(correction, plane.orientation)) is None:
         return None
     height: float | None = None
     for row in range(int(MAX_ELEVATION // ELEVATION_STEP)):
-        verdict = _verdict(correction, plane.orientation, level, row, column)
+        verdict = _verdict(correction, plane.orientation, level, scene, row, column)
         if verdict == "dark":
             height = (row + 1) * ELEVATION_STEP
         elif verdict == "edge":
@@ -84,16 +96,18 @@ def _plane_horizon(plane: PlaneSun, column: int) -> float | None:
     return height
 
 
-def learned_horizon(planes: list[PlaneSun]) -> list[tuple[float, float]]:
+def learned_horizon(planes: list[PlaneSun], scenes: dict[str, PlaneModel] | None = None) -> list[tuple[float, float]]:
     """The horizon the planes agree on, as [compass degrees, elevation degrees]; empty when they show none.
 
     Per direction the lowest of the planes' horizons: what hides the sun from one plane only stands near it.
-    A direction no plane can tell about stays free. Runs of the same height keep their ends, as the scene
+    A direction no plane can tell about stays free. scenes: per plane key what the property scene gives it
+    per sun cell (config/shading.py: plane_power); where the scene shades a plane itself, that plane's
+    darkness is explained and proposes nothing. Runs of the same height keep their ends, as the scene
     reads the heights between two points along a line.
     """
     heights = []
     for column in range(AZIMUTH_CELLS):
-        told = [height for plane in planes if (height := _plane_horizon(plane, column)) is not None]
+        told = [height for plane in planes if (height := _plane_horizon(plane, (scenes or {}).get(plane.key), column)) is not None]
         heights.append(min(told, default=0.0))
     if not any(heights):
         return []

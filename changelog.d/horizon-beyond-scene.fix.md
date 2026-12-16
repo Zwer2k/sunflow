@@ -1,0 +1,1 @@
+The horizon proposed from the measurements leaves out what the property scene already shades itself (by its computed shading): it holds only what the scene does not explain, such as hills or buildings beyond it. Before, a neighbouring building that stands in the scene was proposed once more as horizon.

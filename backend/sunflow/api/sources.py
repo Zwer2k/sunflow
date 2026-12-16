@@ -18,6 +18,7 @@ from sunflow.analysis.plausibility import (
     source_changes,
 )
 from sunflow.config.models import ForecastPlane, LearningSources, TariffConfig
+from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
@@ -276,14 +277,17 @@ async def get_pv_sun(request: Request, refresh: bool = False) -> dict[str, Any]:
     """
     runner: ShadowRunner = request.app.state.runner
     runner.learn_sun(force=refresh)
+    # What the property scenes shade themselves, per plane: left out of the horizon proposed from the measurements
+    shadings = (await asyncio.to_thread(load_shadings, request.app.state.store.data_dir)).values()
+    scenes = {plane.key: model for plane in runner.sun_planes if (model := plane_power(shadings, plane.key)) is not None}
     return {
         "enabled": request.app.state.store.load().optimizer.pv_sun,
         "computing": runner.sun_learning,
         "computed_at": runner.sun_learned_at.isoformat() if runner.sun_learned_at else None,
         "error": runner.sun_error,
         "planes": [plane.as_dict() for plane in runner.sun_planes],
-        # What hides a low sun from every plane, as a proposal for the property scene's horizon
-        "horizon": [[direction, height] for direction, height in learned_horizon(runner.sun_planes)],
+        # What hides a low sun from every plane beyond what the scene shades, as a proposal for its horizon
+        "horizon": [[direction, height] for direction, height in learned_horizon(runner.sun_planes, scenes)],
         "episodes": [episode.as_dict() for episode in runner.soiling.episodes],
         "season": await _season(request, runner),
         # Snow on the modules now or ahead, as the latest plan follows it

@@ -210,10 +210,11 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   der Szene über den Horizont ragen. „Horizont aus den Messwerten vorschlagen“ trägt ein, was
   Sunflow gelernt hat: bis zu welcher Sonnenhöhe in jeder Richtung alle Prognoseflächen bei klarem
   Himmel dunkel bleiben, obwohl die Sonne vor ihnen steht. Es braucht dafür Flächen mit mindestens
-  zwei Monaten Historie, die auch eine hohe Sonne kennen. Der Vorschlag ist zu prüfen: Nahe Bäume
-  oder Häuser, die alle Flächen zugleich verschatten, zählen mit; stehen sie schon in der Szene,
-  senkst du die Höhe in ihrer Richtung wieder. Was nur eine Fläche verschattet, gilt als nah und
-  bleibt außen vor.
+  zwei Monaten Historie, die auch eine hohe Sonne kennen. Was die Szene selbst verschattet (nach
+  der zuletzt berechneten „Verschattung der Module“), ist ausgenommen: Der Vorschlag enthält nur,
+  was die Szene nicht erklärt. Er ist zu prüfen: Nahe Bäume oder Häuser, die alle Flächen zugleich
+  verschatten und in der Szene fehlen, zählen mit. Was nur eine Fläche verschattet, gilt als nah
+  und bleibt außen vor.
 - **Form und Größe**: Rechteck mit Breite und Tiefe oder freie Form, deren Ecken du in der Szene
   ziehst (Plus fügt eine Ecke ein, Doppelklick entfernt sie). Jede Kante bekommt ihren Rand:
   Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge. Ein Klick auf einen Rand in der
