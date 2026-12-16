@@ -244,7 +244,7 @@ def review_day(
     flows: list[tuple[float, float, float]] = []
     reserve = max(today.spec.min_soc_wh, today.settings.reserve_wh)
     grid_cost, socs = simulate_self_consumption(
-        today.inputs, replace(today.spec, soc_wh=start_soc, min_soc_wh=reserve), flows=flows
+        today.inputs, replace(today.spec, soc_wh=start_soc, min_soc_wh=reserve), flows=flows, export_cap_w=today.settings.export_cap_w
     )
     own = Run(
         grid_cost=grid_cost,

@@ -82,7 +82,7 @@ class ChargeReason:
 
 def grid_charge_w(slot: PlanSlot) -> float:
     """The part of the slot's battery charge that comes from the grid."""
-    demand = slot.load_w + sum(slot.flex_w.values()) + sum(slot.heat_w.values()) - (slot.pv_w - slot.curtail_w)
+    demand = slot.load_w + sum(slot.flex_w.values()) + sum(slot.heat_w.values()) - (slot.pv_w - slot.curtail_w - slot.capped_w)
     return min(max(slot.import_w - max(demand, 0.0), 0.0), slot.charge_w)
 
 

@@ -204,7 +204,7 @@ def wanted_state(
     if index is None:
         return Choice(state="normal", reason=t("kein aktueller Plan"))
     slot = slots[index]
-    surplus = max(slot.export_w, 0.0) + max(getattr(slot, "curtail_w", 0.0), 0.0)
+    surplus = max(slot.export_w, 0.0) + max(getattr(slot, "curtail_w", 0.0), 0.0) + max(getattr(slot, "capped_w", 0.0), 0.0)
     method = settings.method
     cheaper, dearer = _rank(slots, index, tz)
     if settings.use_forced and method in CAN_FORCE and slot.price < 0:
@@ -313,7 +313,7 @@ def wanted_rod(
     slot = next((s for s in slots if s.start <= now < s.end), None)
     if slot is not None and slot.price < 0:
         return RodChoice(state="max", reason=t("negativer Strompreis"))
-    surplus = max(slot.export_w, 0.0) + max(getattr(slot, "curtail_w", 0.0), 0.0) if slot is not None else 0.0
+    surplus = max(slot.export_w, 0.0) + max(getattr(slot, "curtail_w", 0.0), 0.0) + max(getattr(slot, "capped_w", 0.0), 0.0) if slot is not None else 0.0
     if mode == "pv" and surplus >= min_surplus_w:
         return RodChoice(state="max", reason=t("PV-Überschuss"))
     return RodChoice(state="blocked", reason=t("Wärmepumpe reicht"))

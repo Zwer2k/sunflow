@@ -57,6 +57,7 @@ const ENTRIES = [
   ["standards", "Großverbraucher ausklammern ab", "großverbraucher sauna backofen last ausreißer"],
   ["standards", "Netzdienlich", "netzdienlich einspeisegrenze 60 prozent peak börsenpreis netzsignal day-ahead"],
   ["standards", "Einspeisung möglichst unter", "einspeisegrenze export limit"],
+  ["standards", "Feste Einspeisegrenze", "einspeisegrenze 60 prozent solarspitzengesetz wirkleistungsbegrenzung abregelung 70 prozent"],
   ["standards", "Netzbezug möglichst unter", "bezugsgrenze import limit spitzenlast"],
   ["standards", "Unsichere PV-Prognose", "risiko vorsichtig p10 unsicher wolken"],
   ["standards", "Wetter für die Bewölkung", "wetter bewölkung weather wolken"],

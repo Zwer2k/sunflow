@@ -340,6 +340,8 @@ class SunflowPlan extends LitElement {
     const measuredEnd = history.length ? new Date(history.at(-1).end) : null;
     const nowDate = measuredEnd && measuredEnd > new Date(slots[0].start) ? measuredEnd : new Date(slots[0].start);
     const curtailed = slots.some((s) => (s.curtail_w ?? 0) > 0);
+    // PV the inverter cuts at the fixed feed-in limit, as nothing takes it
+    const capped = slots.some((s) => (s.capped_w ?? 0) > 1);
     // Battery power in the grid chart: + charging, − discharging; several batteries one by one
     const batteryList = plan.batteries ?? [];
     const batteryColor = (i) => SERIES_COLORS[3 + i] ?? UNASSIGNED_COLOR;
@@ -578,6 +580,9 @@ class SunflowPlan extends LitElement {
           ${curtailed
             ? html`<span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[2]}"></span>${t("PV abgeregelt")}</span>`
             : nothing}
+          ${capped
+            ? html`<span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[4] ?? UNASSIGNED_COLOR}"></span>${t("über der Einspeisegrenze (verloren)")}</span>`
+            : nothing}
           ${battery.length && batteryList.length > 1
             ? batteryList.map((b, i) => html`<span class="legend-item"><span class="swatch" style="background:${batteryColor(i)}"></span>${t("{name} (+ laden, − entladen)", { name: b.name })}</span>`)
             : battery.length
@@ -585,6 +590,8 @@ class SunflowPlan extends LitElement {
               : nothing}
           <span class="legend-item muted">${t("erwartet: Bezug {import}, Einspeisung {export}", { import: formatValue(energy(slots, "import_w"), "Wh"), export: formatValue(energy(slots, "export_w"), "Wh") })}${curtailed
               ? `, ${t("abgeregelt {energy}", { energy: formatValue(energy(slots, "curtail_w"), "Wh") })}`
+              : ""}${capped
+              ? `, ${t("über der Einspeisegrenze verloren {energy}", { energy: formatValue(energy(slots, "capped_w"), "Wh") })}`
               : ""}</span>
         </div>
         ${lineChart(
@@ -595,6 +602,9 @@ class SunflowPlan extends LitElement {
             { name: t("Einspeisung erwartet"), color: SERIES_COLORS[1], dashed: true, points: this._future(slots, "export_w") },
             ...(curtailed
               ? [{ name: t("PV abgeregelt"), color: SERIES_COLORS[2], dashed: true, points: this._future(slots, "curtail_w") }]
+              : []),
+            ...(capped
+              ? [{ name: t("über der Einspeisegrenze (verloren)"), color: SERIES_COLORS[4] ?? UNASSIGNED_COLOR, dashed: true, points: this._future(slots, "capped_w") }]
               : []),
             ...battery,
           ],
