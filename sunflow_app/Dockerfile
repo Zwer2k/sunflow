@@ -1,6 +1,8 @@
 # Image of the stable App, built by .github/workflows/release.yml with the repository as
 # context (docker build -f sunflow_app/Dockerfile .). Sunflow Edge builds on the device instead.
-FROM python:3.14-slim
+# The image to build on; the check of pull requests takes it from a mirror of Docker Hub
+ARG BASE_IMAGE=python:3.14-slim
+FROM ${BASE_IMAGE}
 
 ARG BUILD_VERSION
 ARG BUILD_ARCH
