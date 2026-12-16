@@ -81,7 +81,7 @@ export function holdReason(reason) {
     consumer: t("{names} soll nicht aus dem Hausspeicher laden (Einstellung des Verbrauchers). Das Haus versorgt der Speicher weiter.", {
       names: reason.consumers.join(", "),
     }),
-    dearer: t("Der Speicher reicht nicht für alles: Bis {until} deckt er noch {later} zu im Mittel {later_price}. Jetzt kostet Netzstrom nur {price}.", {
+    dearer: t("Der Speicher reicht nicht für alles und hebt seine Energie für später auf: Bis {until} deckt er noch {later}, wo Netzstrom im Mittel {later_price} kostet, statt hier Netzstrom zu {price} zu ersetzen.", {
       until,
       later: formatValue(reason.later_wh, "Wh"),
       later_price: ct(reason.later_price),
@@ -91,7 +91,7 @@ export function holdReason(reason) {
       time: at(reason.until),
       buffer: formatValue(reason.buffer_wh, "Wh"),
     }),
-    end: t("Jetzt kostet Netzstrom {price}, weniger als im Mittel des Plans. Die Energie bleibt deshalb für die Zeit nach dem Planende im Speicher ({end} am Ende).", {
+    end: t("In dieser Zeit kostet Netzstrom {price}, weniger als im Mittel des Plans. Deshalb bleibt die Energie für die Zeit nach dem Planende im Speicher ({end} am Ende).", {
       price: ct(reason.price),
       end: formatValue(reason.end_wh, "Wh"),
     }),
