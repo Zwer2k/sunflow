@@ -37,21 +37,19 @@ def _cheap_night() -> tuple[Plan, BatterySpec]:
 
 
 def test_dearer_hours_later_explain_the_hold() -> None:
-    """The battery is kept in the cheap hours for the dearer hours later on."""
+    """The battery is kept for the dearer morning, told per price: the evening and the cheap night apart."""
     plan, battery = _cheap_night()
     reasons = _reasons(plan, battery)
-    assert len(reasons) == 1
-    reason = reasons[0]
-    assert reason.kind == "dearer"
-    assert reason.start == START
-    assert reason.end == datetime(2026, 10, 27, 5, 0, tzinfo=ZoneInfo("Europe/Berlin"))
-    assert reason.kept_wh == pytest.approx(2800, abs=100)
-    assert reason.price == pytest.approx(0.26, abs=0.01)
-    assert reason.partly is True
-    assert reason.later_wh == pytest.approx(2550, abs=100)
-    assert reason.later_price == pytest.approx(0.395, abs=0.01)
-    assert reason.end_wh == pytest.approx(1000, abs=50)
-    assert reason.consumers == []
+    berlin = ZoneInfo("Europe/Berlin")
+    assert [(r.start, r.end, r.kind, round(r.price, 2)) for r in reasons] == [
+        (START, datetime(2026, 10, 27, 0, 0, tzinfo=berlin), "dearer", 0.32),
+        (datetime(2026, 10, 27, 0, 0, tzinfo=berlin), datetime(2026, 10, 27, 5, 0, tzinfo=berlin), "dearer", 0.2),
+    ]
+    # In the evening the battery still covers part, in the cheap night nothing
+    assert [r.partly for r in reasons] == [True, False]
+    assert [r.kept_wh for r in reasons] == [pytest.approx(1400, abs=100), pytest.approx(2684, abs=100)]
+    assert all(r.later_wh == pytest.approx(2550, abs=100) and r.later_price == pytest.approx(0.395, abs=0.01) for r in reasons)
+    assert all(r.consumers == [] for r in reasons)
 
 
 @pytest.mark.parametrize(
