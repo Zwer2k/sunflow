@@ -263,6 +263,17 @@ def _deficit_w(slot: PlanSlot, without: frozenset[str] = frozenset()) -> float:
     return slot.load_w + consumers + sum(slot.heat_w.values()) - (slot.pv_w - slot.curtail_w)
 
 
+def _by_price(slots: list[PlanSlot], first: int, last: int) -> list[tuple[int, int]]:
+    """A run of slots split where the import price changes."""
+    pieces = [(first, first)]
+    for t in range(first + 1, last + 1):
+        if abs(slots[t].price - slots[pieces[-1][1]].price) > DEARER_BY:
+            pieces.append((t, t))
+        else:
+            pieces[-1] = (pieces[-1][0], t)
+    return pieces
+
+
 def hold_reasons(
     slots: list[PlanSlot],
     *,
@@ -308,7 +319,13 @@ def hold_reasons(
 
     mean_price = sum(slot.price for slot in slots) / n
     reasons = []
-    for first, last in _runs([t for t in range(n) if kept_w(t) >= GRID_CHARGE_MIN_W]):
+    # A hold over a change of the price is told per price: a mean of both would be a price there is not
+    windows = [
+        piece
+        for first, last in _runs([t for t in range(n) if kept_w(t) >= GRID_CHARGE_MIN_W])
+        for piece in _by_price(slots, first, last)
+    ]
+    for first, last in windows:
         window = range(first, last + 1)
         kept = kept_in(first, last)
         kept_wh = sum(kept) * DT_H
