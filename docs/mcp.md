@@ -53,7 +53,7 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | Konfiguration |
 | `get_site_scene`, `check_site_scene` | ein Grundstück als 3D-Szene (bei mehreren mit `id`) mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | Preise und PV-Prognose |
-| `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | einzelne Geräte |
+| `get_device_parameters`, `get_device_efficiency`, `get_battery_capacity`, `get_direct_status` | einzelne Geräte |
 | `get_recommendations`, `get_integration_state` | Empfehlungen, Daten für die Integration |
 | `get_log` | Fehler, Warnungen und Hinweise der App seit dem letzten Start, mit Traceback |
 | `get_site_shading` | Verschattung der PV-Module aus der 3D-Szene: je PV-Feld der Verlust an direktem Licht je Modul und der besonnte Anteil je Sonnenstand, im Raster von `get_pv_sun` zum Vergleich mit der gelernten Korrektur |

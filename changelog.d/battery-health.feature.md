@@ -1,0 +1,1 @@
+Analysis: "Capacity of the batteries (test)" shows, for batteries with charge and discharge counters, the usable capacity month by month, measured from charge and discharge runs over at least 30 % state of charge, with its share of the capacity set (ageing) and the efficiency each way. Shadow mode: planning keeps the capacity set. MCP: `get_battery_capacity`.

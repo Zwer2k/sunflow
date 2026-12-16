@@ -251,6 +251,13 @@ TOOLS = [
         required=("device_id",),
     ),
     Tool(
+        name="get_battery_capacity", area="config",
+        description="Nutzbare Kapazität eines Speichers je Monat aus Lade- und Entladezählern (Schattenbetrieb): aus Läufen über mindestens 30 % Ladestand, als geometrisches Mittel aus Laden und Entladen; health_pct = Anteil der eingestellten Kapazität, efficiency = Wirkungsgrad eine Richtung. null ohne Zähler.",
+        path="/config/devices/{device_id}/capacity",
+        params={"device_id": DEVICE},
+        required=("device_id",),
+    ),
+    Tool(
         name="get_device_efficiency", area="config",
         description="Gemessener Wirkungsgrad eines Speichers.",
         path="/config/devices/{device_id}/efficiency",

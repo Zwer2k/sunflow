@@ -52,7 +52,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
 | `get_site_scene`, `check_site_scene` | a property as a 3D scene (with `id` when there are several) with the schema of all settings; check a scene without saving it |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | prices and PV forecast |
-| `get_device_parameters`, `get_device_efficiency`, `get_direct_status` | single devices |
+| `get_device_parameters`, `get_device_efficiency`, `get_battery_capacity`, `get_direct_status` | single devices |
 | `get_recommendations`, `get_integration_state` | recommendations, data for the integration |
 | `get_log` | errors, warnings and notices of the App since the last start, with traceback |
 | `get_site_shading` | shading of the PV modules from the 3D scene: per PV array the loss of direct light per module and the share of light by the sun's position, in the cells of `get_pv_sun` to compare with the learned correction |
