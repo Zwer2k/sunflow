@@ -1077,11 +1077,11 @@ class SunflowSite extends LitElement {
       if (!points.length) {
         this._horizonNote = sun.computing
           ? t("Sunflow lernt gerade aus den Messwerten. Bitte in einigen Minuten noch einmal versuchen.")
-          : t("Die Messwerte zeigen keinen Horizont: Entweder scheint die Sonne auch tief stehend frei auf die Flächen, oder es gibt noch zu wenige klare Stunden mit tiefer Sonne.");
+          : t("Die Messwerte zeigen keinen Horizont über das hinaus, was die Szene schon verschattet: Die Sonne scheint auch tief stehend frei auf die Flächen, oder es gibt noch zu wenige klare Stunden mit tiefer Sonne.");
         return;
       }
       this._change((site) => { site.horizon = points.map(([direction, height]) => [direction, height]); });
-      this._horizonNote = t("Übernommen: bis {height}° hoch. Bitte prüfen: Auch nahe Bäume oder Häuser, die alle Flächen zugleich verschatten, zählen hier mit. Stehen sie schon in der Szene, die Höhe in ihrer Richtung wieder senken.", {
+      this._horizonNote = t("Übernommen: bis {height}° hoch. Was die berechnete Verschattung der Szene schon erklärt, ist ausgenommen. Bitte prüfen: Auch nahe Bäume oder Häuser, die alle Flächen zugleich verschatten und in der Szene fehlen, zählen hier mit.", {
         height: number(Math.max(...points.map(([, height]) => height)), Math.max(...points.map(([, height]) => height)) % 1 ? 1 : 0),
       });
     } catch (err) {
