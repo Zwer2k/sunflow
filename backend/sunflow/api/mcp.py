@@ -90,7 +90,7 @@ TOOLS = [
     Tool(name="get_live", area="live", description="Aktuelle Leistungen: PV, Speicher, Netz, Haus, Verbraucher.", path="/live"),
     Tool(
         name="get_plan", area="live",
-        description="Aktueller Plan (15-Minuten-Slots, bis 96 h): Aktion, Speicher, Preise, Prognosen, Verbraucher, Warnungen.",
+        description="Aktueller Plan (15-Minuten-Slots, bis 96 h): Aktion, Speicher, Preise, Prognosen, Verbraucher, Warnungen; charges: warum jede geplante Netzladung; holds: wann der Speicher weniger abgibt, als er könnte (Halten, begrenztes Entladen), und wofür die Energie bleibt (kind: consumer = ein Verbraucher soll nicht aus dem Speicher laden, dearer = teurere Stunden danach, buffer = Puffer für einen schlechten Tag, end = über das Planende hinaus, same = reicht ohnehin nicht und der Preis bleibt gleich, cost = insgesamt am günstigsten).",
         path="/plan/latest",
     ),
     Tool(name="get_control", area="control", description="Steuerung: Strategien, Übersteuerungen, Prioritäten, nächste Fenster.", path="/control"),

@@ -137,7 +137,8 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 4. **Entscheidungen erklären**: „Warum lädt Sunflow jetzt aus dem Netz?“ mit den Gründen aus dem
    Plan (Preisunterschied, erwarteter Bedarf, fehlende PV).
    *Umgesetzt für Netzladung (0.80.58): in der Planung je geplanter Ladung, aufgezeichnet beim Start
-   der Ladung für den Rückblick. Offen: Halten und begrenztes Entladen erklären.*
+   der Ladung für den Rückblick. Halten und begrenztes Entladen: in der Planung je Zeitraum, mit dem,
+   wofür die Energie bleibt (Verbraucher, teurere Stunden, Puffer, Planende).*
 
 ## 7. Betrieb und Pflege
 

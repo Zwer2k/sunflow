@@ -70,3 +70,40 @@ export function chargeReason(reason, strategy) {
     <div class="small muted">${limit}</div>
   </div>`;
 }
+
+/**
+ * Why the plan keeps the battery from covering what it could (one entry of plan.holds): what the grid
+ * delivers instead, and what the energy is kept for.
+ */
+export function holdReason(reason) {
+  const until = reason.open_end ? t("zum Planende") : at(reason.until);
+  const why = {
+    consumer: t("{names} soll nicht aus dem Hausspeicher laden (Einstellung des Verbrauchers). Das Haus versorgt der Speicher weiter.", {
+      names: reason.consumers.join(", "),
+    }),
+    dearer: t("Der Speicher reicht nicht für alles: Bis {until} deckt er noch {later} zu im Mittel {later_price}. Jetzt kostet Netzstrom nur {price}.", {
+      until,
+      later: formatValue(reason.later_wh, "Wh"),
+      later_price: ct(reason.later_price),
+      price: ct(reason.price),
+    }),
+    buffer: t("Die Energie bleibt als Puffer: Um {time} sollen noch {buffer} über der Entladegrenze bzw. Notstromreserve im Speicher sein, für einen Tag mit weniger Sonne oder mehr Verbrauch als erwartet.", {
+      time: at(reason.until),
+      buffer: formatValue(reason.buffer_wh, "Wh"),
+    }),
+    end: t("Jetzt kostet Netzstrom {price}, weniger als im Mittel des Plans. Die Energie bleibt deshalb für die Zeit nach dem Planende im Speicher ({end} am Ende).", {
+      price: ct(reason.price),
+      end: formatValue(reason.end_wh, "Wh"),
+    }),
+    same: t("Der Speicher reicht nicht für die ganze Zeit bis {until}, und der Strompreis bleibt bis dahin gleich: Es macht keinen Unterschied, wann er entlädt.", { until }),
+  }[reason.kind] ?? t("Im Gesamtplan ist es so am günstigsten; einen einzelnen Grund gibt es nicht.");
+  const title = { from: at(reason.start), to: time.format(new Date(reason.end)), energy: formatValue(reason.kept_wh, "Wh"), price: ct(reason.price) };
+  return html`<div class="charge-reason">
+    <div><strong>${reason.partly
+      ? t("Entladung begrenzt {from}–{to}: {energy} kommen aus dem Netz für {price}", title)
+      : t("Speicher gehalten {from}–{to}: {energy} kommen aus dem Netz für {price}", title)}</strong></div>
+    <div class="small muted">${why}${reason.kind !== "consumer" && reason.consumers.length
+      ? " " + t("Außerdem soll {names} nicht aus dem Hausspeicher laden.", { names: reason.consumers.join(", ") })
+      : nothing}</div>
+  </div>`;
+}
