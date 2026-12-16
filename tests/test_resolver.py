@@ -1,5 +1,6 @@
 """Tests for role binding, normalization and balance check."""
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -180,3 +181,66 @@ def test_cascade_inverter_does_not_take_the_values_of_the_second() -> None:
     found = {e["entity_id"] for e in device_entities(snapshot, "inv1")}
 
     assert found == {f"sensor.inv1_{k}" for k in keys} | {"sensor.bat_storage_state_of_capacity", "sensor.bat_storage_total_charge"}
+
+
+def _night_profile(role: str = "pv_power") -> dict[str, Any]:
+    return {
+        "roles": {
+            role: {"key": "dc_power", "unit": "W", "fine_keys": ["dc_power", "B1_dc_power"]},
+        }
+    }
+
+
+def _inverter_battery_snapshot(inverter: float, battery: float, sun: dict[str, Any] | None = None) -> SimpleNamespace:
+    entities = [
+        {"entity_id": "sensor.dc", "unique_id": "sn_dc_power", "device_id": "d"},
+        {"entity_id": "sensor.b1", "unique_id": "sn_B1_dc_power", "device_id": "d"},
+    ]
+    states: dict[str, dict[str, Any]] = {
+        "sensor.dc": {"state": str(inverter), "attributes": {"unit_of_measurement": "W"}},
+        "sensor.b1": {"state": str(battery), "attributes": {"unit_of_measurement": "W"}},
+    }
+    if sun is not None:
+        states["sun.sun"] = sun
+    return SimpleNamespace(devices=[{"id": "d"}], entities=entities, states=states)
+
+
+NIGHT_BY_ELEVATION = {"state": "below_horizon", "attributes": {"elevation": -20.0}}
+NIGHT_BY_STATE = {"state": "below_horizon", "attributes": {}}
+DAY = {"state": "above_horizon", "attributes": {"elevation": 30.0}}
+DAWN = {"state": "above_horizon", "attributes": {"elevation": -0.5}}
+
+
+@pytest.mark.parametrize(
+    ("inverter", "battery", "sun", "expected"),
+    [
+        pytest.param(-2345.0, 2400.0, NIGHT_BY_ELEVATION, 0.0, id="night_by_elevation"),
+        pytest.param(-2345.0, 2400.0, NIGHT_BY_STATE, 0.0, id="night_by_state"),
+        pytest.param(-2345.0, 2400.0, DAY, 0.0, id="day_cancelling_parts"),
+        pytest.param(-2000.0, 2400.0, DAY, 400.0, id="day_grid_charging_with_pv"),
+        pytest.param(1000.0, 2000.0, DAY, 3000.0, id="day_pv_charging_battery"),
+        pytest.param(-2345.0, 2400.0, None, 0.0, id="no_sun_cancelling_parts"),
+        pytest.param(-2000.0, 2400.0, None, 400.0, id="no_sun_grid_charging_with_pv"),
+        pytest.param(-2400.0, 2345.0, NIGHT_BY_ELEVATION, -55.0, id="night_negative_sum_kept"),
+        pytest.param(30.0, 0.0, DAWN, 30.0, id="dawn_above_threshold"),
+    ],
+)
+def test_pv_power_zero_without_pv(inverter: float, battery: float, sun: dict[str, Any] | None, expected: float) -> None:
+    """A positive composite PV power is zero at night or when its parts nearly cancel."""
+    from sunflow.devices.resolver import preview
+
+    values = {v.role: v for v in preview(_night_profile(), _inverter_battery_snapshot(inverter, battery, sun), "d")}
+
+    assert values["pv_power"].value == pytest.approx(expected)
+
+
+def test_non_pv_role_keeps_cancelling_sum_at_night() -> None:
+    """Only composite PV roles are cleared at night; a battery role keeps its sum."""
+    from sunflow.devices.resolver import preview
+
+    values = {
+        v.role: v
+        for v in preview(_night_profile("battery_power"), _inverter_battery_snapshot(-2345.0, 2400.0, NIGHT_BY_ELEVATION), "d")
+    }
+
+    assert values["battery_power"].value == pytest.approx(55.0)
