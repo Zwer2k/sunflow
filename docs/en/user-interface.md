@@ -186,6 +186,16 @@ Left of "now" are measured values, right of it forecast and plan.
   - what should be left at the end: discharge limit or backup reserve, and the buffer;
   - what keeps the charge from being larger: charging power, a full battery, room for more sun –
     or that charging more would cost more than it saves.
+- **Why does the battery give less than it could?** Below that, for each time the plan holds the
+  battery or limits its discharge: what comes from the grid instead, at what price, and what the
+  energy is kept for:
+  - a consumer (such as the car) shall not charge from the home battery;
+  - dearer hours afterwards, which the battery then covers until it is at its discharge limit;
+  - the buffer for a day with less sun or more consumption than expected;
+  - the time after the end of the plan;
+  - or that it makes no difference: the battery does not last anyway and the price stays the same.
+
+  An empty battery that has nothing to give is not listed there, nor short pauses at the same price.
 - **History and forecast**: charts for state of charge, PV production and
   house consumption, grid import and export, cost over time and import price.
   - Period 24 h, 48 h or 7 days; page with ‹ ›, **Now** jumps back.

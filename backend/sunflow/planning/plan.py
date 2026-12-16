@@ -182,6 +182,8 @@ class FlexInfo:
     max_power_w: float
     # Need in every following 24 h window (hot water used, daily consumption)
     daily_wh: float = 0.0
+    # May draw from the home battery (the user's setting; "only PV surplus" never does)
+    uses_battery: bool = True
     # The deadline is the typical departure learned from the history
     learned_departure: bool = False
     reason: str | None = None  # why nothing is planned
@@ -565,6 +567,7 @@ def flex_loads(
             continue
         rank = flex_ids.index(device.id) if device.id in flex_ids else len(flex_ids)
         end = slot_starts[later_needs[-1][1] - 1] + SLOT if later_needs else info.deadline
+        info.uses_battery = settings.uses_battery and settings.strategy != "pv_only"
         by_device[device.id] = load = (
             FlexLoad(
                 name=device.name,
@@ -579,7 +582,7 @@ def flex_loads(
                 pv_only=settings.strategy == "pv_only",
                 urgency=FAST_URGENCY if settings.strategy == "fast" else 0.0,
                 # "Only PV surplus" excludes the home battery as a source
-                uses_battery=settings.uses_battery and settings.strategy != "pv_only",
+                uses_battery=info.uses_battery,
                 # 0.1 ct/kWh per rank: decides only when loads compete for the same energy
                 priority_bonus=PRIORITY_STEP * (len(flex_ids) - rank),
                 below_battery=order.index(device.id) > battery_rank if device.id in order else True,

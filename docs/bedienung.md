@@ -195,6 +195,18 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   - was am Ende übrig bleiben soll: Entladegrenze bzw. Notstromreserve und Puffer;
   - was mehr Ladung verhindert: Ladeleistung, voller Speicher, Platz für mehr Sonne – oder dass
     mehr Ladung mehr kosten würde, als sie spart.
+- **Warum gibt der Speicher weniger ab, als er könnte?** Darunter steht zu jeder Zeit, in der der
+  Plan den Speicher hält oder nur begrenzt entlädt, was stattdessen aus dem Netz kommt, zu welchem
+  Preis, und wofür die Energie bleibt:
+  - ein Verbraucher (etwa das Auto) soll nicht aus dem Hausspeicher laden;
+  - teurere Stunden danach, die der Speicher dann deckt, bis er an der Entladegrenze ist;
+  - der Puffer für einen Tag mit weniger Sonne oder mehr Verbrauch als erwartet;
+  - die Zeit nach dem Planende;
+  - oder dass es keinen Unterschied macht: Der Speicher reicht ohnehin nicht, und der Preis bleibt
+    gleich.
+
+  Ein leerer Speicher, der nichts abgeben kann, steht dort nicht, ebenso kurze Pausen bei gleichem
+  Preis.
 - **Verlauf und Prognose**: Diagramme für Ladestand, PV-Erzeugung und Hausverbrauch,
   Netzbezug und Einspeisung, Kostenverlauf und Bezugspreis.
   - Zeitraum 24 h, 48 h oder 7 Tage; mit ‹ › blättern, **Jetzt** springt zurück.
