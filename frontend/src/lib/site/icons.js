@@ -12,6 +12,9 @@ const ICONS = {
   building: `<path ${F} d="M5.5 10.2v9.3h13v-9.3L12 4.8z"/><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/>`,
   garage: `<path ${F} d="M4.5 9.5v10h15v-10L12 5.5z"/><path d="M3 10 12 5l9 5"/><path d="M4.5 9.5v10h15v-10"/><path d="M7.5 19.5V13h9v6.5"/><path d="M7.5 16.2h9"/>`,
   carport: `<path ${F} d="M3 8.5 21 6v2.5L3 11z"/><path d="M3 8.5 21 6v2.5L3 11z"/><path d="M5.5 11v8.5M18.5 8.8V19.5"/><path d="M8.5 19.5v-2.2l1.2-2.3h4.6l1.2 2.3v2.2z"/>`,
+  balcony: `<path d="M4 4.5v15M4 12h16v2.5H4"/><path ${F} d="M4 12h16v2.5H4z"/><path d="M6 12V7.5h14V12M9 7.5V12M12 7.5V12M15 7.5V12M18 7.5V12"/>`,
+  awning: `<path d="M4 4v16"/><path ${F} d="M4 6h1l15 5.5v1.5H4z"/><path d="M5 6 20 11.5v1.5M4 13h16M8 13v2M12 13v2M16 13v2M20 13v2"/>`,
+  heat_pump: `<path ${F} d="M3.5 6.5h17v11h-17z"/><path d="M3.5 6.5h17v11h-17z"/><circle cx="10" cy="12" r="3.6"/><path d="M10 12 8 9.6M10 12l2.9.9M10 12l-.9 2.9M16.5 9h2M16.5 11.5h2M16.5 14h2M6 17.5v2M18 17.5v2"/>`,
   shed: `<path ${F} d="M4.5 9.8 19.5 6v13.5h-15z"/><path d="M3 10.2 21 5.6"/><path d="M4.5 9.8v9.7h15V6"/><path d="M10 19.5v-6h4v6"/>`,
   neighbour: `<path ${F} d="M4 12.5v7h8v-7L8 9z"/><path d="M2.5 13 8 8.5l5.5 4.5"/><path d="M4 12v7.5h8V12"/><path d="M13 9.5 17 6.5l4.5 3.5"/><path d="M19.5 9v10.5H15"/>`,
   obstacle: `<path ${F} d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>`,
@@ -48,6 +51,7 @@ const ICONS = {
   fit: `<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect ${F} x="8.5" y="8.5" width="7" height="7" rx="1"/>`,
   plan: `<rect ${F} x="4" y="4" width="16" height="16" rx="1.5"/><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 10.5h9M13 4v9.5M13 17v3"/>`,
   cube: `<path ${F} d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>`,
+  ruler: `<path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l1.8 1.8M9.5 10l2.6 2.6M12 7.5l1.8 1.8M14.5 5l2.6 2.6"/>`,
   gridLines: `<path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>`,
   sun: `<circle ${F} cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>`,
   duplicate: `<rect ${F} x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>`,
@@ -111,5 +115,6 @@ export function objectIcon(object) {
   }
   if (object.kind === "stairs") return object.form === "ramp" ? "ramp" : "stairs";
   if (object.kind === "obstacle") return object.shape === "house" ? "neighbour" : "obstacle";
+  if (object.kind === "consumer" && object.figure === "heat_pump") return "heat_pump";
   return ICONS[object.kind] ? object.kind : "cube";
 }

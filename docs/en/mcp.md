@@ -47,7 +47,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_plan_timing` | how long the last plans took, in total and per part, median and maximum |
 | `get_learning_sources`, `get_learning_source_quality` | chosen learning sources and how plausible their values are |
 | `get_consumer_stats` | statistics of the loads as in evcc: sessions, solar share, price, cost per month, load and vehicle |
-| `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast; `scene`: how well the shading from the 3D scene predicts sun positions without measurements, against the plane's usual factor (shadow mode) |
+| `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast; `horizon`: a proposal for the property scene's horizon from the measurements; `scene`: how well the shading from the 3D scene predicts sun positions without measurements, against the plane's usual factor (shadow mode) |
 | `get_appliances` | consumers that are only measured: energy per day, active days, usual hours |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
 | `get_site_scene`, `check_site_scene` | a property as a 3D scene (with `id` when there are several) with the schema of all settings; check a scene without saving it |
@@ -129,10 +129,14 @@ Everything that can be set is in the schema; the most important parts:
 
 | Part | Content |
 |---|---|
-| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through); `ground` (the cover where no area lies) |
+| Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through, and `lines`: height lines `{points: [[x, z], …], height}` for banks and walls of earth, with which it runs straight; `form: "linear"` makes it straight without lines too); `ground` (the cover where no area lies) |
 | Location | `latitude`, `longitude` (GPS in degrees, north and east positive) and `altitude` for the sun's position; without them Home Assistant's location applies. `get_site_scene` names the one in force (`location`), Home Assistant's (`home`) and its zones with coordinates (`zones`) |
-| `building` | walls, floors, `roof` (gable, hip, shed, flat; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
+| `building` | walls, floors (`floor_height`, `wall_height` up to the eaves or `floor_heights` per floor), `roof` (gable, hip, shed, flat with a `parapet`; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
 | `garage`, `carport`, `fence` | like small buildings; a fence carries modules on its sides as a PV fence |
+| every object | `entity`: a Home Assistant entity whose state its label shows; for an awning a `cover` entity whose position it is drawn out to |
+| Yield | `inverter.ac_power_kw` (clipping of the PV arrays of its forecast planes), `pv[].installed` (year) with the property's `degradation` (percent a year); the shading result names `clipped_kwh` and `aged_kwh` per array and `inverters` |
+| View | `view`: `azimuth` (where the viewer stands, 180 in front of the plot), `tilt` (0.3 nearly level to 2.2 nearly from above), `zoom`; none: from the front left |
+| `balcony`, `awning` | a balcony on a facade (back edge on the wall, `depth` to the front, `height` of its floor, `support` cantilever or posts, `railing` bars, glass, perforated sheet, low wall or none); an awning without posts (on the wall at `height`, `depth` its projection, `tilt`, `extension` 0 rolled in to 1 fully out); both cast shade |
 | `tree`, `obstacle` | trees with crown sizes and light transmittance, neighbouring houses and other things casting shade |
 | `path` | a path or area: `shape` (rectangle, ellipse, polygon or line along `points`) and `material` (lawn, meadow, soil, bed, bark mulch, gravel, sand, paving, stone slabs, concrete, asphalt, wooden deck, water). With `height` (above the ground around it, negative: a hollow), `slope` and `direction` it shapes the terrain: a raised level, a bank, a dip; `edge` holds it with an embankment or a retaining wall. What stands on it stands at its height; later areas lie on earlier ones |
 | `street` | a street with sidewalks and centre line |

@@ -37,6 +37,7 @@ from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
 
+from .grid_fees import with_grid_fees
 from .habits import (
     ConsumerUsage,
     Departure,
@@ -93,6 +94,7 @@ from .vehicles import (
     recognize,
     soc_of,
     syncs_limit,
+    vehicle_current_limits,
     vehicle_max_power,
 )
 
@@ -140,6 +142,8 @@ FAST_URGENCY = 1.0
 CHARGE_RESERVE = 1.25
 # € per start of a battery charger: well above the solver's tolerance and small price steps
 CHARGER_START_COST = 0.05
+# Above this a loadpoint counts as charging right now
+CHARGING_W = 500.0
 # Heating 1 litre of water by 1 K takes 1.163 Wh
 WATER_WH_PER_LITRE_KELVIN = 1.163
 # Target of a heating own consumer when none is set (evcc loadpoints report their own)
@@ -387,6 +391,7 @@ def flex_loads(
             )
         }
         params = {p["name"]: p["effective"] for p in device_parameters(profile, device, snapshot)}
+        restart_wh, min_power = 0.0, 0.0
         kind = device_kind(profile, device, snapshot) or ("load" if "load" in profile["capabilities"] else "vehicle")
         usage = (usages or {}).get(device.id)
         max_power = params.get("max_power") or (usage.running_w if usage and usage.running_w else 0.0)
@@ -462,6 +467,11 @@ def flex_loads(
                         info.reason = t("Fahrzeug nicht angesteckt")
                     continue
                 info.vehicle_id, info.vehicle, info.vehicle_method = vehicle.id, vehicle.name, method
+                restart_wh = vehicle.restart_kwh * 1000
+                limits = vehicle_current_limits(params, vehicle)
+                # With phase switching it can go down to one phase
+                phases = 1 if "phase_switch" in profile else limits["phases"]
+                min_power = limits["min_current_a"] * PHASE_VOLTS * phases
                 card = recognized.card if method == "card" else None
                 if card is not None:
                     info.vehicle_card, info.vehicle_card_label = card.number, card.name or t("Karte {number}", number=card.number)
@@ -572,7 +582,9 @@ def flex_loads(
                 expected=info.expected_arrival is not None,
                 # Switched on and off only (a socket, no power steps or current): off or nearly full power
                 on_off="switch" in profile.get("roles", {}) and "current" not in profile.get("roles", {}) and not device.power_steps,
-                running="switch" in roles and roles["switch"].raw_state == "on",
+                running=("switch" in roles and roles["switch"].raw_state == "on") or charging_now(roles),
+                restart_wh=restart_wh,
+                min_power_w=min_power or FlexLoad.min_power_w,
                 # Charging a battery in pieces strains it (in the cold even more): one block if at all possible
                 start_cost=CHARGER_START_COST if device.charger is not None else None,
             )
@@ -580,6 +592,12 @@ def flex_loads(
         loads.append(load)
     loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, slot_starts[0], unknown).values())
     return loads, infos, warnings, storage_gates(config, BATTERY_PRIORITY_ID, by_device, storages)
+
+
+def charging_now(roles: dict[str, Any]) -> bool:
+    """Whether the charger draws power right now (a car charging: continuing costs no restart)."""
+    power = roles.get("charge_power") or roles.get("power")
+    return power is not None and (power.value or 0) >= CHARGING_W
 
 
 def storage_gates(
@@ -709,6 +727,8 @@ class PlanResult:
     snow: dict[str, Any] | None = None
     # Exchange price from a service on the internet: its source and licence, to be named with it
     exchange_attribution: dict[str, str] | None = None
+    # The net exchange price the plan used (feed-in, grid signal), published and estimated
+    exchange: list[PricePoint] = field(default_factory=list)
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
     # Per plane and slot: Solcast's forecast (raw, low = p10, high = p90) and the learned expectation
     plane_pv: dict[str, dict[str, list[float | None]]] = field(default_factory=dict)
@@ -933,6 +953,8 @@ class BatteryCare:
     grid_blocked: frozenset[int] = frozenset()
     # A day with less PV than consumption ahead, for which the charge limit is lifted
     poor_day: date | None = None
+    # Lifted for PV only: the grid still charges up to here (the battery below it covers the poor day)
+    grid_limit_wh: float | None = None
     notes: list[str] = field(default_factory=list)
 
 
@@ -1101,13 +1123,17 @@ def headroom_share(strategy: str, risk: float) -> float:
     return max(risk, PV_ABSORPTION_HEADROOM) if strategy in ("pv_absorption", "storage") else risk
 
 
-def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float) -> float:
-    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it."""
+def hold_cost(inputs: list[SlotInput], round_trip: float, premium: float, wear: float = 0.0) -> float:
+    """What a kWh of room costs when the sun does not fill it: missing in the buffer, as the buffer prices it.
+
+    At the tariff after losses and wear: where cheap grid energy saves nothing (it may still charge
+    for the grid signal), an empty kWh costs nothing and the room is kept for the sunniest day.
+    """
     prices = [slot.price for slot in inputs]
     dear = [price for price, cheap in zip(prices, cheap_slots(prices), strict=True) if not cheap]
     if not dear:
         return 0.0
-    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip, 0.0)
+    return BUFFER_PENALTY_SHARE * max(fmean(dear) + premium - min(prices) / round_trip - wear, 0.0)
 
 
 def pv_headrooms(
@@ -1197,12 +1223,15 @@ async def last_full_charge(client: HAClient, entity_id: str | None, days: int) -
     return datetime.fromtimestamp(max(full) / 1000, UTC) if full else None
 
 
-def poor_pv_day(pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, days: int) -> date | None:
-    """First of the next days whose PV forecast is below the expected consumption.
+def poor_pv_day(
+    pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, days: int, usable_wh: float = 0.0
+) -> date | None:
+    """First of the next days whose PV forecast falls short of the expected consumption by more than usable_wh.
 
     Tomorrow and the following days up to days ahead; today does not count, its PV is
     what the battery is charged with now. Consumption is the mean of the load forecast,
-    the PV forecast the full range of the source (beyond the price horizon).
+    the PV forecast the full range of the source (beyond the price horizon). usable_wh is
+    what the battery holds below its limit: a day it covers needs no lifted limit.
     """
     if not inputs or not pv:
         return None
@@ -1216,7 +1245,7 @@ def poor_pv_day(pv: list[ForecastPoint], inputs: list[SlotInput], tz: tzinfo, da
     # A day only counts when the forecast reaches past it (some sources leave out the night)
     last = max(point.end for point in pv).astimezone(tz)
     covered = [day for day in sorted(energy) if last >= datetime.combine(day, datetime.max.time(), tz) - timedelta(hours=4)]
-    return next((day for day in covered if energy[day] < daily_load_wh), None)
+    return next((day for day in covered if daily_load_wh - energy[day] > usable_wh), None)
 
 
 async def battery_care(
@@ -1239,18 +1268,29 @@ async def battery_care(
     options = config.optimizer
     care = BatteryCare()
     if options.max_soc_pct < 100:
-        poor = (
-            poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead)
-            if options.max_soc_mode == "unless_poor_days"
-            else None
+        limit_wh = battery.capacity_wh * options.max_soc_pct / 100
+        reserve_wh = battery.reserve_wh if battery.reserve_wh is not None else (
+            battery.capacity_wh * options.backup_reserve_pct / 100 if options.backup_reserve else 0.0
         )
+        unless_poor = options.max_soc_mode == "unless_poor_days"
+        # Free PV may fill the battery before any dull day; the grid only before one the battery
+        # below the limit cannot bridge
+        poor = poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead) if unless_poor else None
+        usable_wh = max(limit_wh - max(battery.min_soc_wh, reserve_wh), 0.0)
+        short = poor_pv_day(pv or [], inputs, tz, options.poor_days_ahead, usable_wh) if poor is not None else None
         if poor is None:
-            care.limit_wh = battery.capacity_wh * options.max_soc_pct / 100
+            care.limit_wh = limit_wh
         else:
-            care.poor_day = poor
+            care.poor_day = short or poor
+            care.grid_limit_wh = None if short is not None else limit_wh
             care.notes.append(
                 t(
                     "Wenig PV erwartet am {weekday} {date} – Ladegrenze ausgesetzt, der Speicher darf voll laden.",
+                    weekday=t(WEEKDAYS[short.weekday()]), date=short_date(short),
+                )
+                if short is not None
+                else t(
+                    "Wenig PV erwartet am {weekday} {date} – PV darf den Speicher über die Ladegrenze füllen, das Netz nicht.",
                     weekday=t(WEEKDAYS[poor.weekday()]), date=short_date(poor),
                 )
             )
@@ -1601,6 +1641,51 @@ class Exchange:
     attribution: dict[str, str] | None = None
 
 
+def exchange_entity(snapshot: Snapshot, config: SunflowConfig) -> str | None:
+    """The entity of the exchange price: the chosen one, else the import price where it is an exchange price."""
+    tariff = config.tariff
+    if tariff.exchange_entity_id is not None:
+        return tariff.exchange_entity_id
+    if tariff.import_entity_id:
+        state = snapshot.states.get(tariff.import_entity_id)
+        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
+        if state is not None and is_exchange(state, entry):
+            return tariff.import_entity_id
+    return None
+
+
+async def past_exchange(
+    client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, end: datetime
+) -> list[PricePoint]:
+    """The exchange price of a past window, from the same source as the plan's.
+
+    An entity from its hourly statistics; Energy-Charts from the cached prices, which reach some days back.
+    """
+    entity_id = exchange_entity(snapshot, config)
+    if entity_id is None:
+        if not config.tariff.energy_charts_zone:
+            return []
+        try:
+            prices = await energy_charts.CACHE.get(config.tariff.energy_charts_zone, datetime.now(UTC))
+        except energy_charts.EnergyChartsError:
+            return []
+        return [p for p in prices.points if p.end > start and p.start < end]
+    if (state := snapshot.states.get(entity_id)) is None:
+        return []
+    days = max(1, math.ceil((end - start).total_seconds() / 86400))
+    try:
+        hourly = await fetch_hourly_means(client, entity_id, end, days)
+    except HAError as err:
+        _LOGGER.debug("History of the exchange price unavailable: %s", err)
+        return []
+    factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
+    return [
+        PricePoint(start=moment, end=moment + timedelta(hours=1), price=price * factor)
+        for moment, price in hourly
+        if moment + timedelta(hours=1) > start and moment < end
+    ]
+
+
 async def exchange_prices(
     client: HAClient, snapshot: Snapshot, config: SunflowConfig, start: datetime, tz: tzinfo
 ) -> Exchange | None:
@@ -1609,12 +1694,7 @@ async def exchange_prices(
     Beyond the published prices the usual ones of each hour; None without a source.
     """
     tariff = config.tariff
-    entity_id = tariff.exchange_entity_id
-    if entity_id is None and tariff.import_entity_id:
-        state = snapshot.states.get(tariff.import_entity_id)
-        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
-        if state is not None and is_exchange(state, entry):
-            entity_id = tariff.import_entity_id
+    entity_id = exchange_entity(snapshot, config)
     if entity_id is None and tariff.energy_charts_zone:
         return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
@@ -2109,6 +2189,8 @@ async def compute_plan(
         price_source = "fixed"
     else:
         warnings.append(t("Kein Bezugspreis – geplant wird nur auf Eigenverbrauch."))
+    # Time-variable grid fees: the high or low tariff's difference to the standard one, at its times
+    prices = with_grid_fees(prices, config.tariff.grid_fees, tz)
 
     lap("prices")
     # PV forecast of all used planes
@@ -2332,7 +2414,11 @@ async def compute_plan(
     warnings += flex_warnings
     care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
-        settings, soc_limit_wh=care.limit_wh, full_charge_slot=care.full_charge_slot, grid_charge_blocked=care.grid_blocked
+        settings,
+        soc_limit_wh=care.limit_wh,
+        grid_soc_limit_share=care.grid_limit_wh / battery.capacity_wh if care.grid_limit_wh is not None else None,
+        full_charge_slot=care.full_charge_slot,
+        grid_charge_blocked=care.grid_blocked,
     )
     if care.from_grid:
         # Explicitly wanted by the user: grid charging for the overdue full charge
@@ -2380,7 +2466,12 @@ async def compute_plan(
         inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
         pv_spread,
-        hold_cost(inputs, (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge, premium),
+        hold_cost(
+            inputs,
+            (lead.efficiency_charge_grid or lead.efficiency_charge) * lead.efficiency_discharge,
+            premium,
+            (lead.wear_ct_per_kwh if lead.wear_ct_per_kwh is not None else settings.wear_ct_per_kwh) / 100,
+        ),
         measured,
     ) if share > 0 or pv_spread is not None else []
     settings = replace(settings, headroom=tuple((h.slot, h.max_wh, h.penalty) for h in headrooms))
@@ -2417,6 +2508,7 @@ async def compute_plan(
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         exchange_attribution=exchange.attribution if exchange is not None else None,
+        exchange=exchange.points if exchange is not None else [],
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={
             key: {"raw": powers, "low": plane_slots10[key], "high": plane_slots90[key], "expected": plane_expected[key]}

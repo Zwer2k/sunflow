@@ -18,7 +18,7 @@ const AUX_DEFAULTS = { min_voltage_v: 12.2, charge_min: 5, pause_min: 60 };
 const EMPTY = {
   name: "", capacity_kwh: "", efficiency: "", max_1p_kw: "", max_3p_kw: "", soc_entity: "", estimate_soc: true, plugged_entity: "",
   ha_device_id: "", profile: "", entities: {}, aux: auxForm({}),
-  min_soc: "", phases: "", min_current: "", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true,
+  min_soc: "", phases: "", min_current: "", restart: "2", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true,
 };
 // Further values of a car from an integration, shown as tiles (soc, plugged and 12 V have their own)
 const EXTRA_VALUES = [
@@ -294,8 +294,10 @@ class SunflowVehicles extends LitElement {
           </select>
         </label>
         ${number("min_current", t("Kleinster Ladestrom (optional)"), "A", "6")}
+        ${number("restart", t("Neustart des Ladens kostet"), "kWh", "2")}
       </div>
       <p class="small muted help">${t("Unter dem Mindestladestand lädt das Auto sofort, notfalls aus dem Netz; ist der Ladestand unbekannt, gilt es als leer. Plug-in-Hybride laden oft nur auf einer oder zwei Phasen.")}</p>
+      <p class="small muted help">${t("Nach einer Ladepause heizt das Auto seinen Akku oft erneut. Sunflow plant eine Pause nur, wenn sie mehr spart als diese Energie zum Tarifpreis; sonst lädt es mit kleinem Strom weiter. 0 erlaubt jede Pause.")}</p>
       <label class="check">
         <input type="checkbox" .checked=${form.wake} @change=${(e) => set("wake", e.target.checked)}>
         <span>${t("Wecken, wenn das Auto trotz Freigabe nicht lädt")}</span>
@@ -439,6 +441,7 @@ class SunflowVehicles extends LitElement {
           min_soc: vehicle.min_soc_pct == null ? "" : toDisplay(vehicle.min_soc_pct, "%"),
           phases: vehicle.phases ? String(vehicle.phases) : "",
           min_current: vehicle.min_current_a == null ? "" : toDisplay(vehicle.min_current_a, "A"),
+          restart: toDisplay(vehicle.restart_kwh ?? 2, "kWh"),
           charge_limit_entity: vehicle.profile ? "" : vehicle.charge_limit_entity ?? "",
           commands: vehicle.commands ?? false,
           sync_charge_limit: vehicle.sync_charge_limit ?? false,
@@ -472,6 +475,11 @@ class SunflowVehicles extends LitElement {
       this._error = t("Mindestladestand 0–100 %, kleinster Ladestrom 6–32 A.");
       return;
     }
+    const restart = form.restart === "" ? 2 : fromDisplay(form.restart, "kWh");
+    if (!(restart >= 0 && restart <= 5)) {
+      this._error = t("Neustart des Ladens: 0–5 kWh.");
+      return;
+    }
     const aux = this._auxFromForm(form.aux);
     if (aux === null) {
       this._error = t("12-V-Batterie: Grenze 10–14 V, Ladezeit 1–120 min, Pause 5–1440 min, Strom 6–32 A.");
@@ -496,6 +504,7 @@ class SunflowVehicles extends LitElement {
       min_soc_pct: minSoc,
       phases: form.phases ? Number(form.phases) : null,
       min_current_a: minCurrent,
+      restart_kwh: restart,
       // From the profile the backend binds it; set by hand only for a car without one
       charge_limit_entity: form.profile ? (previous?.charge_limit_entity ?? null) : form.charge_limit_entity || null,
       commands: Boolean(form.profile) && form.commands,

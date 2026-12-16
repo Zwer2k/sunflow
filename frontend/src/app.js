@@ -277,6 +277,7 @@ class SunflowApp extends LitElement {
     _measurements: { state: true },
     _sources: { state: true },
     _priceSeries: { state: true },
+    _exchangeSeries: { state: true },
     _forecastSeries: { state: true },
     _summary: { state: true },
     _view: { state: true },
@@ -301,6 +302,7 @@ class SunflowApp extends LitElement {
     _fixedPriceMode: { state: true },
     _fixedPriceEdit: { state: true },
     _surchargeEdit: { state: true },
+    _gridFeeEdit: { state: true },
     _busy: { state: true },
     _reloads: { state: true },
     _chargers: { state: true },
@@ -752,6 +754,7 @@ class SunflowApp extends LitElement {
   }
 
   async _loadPriceSeries() {
+    this._loadExchangeSeries();
     const tariff = this._sources?.tariff;
     if (!tariff?.import_entity_id && tariff?.fixed_price_ct == null) {
       this._priceSeries = null;
@@ -761,6 +764,25 @@ class SunflowApp extends LitElement {
       this._priceSeries = await api.tariffSeries(tariff.import_entity_id);
     } catch (err) {
       this._error = t("Preisverlauf konnte nicht geladen werden: {error}", { error: err.message });
+    }
+  }
+
+  /** How far the exchange prices are published, the rest of the preview is estimated. */
+  _exchangeCaption(points) {
+    const published = points.filter((p) => !p.estimated).at(-1);
+    if (!published) return t("Börsenpreis in ct/kWh, noch nichts veröffentlicht: geschätzt (gestrichelt)");
+    const end = new Date(published.end);
+    return t("Börsenpreis in ct/kWh: veröffentlicht bis {time}, danach geschätzt (gestrichelt)", {
+      time: new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" }).format(end),
+    });
+  }
+
+  /** The exchange price ahead for the preview; none (404) without a source. */
+  async _loadExchangeSeries() {
+    try {
+      this._exchangeSeries = await api.tariffExchange();
+    } catch {
+      this._exchangeSeries = null;
     }
   }
 
@@ -2928,6 +2950,12 @@ class SunflowApp extends LitElement {
                 : html`${t("Daten: {source}", { source: "Energy-Charts (Fraunhofer ISE)" })} · <a href="https://www.energy-charts.info" target="_blank" rel="noopener">energy-charts.info</a>`}</span>`
             : nothing}
         </div>
+        ${this._exchangeSeries?.points?.length
+          ? html`<figure>
+              <figcaption class="small muted">${this._exchangeCaption(this._exchangeSeries.points)}</figcaption>
+              ${priceChart(this._exchangeSeries.points, t("Börsenpreis"), { now: new Date() })}
+            </figure>`
+          : nothing}
         ${needed && !fromEntity && !zone
           ? html`<div class="alert warn">⚠ ${t("Ohne Börsenpreis erkennt Sunflow negative Preise nur am Bezugspreis, und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung. Geeignet ist z. B. der Sensor „Market Price“ von EPEX Spot oder Nord Pool – oder der Abruf von Energy-Charts.")}</div>`
           : nothing}
@@ -2939,6 +2967,7 @@ class SunflowApp extends LitElement {
     try {
       const tariff = await api.setEnergyCharts(zone);
       this._sources = { ...this._sources, tariff };
+      await this._loadExchangeSeries();
     } catch (err) {
       this._error = t("Preisquelle konnte nicht gespeichert werden: {error}", { error: err.message });
       this.requestUpdate();
@@ -3256,17 +3285,113 @@ class SunflowApp extends LitElement {
             `
           : nothing}
         ${this._priceSeries?.exchange && !fixed ? this._renderSurcharges(sources.tariff) : nothing}
-        ${points.length && !fixed ? this._renderPriceSummary(points) : nothing}
-        ${points.length && !fixed
+        ${points.length && (!fixed || points.length > 1) ? this._renderPriceSummary(points) : nothing}
+        ${points.length && (!fixed || points.length > 1)
           ? html`<figure>
-              <figcaption class="small muted">${t("Bezugspreis nächste {hours} h in ct/kWh", { hours: Math.round(points.length / 4) })}</figcaption>
+              <figcaption class="small muted">${t("Bezugspreis nächste {hours} h in ct/kWh", { hours: Math.round((new Date(points.at(-1).end) - new Date(points[0].start)) / 3_600_000) })}</figcaption>
               ${priceChart(points, t("Bezugspreis-Verlauf"))}
             </figure>`
           : nothing}
         ${["fixed", "octopus_unavailable"].includes(this._priceSeries?.adapter) && !fixed
           ? html`<div class="alert warn">⚠ ${t("Diese Quelle liefert nur den aktuellen Preis, keinen Verlauf. Schwankt er üblicherweise über den Tag, plant Sunflow mit seinem Verlauf der letzten Wochen, sonst als konstant.")}</div>`
           : nothing}
+        ${sources.tariff.import_entity_id || sources.tariff.fixed_price_ct != null ? this._renderGridFees(sources.tariff) : nothing}
       </section>
+    `;
+  }
+
+  /** The form of the time-variable grid fees: numbers as typed, from the saved ones or new with today as its first day. */
+  _gridFeeForm(fees) {
+    const today = new Date();
+    return {
+      standard: toDisplay(fees?.standard_ct, "ct"), high: toDisplay(fees?.high_ct, "ct"), low: toDisplay(fees?.low_ct, "ct"),
+      vat: toDisplay(fees?.vat_pct ?? 19, "%"),
+      since: fees ? fees.since ?? "" : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
+      windows: (fees?.windows ?? []).map((window) => ({ ...window, quarters: [...window.quarters] })),
+    };
+  }
+
+  async _saveGridFees(tariff, form) {
+    const [standard, high, low, vat] = [fromDisplay(form.standard, "ct"), fromDisplay(form.high, "ct"), fromDisplay(form.low, "ct"), fromDisplay(form.vat, "%")];
+    if ([standard, high, low, vat].some((value) => value === undefined || value === null || value < 0)) {
+      this._error = t("Bitte Standard-, Hoch- und Niedrigtarif in ct/kWh und die Mehrwertsteuer in % eingeben.");
+      return;
+    }
+    if (form.windows.some((window) => !window.start || !window.end || !window.quarters.length)) {
+      this._error = t("Jedes Zeitfenster braucht Beginn, Ende und mindestens ein Quartal.");
+      return;
+    }
+    const fees = { standard_ct: standard, high_ct: high, low_ct: low, vat_pct: vat, since: form.since || null, windows: form.windows };
+    if (await this._saveTariff({ ...tariff, grid_fees: fees })) this._gridFeeEdit = undefined;
+  }
+
+  /**
+   * Time-variable grid fees (Germany: section 14a EnWG, module 3), as on the grid operator's price sheet:
+   * three levels, and the daily windows of the high and the low one per quarter of the year.
+   */
+  _renderGridFees(tariff) {
+    const saved = tariff.grid_fees ?? null;
+    if (!saved && !this._gridFeeEdit) {
+      return html`<div class="actions">
+        <button class="secondary" @click=${() => { this._gridFeeEdit = this._gridFeeForm(null); }}>${t("Zeitvariables Netzentgelt eintragen (§ 14a EnWG, Modul 3) …")}</button>
+      </div>`;
+    }
+    const form = this._gridFeeEdit ?? this._gridFeeForm(saved);
+    // From the form as it is now, not as it was drawn: two changes before the next drawing both count
+    const now = () => this._gridFeeEdit ?? form;
+    const set = (change) => { this._gridFeeEdit = { ...now(), ...change }; };
+    const setWindow = (index, change) => set({ windows: now().windows.map((window, at) => (at === index ? { ...window, ...change } : window)) });
+    const price = (key, label) => html`<label class="field">
+      <span class="field-label">${label}</span>
+      <span class="input-unit"><input inputmode="decimal" .value=${form[key]} @input=${(e) => set({ [key]: e.target.value })}><span class="muted">ct/kWh</span></span>
+    </label>`;
+    return html`
+      <div class="device-title">${t("Zeitvariables Netzentgelt (§ 14a EnWG, Modul 3)")}</div>
+      <p class="small muted help">${t("Für steuerbare Verbrauchseinrichtungen mit Modul 3: Der Netzbetreiber nennt drei Netzentgelte (Standard-, Hoch- und Niedrigtarif) und die Zeitfenster dazu, je Quartal. Dein Bezugspreis enthält den Standardtarif; in den Zeitfenstern rechnet Sunflow den Unterschied dazu, mit Mehrwertsteuer. Die Werte stehen im Preisblatt deines Netzbetreibers (meist netto). Nicht eintragen, wenn dein Anbieter die Zeitfenster schon in seinen Preis einrechnet.")}</p>
+      <div class="fields">
+        ${price("standard", t("Standardtarif"))}
+        ${price("high", t("Hochtarif"))}
+        ${price("low", t("Niedrigtarif"))}
+        <label class="field">
+          <span class="field-label">${t("Mehrwertsteuer")}</span>
+          <span class="input-unit"><input inputmode="decimal" .value=${form.vat} @input=${(e) => set({ vat: e.target.value })}><span class="muted">%</span></span>
+        </label>
+        <label class="field">
+          <span class="field-label">${t("Gilt seit")}</span>
+          <input type="date" .value=${form.since} @change=${(e) => set({ since: e.target.value })}>
+        </label>
+      </div>
+      ${form.windows.map((window, index) => html`<div class="fields">
+        <label class="field">
+          <span class="field-label">${t("Von")}</span>
+          <input type="time" step="900" .value=${window.start} @change=${(e) => setWindow(index, { start: e.target.value.slice(0, 5) })}>
+        </label>
+        <label class="field">
+          <span class="field-label">${t("Bis")}</span>
+          <input type="time" step="900" .value=${window.end} @change=${(e) => setWindow(index, { end: e.target.value.slice(0, 5) })}>
+        </label>
+        <label class="field">
+          <span class="field-label">${t("Tarif")}</span>
+          <select @change=${(e) => setWindow(index, { level: e.target.value })}>
+            <option value="high" ?selected=${window.level === "high"}>${t("Hochtarif")}</option>
+            <option value="low" ?selected=${window.level === "low"}>${t("Niedrigtarif")}</option>
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">${t("Quartale")}</span>
+          <span>${[1, 2, 3, 4].map((quarter) => html`<label class="inline"><input type="checkbox" .checked=${window.quarters.includes(quarter)}
+            @change=${(e) => setWindow(index, { quarters: [1, 2, 3, 4].filter((q) => (q === quarter ? e.target.checked : now().windows[index].quarters.includes(q))) })}> Q${quarter}</label> `)}</span>
+        </div>
+        <button class="secondary" @click=${() => set({ windows: now().windows.filter((_, at) => at !== index) })}>${t("Entfernen")}</button>
+      </div>`)}
+      <div class="actions">
+        <button class="secondary" @click=${() => set({ windows: [...now().windows, { start: "17:00", end: "20:00", level: "high", quarters: [1, 2, 3, 4] }] })}>${t("Zeitfenster hinzufügen")}</button>
+        <button class="ok" ?disabled=${this._gridFeeEdit === undefined} @click=${() => this._saveGridFees(tariff, now())}>${t("Netzentgelte speichern")}</button>
+        ${saved
+          ? html`<button class="secondary" @click=${async () => { if (await this._saveTariff({ ...tariff, grid_fees: null })) this._gridFeeEdit = undefined; }}>${t("Zeitvariables Netzentgelt entfernen")}</button>`
+          : html`<button class="secondary" @click=${() => { this._gridFeeEdit = undefined; }}>${t("Abbrechen")}</button>`}
+      </div>
+      ${form.windows.length ? nothing : html`<div class="alert warn">⚠ ${t("Ohne Zeitfenster ändert sich nichts am Preis.")}</div>`}
     `;
   }
 

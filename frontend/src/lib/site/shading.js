@@ -7,7 +7,7 @@
  * and how much of a year's direct light under a clear sky is lost.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
+import { coverAt, crownBody, evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
 import { sceneDirection, sunPosition } from "./sun.js";
 
 export const ELEVATION_STEP = 5;
@@ -16,6 +16,8 @@ const RAD = Math.PI / 180;
 const SOLAR_CONSTANT = 1361;
 // Light passing through a fence by its kind, where the scene tells nothing else
 const FENCE_LIGHT = { metal: 0.8, chain_link: 0.9, planted: 0.1 };
+// What of the light below racks reaches a bifacial module's rear side, against a free-standing one: the rows shade the ground
+const RACK_REAR = 0.6;
 // Light from the sky without the sun, against the direct light on a face turned to it (a clear day)
 const DIFFUSE = 0.12;
 // Share of the light the ground throws back, by its cover (as ALBEDO in config/site.py)
@@ -125,12 +127,11 @@ function occluders(site, groups, ground) {
     const own = object.shading?.transmittance ?? null;
     if (object.kind === "tree") {
       // The crown whatever the season shows: a deciduous tree is asked for both
-      const height = object.height ?? 8;
-      const base = Math.min(object.crown_base ?? 2, height * 0.8);
+      const body = crownBody(object);
       const on = own ?? object.transmittance_leaf_on ?? 0.15;
       trees.push({
-        centre: new THREE.Vector3(group.position.x, group.position.y + (base + height) / 2, group.position.z),
-        radius: (object.crown_diameter ?? 4) / 2, half: (height - base) / 2,
+        centre: new THREE.Vector3(group.position.x, group.position.y + body.centre, group.position.z),
+        radius: body.radius, half: body.half,
         on, off: own ?? (object.type === "conifer" ? on : object.transmittance_leaf_off ?? 0.6),
       });
     } else {
@@ -209,6 +210,32 @@ function seriesPower(currents) {
   return sorted.reduce((best, current, index) => Math.max(best, current * (index + 1)), 0);
 }
 
+/**
+ * The same for groups of different modules: each group [current, voltage]. The string runs at one
+ * current; the groups that can carry it add their voltages, the others are passed by. Returns the
+ * most power and the current it runs at.
+ */
+function mixedPower(groups) {
+  const sorted = [...groups].sort((a, b) => b[0] - a[0]);
+  let volts = 0;
+  let best = { power: 0, current: 0 };
+  for (const [current, voltage] of sorted) {
+    volts += voltage;
+    if (current * volts > best.power) best = { power: current * volts, current };
+  }
+  return best;
+}
+
+/**
+ * A module's current at its working point (Impp, in A): from its data sheet, else guessed from its power
+ * and size (about 31.5 V with up to 60 cells in a row, 41.5 V for the long ones with 72).
+ */
+export function moduleCurrent(module = {}) {
+  if (module.current_a) return module.current_a;
+  const long = Math.max(module.height ?? 1.722, module.width ?? 1.134);
+  return (module.power_wp ?? 425) / (long < 1.9 ? 31.5 : 41.5);
+}
+
 /** The string a module of an array hangs on: by the array's parts in order, else the plane's one string, else a key of its own. */
 function stringOf(spec, index, plane, fallback) {
   const parts = spec?.strings ?? [];
@@ -229,19 +256,37 @@ function stringOf(spec, index, plane, fallback) {
  */
 function stringLosses(members, cells) {
   return [...members.entries()].map(([string, modules]) => {
+    // Modules of different types: each one's power and current against the first's, its voltage from both.
+    // Alike modules all get 1, and the string reckons as with currents alone
+    const [first] = modules;
+    const rated = modules.map((module) => {
+      const power = module.power / first.power;
+      const current = module.current / first.current;
+      return { power, current, voltage: power / current };
+    });
+    // Unshaded and in the same light the string runs at one current: a module that cannot carry it is passed
+    // by, one that could carry more is held back. What each keeps of its power (1 with an optimizer)
+    const inSeries = (index) => !modules[index].optimizer;
+    const matched = mixedPower(rated.flatMap(({ current, voltage }, index) => (inSeries(index) ? [[current, voltage], [current, voltage], [current, voltage]] : [])));
+    modules.forEach((module, index) => {
+      module.matched = !inSeries(index) ? 1 : rated[index].current >= matched.current ? matched.current / rated[index].current : 0;
+    });
+    const all = rated.reduce((sum, { power }) => sum + 3 * power, 0);
+    const mismatch = 1 - rated.reduce((sum, { power }, index) => sum + 3 * power * modules[index].matched, 0) / all;
     const sums = { light: 0, wired: 0, series: 0, optimized: 0, free: 0 };
     const share = { on: [], off: [] };
     cells.forEach((cell, at) => {
-      const free = modules.reduce((sum, module) => sum + 3 * module.free[at], 0);
+      const free = modules.reduce((sum, module, index) => sum + 3 * rated[index].power * module.free[at], 0);
       for (const leaves of ["on", "off"]) {
         const groups = modules.map((module) => Array.from(module[leaves].subarray(at * 3, at * 3 + 3)));
-        const alone = groups.map(seriesPower);
+        // A module on its own: its groups in series, at its own power
+        const alone = groups.map((lights, index) => rated[index].power * seriesPower(lights));
+        const serial = (use) => mixedPower(groups.flatMap((lights, index) => (use(index) ? lights.map((light) => [rated[index].current * light, rated[index].voltage]) : []))).power;
         const power = {
-          light: groups.flat().reduce((sum, current) => sum + current, 0),
-          series: seriesPower(groups.flat()),
+          light: groups.reduce((sum, lights, index) => sum + rated[index].power * lights.reduce((part, light) => part + light, 0), 0),
+          series: serial(() => true),
           optimized: alone.reduce((sum, value) => sum + value, 0),
-          wired: seriesPower(groups.filter((_, index) => !modules[index].optimizer).flat())
-            + alone.reduce((sum, value, index) => sum + (modules[index].optimizer ? value : 0), 0),
+          wired: serial(inSeries) + alone.reduce((sum, value, index) => sum + (inSeries(index) ? 0 : value), 0),
         };
         for (const key of Object.keys(power)) sums[key] += cell[leaves] * power[key];
         sums.free += cell[leaves] * free;
@@ -249,9 +294,13 @@ function stringLosses(members, cells) {
       }
     });
     const lost = (key) => Math.min(Math.max(Math.round((1 - sums[key] / sums.free) * 100), 0), 100);
+    // What shade costs beyond the mismatch of the module types, which takes its share in any light
+    const shade = mismatch < 1 ? Math.min(Math.max(1 - (sums.wired / sums.free) / (1 - mismatch), 0), 1) : 0;
+    for (const module of modules) module.shade = shade;
     return {
       string, plane: modules[0].plane, modules: modules.length, optimizers: modules.filter((module) => module.optimizer).length,
       lost_light: lost("light"), lost_wired: lost("wired"), lost_series: lost("series"), lost_optimized: lost("optimized"),
+      lost_mismatch: Math.round(mismatch * 1000) / 10,
       leaf_on: share.on, leaf_off: share.off,
     };
   });
@@ -273,7 +322,9 @@ export async function computeShading({ site, groups, ground, location, planes = 
     return { vector: new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize(), hidden: elevation < horizonAt(site, azimuth) };
   });
   const world = occluders(site, groups, ground);
-  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? []).map((modules) => [id, group.userData.object, modules]));
+  // Someone else's modules only cast shade: they get no yield and no strings
+  const meshes = [...groups.entries()].flatMap(([id, group]) => (group.userData.arrays ?? [])
+    .filter((modules) => !modules.userData.foreign).map((modules) => [id, group.userData.object, modules]));
   const total = meshes.reduce((sum, [, , modules]) => sum + modules.count, 0);
   const matrix = new THREE.Matrix4();
   const normal = new THREE.Vector3();
@@ -294,13 +345,18 @@ export async function computeShading({ site, groups, ground, location, planes = 
       planned: Boolean(spec?.planned), kwp: Math.round(modules.count * (spec?.module?.power_wp ?? 425)) / 1000,
     };
     // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
-    const facts = { strings: [], rear: object.kind === "fence" && spec?.module?.bifacial ? spec.module.bifaciality ?? 0.7 : 0 };
+    // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks partly (the rows
+    // shade the ground below them); flush on a roof or a facade it sees nothing
+    const free = object.kind === "fence" ? 1 : (spec?.tilt ?? 0) > 0 && spec?.surface?.startsWith("roof_") ? RACK_REAR : 0;
+    const facts = { strings: [], members: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
     yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {
       modules.getMatrixAt(index, matrix);
       matrix.premultiply(modules.matrixWorld);
       normal.setFromMatrixColumn(matrix, 1).normalize();
       facts.normal ??= normal.clone();
+      // Where the array stands, for the ground it sees
+      (facts.places ??= []).push(new THREE.Vector3().setFromMatrixPosition(matrix));
       // Just above the glass, so a module does not shade itself
       const points = samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, 0.07, z).applyMatrix4(matrix));
       const on = [];
@@ -342,7 +398,12 @@ export async function computeShading({ site, groups, ground, location, planes = 
       const string = stringOf(spec, index, plane, `array:${id}/${wing ?? ""}/${modules.userData.array}`);
       facts.strings.push(string);
       if (!members.has(string)) members.set(string, []);
-      members.get(string).push({ ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)) });
+      const member = {
+        ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)),
+        power: spec?.module?.power_wp ?? 425, current: moduleCurrent(spec?.module),
+      };
+      members.get(string).push(member);
+      facts.members.push(member);
       done += 1;
       if (performance.now() - last > 40) {
         progress(done / total);
@@ -371,28 +432,270 @@ export async function computeShading({ site, groups, ground, location, planes = 
     return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.yield ?? null;
   };
   const south = sceneDirection(location.latitude >= 0 ? 180 : 0, site.north ?? 0);
-  const best = Math.max(...Array.from({ length: 13 }, (_, step) => {
+  // The best face at the place: towards the equator, at the tilt that gets the most light
+  const candidates = Array.from({ length: 13 }, (_, step) => {
     const tilt = step * 5 * RAD;
-    return yearlyLight(new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt)), cells, suns, diffuse, albedo).total;
-  }));
-  const lostBy = new Map(strings.map((string) => [string.string, string.lost_wired / 100]));
+    const normal = new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt));
+    return { normal, total: yearlyLight(normal, cells, suns, diffuse, albedo).total };
+  });
+  const best = Math.max(...candidates.map((candidate) => candidate.total));
+  const bestFace = candidates.find((candidate) => candidate.total === best).normal;
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
+    // The ground an array sees is the ground around it: what covers it there throws back its share
+    const albedo = groundAround(site, facts.places);
     const front = yearlyLight(facts.normal, cells, suns, diffuse, albedo);
     const behind = facts.normal.clone().negate();
     // Per kWp: the face's own yield from the climate data, else the place's yield scaled by the light the face gets
     const frontYield = fetched(facts.normal) ?? (specific * front.total) / best;
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
     const rearYield = facts.rear ? facts.rear * (fetched(behind) ?? (specific * yearlyLight(behind, cells, suns, diffuse, albedo).total) / best) : 0;
-    const lost = facts.strings.reduce((sum, string) => sum + (lostBy.get(string) ?? 0), 0) / facts.strings.length;
+    // Per kWp of each module: shade takes from the direct part of the front's light only, as its string is wired;
+    // a string of different module types holds back those that could carry more current, in any light
+    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade) + rearYield) * member.matched);
+    // Each string's part of the array: its modules, with what shade and mismatch cost that string
+    facts.parts = new Map();
+    facts.strings.forEach((string, index) => {
+      const part = facts.parts.get(string) ?? { modules: 0, kwh: 0 };
+      part.modules += 1;
+      part.kwh += perKwp[index];
+      facts.parts.set(string, part);
+    });
+    // What the module types cost the array, for the clipping
+    facts.matched = facts.members.reduce((sum, member) => sum + member.matched, 0) / facts.members.length;
     result.unshaded_kwh = Math.round(result.kwp * (frontYield + rearYield));
-    // Shade takes from the direct part of the front's light only
-    result.yield_kwh = Math.round(result.kwp * (frontYield * (1 - (front.direct / front.total) * lost) + rearYield));
+    result.yield_kwh = Math.round((result.kwp * perKwp.reduce((sum, value) => sum + value, 0)) / perKwp.length);
+    // Ageing: an installed array has lost its share for each year since
+    const age = facts.spec?.installed && !result.planned ? Math.max(0, new Date().getFullYear() - facts.spec.installed) : 0;
+    facts.kept = (1 - (site.degradation ?? 0.5) / 100) ** age;
+    result.aged_kwh = Math.round(result.yield_kwh * (1 - facts.kept));
+    result.yield_kwh -= result.aged_kwh;
+  }
+  const inverters = clipping(site, location, planes, cells, yields);
+  /** PVGIS's yield per kWp in each month for the face a normal looks from, where it was fetched. */
+  const fetchedMonths = (normal) => {
+    if (!measured) return null;
+    const tilt = Math.acos(Math.min(Math.max(normal.y, -1), 1)) / RAD;
+    const azimuth = ((site.north ?? 0) + Math.atan2(normal.x, -normal.z) / RAD + 720) % 360;
+    const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.monthly ?? null;
+  };
+  const profile = months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
+  // A string's yield: its parts of the arrays' yields after ageing and clipping, which may span several arrays
+  for (const string of strings) {
+    string.kwp = 0;
+    string.yield_kwh = 0;
+  }
+  const byKey = new Map(strings.map((string) => [string.string, string]));
+  for (const [result, facts] of yields) {
+    const total = [...(facts.parts?.values() ?? [])].reduce((sum, part) => sum + part.kwh, 0);
+    for (const [key, part] of facts.parts ?? []) {
+      const string = byKey.get(key);
+      string.kwp += (result.kwp * part.modules) / result.modules;
+      string.yield_kwh += total ? ((result.yield_kwh ?? 0) * part.kwh) / total : 0;
+    }
+  }
+  for (const string of strings) {
+    string.kwp = Math.round(string.kwp * 100) / 100;
+    string.yield_kwh = Math.round(string.yield_kwh);
   }
   return {
-    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings,
+    computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters, profile,
     specific_yield: specific, yield_source: measured ? "pvgis" : "reference",
   };
+}
+
+/**
+ * A clear year at a place every ten minutes, four days apart (as sunCells): for each moment with the
+ * sun up, its month (0 January), the index of its cell, the sun's direction in the scene, the direct
+ * light of a clear sky (W/m²) and whether deciduous trees carry leaves.
+ */
+function clearYear(site, location, cells, visit) {
+  const index = new Map(cells.map((cell, at) => [cell.elevation * 100 + cell.azimuth, at]));
+  const year = new Date().getUTCFullYear();
+  for (let day = 0; day < 365; day += 4) {
+    for (let minute = 0; minute < 1440; minute += 10) {
+      const moment = new Date(Date.UTC(year, 0, 1 + day, 0, minute));
+      const { elevation, azimuth } = sunPosition(moment, location.latitude, location.longitude);
+      if (elevation < 1) continue;
+      const at = index.get(Math.floor(elevation / ELEVATION_STEP) * 100 + Math.floor((azimuth % 360) / AZIMUTH_STEP));
+      const flat = sceneDirection(azimuth, site.north ?? 0);
+      const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
+      const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
+      const season = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
+      visit({ month: moment.getUTCMonth(), hour: moment.getHours(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
+    }
+  }
+}
+
+/** Per array: its face, and per sun cell the share of the direct light reaching its modules, with and without leaves. */
+function arrayFaces(cells, yields) {
+  return yields.filter(([, facts]) => facts.normal).map(([array, facts]) => {
+    const share = (rows) => cells.map((_, at) => rows.reduce((sum, row) => sum + Math.max(row[at], 0), 0) / (rows.length * 100));
+    return { array, facts, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off) };
+  });
+}
+
+/** The light on a face at a moment of a clear year (W/m²): the sun's as far as it reaches the modules, and the sky's. */
+const faceLight = (face, moment, shaded = true) => {
+  const reaching = !shaded ? 1 : moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at];
+  return moment.direct * Math.max(face.normal.dot(moment.sun), 0) * reaching + (SKY * (1 + face.normal.y)) / 2;
+};
+
+// How a year's yield of a well placed array in central Europe falls on the months (January first), from long-term
+// yield maps; its weather against the clear sky gives each month its share where no climate data were fetched
+const MONTHS_TYPICAL = [0.025, 0.045, 0.08, 0.11, 0.125, 0.125, 0.13, 0.115, 0.09, 0.065, 0.03, 0.02];
+
+/**
+ * A year's yield of each array spread over the months (kWh, January first, monthly_kwh): by the light its
+ * face gets in each month of a clear year as shaded, weighed by the weather of the months, from PVGIS for
+ * the array's face where it was fetched, else by MONTHS_TYPICAL against a clear year on the best face.
+ */
+function months(site, location, cells, yields, best, fetchedMonths) {
+  const faces = arrayFaces(cells, yields);
+  if (!faces.length) return null;
+  const shaded = faces.map(() => new Array(12).fill(0));
+  const unshaded = faces.map(() => new Array(12).fill(0));
+  const reference = new Array(12).fill(0);
+  // How a month's power of all arrays falls on the hours of its days (local time), by their kWp
+  const hours = Array.from({ length: 12 }, () => new Array(24).fill(0));
+  clearYear(site, location, cells, (moment) => {
+    faces.forEach((face, at) => {
+      const light = faceLight(face, moment);
+      shaded[at][moment.month] += light;
+      unshaded[at][moment.month] += faceLight(face, moment, false);
+      hours[moment.month][moment.hour] += light * face.array.kwp;
+    });
+    reference[moment.month] += faceLight(best, moment, false);
+  });
+  // The months the other way round south of the equator
+  const typical = MONTHS_TYPICAL.map((_, month) => MONTHS_TYPICAL[(month + (location.latitude < 0 ? 6 : 0)) % 12]);
+  const clearTotal = reference.reduce((sum, value) => sum + value, 0) || 1;
+  const weather = typical.map((share, month) => (reference[month] ? share / (reference[month] / clearTotal) : 0));
+  faces.forEach((face, at) => {
+    const pvgis = fetchedMonths(face.normal);
+    // PVGIS gives a month's weather and geometry unshaded: the scene adds its shade month by month
+    const weight = shaded[at].map((light, month) => (pvgis
+      ? (unshaded[at][month] ? pvgis[month] * (light / unshaded[at][month]) : 0)
+      : light * weather[month]));
+    const total = weight.reduce((sum, value) => sum + value, 0);
+    face.array.monthly_kwh = weight.map((value) => (total ? Math.round(((face.array.yield_kwh ?? 0) * value) / total) : 0));
+  });
+  return hours.map((month) => {
+    const sum = month.reduce((total, value) => total + value, 0);
+    return month.map((value) => (sum ? Math.round((value / sum) * 10000) / 10000 : 0));
+  });
+}
+
+// What of a battery's capacity is used, and what comes back of what goes in
+const BATTERY_USE = 0.9;
+const BATTERY_EFFICIENCY = 0.9;
+
+/**
+ * Self-use of the estimated yield against the measured consumption, roughly: an average day of each
+ * month, hour by hour (profile: share of a month's yield per hour; usage.load_kwh: kWh per hour).
+ * A battery takes the day's surplus up to its usable capacity and gives it back in the hours short of
+ * power. Arrays: those counted (with or without planned ones). Null where months lack consumption.
+ */
+export function selfUse(arrays, profile, usage, batteryKwh) {
+  if (!profile || !usage?.load_kwh || usage.load_kwh.some((month) => !month)) return null;
+  const year = new Date().getFullYear();
+  const totals = { yield: 0, self: 0, export: 0, import: 0, load: 0 };
+  for (let month = 0; month < 12; month++) {
+    const days = new Date(year, month + 1, 0).getDate();
+    const produced = arrays.reduce((sum, array) => sum + (array.monthly_kwh?.[month] ?? 0), 0) / days;
+    let direct = 0;
+    let surplus = 0;
+    let short = 0;
+    for (let hour = 0; hour < 24; hour++) {
+      const made = produced * profile[month][hour];
+      const used = usage.load_kwh[month][hour];
+      direct += Math.min(made, used);
+      surplus += Math.max(made - used, 0);
+      short += Math.max(used - made, 0);
+    }
+    const stored = Math.min(surplus * BATTERY_EFFICIENCY, short, batteryKwh * BATTERY_USE);
+    const load = usage.load_kwh[month].reduce((sum, value) => sum + value, 0);
+    totals.yield += produced * days;
+    totals.self += (direct + stored) * days;
+    totals.export += (surplus - stored / BATTERY_EFFICIENCY) * days;
+    totals.import += (short - stored) * days;
+    totals.load += load * days;
+  }
+  const result = Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, Math.round(value)]));
+  result.self_pct = totals.yield ? Math.round((totals.self / totals.yield) * 100) : 0;
+  result.autarky_pct = totals.load ? Math.round((totals.self / totals.load) * 100) : 0;
+  // What it saves a year: the own power not bought, and what is fed in
+  result.saved_eur = usage.import_eur === null || usage.import_eur === undefined ? null
+    : Math.round(totals.self * usage.import_eur + totals.export * (usage.feed_in_eur ?? 0));
+  return result;
+}
+
+// Light of a clear sky without the sun on a face turned up (W/m²), and what reaches the grid of the light's power on the modules
+const SKY = 100;
+const PERFORMANCE = 0.86;
+
+/**
+ * What inverters with an AC limit cut off (clipping), roughly: the arrays behind each (by the device of
+ * their forecast plane) through a clear year every ten minutes, each module's share of the sun as shaded,
+ * their power summed and cut at the limit. Clear days bring about the share of the year's light that is
+ * not diffuse, so that much of the clear-sky clipping counts. Takes it from the arrays' yields.
+ */
+function clipping(site, location, planes, cells, yields) {
+  const limited = (site.objects ?? []).filter((object) => object.kind === "inverter" && object.ac_power_kw && object.device);
+  if (!limited.length) return [];
+  const faces = arrayFaces(cells, yields);
+  const clear = 1 - (site.diffuse_share ?? 0.5);
+  const result = [];
+  for (const inverter of limited) {
+    const behind = faces.filter((face) => planes.find((plane) => plane.key === face.array.plane)?.device_id === inverter.device);
+    if (!behind.length) continue;
+    // The power at every moment, kept to tell the clipping of other sizes too
+    const powers = [];
+    clearYear(site, location, cells, (moment) => {
+      powers.push(behind.reduce((sum, face) => sum + (face.array.kwp * face.facts.kept * face.facts.matched * faceLight(face, moment) * PERFORMANCE) / 1000, 0));
+    });
+    const all = powers.reduce((sum, power) => sum + power, 0);
+    const clippedAt = (limit) => (all ? (powers.reduce((sum, power) => sum + Math.max(power - limit, 0), 0) / all) * clear : 0);
+    const share = clippedAt(inverter.ac_power_kw);
+    const dc = behind.reduce((sum, { array }) => sum + array.kwp, 0);
+    // What other sizes would cut off: from half to the full kWp in steps of a tenth
+    const sizes = Array.from({ length: 6 }, (_, step) => Math.round(dc * (0.5 + step * 0.1) * 10) / 10)
+      .map((kw) => [kw, Math.round(clippedAt(kw) * 1000) / 10]);
+    let clipped = 0;
+    for (const { array } of behind) {
+      array.clipped_kwh = Math.round(array.yield_kwh * share);
+      array.yield_kwh -= array.clipped_kwh;
+      clipped += array.clipped_kwh;
+    }
+    result.push({
+      object: inverter.id, device: inverter.device, ac_kw: inverter.ac_power_kw,
+      dc_kwp: Math.round(behind.reduce((sum, { array }) => sum + array.kwp, 0) * 100) / 100,
+      clipped_kwh: clipped, clipped_pct: Math.round(share * 1000) / 10, sizes,
+    });
+  }
+  return result;
+}
+
+// How far around an array the ground counts for the light it throws back, and how finely it is looked at (metres)
+const GROUND_REACH = 6;
+const GROUND_STEP = 1.5;
+
+/** Share of the light the ground around some places throws back: the mean of the covers within GROUND_REACH of them. */
+function groundAround(site, places) {
+  const centre = places.reduce((sum, place) => sum.add(place), new THREE.Vector3()).divideScalar(places.length);
+  // As wide as the array itself plus the reach
+  const spread = Math.max(...places.map((place) => Math.hypot(place.x - centre.x, place.z - centre.z))) + GROUND_REACH;
+  let sum = 0;
+  let count = 0;
+  for (let x = -spread; x <= spread; x += GROUND_STEP) {
+    for (let z = -spread; z <= spread; z += GROUND_STEP) {
+      if (x * x + z * z > spread * spread) continue;
+      sum += ALBEDO[coverAt(site, centre.x + x, centre.z + z)] ?? 0.2;
+      count += 1;
+    }
+  }
+  return count ? sum / count : ALBEDO[site.ground ?? "lawn"] ?? 0.2;
 }
 
 /** The cell of the sun's place in the sky at a moment, with whether the trees carry leaves then; null below the horizon. */

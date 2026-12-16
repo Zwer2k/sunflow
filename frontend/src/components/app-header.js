@@ -52,6 +52,9 @@ class SunflowAppHeader extends LitElement {
     badge: { type: Number },
     // Pages left out of the menu (switched off in the settings)
     hidden: { attribute: false },
+    // The properties the page "Grundstück" can switch between, and whether their list is open
+    _sites: { state: true },
+    _sitesOpen: { state: true },
   };
 
   constructor() {
@@ -62,9 +65,47 @@ class SunflowAppHeader extends LitElement {
     this.takeover = null;
     this.badge = 0;
     this.hidden = [];
+    this._sites = { scenes: [], current: null };
+    this._sitesOpen = false;
+    this._onSites = (event) => { this._sites = event.detail; };
+    this._onClick = (event) => {
+      if (this._sitesOpen && !event.composedPath().includes(this)) this._sitesOpen = false;
+    };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("sf-site-scenes", this._onSites);
+    window.addEventListener("click", this._onClick);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("sf-site-scenes", this._onSites);
+    window.removeEventListener("click", this._onClick);
+  }
+
+  /** Open another property on the page "Grundstück". */
+  _openSite(id) {
+    this._sitesOpen = false;
+    window.dispatchEvent(new CustomEvent("sf-site-open", { detail: { id } }));
+  }
+
+  /** The list of properties under the tab "Grundstück", while it is shown and there are several. */
+  _renderSites() {
+    const { scenes, current } = this._sites;
+    return html`<div class="sites" role="menu" aria-label=${t("Grundstücke")}>
+      ${scenes.map((scene) => html`<button role="menuitemradio" aria-checked=${String(scene.id === current)} @click=${() => this._openSite(scene.id)}>${scene.name ?? scene.id}</button>`)}
+    </div>`;
   }
 
   _go(view) {
+    // The open tab "Grundstück" opens the list of properties
+    if (view === "site" && this.view === "site" && this._sites.scenes.length > 1) {
+      this._sitesOpen = !this._sitesOpen;
+      return;
+    }
+    this._sitesOpen = false;
     this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view }, bubbles: true, composed: true }));
   }
 
@@ -112,10 +153,17 @@ class SunflowAppHeader extends LitElement {
                 ? html`<span class="badge" aria-label=${t("{count} Empfehlungen", { count: this.badge })}>${this.badge}</span>`
                 : nothing}
             </span>
-            <span class="tab-label">${label}</span>
+            <span class="tab-label">${view === "site" && this.view === "site" && this._sites.scenes.length > 1
+              ? this._sites.scenes.find((scene) => scene.id === this._sites.current)?.name ?? label
+              : label}</span>
+            ${view === "site" && this.view === "site" && this._sites.scenes.length > 1
+              ? html`<span class="tab-more" role="button" aria-label=${t("Grundstück wählen")} aria-expanded=${String(this._sitesOpen)}
+                  @click=${(event) => { event.stopPropagation(); this._sitesOpen = !this._sitesOpen; }}>▾</span>`
+              : nothing}
           </button>`,
         )}
       </nav>
+      ${this._sitesOpen && this.view === "site" ? this._renderSites() : nothing}
       <div class="tools">
         ${status
           ? html`<button class="status ${status.state}" title=${status.title} aria-label=${`${status.label}: ${status.title}`}
@@ -158,6 +206,15 @@ class SunflowAppHeader extends LitElement {
     .tab:hover { color: var(--sf-text); }
     .tab.active { background: var(--sf-surface); color: var(--sf-primary-text); font-weight: 600; box-shadow: var(--sf-shadow-sm); }
     .tab-mark { position: relative; display: flex; }
+    .tab-more { margin-left: -2px; padding: 2px 4px; border-radius: 6px; font-size: 12px; }
+    .tab-more:hover { background: var(--sf-subtle); }
+    .sites {
+      position: absolute; top: calc(100% - 4px); left: 50%; transform: translateX(-50%); z-index: 20; min-width: 200px; display: flex; flex-direction: column;
+      padding: 4px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md);
+    }
+    .sites button { text-align: left; border: 0; background: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+    .sites button:hover { background: var(--sf-subtle); }
+    .sites button[aria-checked="true"] { color: var(--sf-primary-text); font-weight: 600; }
     .tab-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .badge {
       position: absolute; top: -7px; left: 11px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
@@ -237,6 +294,8 @@ class SunflowAppHeader extends LitElement {
       }
       .badge { top: 0; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--sf-surface); }
       .tab-dot { display: block; top: 2px; right: 10px; }
+      .tab-more { display: none; }
+      .sites { position: fixed; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
     }
   `];
 }

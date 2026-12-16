@@ -116,7 +116,10 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
   Änderung zurück. Ohne
   angeheftete Verbraucher erscheint der Block nicht.
 - **Heute** fasst die Energiezähler zusammen: PV erzeugt, verbraucht, Netzbezug, eingespeist,
-  Verluste von Wechselrichter und Speicher, Autarkie und Eigenverbrauch.
+  Verluste von Wechselrichter und Speicher, Autarkie und Eigenverbrauch. Hat ein Wechselrichter
+  keinen eigenen Ertragszähler (oder einen, der wie bei SolarEdge StorEdge auch die Entladung des
+  Speichers mitzählt), nimmt Sunflow für PV erzeugt seine eigenen Zähler der PV-Strings aus der
+  Integration.
 - **Verluste Wechselrichter/Speicher** (unter dem Energiefluss, Mittel der letzten Minuten):
   Bilanz aus PV, Netz und Speicher minus gemessenem Hausverbrauch, also Wandlungsverluste und
   Eigenverbrauch der Geräte. Unter **Heute** enthält der Wert auch den Eigenverbrauch des

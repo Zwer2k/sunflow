@@ -1,5 +1,290 @@
 # Changelog
 
+## 0.82.3
+
+### New
+
+**Time-variable grid fees (Germany: § 14a EnWG, module 3):** under Settings → Tariff & forecast you can enter your grid operator's standard, high and low tariff with their time windows per quarter. Sunflow adds the difference to the standard tariff (with VAT) to the import price in those windows: in planning, in the price chart and in the costs, for fixed prices and dynamic tariffs alike. With a fixed price the battery and the car can then charge in the low tariff where it pays. Nothing changes until you enter it.
+
+The price chart's caption tells the hours it really covers.
+
+## 0.82.2
+
+### New
+
+Property editor: "Propose the horizon from the measurements" enters the far horizon Sunflow learned: up to which height of the sun in each direction all forecast planes stay dark under a clear sky although the sun stands in front of them. A proposal to check; it needs planes with at least two months of history that know a high sun. MCP: `horizon` in `get_pv_sun`.
+
+The property page reckons strings with modules of different types (for example old and new ones after an extension): a string carries one current, so modules that could carry more are held back, or weaker ones are passed by. The strings table names this loss and the yield estimate takes it off. Each module gets a "current at the working point (Impp)"; unset it is guessed from power and size. Strings of alike modules stay as they were.
+
+### Documentation
+
+The property page says clearly that its yields, savings and payback times are approximations from a simplified model, not promised values: a note under the table of PV arrays, the conditions next to the payback time, and a section "Accuracy" in the guide with the main simplifications.
+
+## 0.82.1
+
+### Fixed
+
+SolarEdge StorEdge (solaredge_modbus and solaredge_modbus_multi): PV generated no longer counts the battery's discharge. The inverter's AC energy meter is no longer used; a plant without a yield meter of its own counts its PV with Sunflow's PV string meters from the integration (issue #4).
+
+## 0.82.0
+
+Stable release with the changes of the Edge versions below.
+
+### Highlights
+
+- **Property page – PV arrays:** racks on flat roofs are laid out as set (first row, modules per row, sideways shift; east-west tents back to back), and their direction now turns the same way in the scene and in the orientation check. Every array takes a row spacing and a gap between the modules in a row, also when lying flat. The strings table shows kWp and yearly yield per string; an array can be marked as someone else's plant that only casts shade.
+- **Property page – energy lines:** drag a line to bend it, move the point where lines enter the house, or lay each line to its own place there.
+- **Property page – view:** the mouse wheel zooms towards the pointer and more gently, dragging keeps the ground under the mouse, and switching to the editor keeps the zoom.
+
+## 0.81.8
+
+### Fixed
+
+The mouse wheel zooms the property view more gently: by how far the wheel turns (about 6 % a notch instead of 12 %), so touchpads zoom smoothly too.
+
+## 0.81.7
+
+### New
+
+PV arrays lying flat on a roof, facade or fence (tilt 0) take a row spacing too ("Reihenabstand (Mitte zu Mitte)"), and every array a gap between the modules in a row ("Modulabstand in der Reihe", `column_gap`), for example room for a walkway or between racks.
+
+### Fixed
+
+The mouse wheel zooms the property view towards the pointer: the spot under the mouse stays under it, as in map apps.
+
+Switching to the editor and back (or any other change of the scene's size) keeps the scale of the property view instead of fitting the property anew.
+
+## 0.81.6
+
+### Fixed
+
+Racks on a flat roof are laid out like on a sloped one: `offset_up` sets how far the first row stands from the roof's edge the modules face, `columns` the modules per row and `offset` moves them sideways; `rows` counts only rows on the roof. East-west tents are two arrays facing 90 and 270 with their backs meeting. Existing racks on flat roofs may move to these places.
+
+The direction of racks (`facing`) turns clockwise in the scene, as its description and the orientation check say; before, an array facing 90 or 270 was drawn and shaded towards the opposite side. Arrays at 90 or 270 now face the other way in the scene.
+
+## 0.81.5
+
+### Fixed
+
+Property editor: each energy line can be laid to its own place at the house or inverter it goes to: with the device selected, a green square at the end of its line drags it; a double click resets it to the shared connection point.
+
+## 0.81.4
+
+### Fixed
+
+Property editor: the point where energy lines leave or enter an object (for example the house connection) can be dragged; a double click resets it.
+
+Moving the property view by dragging keeps the ground under the pointer in a slanted view too; before, the scene lagged behind the mouse when dragged up or down.
+
+## 0.81.3
+
+### Fixed
+
+Property editor: with an object selected, dragging its energy line lays a new point there and moves it, instead of moving the whole device.
+
+## 0.81.2
+
+### Fixed
+
+Property editor: a click on an energy line selects the object it comes from instead of the lawn below, and the plus between two line points hides when it would sit on a point, so a click on the point no longer adds a new one.
+
+## 0.81.1
+
+### New
+
+Property shading: the strings table shows each string's kWp and yearly yield, also across several arrays; array names include the forecast plane and are numbered where they repeat; a PV array can be marked as someone else's plant, which only casts shade.
+
+## 0.81.0
+
+Stable release with the changes of the Edge versions below.
+
+### Highlights
+
+- **New page "Property":** your property as a 3D scene with live values – buildings, roofs, PV arrays (also on racks), batteries, inverters, wallboxes, trees, fences, balconies and awnings, terrain with heights. It shows the shade on every module over the day and the year and estimates the yield, including clipping, module age, bifacial rear sides, monthly values, self-use, savings and suggested battery and inverter sizes. An assistant can read and edit the scene through MCP once you allow it.
+- **Exchange price:** Sunflow can fetch the day-ahead prices of your bidding zone from Energy-Charts itself (off by default), and "grid-friendly by the exchange price" shifts charging and discharging to cheap hours – costs and battery wear always come first.
+- **Snow on the modules** is planned with per plane and hour.
+- **Better planning:** the planner learns how far real PV days land from the evening's plan, keeps room for sunny days, explains every grid charge ("Why does Sunflow charge from the grid?"), avoids needless charging restarts of vehicles, and plans several seconds faster; Analysis shows how long each plan took.
+- **Refreshed interface:** a new menu bar with Sunflow's state at a glance and "Search and jump" (Ctrl+K) across all views; the price chart shows the exchange price.
+- **More devices:** SolarEdge optimizers, StorEdge / Home Hub control and battery modules verified on hardware; battery modules of Huawei LUNA2000 in the Live view.
+
+## 0.80.95
+
+### Fixed
+
+Zooming the property page with energy flowing no longer stutters: the dots wait until the view rests, and finding what hides them tests each object's box before its mesh (about 200 ms per zoom step before, a single 70 ms once the view rests now).
+
+## 0.80.94
+
+### Fixed
+
+Deciduous trees: branches fork in four orders of ever finer twigs out to the edge of the crown, so a bare tree in winter keeps its full height and width; leaves are many even, round clumps over the crown instead of a few coarse balls.
+
+## 0.80.93
+
+### Fixed
+
+Property editor: a click on the plot's border (hedge, fence, wall) opens its setting; a thin object the click just missed now wins over a large crown or roof around it.
+
+## 0.80.92
+
+### New
+
+The price chart in the plan view also shows the exchange price of the past hours; the line "Import price with grid signal" is gone, since the grid signal no longer sets the price the plan pays.
+
+## 0.80.91
+
+### New
+
+Property editor: Ctrl (Cmd) while dragging, sizing or turning snaps to a tenth of the grid (2.5 cm, 1.5°); with Ctrl a drag on a chosen object moves it instead of taking it out of the choice.
+
+Property page: a measuring tool. The ruler in the bar below the scene measures between two clicked points (length, horizontal distance, height difference, compass direction); corners of objects snap.
+
+### Fixed
+
+An awning bound to a cover entity is drawn as far out as the cover says when the page opens; before, it stayed at its saved extension until the cover moved.
+
+Fences, walls and other thin objects can be picked in the property editor: a click a few pixels off them, or between the boards of a picket fence, chose the lawn or area below.
+
+## 0.80.90
+
+### Fixed
+
+Grid friendly by the exchange price: costs and battery wear now come first. Sunflow plans the cheapest schedule without the exchange price and only then picks, among the schedules that cost no more, the one that fits the exchange price best. With a fixed tariff it no longer charges from the grid just because the exchange price is low; the weight setting is gone.
+
+Charge limit "except before bad-weather days": free PV may fill the battery above the limit before a dull day. The grid only charges above it when the battery between reserve and limit cannot bridge that day; a battery above the limit at dusk does not charge from the grid that night.
+
+## 0.80.89
+
+### Fixed
+
+Charge limit "except before bad-weather days": a dull day ahead lifts the limit only when its shortfall (consumption minus PV) is more than the battery holds between the reserve and the limit. A large battery keeps the limit, so the grid signal or cheap hours no longer charge it to 100 % before every dull day.
+
+## 0.80.88
+
+### New
+
+On touch screens two fingers turn the property view by twisting and tilt it by sliding up or down together, besides zooming and moving.
+
+## 0.80.87
+
+### New
+
+The yield estimate counts the light the ground throws back by the cover around each PV array (paths, terraces, gravel within about 6 m) instead of the plot's cover alone.
+
+Bifacial modules on racks count their rear side in the yield estimate (at 60 %, as the rows shade the ground below them), not only on a PV fence.
+
+The yield estimate suggests sizes: up to which battery size each further kWh still saves at least 25 € a year, and what other inverter sizes would cut off (with the smallest under 1 %).
+
+### Fixed
+
+Room for more sun: an empty kWh of battery room is now valued after charging losses and battery wear. When charging at night saves nothing at the tariff (for example when only the grid signal triggers it), the plan keeps room for the sunniest of the learned days, so a sunnier day than forecast no longer finds the battery full.
+
+The property scene uses less CPU while energy flows: it works out shadows and what hides the energy dots again only when shapes or the sun can have moved (with live values once a minute), and the page no longer hands it new but equal values with every poll.
+
+## 0.80.86
+
+### New
+
+The yield estimate of the property page takes off what an inverter cuts off at its most AC power (clipping, with the DC/AC ratio) and what the modules' age costs since their year of installation.
+
+The property page's yield estimate shows the yield per month, and the self-use, self-sufficiency and savings a year against the consumption measured over the last year, with and without planned arrays, with a battery size to try and the payback from the plant's cost.
+
+### Fixed
+
+Vehicles: a charging restart now costs an adjustable amount of energy in the plan (2 kWh by default, for example the car heating its battery again). Small price differences, such as those from the grid signal, no longer pause charging; the car keeps charging at its smallest current instead. Set it per car under Settings → Vehicles → Charging.
+
+Chargers switched on and off only: the start cost and the "already running" state now come from the right consumer when several flexible consumers are planned.
+
+## 0.80.85
+
+### New
+
+A property can keep the view its map opens with: "Open with this view" in the editor's view bar keeps direction, tilt and zoom; "Show all" returns to it.
+
+### Documentation
+
+The roadmap's section on the property scene says what is done now (height lines, building heights, racks, balconies) and no longer speaks of a branch.
+
+## 0.80.84
+
+### New
+
+PV arrays on racks can hold several modules one above the other per rack ("Module übereinander je Gestell", e.g. two landscape modules), tilted together as one rack.
+
+### Fixed
+
+Typing a row spacing of 0 (or a negative gap, a module size of 0) in the property editor no longer freezes the browser: the scene keeps sensible least distances while the value is being typed.
+
+## 0.80.83
+
+### Fixed
+
+Modules on racks on a sloping roof no longer vanish when the strip above their distance from the eaves is narrow: the first row is found within the roof's width alone and then moved to its place.
+
+## 0.80.82
+
+### Fixed
+
+The tilt of mounting racks is in the editor for every PV array on a roof (planned or not), and with racks their direction and row spacing; before they were only in the advanced JSON.
+
+## 0.80.81
+
+### Fixed
+
+The property editor names the positions by their direction (left ↔ right, back ↔ front) instead of x and z; the saved scenes and MCP keep x and z.
+
+In the property editor, modules dragged on a roof or carport no longer jump back, and changes to an array show again: writing the distances into their labels had broken the editor's updates. A block stops at the top of its surface instead of sliding off it, and the editor says when not all modules of an array find room.
+
+## 0.80.80
+
+### New
+
+Buildings in the property scene get a wall height up to the eaves (spread over the floors) and, under Advanced, a height per floor; the floor height is in the editor now, and it shows the heights of eaves and ridge. A flat roof gets a parapet (Attika) with height and thickness, which shades modules near its edge; existing flat roofs keep their low edge.
+
+### Fixed
+
+The yield of an optimal plant on the property page shows where its grey value comes from (estimated by the latitude, or from the climate data) instead of looking like a value set.
+
+## 0.80.79
+
+### Fixed
+
+On phones the property scene fills the screen down to the menu at the bottom; its labels keep their places while the view moves instead of swapping and overlapping. The property list in the menu works again (a second update hook of the page had replaced the first).
+
+### Documentation
+
+The translation catalogs are sorted alphabetically, one entry per line, so parallel changes no longer collide at the end of the files; `tools/locales.py` sorts them and settles merge conflicts in them entry by entry.
+
+## 0.80.78
+
+### New
+
+The property scene gets balconies (cantilever or on posts, railing of bars, glass, perforated sheet or a low wall) and awnings (on the wall without posts, projection, tilt, how far out, striped); both cast shade.
+
+In the property editor the labels are off at first (a button in the view bar shows them), and the palette and the settings can be hidden for more room; each browser remembers the choice.
+
+Objects of the property scene can be bound to any Home Assistant entity, whose state their label shows; an awning follows the position of its cover entity. The palette gets a heat pump (a load shaped as an outdoor unit).
+
+In the property scene a click on a label folds it to one small line (remembered by the browser per property; the editor can set it small for good), and the selected object shows its distances to the next object or the plot's edge in all four directions.
+
+The heading "Grundstück" above the property scene is gone; with several properties the menu's tab carries the name of the one shown and opens the list of all.
+
+In the property editor Ctrl (Mac: Cmd) and a click add objects to the choice or take them out; dragging, the arrow keys and Delete act on all chosen objects, a plain click chooses one alone again.
+
+Trees in the property scene get a crown shape (oval, round, cone, column), a number of branches and their spread; the leaves form an even, round crown with tufts, and in winter the branches with twigs stay. Existing trees keep their shape and shade.
+
+### Fixed
+
+Viewing a single property no longer needs a bar above the scene: its edit button floats in the scene's corner, on a narrow scene it sits in the view bar.
+
+## 0.80.77
+
+### New
+
+**Exchange price in the charts:** when the plan uses an exchange price, the plan view shows it in one chart "Prices" with the import price and, grid-friendly by the exchange price, the weighted price; estimated prices are dashed. The weighted price was shown solid even where the exchange price behind it is only estimated. Settings → Tariff & forecast → Exchange price shows a preview and until when the prices are published.
+
+Free terrain gets height lines: drawn point by point in the scene, each holding the ground at its height along it. Two lines give a ramp, three a bank. With lines, or with the new form "linear", the ground runs straight between what is known instead of bending far around each height point. Ground on free terrain shades softly.
+
 ## 0.80.76
 
 ### New

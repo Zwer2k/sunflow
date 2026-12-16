@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 import math
+import re
 from typing import Any
 
 from sunflow.config.models import SunflowConfig
@@ -30,6 +31,8 @@ ENERGY_ROLES = {
     "battery_discharge_energy": "battery_discharge",
 }
 FIVE_MINUTE_LIMIT = timedelta(days=10)
+# The integration's energy sensor per PV string, counted by Sunflow from the measured power
+STRING_ENERGY = re.compile(r"_string_(?P<string>[^:]+:\d+)_energy$")
 
 
 @dataclass(kw_only=True)
@@ -73,6 +76,15 @@ def _dashboard_statistics(prefs: dict[str, Any] | None) -> dict[str, list[str]]:
     return found
 
 
+def _string_counters(snapshot: Snapshot) -> dict[str, list[str]]:
+    """Sunflow's own energy sensors of the PV strings, by device id."""
+    found: dict[str, list[str]] = {}
+    for entity in snapshot.entities:
+        if entity.get("platform") == "sunflow_ems" and (match := STRING_ENERGY.search(entity.get("unique_id") or "")):
+            found.setdefault(match["string"].partition(":")[0], []).append(entity["entity_id"])
+    return found
+
+
 def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot) -> EnergySources:
     """Pick the counters for every balance key."""
     devices: dict[str, list[str]] = {}
@@ -86,6 +98,7 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
         and (meter := config.device(link.device_id)) is not None
         and profiles[meter.profile]["roles"].get("pv_energy", {}).get("includes_pv_ext")
     }
+    string_counters = _string_counters(snapshot)
     for device in config.devices:
         profile = profiles[device.profile]
         roles = {
@@ -102,6 +115,9 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
                 continue
             if role in roles and roles[role].entity_id:
                 devices.setdefault(key, []).append(roles[role].entity_id)
+            elif key == "pv" and "pv" in profile["capabilities"] and device.id in string_counters:
+                # Without a yield counter of its own: its strings as Sunflow counts them from the power
+                devices.setdefault(key, []).extend(string_counters[device.id])
         soc = roles.get("battery_soc")
         if soc and soc.entity_id:
             params = device_parameters(profile, device, snapshot, config.battery_modules.get(device.id))

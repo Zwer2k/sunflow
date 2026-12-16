@@ -305,9 +305,12 @@ class SunflowPlan extends LitElement {
     this._loadPvAhead();
     this._loadRawPast();
     try {
+      const known = Boolean(this._plan?.exchange?.length);
       this._plan = await (fresh ? api.plan() : api.latestPlan());
       this._error = null;
       this._pending = null;
+      // The first plan tells whether the history needs the exchange price
+      if (!known && this._plan?.exchange?.length) await history.then(() => this._loadHistory());
     } catch (err) {
       // Not ready yet (just started, Home Assistant away) is no failure: the next poll brings the plan
       this._pending = err.status === 503 ? err.message : null;
@@ -639,19 +642,7 @@ class SunflowPlan extends LitElement {
       ${this._renderCostCurve(plan, slots)}
 
       <section>
-        <h3>${t("Bezugspreis")} <span class="tag">${t("Vorschau")}</span></h3>
-        ${priceChart([...this._pastPrices(slots), ...slots.map((s) => ({ start: s.start, end: s.end, price: s.price, estimated: s.price_estimated }))], t("Bezugspreis im Plan"), {
-          // Same time axis as the charts above
-          range: this._range,
-          now: nowDate,
-        })}
-        ${slots.some((s) => s.grid_signal)
-          ? html`<p class="small muted help">${t("Netzdienlich nach Börsenpreis: So gewichtet die Planung den Bezugspreis mit dem Börsenpreis – geladen wird eher, wo er niedrig ist, aus dem Speicher versorgt, wo er hoch ist. Die angezeigten Kosten rechnen mit dem echten Preis.")}</p>
-            ${priceChart(slots.map((s) => ({ start: s.start, end: s.end, price: s.price + s.grid_signal, estimated: s.price_estimated })), t("Bezugspreis mit Netzsignal"), {
-              range: this._range,
-              now: nowDate,
-            })}`
-          : nothing}
+        ${this._renderPrices(plan, slots, nowDate)}
         ${plan.exchange_attribution
           ? html`<p class="small muted">${t("Börsenpreis: {source}, Gebotszone {zone} · {licence}", {
               source: plan.exchange_attribution.source,
@@ -727,6 +718,34 @@ class SunflowPlan extends LitElement {
           },
         )}
       </section>
+    `;
+  }
+
+  /** Import price and, where the plan uses it, the exchange price; both measured before the plan. */
+  _renderPrices(plan, slots, nowDate) {
+    const exchange = plan.exchange ?? [];
+    const planStart = slots.length ? new Date(slots[0].start) : null;
+    const pastExchange = exchange.length
+      ? (this._history?.points ?? [])
+          .filter((p) => p.exchange !== null && p.exchange !== undefined && (!planStart || new Date(p.end) <= planStart))
+          .map((p) => ({ start: p.start, end: p.end, price: p.exchange }))
+      : [];
+    const series = exchange.length ? [{ name: t("Börsenpreis"), color: SERIES_COLORS[1], points: [...pastExchange, ...exchange] }] : [];
+    return html`
+      <h3>${series.length ? t("Preise") : t("Bezugspreis")} <span class="tag">${t("Vorschau")}</span></h3>
+      ${series.length
+        ? html`<div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[0]}"></span>${t("Bezugspreis")}</span>
+            ${series.map((line) => html`<span class="legend-item"><span class="swatch" style="background:${line.color}"></span>${line.name}</span>`)}
+            <span class="legend-item muted">${t("gestrichelt: geschätzt")}</span>
+          </div>`
+        : nothing}
+      ${priceChart([...this._pastPrices(slots), ...slots.map((s) => ({ start: s.start, end: s.end, price: s.price, estimated: s.price_estimated }))], t("Bezugspreis"), {
+        // Same time axis as the charts above
+        range: this._range,
+        now: nowDate,
+        series,
+      })}
     `;
   }
 
@@ -1213,7 +1232,8 @@ class SunflowPlan extends LitElement {
     }
     try {
       const hours = Math.ceil((until - start) / 3600_000);
-      const history = await api.history(hours, end.getTime() < Date.now() ? until : null);
+      // The exchange price only where the plan uses it: Energy-Charts is asked for nothing else
+      const history = await api.history(hours, end.getTime() < Date.now() ? until : null, Boolean(this._plan?.exchange?.length));
       if (key === `${this._historyHours}/${this._shift}`) {
         this._history = history;
         this._historyError = null;

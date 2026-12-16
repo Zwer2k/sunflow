@@ -2,12 +2,16 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+from typing import Any
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
 from sunflow.api import create_app
+from sunflow.api.live import usage_profile
 from sunflow.config.models import DisplaySettings, ForecastPlane
+from sunflow.config.shading import shading_key
 from sunflow.config.site import Ground, SiteScene, albedo, ground_cover, ground_height, plot_outline, surface_orientation
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
@@ -87,6 +91,17 @@ def _site_client(tmp_path: Path) -> TestClient:
     config.forecast_planes = [ForecastPlane(source="solcast", ref="se-ref", name="Süd-Ost", device_id="inv", strings=["inv:1"])]
     store.save(config)
     return client
+
+
+def test_scene_entities_list_and_states(tmp_path: Path) -> None:
+    """Without ids all entities come to choose from; with ids their states, a cover's position too, and unknown ids are left out."""
+    client = _site_client(tmp_path)
+
+    listed = client.get("/api/v1/scene/entities").json()
+    states = client.get("/api/v1/scene/entities", params={"ids": "zone.garden,sensor.gone"}).json()
+
+    assert [entry["entity_id"] for entry in listed] == ["sensor.solcast_se", "zone.garden"]
+    assert states == [{"entity_id": "zone.garden", "name": "Garten", "state": None, "unit": None, "position": None}]
 
 
 def test_site_scene_brings_location_planes_and_schema(tmp_path: Path) -> None:
@@ -260,6 +275,128 @@ def test_free_terrain_through_height_points(points: list[list[float]], slope: fl
     assert ground_height(scene, x, z) == pytest.approx(height, abs=1e-6)
 
 
+def test_balcony_and_awning() -> None:
+    """A balcony and an awning are objects of their own with their defaults; an awning is out between 0 and 1."""
+    scene = SiteScene.model_validate({"objects": [{"id": "b", "kind": "balcony"}, {"id": "a", "kind": "awning", "extension": 0.5}]})
+
+    balcony, awning = scene.objects
+    assert (balcony.support, balcony.railing, balcony.depth) == ("cantilever", "bars", 1.5)
+    assert (awning.extension, awning.tilt) == (0.5, 15.0)
+    assert not _valid({"objects": [{"id": "a", "kind": "awning", "extension": 1.5}]})
+
+
+WALL = [{"points": [[-10, z], [10, z]], "height": height} for z, height in [(0, 0.0), (1, 1.0), (2, 1.0), (3, 0.0)]]
+
+
+@pytest.mark.parametrize(
+    ("terrain", "x", "z", "height"),
+    [
+        pytest.param({"lines": WALL}, 0, -5, 0.0, id="before-the-bank-level"),
+        pytest.param({"lines": WALL}, 3, 0.5, 0.5, id="flank-a-straight-ramp"),
+        pytest.param({"lines": WALL}, -4, 1.5, 1.0, id="crest-between-two-lines-at-one-height"),
+        pytest.param({"lines": WALL}, 7, 2.75, 0.25, id="back-flank"),
+        pytest.param({"lines": WALL}, 0, 8, 0.0, id="behind-the-bank-level"),
+        pytest.param({"lines": WALL}, 30, 1.5, 1.0, id="beyond-the-lines-the-nearest-edge-goes-on"),
+        pytest.param({"lines": WALL, "slope": 10}, 0, 1.5, 1.0, id="lines-hold-on-a-slope"),
+        pytest.param({"lines": WALL, "slope": 10}, 0, 10, -0.7, id="the-slope-goes-on-beyond"),
+        pytest.param({"lines": [{"points": [[0, 0], [10, 0]], "height": 2}], "points": [{"x": 5, "z": 10, "height": 0}]}, 5, 5, 1.0, id="a-line-and-a-point"),
+        pytest.param({"form": "linear", "points": [{"x": x, "z": z, "height": 0} for x, z in [(-10, -10), (10, -10), (10, 10), (-10, 10)]] + [{"x": 0, "z": 0, "height": 2}]},
+                     -5, 0, 1.0, id="linear-points-straight-between"),
+    ],
+)
+def test_height_lines_and_linear_terrain(terrain: dict[str, Any], x: float, z: float, height: float) -> None:
+    """Height lines hold the ground at their height along them; between what is known it runs straight, beyond it keeps the outer edge."""
+    scene = SiteScene.model_validate({"terrain": terrain})
+
+    assert ground_height(scene, x, z) == pytest.approx(height, abs=1e-6)
+
+
+def test_a_height_line_needs_two_points() -> None:
+    """A line of one point is no line."""
+    assert not _valid({"terrain": {"lines": [{"points": [[0, 0]], "height": 1}]}})
+    assert _valid({"terrain": {"lines": [{"points": [[0, 0], [1, 0]], "height": 1}]}})
+
+
+@pytest.mark.parametrize(
+    ("building", "storeys"),
+    [
+        pytest.param({}, [2.8, 2.8], id="floors-times-floor-height"),
+        pytest.param({"floors": 3, "wall_height": 9.3}, [3.0, 3.0, 3.0], id="wall-height-spread-over-the-floors"),
+        pytest.param({"floors": 2, "floor_heights": [3.2, 2.5], "wall_height": 9}, [3.2, 2.5], id="floor-heights-come-first"),
+    ],
+)
+def test_building_storeys(building: dict[str, Any], storeys: list[float]) -> None:
+    """A building's floors: all alike, spread over a wall height, or each its own."""
+    scene = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", **building}]})
+
+    assert scene.objects[0].storeys() == pytest.approx(storeys)
+
+
+@pytest.mark.parametrize(
+    "building",
+    [
+        pytest.param({"floors": 2, "floor_heights": [3.0]}, id="fewer-heights-than-floors"),
+        pytest.param({"floors": 3, "wall_height": 4}, id="walls-too-low-for-the-floors"),
+    ],
+)
+def test_building_heights_must_fit(building: dict[str, Any]) -> None:
+    """Heights that do not fit the floors are refused."""
+    assert not _valid({"objects": [{"id": "h", "kind": "building", **building}]})
+
+
+def test_rack_stack() -> None:
+    """Racks hold one module by default, up to four one above the other."""
+    array = {"surface": "roof_top", "tilt": 15}
+    scene = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [array, {**array, "stack": 2}]}]})
+
+    assert [a.stack for a in scene.objects[0].pv] == [1, 2]
+    assert not _valid({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}, "pv": [{**array, "stack": 5}]}]})
+
+
+def test_scene_view() -> None:
+    """A scene may keep the view it opens with; without one it opens from the front left."""
+    assert SiteScene.model_validate({}).view is None
+    assert SiteScene.model_validate({"view": {"azimuth": 135, "tilt": 1.1, "zoom": 1.6}}).view.azimuth == 135
+    assert not _valid({"view": {"azimuth": 400}})
+
+
+def test_shading_key_ignores_view_and_labels() -> None:
+    """The view a scene opens with, a bound entity and an energy line's route leave the shading as it was."""
+    base = {"objects": [{"id": "b", "kind": "battery"}]}
+    changed = {"view": {"azimuth": 90}, "objects": [{"id": "b", "kind": "battery", "entity": "sensor.x", "route": [[1, 2]], "port": [1, 0], "entry": [0, 1]}]}
+
+    assert shading_key(SiteScene.model_validate(base), None) == shading_key(SiteScene.model_validate(changed), None)
+
+
+def test_usage_profile_by_month_and_hour() -> None:
+    """Measured consumption becomes kWh per hour of an average day in each month (local time); months without data stay empty."""
+    rows = [
+        {"start": "2026-01-15T07:00:00+00:00", "actual_load_w": 1000, "planned_price": 0.30},
+        {"start": "2026-01-16T07:15:00+00:00", "actual_load_w": 3000, "planned_price": 0.34},
+        {"start": "2026-01-16T08:00:00+00:00", "actual_load_w": None},
+    ]
+    result = usage_profile(rows, ZoneInfo("Europe/Berlin"))
+
+    assert result["import_eur"] == pytest.approx(0.32)
+    # 07:00 UTC is 08:00 in Berlin in January; the month lacks other hours, so it counts as missing
+    assert result["load_kwh"][0] is None
+    assert all(month is None for month in result["load_kwh"])
+
+
+def test_usage_profile_full_month() -> None:
+    """A month with every hour measured gives its 24 values."""
+    rows = [{"start": f"2026-03-10T{hour:02d}:00:00+00:00", "actual_load_w": 500} for hour in range(24)]
+
+    assert usage_profile(rows, ZoneInfo("UTC"))["load_kwh"][2] == [0.5] * 24
+
+
+def test_flat_roof_parapet() -> None:
+    """A flat roof's parapet defaults to the low edge it always had."""
+    roof = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "roof": {"shape": "flat"}}]}).objects[0].roof
+
+    assert (roof.parapet, roof.parapet_thickness) == (0.3, 0.1)
+
+
 def test_free_terrain_is_smooth_and_carries_the_areas() -> None:
     """A hill between level corners: the ground meets every point, rises smoothly towards the hill, and an area lies on it as the ground does."""
     corners = [[-10, -10, 0.0], [10, -10, 0.0], [10, 10, 0.0], [-10, 10, 0.0]]
@@ -332,6 +469,8 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15, "row_spacing": 0.1}]}, False, id="rack-rows-too-close"),
         pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"power_wp": 300, "current_a": 9.3}}]}, True, id="module-with-its-current"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"current_a": 0}}]}, False, id="module-current-must-be-positive"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "strings": [{"string": "inv:1", "count": 10}, {"string": "inv:2"}]}]}, True, id="split-strings"),
         pytest.param({"kind": "building", "wings": [{"roof": {"ridge": "depth"}, "pv": [{"surface": "roof_left"}]}]}, True, id="wing-slope"),
@@ -347,6 +486,9 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "inverter", "pv": [{"surface": "roof_top"}]}, False, id="inverter-has-no-pv"),
         pytest.param({"kind": "battery", "route": [[2, 3], [2, -4]]}, True, id="line-through-points"),
         pytest.param({"kind": "battery", "route": [[2, 3, 1]]}, False, id="line-point-has-two-values"),
+        pytest.param({"kind": "building", "port": [3, -4.25]}, True, id="connection-point"),
+        pytest.param({"kind": "building", "port": [3]}, False, id="connection-point-has-two-values"),
+        pytest.param({"kind": "wallbox", "entry": [2, -4]}, True, id="line-end-at-target"),
         pytest.param({"kind": "stairs", "form": "ramp", "rise": 0.8, "material": "wood", "railing": "both"}, True, id="ramp"),
         pytest.param({"kind": "stairs", "width": 0.1}, False, id="stairs-too-narrow"),
         pytest.param({"kind": "path", "shape": "ellipse", "material": "water"}, True, id="pond"),
@@ -457,11 +599,43 @@ SHADING = {
     "strings": [
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
-            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "kwp": 0.85, "yield_kwh": 760.0,
             "leaf_on": [35, 100, 100], "leaf_off": [70, 100, 100],
         },
     ],
 }
+
+
+def test_a_pv_array_can_be_someone_elses() -> None:
+    """A neighbour's modules are kept in the scene, marked as not part of the own plant."""
+    scene = SiteScene.model_validate({"objects": [{"id": "end", "kind": "building", "pv": [{"surface": "roof_front", "foreign": True}, {"surface": "roof_back"}]}]})
+
+    assert [array.foreign for array in scene.objects[0].pv] == [True, False]
+
+
+def test_a_string_keeps_its_yield() -> None:
+    """A string's kWp and yield are kept with the shading, also when it spans several arrays."""
+    from sunflow.config.shading import SiteShading
+
+    string = SiteShading.model_validate(SHADING).strings[0]
+
+    assert (string.kwp, string.yield_kwh) == (0.85, 760.0)
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        pytest.param({}, 0.0, id="alike-modules"),
+        pytest.param({"lost_mismatch": 10.6}, 10.6, id="different-module-types"),
+    ],
+)
+def test_a_string_keeps_what_its_module_types_cost(given: dict[str, float], kept: float) -> None:
+    """What modules of different types lose in one string is kept with it; shadings saved before have none."""
+    from sunflow.config.shading import SiteShading
+
+    shading = SiteShading.model_validate(SHADING | {"strings": [SHADING["strings"][0] | given]})
+
+    assert shading.strings[0].lost_mismatch == kept
 
 
 def test_shading_uses_the_cells_of_the_learned_correction() -> None:
@@ -519,7 +693,10 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
     assert plane_light(shading, "solcast:other", 12.0, 134.0, leaves=True) is None
     # A string loses more than the light it misses; the summary tells how much and what optimizers would save
     assert client.get("/api/v1/scene/shading").json()["strings"] == [
-        {"string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0, "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11}
+        {
+            "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
+            "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "lost_mismatch": 0.0, "kwp": 0.85, "yield_kwh": 760.0,
+        }
     ]
     assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
     assert string_power(shading, "inv:2", 12.0, 134.0, leaves=True) is None

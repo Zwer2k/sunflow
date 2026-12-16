@@ -1,5 +1,6 @@
 """Live view: current flows, consumers and weather."""
 
+import asyncio
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 import json
@@ -309,6 +310,67 @@ def _zones(snapshot: Snapshot) -> list[dict[str, Any]]:
         if entity_id.startswith("zone.") and attributes.get("latitude") is not None and attributes.get("longitude") is not None:
             zones.append({"name": attributes.get("friendly_name") or entity_id.removeprefix("zone."), "latitude": attributes["latitude"], "longitude": attributes["longitude"]})
     return sorted(zones, key=lambda zone: zone["name"].lower())
+
+
+# How far back the measured consumption is taken for the self-use estimate of the property page
+USAGE_DAYS = 365
+
+
+def usage_profile(rows: list[dict[str, Any]], tz: Any) -> dict[str, Any]:
+    """Measured consumption as kWh per hour of an average day in each month (local time), and the mean import price paid.
+
+    rows: recorded slots with start (ISO), actual_load_w and planned_price (€/kWh); months without
+    data stay None, so the page knows what it lacks.
+    """
+    sums = [[0.0] * 24 for _ in range(12)]
+    counts = [[0] * 24 for _ in range(12)]
+    prices: list[float] = []
+    for row in rows:
+        if row.get("actual_load_w") is None:
+            continue
+        local = datetime.fromisoformat(row["start"]).astimezone(tz)
+        sums[local.month - 1][local.hour] += row["actual_load_w"]
+        counts[local.month - 1][local.hour] += 1
+        if row.get("planned_price") is not None:
+            prices.append(row["planned_price"])
+    load = [
+        [round(total / count / 1000, 3) if count else None for total, count in zip(month, number, strict=True)]
+        for month, number in zip(sums, counts, strict=True)
+    ]
+    return {"load_kwh": [month if all(value is not None for value in month) else None for month in load],
+            "import_eur": round(sum(prices) / len(prices), 4) if prices else None}
+
+
+@router.get("/scene/usage")
+async def get_scene_usage(request: Request) -> dict[str, Any]:
+    """Consumption and prices for the self-use and payback estimate of the property page: per month the kWh of each hour of an average day, measured over the last year, the mean import price paid, the feed-in rate and the batteries' capacity."""
+    config = request.app.state.store.load()
+    runner = getattr(request.app.state, "runner", None)
+    rows = await asyncio.to_thread(runner.shadow.rows, datetime.now(UTC) - timedelta(days=USAGE_DAYS)) if runner is not None else []
+    result = usage_profile(rows, await _local_tz(request))
+    if result["import_eur"] is None and config.tariff.fixed_price_ct is not None:
+        result["import_eur"] = config.tariff.fixed_price_ct / 100
+    rates = [feed_in.rate_ct_per_kwh for feed_in in config.feed_in.values() if feed_in.rate_ct_per_kwh is not None]
+    result["feed_in_eur"] = round(sum(rates) / len(rates) / 100, 4) if rates else None
+    return result
+
+
+@router.get("/scene/entities")
+async def get_scene_entities(request: Request, ids: str | None = None) -> list[dict[str, Any]]:
+    """Home Assistant's entities to bind to objects of a scene: with ids (comma separated) their state, else all of them to choose from."""
+    snapshot = await _snapshot(request)
+    wanted = [entity_id for entity_id in (ids or "").split(",") if entity_id] if ids else sorted(snapshot.states)
+    result = []
+    for entity_id in wanted:
+        state = snapshot.states.get(entity_id)
+        if state is None:
+            continue
+        attributes = state.get("attributes") or {}
+        entry: dict[str, Any] = {"entity_id": entity_id, "name": attributes.get("friendly_name") or entity_id}
+        if ids:
+            entry |= {"state": state.get("state"), "unit": attributes.get("unit_of_measurement"), "position": attributes.get("current_position")}
+        result.append(entry)
+    return result
 
 
 @router.get("/scene")

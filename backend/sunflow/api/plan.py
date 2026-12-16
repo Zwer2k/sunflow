@@ -1,6 +1,7 @@
 """The plan and the measured history around it."""
 
 import asyncio
+import math
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -20,7 +21,7 @@ from sunflow.devices.profiles import controls_battery, planned_battery, volatile
 from sunflow.ha import HAError
 from sunflow.i18n import t
 from sunflow.planning.explain import plan_charge_reasons
-from sunflow.planning.plan import expected_levels
+from sunflow.planning.plan import Timeline, expected_levels, past_exchange
 from sunflow.shadow.runner import ShadowRunner, current_plan
 
 from .common import _library, _local_tz, _snapshot
@@ -114,6 +115,11 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
         "snow": result.snow,
         "exchange_attribution": result.exchange_attribution,
+        # Within the plan's slots
+        "exchange": [
+            asdict(p) for p in result.exchange
+            if plan.slots and p.end > plan.slots[0].start and p.start < plan.slots[-1].end
+        ],
         # Room kept free for more PV than planned (end of sunny periods)
         "headrooms": [
             {"at": plan.slots[h.slot].end.isoformat(), "wh": round(h.wh), "max_wh": round(h.max_wh), "penalty": round(h.penalty, 4)}
@@ -212,13 +218,20 @@ def _flex_windows(slots: list[Any], name: str) -> list[dict[str, Any]]:
     return [{k: v for k, v in w.items() if k != "closed"} for w in windows]
 
 
+QUARTER = timedelta(minutes=15)
+
+
 @router.get("/history")
 async def get_history(
     request: Request,
     hours: Annotated[int, Query(ge=1, le=31 * 24)] = 24,
     end: datetime | None = None,
+    exchange: bool = False,
 ) -> dict[str, Any]:
-    """Return measured SoC, PV, load and grid of the hours before end (default: now) from HA statistics."""
+    """Return measured SoC, PV, load and grid of the hours before end (default: now) from HA statistics.
+
+    exchange: also the exchange price of each point, for a plan that uses it.
+    """
     hours = max(1, min(hours, 7 * 24))
     snapshot = await _snapshot(request)
     config = request.app.state.store.load()
@@ -242,4 +255,13 @@ async def get_history(
     if (runner := getattr(request.app.state, "runner", None)) is not None:
         rows = await asyncio.to_thread(runner.shadow.rows, start)
         fill_from_shadow(points, [r for r in rows if r["start"] < end.isoformat()], {s.device_id for s in series if s.device_id and s.key == "loadpoint_w"})
+    if exchange:
+        market = Timeline(await past_exchange(request.app.state.ha, snapshot, config, start, end))
+        for point in points:
+            # Hourly points take the mean of their quarter hours
+            begin, until = datetime.fromisoformat(point["start"]), datetime.fromisoformat(point["end"])
+            moments = [begin + i * QUARTER for i in range(max(1, math.ceil((until - begin) / QUARTER)))]
+            prices = [price for moment in moments if (price := market.value(moment, "price")) is not None]
+            if prices:
+                point["exchange"] = sum(prices) / len(prices)
     return {"start": start.isoformat(), "end": end.isoformat(), "points": points}

@@ -22,12 +22,15 @@ under "Edit".
 
 - **Labels** at the left and right give each object's value: power of the PV arrays, charge and
   power of battery and car, the house's consumption, import or export at the grid. Planned PV
-  arrays show their kWp. A dashed line leads from the label to its object.
+  arrays show their kWp. A dashed line leads from the label to its object. A click on a label
+  folds it to one small line and unfolds it again; the browser remembers that per property. In the
+  editor a label can also be set small for good.
 - **Dots on the lines on the ground** show where the energy flows. PV arrays and a battery run
   through the inverter of their device when the scene shows one; it passes on what arrives on its
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
 - **Moving the view**: dragging empty space or an object not selected shifts it, the right mouse button turns and tilts it,
-  the mouse wheel or two fingers zoom.
+  the mouse wheel (towards the pointer) or two fingers zoom. On a phone, twisting two fingers turns the view, sliding them up or down
+  together tilts it.
 
 The toolbar below the scene, from the left:
 
@@ -36,8 +39,11 @@ The toolbar below the scene, from the left:
 | Turn view left / right | turns by a quarter turn |
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
+| Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
-| Grid (only while editing) | objects snap to 25 cm; Alt while dragging places freely |
+| Open with this view (editor only, under "More" on a phone) | keeps direction, tilt and zoom as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
+| Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
+| Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
 | Shading of the modules | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) |
 | How to use | the mouse and key commands in short |
@@ -53,14 +59,18 @@ below are the sun's height and direction and the times it rises and sets. The ch
 
 ![Editor](../images/en/property-edit.png)
 
-"Edit" at the top right opens the palette on the left and the settings on the right.
+"Edit" at the top right of the scene (on a phone the pencil in the bar below) opens the palette on the
+left and the settings on the right.
 
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
    several times in a row. Esc cancels.
-2. **Select and move**: clicking an object selects it; only the selected object moves
+2. **Select and move**: the selected object shows in yellow how far it is to the next object or
+   the plot's edge in all four directions. Clicking an object selects it; only the selected object moves
    when dragged. Dragging any other object moves the view. "Done" in the note at the top, the × in the
    properties or Esc clear the selection.
+   With Ctrl (Mac: Cmd) and a click more objects join the choice or leave it; dragging, the arrow
+   keys and Delete then act on all of them, a plain click chooses one alone again.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
    turns it. Width and depth in metres stand beside the edges.
 4. **Details**: the settings on the right belong to the selected object, or to the property
@@ -75,6 +85,7 @@ below are the sun's height and direction and the times it rises and sets. The ch
 | Ctrl+D | duplicates |
 | Del | deletes |
 | Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl while dragging | snaps finely: a tenth of the grid (2.5 cm, 1.5° when turning) |
 | Alt while dragging | places freely instead of on the grid |
 | Esc | cancels |
 
@@ -82,17 +93,39 @@ below are the sun's height and direction and the times it rises and sets. The ch
 
 | Group | What there is |
 |---|---|
-| Building | house (gable, hip, shed or flat roof), garage, carport, garden shed |
+| Building | house (gable, hip, shed or flat roof), garage, carport, garden shed, balcony, awning |
 | Energy | battery, inverter, wallbox with the car, grid connection, loads, PV fence |
 | Garden | deciduous tree and conifer, fence, hedge, path, terrace, pond/pool, flower bed, raised level, stairs, ramp, slope |
 | Surroundings | street, neighbour's house, obstacle |
+
+Every object can be bound to an **entity from Home Assistant** under "Device and energy"; its
+label then shows the entity's state (a temperature, a switch, a meter). An awning with a `cover`
+entity is drawn as far out as it really is. The **heat pump** in the palette is a load shaped as an
+outdoor unit; bound to its device it shows the power.
+
+A **balcony** sits with its back edge on the wall: the height of its floor, its depth, cantilever
+or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
+without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast
+shade. An awning bound to its `cover` entity follows its position; moving it from Sunflow is planned for later.
+
+A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
+the **crown base** where its **branches** begin, their number and **spread**. Ever finer branches
+fork off them out to the edge of the crown; in winter the tree shows them bare at full height. For
+the shade the crown counts as a body of its shape with the light it lets through with leaves
+(15 % by default) and without (60 %, the twigs hold back the rest).
 
 An object's settings are in folding sections:
 
 - **Device and energy**: which of Sunflow's devices the object shows (battery, inverter, wallbox, load),
   and for buildings "Energy meets here (house connection)": that is where the lines of the energy
   meet.
-- **Position and size**: position, rotation, width, depth, height or floors. Paths and areas can
+- **Position and size**: position "left ↔ right" and "back ↔ front (street)" in metres from the
+  plot's centre, positive to the right and towards the street; the height is a setting of its
+  own. In the JSON under "Advanced" and over MCP the two are `x` and `z`, as in the scene's 3D
+  library, where `y` points up. Then rotation, width, depth, height or floors. For buildings the
+  height of a floor or the **wall height up to the eaves** (spread evenly over the floors); below it
+  the heights of eaves and ridge. Floors of different heights go under "Advanced" (`floor_heights`).
+  A flat roof has a **parapet** with height and thickness, which shades modules near its edge. Paths and areas can
   be a polygon or a line; you drag their points in the scene, the plus between two adds one, a
   double click removes one.
 - **Height and slope** (paths and areas): an own height above the ground around, an own slope and
@@ -110,20 +143,31 @@ An object's settings are in folding sections:
 
 ### Lines
 
-Without anything set, a line takes the short way with one bend. With an object with energy
-selected, the scene shows the points of its line: the plus on a piece adds a point, points can be
+Without anything set, a line takes the short way with one bend. A click on the line selects the
+object it comes from. With an object with energy
+selected, the scene shows the points of its line: dragging the line lays a new point there and moves
+it, the plus on a piece adds a point, points can be
 dragged, and the one clicked last is removed with the red button or the Delete key. That way the
-line follows the real cable, for example along the street instead of through the gardens. The line
+line follows the real cable, for example along the street instead of through the gardens. The green square at the selected object is its connection point, where the lines leave or reach it, such
+as the house connection in the cellar. It can be dragged; a double click or the Delete key resets it to
+the middle of the side facing the line. With a device selected, another green square sits at the end
+of its line at the house or inverter: with it each line can be laid to a place of its own there. The line
 is for display only.
 
 ### PV arrays
 
-A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (a tilt above 0
-under "Advanced": `tilt`, `facing`) the modules have their own tilt and direction, on flat roofs as
-on sloped ones, for example a flat shed roof with modules facing both ways. `offset_up` puts the
-first row exactly that far above the eave, `row_spacing` sets the distance from row to row (unset:
-with room for the shadow at a low sun). Rows standing back to back and facing opposite ways are two
-arrays with the same row spacing. A surface can carry several arrays.
+A PV array lies on a surface of its object: a roof side, a facade or a fence. On racks (the array's "Tilt"
+above 0, then "Direction of the racks" and "Row spacing"; in the JSON `tilt`, `facing`, `row_spacing`; "Modules one above the other per rack", `stack`, puts e.g. two landscape modules on one rack) the modules have their own tilt and direction, on flat roofs as
+on sloped ones, for example a flat shed roof with modules facing both ways. `facing` counts clockwise
+from the object's front (90: to its left, 180: to its back). `offset_up` puts the
+first row exactly that far above the eave, on a flat roof that far from the roof's edge the modules
+face; `columns` gives the modules per row, `offset` moves them sideways, `row_spacing` sets the distance from row to row (unset:
+with room for the shadow at a low sun). With modules lying flat (tilt 0) a row spacing above the module's
+height leaves room between the rows, for example a walkway. The row spacing counts centre to centre.
+"Gap between modules in a row" (`column_gap`) is the free gap between the modules of a row; unset,
+they lie side by side with the narrow module gap (`gap`). Rows standing back to back and facing opposite ways are two
+arrays with the same row spacing. An east-west tent on a flat roof is two arrays with `facing` 90
+and 270 whose `offset_up` makes their backs meet in the middle. A surface can carry several arrays.
 
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
@@ -139,6 +183,9 @@ arrays with the same row spacing. A surface can carry several arrays.
 - **planned (not installed yet)**: the array does not exist yet. It is drawn lighter, takes no
   part in the live values and gets a yield estimate with the shading. That way a plant or an
   extension can be tried out before it is bought.
+- **someone else's plant (only casts shade)**: the modules are not part of your plant, for
+  example on a neighbour's roof. They are drawn and cast shade, but get no yield, no string and
+  no live values, and are left out of the sums.
 
 ### The property
 
@@ -150,14 +197,29 @@ With no object selected, the right side shows the property:
   longitude, or the location of the device in your hand. Also the height above sea level, the
   yield of an optimal array at the place, the [climate data from PVGIS](#climate-data-from-pvgis)
   and the **far horizon**: per compass direction, how many degrees mountains, forest or houses
-  outside the scene rise above the horizon.
+  outside the scene rise above the horizon. "Propose the horizon from the measurements" enters
+  what Sunflow learned: up to which height of the sun in each direction all forecast planes stay
+  dark under a clear sky although the sun stands in front of them. It needs planes with at least
+  two months of history that know a high sun too. The proposal is to be checked: near trees or
+  houses that shade all planes at once count too; where they already stand in the scene, lower
+  the height in their direction again. What shades one plane only counts as near and is left out.
 - **Shape and size**: a rectangle with width and depth, or a free shape whose corners you drag in
   the scene (the plus adds a corner, a double click removes it). Each edge gets its border: hedge,
-  fence, wall or none. The edges show their length.
+  fence, wall or none. The edges show their length. A click on a border in the scene opens these
+  settings and marks its field.
 - **Terrain**: the ground's cover, an even slope in percent with its direction, and **free
   terrain** from height points: a click into the scene sets a point, dragging moves it, Shift+drag
   raises and lowers it, a double click removes it. The ground passes through all points and runs
-  smoothly between them. Borders, paths and buildings follow it; buildings stand level on a base.
+  smoothly between them; with "linear" it runs straight between neighbouring points, and each
+  point shapes only its surroundings. Borders, paths and buildings follow it; buildings stand
+  level on a base.
+- **Height lines**: choose "Lines" in the note at the top and click point by point; "Line done" or
+  Esc ends it. Along a line the ground has its height (at first the ground's height at its first
+  point). You drag its points, the plus adds one, a double click removes one; Shift+drag raises
+  and lowers the whole line, and its height is also in the list under "Terrain". With height
+  lines the ground always runs straight: two lines a metre apart at 0 and 1 m give a ramp, three
+  (0 m, 1 m, 0 m) a bank, four (0, 1, 1, 0 m) a bank with a flat crest. Beyond the outermost line
+  the ground goes on at its height.
 - **Light and display**: brightness at night and by day, quality (low for weak devices), stars
   and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
   "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts
@@ -177,7 +239,9 @@ Below:
 
 If your devices are spread over several properties (house and a garden plot, a second building),
 each gets its own scene with its own compass direction and location. The plus beside the name
-adds another one (12 at most), the tabs switch between them, "Delete this property …" removes one.
+adds another one in the editor (12 at most), "Delete this property …" removes one. You switch in the
+menu at the top: the tab "Property" then carries the name of the one shown, a click on it opens the
+list of all. In the editor the tabs above the scene switch too.
 
 ## Shading and yield
 
@@ -193,12 +257,18 @@ minutes. The result is kept. When you change the scene, Sunflow says that it nee
   it loses over the year; "Shade at the moment" shows the shade on the chosen day at the chosen
   time.
 - **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
-  the module shaded most; below, the sums for what is installed and what is planned.
-- **Strings: yield lost to shade**: what the shade costs electrically. In series the weakest
+  the module shaded most; below, the sums for what is installed and what is planned. The name
+  includes the forecast plane; where two arrays still read the same, they are numbered.
+- **Strings: yield and loss from shade**: per string its kWp and yearly yield, also when it spans
+  several arrays, and what the shade costs electrically. In series the weakest
   group of cells slows all others down until its bypass diode bridges it; modules with an
   optimizer are free of that. The columns show the loss by the light alone, as the string is
   wired, without optimizers and with an optimizer on every module. That tells whether optimizers
-  pay off.
+  pay off. With **modules of different types** in one string (for example old and new ones after an
+  extension) it still carries one current: modules that could carry more are held back, weaker ones
+  are passed by through their bypass diode when that brings more. The table names this loss at the
+  string; it holds in any light and is part of the yield. Reckoned with each module's "Current at
+  the working point (Impp)" from its data sheet; unset, Sunflow guesses it from power and size.
 - **Map per PV array**: the share of shade by the sun's height and direction from the scene, and
   beside it what Sunflow learned for the same forecast plane from the measurements. If the strong
   cells are in the same places, the scene fits; otherwise something casting shade is missing or
@@ -206,9 +276,53 @@ minutes. The result is kept. When you change the scene, Sunflow says that it nee
 
 The **yield of a year** is an estimate: the yield per kWp of an optimally placed array at the
 place, converted to the direction and tilt of each array, less what shade costs its strings. A
-bifacial PV fence counts its rear side and the light the ground throws back. You enter the
+bifacial PV fence counts its rear side and the light the ground throws back, by the cover around
+each array (about 6 m around): sand and gravel more than lawn, asphalt less. Bifacial modules on
+racks count their rear side at 60 % (the rows shade the ground below them). You enter the
 starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
 or Sunflow takes a rough value by the latitude.
+
+Below the table the **yield per month** shows as bars (planned arrays lighter on top): the light on
+each array month by month with its shade, weighed by the months' weather, from PVGIS where fetched,
+else typical for central Europe.
+
+**Self-use and savings** are reckoned against your consumption measured over the last year: an
+average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size
+can be changed to try other batteries. Shown are the share used yourself, feed-in, import,
+self-sufficiency and the savings a year with the mean import price and the feed-in rate of your
+configuration. With the cost of the planned arrays (or, without planned ones, of the whole plant)
+Sunflow tells after how many years they pay back. It needs measurements from every month of the
+last year. For the **battery** Sunflow tells up to which size each further kWh still saves at least
+25 € a year (about 400 € per kWh over 15 years); for every **inverter** with an AC power what other
+sizes would cut off and from which size it stays under 1 %.
+
+The estimate takes two more losses off and names them below the table:
+
+- **Clipping**: an inverter object with its "Most AC power" cuts the PV arrays of its forecast
+  planes there. Reckoned over a year of clear skies every ten minutes, with each module's shade,
+  counted by the share of direct light. Beside it stands the ratio of kWp to kW, so an inverter
+  can be checked before buying too.
+- **Ageing**: a PV array with "Installed in the year" loses the "Ageing of the modules" (under
+  "Location", usually 0.3 to 0.7 %) for each year since. Planned arrays are new.
+
+### Accuracy
+
+All yields, losses, savings and payback times on this page are **approximations from a simplified
+model, not promised values**. They help to compare variants and to find gross mistakes; before
+buying they replace neither a yield report nor the offer of a specialist company. The main
+simplifications:
+
+- Without PVGIS the yield per kWp is estimated from the latitude alone; with PVGIS it is still a
+  mean of many years, single years differ from it (often by 5 to 10 %).
+- The shade comes from the scene as you built it: heights, distances and trees are as exact as
+  your entries. Reckoned is the direct light under clear skies; the light from the sky (diffuse)
+  counts as a flat share.
+- Self-use and savings take an average day per month instead of real weather; on changeable days
+  the real self-use is lower.
+- Prices stay as they are today; maintenance, interest, taxes and a battery's ageing are left
+  out. The battery suggestion reckons with about 400 € per kWh over 15 years.
+- Inverter, cables, soiling and the modules' temperature are only in the starting value as a flat
+  share.
 
 ### Climate data from PVGIS
 

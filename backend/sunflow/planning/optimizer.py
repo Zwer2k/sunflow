@@ -94,6 +94,9 @@ class Settings:
     battery_gate_after: tuple[tuple[str, float], ...] = ()
     # Battery care: SoC kept below this (Wh) in everyday use
     soc_limit_wh: float | None = None
+    # Lifted for PV only (a dull day ahead): the grid charges no battery above this share of
+    # its capacity; a battery above it at dusk does not charge from the grid that night
+    grid_soc_limit_share: float | None = None
     # A full charge is due: the battery should be full at the end of this slot (soft)
     full_charge_slot: int | None = None
     # €/kWh missing to full at that slot; high enough to prefer PV, low enough not to
@@ -180,6 +183,11 @@ class FlexLoad:
     running: bool = False
     # On/off: € per switching on, instead of ON_OFF_START_COST (a battery charger: higher)
     start_cost: float | None = None
+    # Wh a restart costs at the slot's tariff (a car heats its battery again): pauses
+    # between charging pieces must save more than that; running counts as on before slot 0
+    restart_wh: float = 0.0
+    # With restart_wh: least power while charging (e.g. 6 A); below it the charge counts as paused
+    min_power_w: float = 1380.0
 
     @property
     def gated(self) -> bool:
@@ -272,6 +280,11 @@ ON_OFF_START_COST = 0.01
 CURTAIL_COST = 0.01
 # Above this share of the capacity the battery counts as full when choosing actions
 FULL_FRACTION = 0.98
+# Slots from now in which a restart is planned with binaries (more only slows the solver)
+RESTART_SLOTS = 48
+# What the grid signal may add to the cheapest plan: within the solver's own tolerance
+SIGNAL_TOLERANCE = 1e-4
+SIGNAL_TOLERANCE_EUR = 0.002
 # Cost per W of change between consecutive slots (import, export, flexible loads): far below
 # any price difference, it only picks the calm solution among equally cheap ones
 SMOOTHING_COST = 1e-8
@@ -640,7 +653,11 @@ def optimize(
     # Hours of each slot; of the running one only what is left, so its powers move less energy
     dts = [DT_H * min(max(settings.first_slot_share, 0.0), 1.0), *[DT_H] * (n - 1)]
     cost = np.zeros(count)
+    # The grid signal alone: it only chooses among plans that cost the same (see solve)
+    signal = np.zeros(count)
     for t, slot in enumerate(inputs):
+        signal[gi[t]] = slot.grid_signal * dts[t] / 1000
+        signal[ge[t]] = -slot.grid_signal * dts[t] / 1000
         cost[gi[t]] = (slot.price + slot.grid_signal + slot.import_penalty + settings.import_penalty_ct_per_kwh / 100) * dts[t] / 1000
         # Risk premium (max 0.5 ct/kWh): export late, after the battery is full. Equally
         # cheap if the forecast holds, but robust when PV falls short and like
@@ -883,8 +900,12 @@ def optimize(
     on_off_slots: list[tuple[int, list[tuple[int, int]]]] = []
     on_off_starts: list[int] = []
     for k, load in enumerate(flex):
-        if load.on_off:
-            slots = [(t, total + i) for i, t in enumerate(t for t in range(n) if upper[f[k][t]] > 0)]
+        if load.on_off or load.restart_wh > 0:
+            usable = (t for t in range(n) if upper[f[k][t]] > 0)
+            if not load.on_off:
+                first_end = load.needs(n)[0][1]
+                usable = (t for t in usable if t < min(first_end, RESTART_SLOTS))
+            slots = [(t, total + i) for i, t in enumerate(usable)]
             total += len(slots)
             on_off_slots.append((k, slots))
             on_off_starts.extend(range(total, total + len(slots)))
@@ -892,6 +913,18 @@ def optimize(
     battery_after = waits_for(settings.battery_gate_after)
     battery_slots = [(t, total + t) for t in range(n)] if battery_after else []
     total += len(battery_slots)
+    # Grid limit for a lifted charge limit: one binary per stretch without PV surplus (1 = above
+    # the limit, no grid charging in it)
+    dark_runs: list[tuple[list[int], int]] = []
+    if settings.grid_soc_limit_share is not None and settings.soc_limit_wh is None:
+        run: list[int] = []
+        for t in range(n + 1):
+            if t < n and pv_rest[t] <= 0:
+                run.append(t)
+            elif run:
+                dark_runs.append((run, total))
+                total += 1
+                run = []
     cost = np.concatenate([cost, np.zeros(total - count)])
     lower = np.concatenate([lower, np.zeros(total - count)])
     upper = np.concatenate([upper, np.ones(total - count)])
@@ -903,17 +936,37 @@ def optimize(
                 upper[b] = 0.0
     if battery_slots:
         add_gate(battery_slots, c, sum(b.max_charge_w for b in batteries), None, battery_after)
+    for k, b in enumerate(batteries):
+        if not dark_runs or (k == 0 and full_short is not None):
+            continue
+        grid_limit = b.capacity_wh * settings.grid_soc_limit_share
+        for t in range(n):
+            if pv_rest[t] > 0:
+                # Charge beyond the PV surplus would be grid energy above the limit
+                upper[c[k][t]] = min(upper[c[k][t]], pv_rest[t])
+        for run, z in dark_runs:
+            for t in run:
+                # Below the limit (z = 0) the grid may charge up to it; above it (z = 1) not at all
+                gate_rows.append(({s[k][t]: 1, z: -(b.capacity_wh - grid_limit)}, grid_limit))
+                gate_rows.append(({c[k][t]: 1, z: upper[c[k][t]]}, upper[c[k][t]]))
     starts = iter(on_off_starts)
     for k, slots in on_off_slots:
+        load = flex[k]
         previous: tuple[int, int] | None = None
         for t, b in slots:
             power = upper[f[k][t]]
-            # Off, or between the minimum share and full power
             gate_rows.append(({f[k][t]: 1, b: -power}, 0.0))
-            gate_rows.append(({f[k][t]: -1, b: ON_OFF_MIN_SHARE * power}, 0.0))
+            # Off, or between the minimum and full power: "on" while not charging would hide a pause
+            least = ON_OFF_MIN_SHARE * power if load.on_off else min(load.min_power_w, power)
+            gate_rows.append(({f[k][t]: -1, b: least}, 0.0))
             # Switched on in this slot: on now and not in the slot right before
             start = next(starts)
-            cost[start] = load.start_cost if load.start_cost is not None else ON_OFF_START_COST
+            if load.on_off:
+                cost[start] = load.start_cost if load.start_cost is not None else ON_OFF_START_COST
+            else:
+                slot = inputs[t]
+                # At the tariff without the grid signal: a restart is a loss, never grid friendly
+                cost[start] = load.restart_wh / 1000 * max(slot.price + slot.import_penalty, 0.0)
             before = {previous[1]: -1} if previous is not None and previous[0] == t - 1 else {}
             # Running now: on in the first slot is no new start
             on_before = 1.0 if t == 0 and load.running else 0.0
@@ -987,10 +1040,18 @@ def optimize(
     binary_total = total
     smoothed = [gi, ge, *f, *hp]
 
-    def solve(smooth: bool, fixed_binaries: np.ndarray | None = None) -> Any:
-        """Solve; smoothing adds delta[t] >= |v[t] - v[t-1]| for grid flows and flexible loads."""
+    real = cost - np.concatenate([signal, np.zeros(total - count)])
+    signalled = bool(np.any(signal))
+
+    def solve(
+        smooth: bool, fixed_binaries: np.ndarray | None = None, base: np.ndarray | None = None, cap: float | None = None
+    ) -> Any:
+        """Solve; smoothing adds delta[t] >= |v[t] - v[t-1]| for grid flows and flexible loads.
+
+        base is the objective (default: with the grid signal); cap bounds the cost without it.
+        """
         lo, up, integ = lower.copy(), upper.copy(), integrality.copy()
-        obj = cost.copy()
+        obj = (cost if base is None else base).copy()
         if fixed_binaries is not None:
             lo[count:binary_total] = up[count:binary_total] = fixed_binaries
             integ[count:binary_total] = 0
@@ -1082,6 +1143,8 @@ def optimize(
         constraints = [LinearConstraint(a_eq_full.tocsr(), b_eq, b_eq)]
         if row:
             constraints.append(LinearConstraint(a_ub.tocsr(), -np.inf, b_ub))
+        if cap is not None:
+            constraints.append(LinearConstraint(np.concatenate([real, np.zeros(size - total)]).reshape(1, -1), -np.inf, cap))
         return milp(
             obj,
             constraints=constraints,
@@ -1091,16 +1154,26 @@ def optimize(
             options={"time_limit": SOLVER_TIME_LIMIT, "mip_rel_gap": 1e-3},
         )
 
+    cap = None
+    if signalled:
+        # Costs and battery life first: the cheapest plan without the signal sets the bound, the
+        # signal then only picks the most grid friendly of the plans that cost no more
+        cheapest = solve(smooth=False, base=real)
+        if cheapest.x is not None:
+            best = float(real @ cheapest.x[:total])
+            cap = best + abs(best) * SIGNAL_TOLERANCE + SIGNAL_TOLERANCE_EUR
     if binary_total > count:
         # Smoothing makes the mixed-integer problem much harder: decide the binaries first,
         # then smooth the remaining linear problem with them fixed
-        result = solve(smooth=False)
+        result = solve(smooth=False, cap=cap)
         if result.x is not None:
-            smoothed_result = solve(smooth=True, fixed_binaries=np.round(result.x[count:binary_total]))
+            smoothed_result = solve(smooth=True, fixed_binaries=np.round(result.x[count:binary_total]), cap=cap)
             if smoothed_result.success:
                 result = smoothed_result
     else:
-        result = solve(smooth=True)
+        result = solve(smooth=True, cap=cap)
+    if result.x is None and cap is not None and cheapest.x is not None:
+        result = cheapest
     plan = Plan(status=result.message)
     # On the time limit the best solution found so far is still a valid plan
     if result.x is None:

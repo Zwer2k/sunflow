@@ -95,6 +95,7 @@ export const api = {
   completeSetup: () => request("POST", "/setup/complete"),
   setTariff: (tariff) => request("PUT", "/config/tariff", tariff),
   setEnergyCharts: (zone) => request("PUT", "/config/tariff/energy-charts", { zone }),
+  tariffExchange: () => request("GET", "/tariff/exchange"),
   setForecast: (planes) => request("PUT", "/config/forecast", planes),
   tariffSeries: (entityId) =>
     request("GET", entityId ? `/tariff/series?entity_id=${encodeURIComponent(entityId)}` : "/tariff/series"),
@@ -157,6 +158,8 @@ export const api = {
   siteScene: (id = null) => request("GET", `/scene${id ? `?${new URLSearchParams({ id })}` : ""}`),
   setSiteScene: (body) => request("PUT", "/scene", body),
   checkSiteScene: (body) => request("POST", "/scene/check", body),
+  sceneUsage: () => request("GET", "/scene/usage"),
+  sceneEntities: (ids = null) => request("GET", `/scene/entities${ids ? `?${new URLSearchParams({ ids: ids.join(",") })}` : ""}`),
   undoSiteScene: (id) => request("POST", `/scene/undo?${new URLSearchParams({ id })}`),
   deleteSiteScene: (id) => request("DELETE", `/scene/${encodeURIComponent(id)}`),
   fetchSiteClimate: (site) => request("POST", "/scene/climate", site),
@@ -223,8 +226,8 @@ export const api = {
   weatherEntities: () => request("GET", "/weather/entities"),
   energy: (period) => request("GET", `/energy?period=${encodeURIComponent(period)}`),
   efficiency: (configDeviceId) => request("GET", `/config/devices/${encodeURIComponent(configDeviceId)}/efficiency`),
-  history: (hours = 24, end = null) =>
-    request("GET", `/history?hours=${hours}${end ? `&end=${encodeURIComponent(end.toISOString())}` : ""}`),
+  history: (hours = 24, end = null, exchange = false) =>
+    request("GET", `/history?hours=${hours}${end ? `&end=${encodeURIComponent(end.toISOString())}` : ""}${exchange ? "&exchange=true" : ""}`),
   shadow: (hours = 48) => request("GET", `/shadow?hours=${hours}`),
   setOptimizer: (settings) => request("PUT", "/config/optimizer", settings),
   costHistory: (days) => request("GET", `/costs/history?days=${days}`),

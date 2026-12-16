@@ -39,6 +39,8 @@ export const PALETTE = [
         ],
       },
       { key: "carport", icon: "carport", label: t("Carport"), object: { kind: "carport" } },
+      { key: "balcony", icon: "balcony", label: t("Balkon"), object: { kind: "balcony" } },
+      { key: "awning", icon: "awning", label: t("Markise"), object: { kind: "awning" } },
       {
         key: "shed", icon: "shed", label: t("Gartenhaus"),
         object: {
@@ -57,6 +59,7 @@ export const PALETTE = [
       { key: "wallbox", icon: "wallbox", label: t("Wallbox"), object: { kind: "wallbox" } },
       { key: "grid", icon: "grid", label: t("Netz"), object: { kind: "grid" } },
       { key: "consumer", icon: "consumer", label: t("Verbraucher"), object: { kind: "consumer" } },
+      { key: "heat_pump", icon: "heat_pump", label: t("Wärmepumpe"), object: { kind: "consumer", figure: "heat_pump", name: t("Wärmepumpe"), width: 1, depth: 0.4 } },
       { key: "pvfence", icon: "pvfence", label: t("PV-Zaun"), object: { kind: "fence", style: "pv", width: 8, height: 1.8, pv: [{ surface: "facade_front", module: { bifacial: true, orientation: "landscape" } }] } },
     ],
   },

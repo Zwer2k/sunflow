@@ -23,13 +23,16 @@ sie unter „Bearbeiten“ anpasst und speicherst.
 
 - **Schilder** links und rechts nennen je Objekt den Wert: Leistung der PV-Felder, Ladestand und
   Leistung von Speicher und Auto, Verbrauch des Hauses, Bezug oder Einspeisung am Netz. Geplante
-  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt.
+  PV-Felder zeigen ihre kWp. Eine gestrichelte Linie führt vom Schild zum Objekt. Ein Klick auf ein
+  Schild klappt es zu einer kleinen Zeile ein und wieder auf; der Browser merkt sich das je
+  Grundstück. Im Editor lässt sich ein Schild auch fest klein stellen.
 - **Punkte auf den Linien am Boden** zeigen, wohin die Energie fließt. PV-Felder und ein Speicher
   laufen über den Wechselrichter ihres Geräts, wenn die Szene einen zeigt; er gibt weiter, was auf
   seiner Wechselstromseite ankommt (PV abzüglich dessen, was der Speicher aufnimmt). Alles andere
   läuft direkt zum Hausanschluss.
 - **Ansicht bewegen**: Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt, die rechte Maustaste dreht und neigt, das
-  Mausrad oder zwei Finger zoomen.
+  Mausrad (zur Mausposition hin) oder zwei Finger zoomen. Auf dem Smartphone drehen zwei Finger die Ansicht, gemeinsam hoch oder
+  runter geschoben neigen sie sie.
 
 Die Werkzeugleiste unter der Szene, von links:
 
@@ -38,8 +41,11 @@ Die Werkzeugleiste unter der Szene, von links:
 | Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
 | Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
+| Messen | zwei Klicks in der Szene messen zwischen zwei Punkten: Länge, waagrechter Abstand, Höhenunterschied und Himmelsrichtung. Ecken von Objekten rasten ein; ein dritter Klick beginnt neu, Esc oder der Knopf beendet. Gespeichert wird nichts |
 | Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
-| Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Alt beim Ziehen setzt frei |
+| Diese Ansicht beim Öffnen zeigen (nur im Editor, unter „Mehr“ auf dem Handy) | merkt sich Blickrichtung, Neigung und Zoom wie gerade gezeigt; die Karte öffnet so, und „Alles zeigen“ kehrt dorthin zurück. Gespeichert mit dem Grundstück |
+| Objekte, Eigenschaften, Schilder (nur im Editor) | blendet die Palette links und die Eigenschaften rechts aus und ein, für mehr Platz in der Szene; die Schilder sind im Editor zunächst aus und lassen sich hier zeigen. Jeder Browser merkt sich die Wahl |
+| Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Strg beim Ziehen auf 2,5 cm, Alt setzt frei |
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
 | Verschattung der Module | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
@@ -56,14 +62,18 @@ Gespeichert wird die Wahl nicht.
 
 ![Editor](images/property-edit.png)
 
-„Bearbeiten“ oben rechts öffnet links die Palette und rechts die Einstellungen.
+„Bearbeiten“ oben rechts in der Szene (auf dem Handy der Stift in der Leiste unten) öffnet links die
+Palette und rechts die Einstellungen.
 
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
    hintereinander setzen. Esc bricht ab.
-2. **Auswählen und verschieben**: Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
+2. **Auswählen und verschieben**: Beim gewählten Objekt stehen gelb die Abstände zum nächsten
+   Objekt oder zum Rand des Grundstücks in alle vier Richtungen. Ein Objekt anklicken wählt es aus; erst das ausgewählte Objekt
    verschiebt sich beim Ziehen. Ziehen an einem anderen Objekt verschiebt die Ansicht. „Fertig“ im
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
+   Mit Strg (Mac: Cmd) und Klick kommen weitere Objekte zur Auswahl dazu oder wieder heraus;
+   ziehen, Pfeiltasten und Entf wirken dann auf alle, ein einfacher Klick wählt wieder eines allein.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
    dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
@@ -78,6 +88,7 @@ Gespeichert wird die Wahl nicht.
 | Strg+D | dupliziert |
 | Entf | löscht |
 | Strg+Z, Strg+Y | nimmt zurück, wiederholt |
+| Strg beim Ziehen | rastet fein: ein Zehntel des Rasters (2,5 cm, beim Drehen 1,5°) |
 | Alt beim Ziehen | setzt frei statt im Raster |
 | Esc | bricht ab |
 
@@ -85,17 +96,41 @@ Gespeichert wird die Wahl nicht.
 
 | Gruppe | Was es gibt |
 |---|---|
-| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus |
+| Gebäude | Haus (Sattel-, Walm-, Pult- oder Flachdach), Garage, Carport, Gartenhaus, Balkon, Markise |
 | Energie | Speicher, Wechselrichter, Wallbox mit Auto, Netzanschluss, Verbraucher, PV-Zaun |
 | Garten | Laub- und Nadelbaum, Zaun, Hecke, Weg, Terrasse, Teich/Pool, Beet, Geländestufe, Treppe, Rampe, Hang |
 | Umgebung | Straße, Nachbarhaus, Hindernis |
+
+Jedes Objekt lässt sich unter „Gerät und Energie“ an eine **Entität aus Home Assistant** binden;
+sein Schild zeigt dann deren Zustand (eine Temperatur, ein Schalter, ein Zähler). Eine Markise mit
+einer `cover`-Entität steht in der Szene so weit ausgefahren wie in echt. Die **Wärmepumpe** in der
+Palette ist ein Verbraucher in Form einer Außeneinheit; an ihr Gerät gebunden zeigt sie die Leistung.
+
+Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
+oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
+hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
+Beide werfen Schatten. Ist eine Markise an ihre `cover`-Entität gebunden, folgt sie deren Stellung;
+sie aus Sunflow zu fahren, ist für später geplant.
+
+Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
+säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Von
+den Ästen zweigen immer feinere Zweige bis an den Rand der Krone ab; im Winter zeigt der Baum sie
+kahl in voller Höhe. Für den Schatten zählt die Krone als Körper ihrer Form mit der
+Lichtdurchlässigkeit mit Laub (Voreinstellung 15 %) und ohne (60 %, die Zweige halten den Rest ab).
 
 Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
 - **Gerät und Energie**: welches Gerät aus Sunflow das Objekt zeigt (Speicher, Wechselrichter,
   Wallbox, Verbraucher), und bei Gebäuden „Energie läuft hier zusammen (Hausanschluss)“: dort
   treffen sich die Linien der Energie.
-- **Lage und Größe**: Position, Drehung, Breite, Tiefe, Höhe oder Geschosse. Wege und Flächen
+- **Lage und Größe**: Position „links ↔ rechts“ und „hinten ↔ vorn (Straße)“ in Metern vom
+  Mittelpunkt des Grundstücks, nach rechts und zur Straße hin positiv; die Höhe ist eine eigene
+  Angabe. Im JSON unter „Erweitert“ und über MCP heißen die beiden `x` und `z`, wie in der
+  3D-Bibliothek der Szene, in der `y` nach oben zeigt. Dazu Drehung, Breite, Tiefe, Höhe oder Geschosse. Bei Gebäuden die Höhe
+  einer Etage oder die **Wandhöhe bis zur Traufe** (verteilt sich gleich auf die Etagen); darunter
+  steht, in welcher Höhe Traufe und First liegen. Verschieden hohe Etagen gehen unter „Erweitert“
+  (`floor_heights`). Ein Flachdach hat eine **Attika** mit Höhe und Stärke, die Module nahe am Rand
+  verschattet. Wege und Flächen
   können ein Vieleck oder eine Linie sein; ihre Punkte ziehst du in der Szene, das Plus dazwischen
   fügt einen ein, ein Doppelklick entfernt ihn.
 - **Höhe und Gefälle** (Wege und Flächen): eigene Höhe über dem Boden ringsum, eigenes Gefälle
@@ -113,21 +148,37 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 
 ### Leitungen
 
-Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ist ein Objekt mit Energie gewählt,
-zeigt die Szene die Punkte seiner Leitung: Das Plus auf einem Stück fügt einen Punkt ein, Punkte
+Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ein Klick auf die Leitung wählt das
+Objekt, von dem sie ausgeht. Ist ein Objekt mit Energie gewählt,
+zeigt die Szene die Punkte seiner Leitung: Ziehen an der Leitung legt dort einen neuen Punkt an und
+verschiebt ihn, das Plus auf einem Stück fügt einen Punkt ein, Punkte
 lassen sich ziehen, und der zuletzt angeklickte wird mit dem roten Knopf oder der Entf-Taste
 entfernt. So folgt die Linie dem echten Kabel, etwa an der Straße entlang statt durch die Gärten.
-Die Leitung dient nur der Anzeige.
+Das grüne Quadrat am gewählten Objekt ist sein Anschlusspunkt: Dort verlassen oder erreichen die
+Leitungen das Objekt, etwa den Hausanschluss im Keller. Es lässt sich ziehen; ein Doppelklick oder die
+Entf-Taste setzt es zurück auf die Mitte der Seite zur Leitung. Ist ein Gerät gewählt, sitzt ein
+weiteres grünes Quadrat am Ende seiner Leitung am Haus oder Wechselrichter: Damit lässt sich jede
+Leitung einzeln an eine eigene Stelle des Ziels legen. Die Leitung dient nur der Anzeige.
 
 ### PV-Felder
 
 Ein PV-Feld liegt auf einer Fläche seines Objekts: einer Dachseite, einer Fassade oder einem
-Zaun. Auf Gestellen (Neigung über 0 unter „Erweitert“: `tilt`, `facing`) haben die Module ihre eigene
+Zaun. Auf Gestellen (beim Feld „Neigung“ über 0, dazu „Ausrichtung der Gestelle“
+und „Reihenabstand“; im JSON `tilt`, `facing`, `row_spacing`; „Module übereinander je Gestell“,
+`stack`, legt z. B. zwei quer liegende Module auf ein Gestell) haben die Module ihre eigene
 Neigung und Richtung, auf Flachdächern wie auf geneigten Dächern, etwa ein flaches Pultdach mit
-Modulen in beide Richtungen. `offset_up` setzt die erste Reihe genau so weit über die Traufe,
+Modulen in beide Richtungen. `facing` zählt im Uhrzeigersinn von der Vorderseite des Objekts
+(90: nach links, 180: nach hinten). `offset_up` setzt die erste Reihe genau so weit über die Traufe,
+auf dem Flachdach so weit von der Dachkante, zu der die Module zeigen; `columns` gibt die Module
+je Reihe, `offset` verschiebt sie zur Seite,
 `row_spacing` den Abstand von Reihe zu Reihe (ohne Angabe mit Platz für den Schatten bei tiefer
-Sonne). Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
-demselben Reihenabstand. Mehrere Felder je Fläche sind möglich.
+Sonne). Bei flach liegenden Modulen (Neigung 0) lässt ein Reihenabstand über der Modulhöhe Platz
+zwischen den Reihen, etwa für einen Laufweg. Der Reihenabstand zählt von Mitte zu Mitte.
+„Modulabstand in der Reihe“ (`column_gap`) ist die freie Lücke zwischen den Modulen einer Reihe;
+ohne Angabe liegen sie nur mit dem schmalen Modulabstand (`gap`) nebeneinander. Reihen, die Rücken an Rücken in entgegengesetzte Richtungen zeigen, sind zwei Felder mit
+demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mit `facing` 90 und
+270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
+Felder je Fläche sind möglich.
 
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
@@ -142,6 +193,9 @@ demselben Reihenabstand. Mehrere Felder je Fläche sind möglich.
 - **geplant (noch nicht installiert)**: Das Feld gibt es noch nicht. Es wird heller gezeichnet,
   nimmt nicht an den Live-Werten teil und bekommt mit der Verschattung eine Ertragsschätzung. So
   lässt sich eine Anlage oder Erweiterung vor dem Kauf durchspielen.
+- **fremde Anlage (wirft nur Schatten)**: Die Module gehören nicht zu deiner Anlage, etwa auf dem
+  Dach des Nachbarn. Sie werden gezeichnet und werfen Schatten, bekommen aber keinen Ertrag,
+  keinen String und keine Live-Werte und fehlen in den Summen.
 
 ### Das Grundstück
 
@@ -153,15 +207,31 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   Längengrad, oder der Standort des Geräts in deiner Hand. Dazu die Höhe über dem Meer, der
   Ertrag einer optimalen Anlage am Ort, die [Klimadaten von PVGIS](#klimadaten-von-pvgis) und der
   **Horizont in der Ferne**: je Himmelsrichtung, wie viele Grad Berge, Wald oder Häuser außerhalb
-  der Szene über den Horizont ragen.
+  der Szene über den Horizont ragen. „Horizont aus den Messwerten vorschlagen“ trägt ein, was
+  Sunflow gelernt hat: bis zu welcher Sonnenhöhe in jeder Richtung alle Prognoseflächen bei klarem
+  Himmel dunkel bleiben, obwohl die Sonne vor ihnen steht. Es braucht dafür Flächen mit mindestens
+  zwei Monaten Historie, die auch eine hohe Sonne kennen. Der Vorschlag ist zu prüfen: Nahe Bäume
+  oder Häuser, die alle Flächen zugleich verschatten, zählen mit; stehen sie schon in der Szene,
+  senkst du die Höhe in ihrer Richtung wieder. Was nur eine Fläche verschattet, gilt als nah und
+  bleibt außen vor.
 - **Form und Größe**: Rechteck mit Breite und Tiefe oder freie Form, deren Ecken du in der Szene
   ziehst (Plus fügt eine Ecke ein, Doppelklick entfernt sie). Jede Kante bekommt ihren Rand:
-  Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge.
+  Hecke, Zaun, Mauer oder keinen. An den Kanten steht ihre Länge. Ein Klick auf einen Rand in der
+  Szene öffnet diese Einstellungen und markiert sein Feld.
 - **Gelände**: Belag des Bodens, ein gleichmäßiges Gefälle in Prozent mit Richtung, und **freies
   Gelände** aus Höhenpunkten: Ein Klick in die Szene setzt einen Punkt, ziehen verschiebt ihn,
   Umschalt+Ziehen hebt und senkt ihn, ein Doppelklick entfernt ihn. Der Boden geht durch alle
-  Punkte und verläuft dazwischen weich. Ränder, Wege und Gebäude folgen ihm; Gebäude stehen
-  waagerecht auf einem Sockel.
+  Punkte und verläuft dazwischen weich; mit „Verlauf: geradlinig“ verläuft er gerade zwischen
+  benachbarten Punkten, und jeder Punkt formt nur seine Umgebung. Ränder, Wege und Gebäude
+  folgen ihm; Gebäude stehen waagerecht auf einem Sockel.
+- **Höhenlinien**: Oben im Hinweis „Linien“ wählen und Punkt für Punkt klicken, „Linie fertig“
+  oder Esc beendet sie. Entlang einer Linie hat der Boden ihre Höhe (beginnt bei der Höhe des
+  Bodens am ersten Punkt). Ihre Punkte ziehst du, das Plus fügt einen ein, ein Doppelklick
+  entfernt ihn; Umschalt+Ziehen hebt und senkt die ganze Linie, die Höhe steht auch in der
+  Liste unter „Gelände“. Mit Höhenlinien verläuft der Boden immer geradlinig: Zwei Linien einen
+  Meter auseinander auf 0 und 1 m ergeben eine Rampe, drei (0 m, 1 m, 0 m) einen Wall, vier
+  (0, 1, 1, 0 m) einen Wall mit flacher Krone. Hinter der äußersten Linie geht der Boden mit
+  ihrer Höhe weiter.
 - **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
   Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
   **Bewegung der Energie**: „flüssig“ (Standard) zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt
@@ -181,8 +251,9 @@ Darunter:
 
 Stehen die Geräte auf mehreren Grundstücken (Haus und Gartengrundstück, zweites Gebäude), bekommt
 jedes seine eigene Szene mit eigener Himmelsrichtung und eigenem Standort. Das Plus neben dem
-Namen legt ein weiteres an (höchstens 12), die Reiter wechseln zwischen ihnen, „Dieses Grundstück
-löschen …“ entfernt eines.
+Namen legt im Editor ein weiteres an (höchstens 12), „Dieses Grundstück löschen …“ entfernt eines.
+Gewechselt wird oben im Menü: Der Reiter „Grundstück“ trägt dann den Namen des gezeigten, ein
+Klick darauf öffnet die Liste aller. Im Editor wechseln auch die Reiter über der Szene.
 
 ## Verschattung und Ertrag
 
@@ -198,11 +269,18 @@ Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu 
   den es übers Jahr verliert; „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
   gewählten Uhrzeit.
 - **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
-  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes.
-- **Strings: Ertragsverlust durch Schatten**: was der Schatten elektrisch kostet. In Reihe bremst
+  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
+  gehört die Prognosefläche; lesen sich zwei Felder trotzdem gleich, werden sie nummeriert.
+- **Strings: Ertrag und Verlust durch Schatten**: je String kWp und Jahresertrag, auch wenn er
+  über mehrere Felder geht, und was der Schatten elektrisch kostet. In Reihe bremst
   das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind
   davon frei. Die Spalten zeigen den Verlust nur nach dem Licht, wie der String verschaltet ist,
   ohne Optimierer und mit Optimierern an jedem Modul. So siehst du, ob sich Optimierer lohnen.
+  Hängen **Module verschiedener Typen** in einem String (etwa alte und neue nach einer Erweiterung),
+  führt er trotzdem nur einen Strom: Module, die mehr könnten, werden gebremst, schwächere überbrückt
+  ihre Bypass-Diode, wenn das mehr bringt. Diesen Verlust nennt die Tabelle beim String, er gilt bei
+  jedem Licht und ist im Ertrag enthalten. Gerechnet wird mit dem „Strom im Arbeitspunkt (Impp)“
+  jedes Moduls aus dem Datenblatt; ohne Angabe schätzt Sunflow ihn aus Leistung und Größe.
 - **Karte je PV-Feld**: der Schattenanteil je Sonnenhöhe und -richtung aus der Szene, daneben,
   was Sunflow für dieselbe Prognosefläche aus den Messwerten gelernt hat. Liegen die kräftigen
   Felder an denselben Stellen, passt die Szene; sonst fehlt ein Schattenwerfer oder er steht anders.
@@ -210,8 +288,53 @@ Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu 
 Der **Jahresertrag** ist eine Schätzung: der Ertrag je kWp einer optimal ausgerichteten Anlage am
 Ort, umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine
 Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden zurückgeworfene
-Licht mit. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
+Licht mit; zurückgeworfen wird nach dem Belag rings um jedes Feld (etwa 6 m weit), Sand und Kies
+mehr als Rasen, Asphalt weniger. Bifaziale Module auf Gestellen zählen ihre Rückseite zu 60 % (die
+Reihen verschatten den Boden darunter). Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
 Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
+
+Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das
+Licht auf jedes Feld Monat für Monat mit seinem Schatten, gewichtet mit dem Wetter der Monate, aus
+PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa.
+
+**Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
+Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den Überschuss bis zu
+90 % seiner Größe auf; seine Größe lässt sich ändern, um andere Speicher durchzuspielen. Dazu der
+Anteil selbst verbraucht, Einspeisung, Bezug, Autarkie und die Ersparnis im Jahr mit dem mittleren
+Bezugspreis und der Einspeisevergütung aus deiner Konfiguration. Mit den Kosten der geplanten
+Felder (oder ohne geplante: der ganzen Anlage) nennt Sunflow, nach wie vielen Jahren sie sich
+rechnen. Es braucht dafür Messwerte aus jedem Monat des letzten Jahres. Für den **Speicher** nennt
+Sunflow, bis zu welcher Größe jede weitere kWh noch mindestens 25 € im Jahr spart (etwa 400 € je kWh
+über 15 Jahre); für jeden **Wechselrichter** mit AC-Leistung, was andere Größen kappen würden und ab
+welcher Größe es unter 1 % bleibt.
+
+Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
+
+- **Kappung**: Hat ein Wechselrichter-Objekt seine „Höchste AC-Leistung“, schneidet er die
+  PV-Felder seiner Prognoseflächen dort ab. Gerechnet über ein Jahr mit klarem Himmel alle zehn
+  Minuten, mit dem Schatten jedes Moduls, angerechnet nach dem Anteil direkten Lichts. Daneben
+  steht das Verhältnis von kWp zu kW, so lässt sich auch ein Wechselrichter vor dem Kauf prüfen.
+- **Alterung**: Ein PV-Feld mit „Eingebaut im Jahr“ verliert je Jahr seit dem Einbau die
+  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %). Geplante Felder sind neu.
+
+### Genauigkeit
+
+Alle Erträge, Verluste, Einsparungen und Amortisationszeiten auf dieser Seite sind **Näherungen
+aus einem vereinfachten Modell, keine zugesagten Werte**. Sie helfen, Varianten zu vergleichen und
+grobe Fehler zu finden; vor einem Kauf ersetzen sie weder ein Ertragsgutachten noch das Angebot
+eines Fachbetriebs. Die wichtigsten Vereinfachungen:
+
+- Der Ertrag je kWp ist ohne PVGIS nur nach dem Breitengrad geschätzt; auch mit PVGIS ist er ein
+  langjähriges Mittel, einzelne Jahre weichen davon ab (oft 5 bis 10 %).
+- Der Schatten kommt aus der Szene, wie du sie gebaut hast: Höhen, Abstände und Bäume sind so genau
+  wie deine Angaben. Gerechnet wird das direkte Licht bei klarem Himmel; das Licht vom Himmel
+  (diffus) zählt pauschal.
+- Eigenverbrauch und Ersparnis nehmen einen mittleren Tag je Monat statt echter Wetterverläufe;
+  an wechselhaften Tagen liegt der echte Eigenverbrauch darunter.
+- Die Preise bleiben, wie sie heute sind; Wartung, Zinsen, Steuern und die Alterung eines Speichers
+  fehlen. Der Speichervorschlag rechnet mit etwa 400 € je kWh über 15 Jahre.
+- Wechselrichter, Kabel, Verschmutzung und Temperatur der Module sind nur pauschal im Ausgangswert
+  enthalten.
 
 ### Klimadaten von PVGIS
 

@@ -214,26 +214,30 @@ function cells() {
  * mw, mh: the module's size across and up the surface.
  */
 export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
-  const gap = array.gap ?? 0.02;
+  const gap = Math.max(array.gap ?? 0.02, 0);
   const margin = array.margin ?? 0.3;
   const start = array.offset_up ?? margin;
-  const fitRows = Math.floor((H - start - margin + gap) / (mh + gap));
+  // Row to row: the module and its gap, or more when a row spacing leaves room between the rows
+  const pitch = Math.max(mh + gap, array.row_spacing || 0);
+  // Module to module along a row: the module and the gap in the row
+  const step = mw + Math.max(array.column_gap ?? gap, 0);
+  const fitRows = Math.floor((H - start - margin - mh) / pitch) + 1;
   const rows = Math.max(0, Math.min(fitRows, array.rows ?? Infinity));
   const places = [];
   for (let row = 0; row < rows; row++) {
-    const top = start + (row + 1) * (mh + gap);
+    const top = start + row * pitch + mh + gap;
     // A hip roof's end narrows towards the ridge
     const free = W - 2 * margin - 2 * inset * (top / H);
-    const fit = Math.floor((free + gap) / (mw + gap));
+    const fit = Math.max(0, Math.floor((free - mw) / step) + 1);
     const cols = Math.max(0, Math.min(fit, array.columns ?? Infinity));
-    const used = cols * (mw + gap) - gap;
+    const used = cols > 0 ? (cols - 1) * step + mw : 0;
     // Shifted sideways as asked, but not beyond the surface
     const room = Math.max((W - used) / 2 - margin - inset * (top / H), 0);
     const left = (W - used) / 2 + Math.min(Math.max(array.offset ?? 0, -room), room);
     for (let col = 0; col < cols; col++) {
       if (array.count && places.length >= array.count) return places;
-      const x = left + col * (mw + gap) + mw / 2;
-      const y = start + row * (mh + gap) + mh / 2;
+      const x = left + col * step + mw / 2;
+      const y = start + row * pitch + mh / 2;
       // Dormers, roof windows and chimneys keep their place free
       if (blocked.some(([x0, x1, y0, y1]) => x + mw / 2 > x0 && x - mw / 2 < x1 && y + mh / 2 > y0 && y - mh / 2 < y1)) continue;
       places.push([x, y]);
@@ -245,8 +249,10 @@ export function layout(array, W, H, mw, mh, inset = 0, blocked = []) {
 function panels(count, array, look) {
   const module = array.module ?? {};
   const landscape = module.orientation === "landscape";
-  const mw = landscape ? module.height ?? 1.722 : module.width ?? 1.134;
-  const mh = landscape ? module.width ?? 1.134 : module.height ?? 1.722;
+  // Not smaller than a hand while a size is being typed
+  const [long, short] = [Math.max(module.height ?? 1.722, MIN_STEP), Math.max(module.width ?? 1.134, MIN_STEP)];
+  const mw = landscape ? long : short;
+  const mh = landscape ? short : long;
   // Snow lies where Sunflow found it: on the arrays of those planes, or on all when it tells no planes
   const snowy = look.snow && (!look.snowPlanes || !array.plane || look.snowPlanes.has(array.plane));
   const mat = new THREE.MeshStandardMaterial({
@@ -287,70 +293,115 @@ function flushArray(target, array, look) {
     origin: target.p0.clone(), across: u, up: v, normal: target.normal.clone(),
     centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
     offset: array.offset ?? 0, bottom: Math.min(...ys) - probe.mh / 2,
+    // How high its lower edge may go: its rows still fit below the surface's top
+    highest: Math.max(H - (array.margin ?? 0.3) - (Math.max(...ys) - Math.min(...ys) + probe.mh), 0),
   };
   return instanced;
 }
 
 /** An array on racks: rows tilted towards facing, spaced so they shade each other little; on a slope the racks stand on it. */
-function rackArray(target, array, look) {
-  if (Math.abs(target.normal.y) < 0.999) return slopeRackArray(target, array, look);
-  const W = target.p1.distanceTo(target.p0);
-  const D = target.p3.distanceTo(target.p0);
-  const tilt = (array.tilt ?? 0) * RAD;
-  const probe = panels(1, array, look);
-  const { mw, mh } = probe;
-  const depth = mh * Math.cos(tilt);
-  // Row distance: as set, else the module's footprint plus room for its shadow at a low sun
-  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02);
-  const span = Math.hypot(W, D);
-  const margin = array.margin ?? 0.3;
-  const facing = (array.facing ?? 0) * RAD;
-  // The rack's frame: across (u) and towards the back (v) of the rows, turned by facing
-  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
-  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
-  const centre = target.p0.clone().lerp(target.p1, 0.5).lerp(target.p3.clone().lerp(target.p1.clone().add(target.p3).sub(target.p0), 0.5), 0.5);
-  const inside = (point) => {
-    const local = point.clone().sub(target.p0);
-    const x = local.dot(new THREE.Vector3().subVectors(target.p1, target.p0).normalize());
-    const y = local.dot(new THREE.Vector3().subVectors(target.p3, target.p0).normalize());
-    return x >= margin && x <= W - margin && y >= margin && y <= D - margin
-      && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
-  };
-  const places = [];
-  const rows = Math.floor(span / pitch);
-  const cols = Math.floor(span / (mw + (array.gap ?? 0.02)));
-  for (let row = 0; row < rows && places.length < (array.count ?? Infinity); row++) {
-    if (array.rows && row >= array.rows) break;
-    for (let col = 0; col < cols; col++) {
-      const x = (col - (cols - 1) / 2) * (mw + (array.gap ?? 0.02)) + (array.offset ?? 0);
-      const y = (row - (rows - 1) / 2) * pitch;
-      const base = centre.clone().addScaledVector(across, x).addScaledVector(back, y);
-      const corners = [-1, 1].flatMap((sx) => [-0.5, 0.5].map((sy) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, sy * depth)));
-      if (corners.every(inside) && places.length < (array.count ?? Infinity)) places.push(base);
+// The least distance from one row of racks, or one module, to the next: values being typed (0, a negative gap)
+// would otherwise ask for endless rows and stop the page
+const MIN_PITCH = 0.3;
+const MIN_STEP = 0.2;
+
+/** How many modules lie one above the other on each rack, and how long the rack is up its tilt. */
+function rackStack(array, mh) {
+  const stack = Math.min(Math.max(Math.round(array.stack ?? 1), 1), 4);
+  return { stack, rack: stack * mh + (stack - 1) * Math.max(array.gap ?? 0.02, 0) };
+}
+
+/** The modules of racks: each place a rack, its modules one above the other along its tilt, as many as count allows. */
+function stackedPanels(bases, array, look, across, normal, mh) {
+  const { stack } = rackStack(array, mh);
+  const total = Math.min(bases.length * stack, array.count ?? Infinity);
+  const { instanced } = panels(total, array, look);
+  const along = new THREE.Vector3().crossVectors(across, normal).normalize();
+  const basis = new THREE.Matrix4().makeBasis(across, normal, along);
+  const matrix = new THREE.Matrix4();
+  let index = 0;
+  for (const base of bases) {
+    for (let k = 0; k < stack && index < total; k++) {
+      const at = base.clone().addScaledVector(along, (k - (stack - 1) / 2) * (mh + Math.max(array.gap ?? 0.02, 0)));
+      instanced.setMatrixAt(index++, matrix.copy(basis).setPosition(at));
     }
   }
-  if (!places.length) return null;
-  const { instanced } = panels(places.length, array, look);
-  const up = new THREE.Vector3(0, 1, 0);
-  const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
-  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
-  const matrix = new THREE.Matrix4();
-  places.forEach((base, index) => {
-    const at = base.clone().addScaledVector(up, 0.25 + (mh / 2) * Math.sin(tilt));
-    instanced.setMatrixAt(index, matrix.copy(basis).setPosition(at));
-  });
   return instanced;
+}
+
+/** Distance from one row of racks to the next: as set, else the module's footprint plus room for its shadow at a low sun. */
+function rowPitch(array, depth, mh, tilt) {
+  return Math.max(array.row_spacing || depth + 1.6 * mh * Math.sin(tilt) + (array.gap ?? 0.02), MIN_PITCH);
 }
 
 // How far the lowest edge of a module on racks stands above a roof slope
 const RACK_CLEARANCE = 0.1;
 
 /**
- * Racks on a roof slope: rows turned by facing, standing on the slope. The first row stands right at
+ * Racks on a roof, sloped or flat: rows turned by facing, standing on it. The first row stands right at
  * offset_up (or the margin) above the eave, the next ones row_spacing further up; an even number of
  * modules in a row stands either side of its middle. The modules face their own way.
  */
-function slopeRackArray(target, array, look) {
+/**
+ * Racks on a flat roof, laid out in their own frame: the first row stands offset_up (or the margin) in
+ * from the roof's edge the modules face, the next ones row_spacing further back; columns stand either
+ * side of the roof's middle, moved by offset. Each module is set only where it fits.
+ */
+function flatRackArray(target, array, look) {
+  const p0 = target.p0;
+  const ax = new THREE.Vector3().subVectors(target.p1, p0);
+  const W = ax.length();
+  ax.normalize();
+  const ay = new THREE.Vector3().subVectors(target.p3, p0);
+  const D = ay.length();
+  ay.normalize();
+  const tilt = (array.tilt ?? 0) * RAD;
+  const { mw, mh } = panels(1, array, look);
+  const gap = array.gap ?? 0.02;
+  const { stack, rack } = rackStack(array, mh);
+  const depth = rack * Math.cos(tilt);
+  const pitch = rowPitch(array, depth, rack, tilt);
+  const step = Math.max(mw + Math.max(array.column_gap ?? gap, 0), MIN_STEP);
+  const margin = array.margin ?? 0.3;
+  const facing = (array.facing ?? 0) * RAD;
+  // Clockwise seen from above, as the object's rotation: 90 turns the modules from its front to its left
+  const across = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+  const back = new THREE.Vector3(Math.sin(facing), 0, -Math.cos(facing));
+  const EPS = 1e-6;
+  const inside = (point) => {
+    const d = point.clone().sub(p0);
+    const [x, y] = [d.dot(ax), d.dot(ay)];
+    return x >= margin - EPS && x <= W - margin + EPS && y >= margin - EPS && y <= D - margin + EPS
+      && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+  };
+  // The roof in the racks' frame: along the rows (u) and towards their back (v)
+  const corners = [p0, target.p1, target.p1.clone().add(target.p3).sub(p0), target.p3];
+  const us = corners.map((corner) => corner.clone().sub(p0).dot(across));
+  const vs = corners.map((corner) => corner.clone().sub(p0).dot(back));
+  const middle = (Math.min(...us) + Math.max(...us)) / 2 + (array.offset ?? 0);
+  const front = Math.min(...vs) + (array.offset_up ?? margin);
+  const at = (u, v) => p0.clone().addScaledVector(across, u).addScaledVector(back, v).setY(p0.y);
+  const count = array.columns ?? Math.floor((Math.max(...us) - Math.min(...us)) / step) + 1;
+  const edges = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
+  const places = [];
+  const racks = Math.ceil((array.count ?? Infinity) / stack);
+  for (let row = 0; row < (array.rows ?? Infinity) && places.length < racks; row++) {
+    const v = front + row * pitch + depth / 2;
+    if (v - depth / 2 > Math.max(...vs)) break;
+    for (let col = 0; col < count && places.length < racks; col++) {
+      const base = at(middle + (col - (count - 1) / 2) * step, v);
+      const ends = edges.map(([sx, sy]) => base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2));
+      if (ends.every(inside)) places.push(base);
+    }
+  }
+  if (!places.length) return null;
+  const up = new THREE.Vector3(0, 1, 0);
+  const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
+  return stackedPanels(places.map((base) => base.clone().addScaledVector(up, RACK_CLEARANCE + (rack / 2) * Math.sin(tilt))), array, look, across, normal, mh);
+}
+
+function rackArray(target, array, look) {
+  if (Math.abs(target.normal.y) >= 0.999) return flatRackArray(target, array, look);
   const p0 = target.p0;
   const ax = new THREE.Vector3().subVectors(target.p1, p0);
   const W = ax.length();
@@ -362,15 +413,18 @@ function slopeRackArray(target, array, look) {
   const tilt = (array.tilt ?? 0) * RAD;
   const { mw, mh } = panels(1, array, look);
   const gap = array.gap ?? 0.02;
-  const depth = mh * Math.cos(tilt);
-  const pitch = array.row_spacing ?? depth + 1.6 * mh * Math.sin(tilt) + gap;
-  const step = mw + gap;
+  // A rack holds stack modules one above the other: it is that long up its tilt
+  const { stack, rack } = rackStack(array, mh);
+  const depth = rack * Math.cos(tilt);
+  const pitch = rowPitch(array, depth, rack, tilt);
+  const step = Math.max(mw + Math.max(array.column_gap ?? gap, 0), MIN_STEP);
   const margin = array.margin ?? 0.3;
   const low = array.offset_up ?? margin;
   const offset = array.offset ?? 0;
   const facing = (array.facing ?? 0) * RAD;
-  const across = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
-  const back = new THREE.Vector3(-Math.sin(facing), 0, -Math.cos(facing));
+  // Clockwise seen from above, as the object's rotation: 90 turns the modules from its front to its left
+  const across = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+  const back = new THREE.Vector3(Math.sin(facing), 0, -Math.cos(facing));
   // Straight up or down onto the slope
   const onSlope = (point) => point.setY(p0.y - (n.x * (point.x - p0.x) + n.z * (point.z - p0.z)) / n.y);
   const local = (point) => {
@@ -379,8 +433,10 @@ function slopeRackArray(target, array, look) {
   };
   // A module that just touches a limit is inside
   const EPS = 1e-6;
-  const inside = (point) => {
+  // widthOnly: only within the width (to find the rows before they are moved up the slope to their place)
+  const inside = (point, widthOnly = false) => {
     const [x, y] = local(point);
+    if (widthOnly) return x >= margin - EPS && x <= W - margin + EPS;
     return x >= margin - EPS && x <= W - margin + EPS && y >= low - EPS && y <= D - margin + EPS
       && !(target.blocked ?? []).some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   };
@@ -390,7 +446,7 @@ function slopeRackArray(target, array, look) {
   const colsAround = Math.ceil(reach / step) + 1;
   const edges = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
   /** The rows of modules that fit, lowest first, on a lattice moved along its rows and up the slope. */
-  const lattice = (shift, rise) => {
+  const lattice = (shift, rise, widthOnly = false) => {
     const origin = centre.clone().addScaledVector(ay, rise);
     const rows = new Map();
     for (let row = -rowsAround; row <= rowsAround; row++) {
@@ -398,7 +454,7 @@ function slopeRackArray(target, array, look) {
         const along = col * step + shift;
         const base = onSlope(origin.clone().addScaledVector(across, along + offset).addScaledVector(back, row * pitch));
         const corners = edges.map(([sx, sy]) => onSlope(base.clone().addScaledVector(across, (sx * mw) / 2).addScaledVector(back, (sy * depth) / 2)));
-        if (!corners.every(inside)) continue;
+        if (!corners.every((corner) => inside(corner, widthOnly))) continue;
         const place = { base, along, corners, up: local(base)[1], low: Math.min(...corners.map((corner) => local(corner)[1])) };
         rows.set(row, [...(rows.get(row) ?? []), place]);
       }
@@ -407,29 +463,25 @@ function slopeRackArray(target, array, look) {
   };
   // An even number of modules stands either side of the row's middle, an odd one has a module on it
   const half = step / 2;
-  const widest = (shift) => Math.max(0, ...lattice(shift, 0).map((row) => row.length));
+  const widest = (shift) => Math.max(0, ...lattice(shift, 0, true).map((row) => row.length));
   const shift = array.columns ? (array.columns % 2 ? 0 : half) : widest(half) > widest(0) ? half : 0;
-  let rows = lattice(shift, 0);
-  if (rows.length) {
-    // The first row right at its place above the eave
-    rows = lattice(shift, low - Math.min(...rows[0].map((place) => place.low)));
-  }
+  // The first row right at its place above the eave: the lattice moved so a row's lower edge lies there.
+  // Found on the rows within the width alone, so a narrow strip above a high offset_up still holds its row
+  const free = lattice(shift, 0, true).map((row) => Math.min(...row.map((place) => place.low)));
+  const nearest = free.reduce((best, edge) => (Math.abs(edge - low) < Math.abs(best - low) ? edge : best), free[0] ?? low);
+  const rows = free.length ? lattice(shift, low - nearest) : [];
   // From the lowest row up; in each row the modules nearest its middle
   const places = rows.slice(0, array.rows ?? Infinity)
     .flatMap((row) => [...row].sort((a, b) => Math.abs(a.along) - Math.abs(b.along) || a.along - b.along).slice(0, array.columns ?? Infinity)
       .sort((a, b) => a.along - b.along))
-    .slice(0, array.count ?? Infinity);
+    .slice(0, Math.ceil((array.count ?? Infinity) / stack));
   if (!places.length) return null;
-  const { instanced } = panels(places.length, array, look);
   const up = new THREE.Vector3(0, 1, 0);
   const normal = up.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(back, -Math.sin(tilt));
-  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
-  // Just high enough that the module's lowest edge clears the slope: its edge towards the back lies higher by its tilt
+  // Just high enough that the rack's lowest edge clears the slope: its edge towards the back lies higher by its tilt
   const [first] = places;
-  const lift = RACK_CLEARANCE + Math.max(...first.corners.map((corner, index) => corner.y - first.base.y - (edges[index][1] * mh * Math.sin(tilt)) / 2));
-  const matrix = new THREE.Matrix4();
-  places.forEach(({ base }, index) => instanced.setMatrixAt(index, matrix.copy(basis).setPosition(base.clone().addScaledVector(up, lift))));
-  return instanced;
+  const lift = RACK_CLEARANCE + Math.max(...first.corners.map((corner, index) => corner.y - first.base.y - (edges[index][1] * rack * Math.sin(tilt)) / 2));
+  return stackedPanels(places.map(({ base }) => base.clone().addScaledVector(up, lift)), array, look, across, normal, mh);
 }
 
 /** The PV arrays of an object on its surfaces; each mesh knows its array and plane. */
@@ -445,6 +497,7 @@ function addArrays(group, object, surfaces, look) {
     modules.userData.modules = modules.count;
     modules.userData.wp = array.module?.power_wp ?? 425;
     modules.userData.planned = Boolean(array.planned);
+    modules.userData.foreign = Boolean(array.foreign);
     group.add(modules);
     arrays.push(modules);
   });
@@ -514,11 +567,20 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     slopes.a = surface(a[0], a[1], a[3]);
   } else {
     group.add(box(w + 0.3, 0.25, d + 0.3, roofMat, 0, h));
-    for (const [x, z, bw, bd] of [[0, d / 2 + 0.1, w + 0.3, 0.1], [0, -d / 2 - 0.1, w + 0.3, 0.1], [w / 2 + 0.1, 0, 0.1, d + 0.3], [-w / 2 - 0.1, 0, 0.1, d + 0.3]]) {
-      group.add(box(bw, 0.35, bd, roofMat, x, h + 0.25, z));
+    // The parapet (Attika) round the roof: its inner face where the low edge always stood, as thick and high as set
+    const rise = roof.parapet ?? 0.3;
+    const t = roof.parapet_thickness ?? 0.1;
+    if (rise > 0) {
+      const edge = (side) => side + 0.15 - t / 2;
+      for (const [x, z, bw, bd] of [[0, edge(d / 2), w + 0.3, t], [0, -edge(d / 2), w + 0.3, t], [edge(w / 2), 0, t, d + 0.3], [-edge(w / 2), 0, t, d + 0.3]]) {
+        group.add(box(bw, rise + 0.05, bd, wallMat ?? roofMat, x, h + 0.25, z));
+      }
     }
     const y = h + 0.3;
-    slopes.top = surface(v3(-w / 2, y, d / 2), v3(w / 2, y, d / 2), v3(-w / 2, y, -d / 2), 0, v3(0, 1, 0));
+    // A thick parapet takes room from the modules
+    const inside = rise > 0 ? Math.max(0, t - 0.15) : 0;
+    const [x0, z0] = [w / 2 - inside, d / 2 - inside];
+    slopes.top = surface(v3(-x0, y, z0), v3(x0, y, z0), v3(-x0, y, -z0), 0, v3(0, 1, 0));
   }
   return { group, slopes };
 }
@@ -549,7 +611,9 @@ function facades(w, d, y0, y1) {
 }
 
 /** Windows on the facades without PV or openings set by hand, per floor; glowing by night through the shared glass material. */
-function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
+function windows(group, w, d, heights, plinth, glass, skip, door) {
+  const floors = heights.length;
+  const base = (floor) => heights.slice(0, floor).reduce((sum, height) => sum + height, 0);
   const sides = [
     ["facade_front", w, (pane, along, y) => pane.position.set(along, y, d / 2 + 0.03)],
     ["facade_back", w, (pane, along, y) => pane.position.set(along, y, -d / 2 - 0.03)],
@@ -565,7 +629,7 @@ function windows(group, w, d, floors, floorHeight, plinth, glass, skip, door) {
         // The door's place on the ground floor at the front
         if (door && name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
         const pane = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glass);
-        place(pane, along, plinth + floor * floorHeight + 1.55);
+        place(pane, along, plinth + base(floor) + 1.55);
         group.add(pane);
       }
     }
@@ -582,13 +646,14 @@ const FACADES = {
 const OPENING_SIZE = { window: [1.2, 1.3, 0.9], door: [1.0, 2.1, 0], french_door: [1.8, 2.1, 0], garage_door: [2.5, 2.2, 0] };
 
 /** Windows and doors set by hand: a frame and its pane or leaf, on the facade's outside. */
-function openings(group, list, w, d, plinth, floorHeight, look) {
+function openings(group, list, w, d, plinth, heights, look) {
+  const base = (floor) => heights.slice(0, Math.min(floor, heights.length)).reduce((sum, height) => sum + height, 0) + Math.max(0, floor - heights.length) * heights.at(-1);
   for (const opening of list) {
     const facade = FACADES[opening.facade ?? "front"];
     const [dw, dh, dsill] = OPENING_SIZE[opening.type ?? "window"] ?? OPENING_SIZE.window;
     const width = opening.width ?? dw;
     const height = opening.height ?? dh;
-    const y = plinth + (opening.floor ?? 0) * floorHeight + (opening.sill ?? dsill);
+    const y = plinth + base(opening.floor ?? 0) + (opening.sill ?? dsill);
     const at = facade.out.clone().multiplyScalar(facade.half(w, d)).addScaledVector(facade.along, opening.offset ?? 0);
     const turn = Math.atan2(facade.out.x, facade.out.z);
     const frame = box(width + 0.12, height + 0.12, 0.06, material("#e8e6e1"), 0, -0.06, 0, { cast: false });
@@ -697,13 +762,41 @@ function result(group, anchorY, extra = {}) {
 // A wing faces away from the side it is built onto
 const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
 
+/** Height of each floor of a building from the bottom, as Building.storeys in config/site.py. */
+export function storeys(object) {
+  const floors = Math.max(1, object.floors ?? 2);
+  if ((object.floor_heights ?? []).length === floors) return [...object.floor_heights];
+  if (object.wall_height) return Array(floors).fill((object.wall_height - (object.plinth ?? 0.3)) / floors);
+  return Array(floors).fill(object.floor_height ?? 2.8);
+}
+
+/** How high a building reaches: its eaves (the walls' top) and its ridge (the roof's top, a flat roof's parapet). */
+export function buildingHeights(object) {
+  const eave = (object.plinth ?? 0.3) + storeys(object).reduce((sum, height) => sum + height, 0);
+  const roof = object.roof ?? {};
+  const shape = roof.shape ?? "gable";
+  const along = (roof.ridge ?? "width") === "width" || shape === "shed" ? object.depth : object.width;
+  const across = (roof.ridge ?? "width") === "width" || shape === "shed" ? object.width : object.depth;
+  const o = roof.overhang ?? 0.35;
+  const tan = (pitch) => Math.tan((pitch * Math.PI) / 180);
+  let rise = 0;
+  if (shape === "gable") {
+    const [ta, tb] = [tan(roof.pitch_front ?? 35), tan(roof.pitch_back ?? roof.pitch_front ?? 35)];
+    rise = ((along + 2 * o) * ta * tb) / (ta + tb || 1);
+  } else if (shape === "hip") rise = (Math.min(along, across) / 2 + o) * tan(roof.pitch_front ?? 30);
+  else if (shape === "shed") rise = (along + 2 * o) * tan(roof.pitch_front ?? 20);
+  else rise = 0.3 + (roof.parapet ?? 0.3);
+  return { eave, ridge: eave + rise };
+}
+
 function building(object, look) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
-  const floors = Math.max(1, object.floors ?? 2);
-  const floorHeight = object.floor_height ?? 2.8;
+  const heights = storeys(object);
+  const floors = heights.length;
+  const floorHeight = heights[0];
   const plinth = object.plinth ?? 0.3;
-  const h = plinth + floors * floorHeight;
+  const h = plinth + heights.reduce((sum, height) => sum + height, 0);
   const wallKind = object.wall_material ?? "plaster";
   const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
   group.add(box(w, plinth, d, material("#6b6560")));
@@ -718,9 +811,9 @@ function building(object, look) {
   const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
   if (object.attached) busy.add("facade_back");
   const door = !object.attached && !busy.has("facade_front");
-  if ((object.windows ?? "auto") === "auto") windows(group, w, d, floors, floorHeight, plinth, look.glass, busy, door);
+  if ((object.windows ?? "auto") === "auto") windows(group, w, d, heights, plinth, look.glass, busy, door);
   if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
-  openings(group, placed, w, d, plinth, floorHeight, look);
+  openings(group, placed, w, d, plinth, heights, look);
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
   const arrays = addArrays(group, object, all, look);
   (object.wings ?? []).forEach((wing, index) => {
@@ -729,6 +822,8 @@ function building(object, look) {
     const wd = wing.depth ?? 4;
     const part = building({
       width: wing.width ?? 5, depth: wd, floors: wing.floors ?? floors, floor_height: floorHeight, plinth,
+      // A wing as high as the main house keeps its floors' heights
+      floor_heights: (wing.floors ?? floors) === floors ? heights : [],
       wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, roof: wing.roof ?? { ridge: "depth" },
       pv: wing.pv ?? [], windows: object.windows, chimney: false, attached: true,
     }, look);
@@ -793,6 +888,96 @@ function carport(object, look) {
   group.add(box(w + 0.4, 0.18, 0.12, wood, 0, roofAt(-D) - 0.18, -D + 0.05));
   const arrays = addArrays(group, object, { roof_front: surface(a[0], a[1], a[3]) }, look);
   return result(group, h + 3, { arrays });
+}
+
+/** Boxes [w, h, d, x, y, z] (y their foot) as one mesh: many thin parts (bars, rails) at the cost of one. */
+function boxes(list, mat, options) {
+  const positions = [];
+  for (const [w, h, d, x, y, z] of list) {
+    const part = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    part.translate(x, y + h / 2, z);
+    positions.push(...part.getAttribute("position").array);
+    part.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** A balcony: its back edge on the wall (-z), reaching out by its depth, with a railing on its three open sides. */
+function balcony(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.8;
+  const t = object.thickness ?? 0.2;
+  const rh = object.railing_height ?? 1;
+  const mat = material(object.color ?? "#d9d6d0");
+  group.add(box(w, t, d, mat, 0, h - t, 0));
+  if ((object.support ?? "cantilever") === "posts") {
+    for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) group.add(box(0.12, h - t, 0.12, mat, x, 0, d / 2 - 0.08));
+  }
+  const railing = object.railing ?? "bars";
+  if (railing === "none") return result(group, h + rh);
+  // The three open sides: front, left, right, each as [length, centre x, centre z, along x]
+  const sides = [[w, 0, d / 2 - 0.03, true], [d, -w / 2 + 0.03, 0, false], [d, w / 2 - 0.03, 0, false]];
+  const rails = [];
+  for (const [length, x, z, alongX] of sides) {
+    rails.push(alongX ? [length, 0.05, 0.06, x, h + rh - 0.05, z] : [0.06, 0.05, length, x, h + rh - 0.05, z]);
+    if (railing === "bars") {
+      const count = Math.max(2, Math.round(length / 0.12));
+      for (let i = 0; i <= count; i++) {
+        const along = -length / 2 + (length * i) / count;
+        rails.push(alongX ? [0.025, rh - 0.05, 0.025, x + along, h, z] : [0.025, rh - 0.05, 0.025, x, h, z + along]);
+      }
+    } else {
+      const panel = railing === "glass" ? material("#bcd7e6", { transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        : railing === "perforated" ? material("#8d949b", { transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+        : mat;
+      const thick = railing === "wall" ? 0.12 : 0.02;
+      group.add(alongX ? box(length, rh - 0.05, thick, panel, x, h, z) : box(thick, rh - 0.05, length, panel, x, h, z));
+    }
+  }
+  group.add(boxes(rails, material("#5d6268")));
+  return result(group, h + rh);
+}
+
+/** A thin round bar from one place to another. */
+function strut(from, to, radius, mat) {
+  const along = to.clone().sub(from);
+  const part = mesh(new THREE.CylinderGeometry(radius, radius, along.length(), 6), mat);
+  part.position.copy(from).addScaledVector(along, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+  return part;
+}
+
+/** An awning: fixed on the wall at its height (-z), its fabric on two folding arms falling to the front, out as far as set. */
+function awning(object) {
+  const group = new THREE.Group();
+  const { width: w, depth: d } = object;
+  const h = object.height ?? 2.6;
+  const tilt = ((object.tilt ?? 15) * Math.PI) / 180;
+  const out = d * Math.min(Math.max(object.extension ?? 1, 0), 1);
+  const back = -d / 2;
+  const frame = material("#e6e6e2");
+  // The cassette on the wall holds the rolled fabric
+  group.add(box(w + 0.1, 0.18, 0.22, frame, 0, h - 0.18, back + 0.11));
+  if (out < 0.05) return result(group, h + 0.5);
+  const front = v3(0, h - 0.1 - out * Math.sin(tilt), back + 0.22 + out * Math.cos(tilt));
+  const fabric = material(object.color ?? "#c8553d", { side: THREE.DoubleSide });
+  const light = material("#f2efe8", { side: THREE.DoubleSide });
+  // In stripes of about 30 cm, or plain
+  const strips = object.stripes === false ? 1 : Math.max(1, Math.round(w / 0.3));
+  for (let i = 0; i < strips; i++) {
+    const [x0, x1] = [-w / 2 + (w * i) / strips, -w / 2 + (w * (i + 1)) / strips];
+    const face = [v3(x0, h - 0.1, back + 0.22), v3(x1, h - 0.1, back + 0.22), v3(x1, front.y, front.z), v3(x0, front.y, front.z)];
+    group.add(polygons([face], strips > 1 && i % 2 ? light : fabric));
+  }
+  // The front bar with its valance, and the two arms from the wall below the cassette to its ends
+  group.add(box(w, 0.06, 0.06, frame, 0, front.y - 0.06, front.z));
+  group.add(box(w, 0.2, 0.01, fabric, 0, front.y - 0.26, front.z + 0.035));
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) group.add(strut(v3(x, h - 0.55, back + 0.05), v3(x, front.y - 0.03, front.z), 0.025, frame));
+  return result(group, h + 0.5);
 }
 
 /** Fences of every kind; a PV fence carries its arrays on its sides. */
@@ -922,6 +1107,211 @@ function grid(object) {
 
 const FOLIAGE = { spring: ["#f2c6d8", "#9cc77a"], summer: ["#4f8f3c", "#3f7a33"], autumn: ["#d9822b", "#b8551f"], winter: null };
 
+/**
+ * Where a tree's crown is, as a body for its shade (an ellipsoid): the height of its centre, its
+ * half height and its radius, by the crown's shape. Shading counts the crown as this body.
+ */
+export function crownBody(object) {
+  const height = object.height ?? 8;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  if (object.type !== "conifer" && object.crown_shape === "round") {
+    const half = Math.min(crown / 2, radius * 1.15);
+    return { centre: height - half, half, radius };
+  }
+  // A cone holds less than the ellipsoid around it
+  const narrow = object.type !== "conifer" && object.crown_shape === "cone" ? 0.75 : 1;
+  return { centre: base + crown / 2, half: crown / 2, radius: radius * narrow };
+}
+
+/** A small repeatable random source, so a tree looks the same every time it is drawn. */
+function seeded(text) {
+  let h = 2166136261;
+  for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+}
+
+/** Many geometries as one, so a tree costs one draw call for its wood and one for its leaves. */
+function merged(parts) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const index = [];
+  let offset = 0;
+  for (const { geometry, color } of parts) {
+    const pos = geometry.getAttribute("position");
+    const nor = geometry.getAttribute("normal");
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      if (color) colors.push(...(Array.isArray(color) ? color[i] : color));
+    }
+    const idx = geometry.getIndex();
+    if (idx) for (let i = 0; i < idx.count; i++) index.push(idx.getX(i) + offset);
+    else for (let i = 0; i < pos.count; i++) index.push(i + offset);
+    offset += pos.count;
+    geometry.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  if (colors.length) geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** A limb from one place to another, thinning towards its end, as geometry in the tree's frame. */
+function limb(from, to, thick, thin, sides = 6) {
+  const along = to.clone().sub(from);
+  const geometry = new THREE.CylinderGeometry(thin, thick, along.length(), sides, 1, true);
+  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize()));
+  geometry.translate(from.x + along.x / 2, from.y + along.y / 2, from.z + along.z / 2);
+  return { geometry };
+}
+
+/** How far the crown reaches from the trunk at a height (0 outside it). */
+function crownReach(object, y) {
+  const height = object.height ?? 8;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  if (object.crown_shape === "cone") {
+    const radius = (object.crown_diameter ?? 4) / 2;
+    return y < base || y > height ? 0 : radius * (1 - (y - base) / (height - base));
+  }
+  const body = crownBody(object);
+  const v = (y - body.centre) / body.half;
+  return Math.abs(v) >= 1 ? 0 : body.radius * Math.sqrt(1 - v * v);
+}
+
+/**
+ * The wood of a deciduous tree: the trunk, main branches from the crown base and three more
+ * orders of ever finer branches that fill the crown out to its edge, as a bare tree does.
+ */
+function treeWood(object, random, fine) {
+  const height = object.height ?? 8;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  const shape = object.crown_shape ?? "oval";
+  const trunk = Math.max(0.12, Math.min(radius * 0.09, height * 0.03));
+  const parts = [];
+  const top = base + crown * (shape === "column" ? 0.8 : 0.5);
+  parts.push(limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, top, 0), trunk, trunk * 0.45, 8));
+  // A point at the crown's edge, at a height and a direction around the trunk
+  const edge = (y, turn, share = 0.92) => {
+    const reach = crownReach(object, y) * share;
+    return new THREE.Vector3(Math.cos(turn) * reach, y, Math.sin(turn) * reach);
+  };
+  const within = (y) => Math.min(height - 0.15, Math.max(base + 0.2, y));
+  const spread = ((object.branch_spread ?? 40) * Math.PI) / 180;
+  const count = Math.round(object.branches ?? 5);
+  // Big crowns get more side branches, so the twigs stay about as dense at the edge
+  const sides = Math.max(2, Math.min(5, Math.round(1.5 + radius / 3)));
+  const grow = (from, to, thick, order, turn) => {
+    const thin = Math.max(0.012, thick * 0.55);
+    // A slight bend halfway, so a branch is not a straight rod
+    const mid = from.clone().lerp(to, 0.5);
+    const len = from.distanceTo(to);
+    mid.x += (random() - 0.5) * len * 0.15;
+    mid.y += random() * len * 0.08;
+    mid.z += (random() - 0.5) * len * 0.15;
+    const sidesOf = order >= 3 ? 3 : order === 2 ? 4 : 6;
+    parts.push(limb(from, mid, thick, (thick + thin) / 2, sidesOf), limb(mid, to, (thick + thin) / 2, thin, sidesOf));
+    if (order === 4 || (!fine && order >= 2)) return;
+    const children = order === 3 ? 3 + Math.round(len / 1.2) : sides + (order === 1 ? 1 : 0);
+    for (let i = 0; i < Math.min(children, 9); i++) {
+      const at = 0.35 + (0.6 * (i + random() * 0.7)) / children;
+      const start = at < 0.5 ? from.clone().lerp(mid, at * 2) : mid.clone().lerp(to, (at - 0.5) * 2);
+      const way = turn + (random() - 0.5) * (order === 3 ? 1.6 : 1.3);
+      let end;
+      if (order === 3) {
+        // The finest twigs: short, out and up from near the edge
+        const short = Math.min(1.2, 0.25 + random() * 0.6 + radius * 0.03);
+        end = start.clone().add(new THREE.Vector3(Math.cos(way) * short, short * (0.4 + random() * 0.6), Math.sin(way) * short));
+        const reach = crownReach(object, within(end.y));
+        const out = Math.hypot(end.x, end.z);
+        if (out > reach) {
+          end.x *= reach / out;
+          end.z *= reach / out;
+        }
+        end.y = within(end.y);
+      } else {
+        end = edge(within(start.y + (top + crown * 0.5 - start.y) * (0.15 + random() * 0.6)), way, 0.82 + random() * 0.14);
+      }
+      grow(start, end, thin * (order === 3 ? 0.6 : 0.85), order + 1, way);
+    }
+  };
+  for (let i = 0; i < count; i++) {
+    const turn = i * 2.39996 + random() * 0.5;
+    const start = new THREE.Vector3(0, base + (top - base) * (0.1 + (0.8 * i) / count), 0);
+    // A main branch leans out by the spread and ends at the crown's edge
+    const rise = Math.max(0.15, Math.cos(spread)) / Math.max(0.15, Math.sin(spread));
+    const end = edge(within(start.y + crownReach(object, start.y) * 0.8 * rise), turn, 0.8);
+    grow(start, end, trunk * 0.55, 1, turn);
+  }
+  return merged(parts);
+}
+
+/**
+ * The leaves: many overlapping round clumps of different size spread evenly over the crown's
+ * edge, on a closed body inside, lighter on top and in the sun, darker below.
+ */
+function treeLeaves(object, random, colors) {
+  const height = object.height ?? 8;
+  const base = Math.min(object.crown_base ?? 2, height * 0.8);
+  const crown = height - base;
+  const radius = (object.crown_diameter ?? 4) / 2;
+  const body = crownBody(object);
+  const cone = object.crown_shape === "cone";
+  const column = object.crown_shape === "column";
+  // Clumps of about one to two and a half metres, smaller in narrow crowns
+  const clump = Math.max(0.45, Math.min(2.4, Math.min(radius, crown / 2) * (column ? 0.6 : 0.42)));
+  const count = Math.max(18, Math.min(90, Math.round((2.2 * Math.PI * radius * crown) / (clump * clump * 2.2))));
+  const [main, second] = colors;
+  const tint = new THREE.Color();
+  const parts = [];
+  const ball = (cx, cy, cz, size, flat, mix) => {
+    const geometry = new THREE.SphereGeometry(1, 14, 10);
+    const pos = geometry.getAttribute("position");
+    const color = [];
+    const phase = random() * 6.28;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const bump = 1 + 0.07 * Math.sin(x * 4 + phase) * Math.sin(z * 3.6 + y * 2 + phase);
+      const py = cy + y * size * flat * bump;
+      pos.setXYZ(i, cx + x * size * bump, py, cz + z * size * bump);
+      const up = Math.min(1, Math.max(0, (py - base) / Math.max(0.5, crown)));
+      const light = 0.68 + 0.3 * up + 0.1 * y;
+      tint.lerpColors(main, second, mix);
+      color.push([tint.r * light, tint.g * light, tint.b * light]);
+    }
+    geometry.computeVertexNormals();
+    parts.push({ geometry, color });
+  };
+  for (let i = 0; i < count; i++) {
+    // The golden spiral from bottom to top spreads them evenly over the edge
+    const share = (i + 0.5) / count;
+    const y = cone ? base + crown * (0.04 + share * 0.9) : body.centre - body.half * 0.92 * Math.cos(Math.PI * share);
+    const reach = crownReach(object, Math.min(height - 0.05, Math.max(base + 0.05, y)));
+    const size = Math.max(0.3, Math.min(clump * (0.75 + random() * 0.45), reach * 0.9 + 0.25));
+    const out = Math.max(0, reach - size * 0.7);
+    const turn = i * 2.39996 + random() * 0.4;
+    ball(Math.cos(turn) * out, y, Math.sin(turn) * out, size, 0.85, random());
+  }
+  // A closed body inside, so no light shows through gaps between the clumps
+  for (const share of cone ? [0.2, 0.45, 0.7] : [0.3, 0.55, 0.8]) {
+    const y = base + crown * share;
+    const reach = crownReach(object, y);
+    if (reach > 0.3) ball(0, y, 0, reach * 0.72, Math.min(1, (crown * 0.22) / reach + 0.3), 0.3);
+  }
+  return merged(parts);
+}
+
 function tree(object, look) {
   const group = new THREE.Group();
   const height = object.height ?? 8;
@@ -940,24 +1330,12 @@ function tree(object, look) {
     });
     return result(group, height + 1);
   }
-  group.add(box(trunk * 2, crownBase + crown * 0.4, trunk * 2, bark));
+  const random = seeded(`${object.id}|${height}|${radius}|${object.branches}|${object.branch_spread}|${object.crown_shape}|${crownBase}`);
   const colors = look.season ? FOLIAGE[look.season] : FOLIAGE.summer;
-  if (!colors) {
-    for (const [rx, rz, len] of [[0.6, 0, 1], [-0.5, 0.4, 0.9], [0, -0.7, 0.95], [0.3, 0.6, 0.8]]) {
-      const branch = mesh(new THREE.CylinderGeometry(trunk * 0.3, trunk * 0.6, len * crown * 0.7, 5), bark);
-      branch.position.set(rx * radius * 0.4, crownBase + crown * 0.35 + len * crown * 0.25, rz * radius * 0.4);
-      branch.rotation.set(rz * 0.6, 0, -rx * 0.6);
-      group.add(branch);
-    }
-    return result(group, height + 1);
-  }
-  colors.forEach((color, i) => {
-    const ball = mesh(new THREE.IcosahedronGeometry(1, 0), material(color));
-    const scale = 1 - i * 0.3;
-    ball.scale.set(radius * scale, (crown / 2) * scale, radius * scale);
-    ball.position.set(i * radius * 0.3, crownBase + crown / 2 + i * crown * 0.15, -i * radius * 0.2);
-    group.add(ball);
-  });
+  // With leaves only the trunk and main branches show; bare, every order of branches
+  group.add(mesh(treeWood(object, random, !colors), material("#5a4332", { flatShading: false, side: THREE.DoubleSide })));
+  if (!colors) return result(group, height + 1);
+  group.add(mesh(treeLeaves(object, random, colors.map((color) => new THREE.Color(color))), material("#ffffff", { flatShading: false, roughness: 1, vertexColors: true })));
   return result(group, height + 1);
 }
 
@@ -1039,11 +1417,23 @@ function offsetOutline(outline, distance) {
 }
 
 /** Corners added along an outline's edges so none is longer than a limit (0: as it is). */
+/** How fine at a place: a fineness is a length, or a function giving one by place (finer near height lines). */
+function limitAt(fine, x, z) {
+  return typeof fine === "function" ? fine(x, z) : fine;
+}
+
+/** The finest a piece between places must be. */
+function limitOver(fine, places) {
+  if (typeof fine !== "function") return fine;
+  const centre = [places.reduce((sum, p) => sum + p[0], 0) / places.length, places.reduce((sum, p) => sum + p[1], 0) / places.length];
+  return Math.min(limitAt(fine, ...centre), ...places.map(([x, z]) => limitAt(fine, x, z)));
+}
+
 function densify(outline, limit) {
   if (!limit) return outline;
   return outline.flatMap((a, index) => {
     const b = outline[(index + 1) % outline.length];
-    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limit));
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / limitOver(limit, [a, b])));
     return Array.from({ length: parts }, (_, part) => [a[0] + ((b[0] - a[0]) * part) / parts, a[1] + ((b[1] - a[1]) * part) / parts]);
   });
 }
@@ -1070,7 +1460,8 @@ function refine(points, triangles, limit) {
     const [a, b, c] = open.pop();
     const [ab, bc, ca] = [square(a, b), square(b, c), square(c, a)];
     const longest = Math.max(ab, bc, ca);
-    if (longest <= limit * limit) {
+    const here = limitOver(limit, [vertices[a], vertices[b], vertices[c]]);
+    if (longest <= here * here) {
       done.push([a, b, c]);
     } else if (longest === ab) {
       const m = middle(a, b);
@@ -1170,6 +1561,7 @@ function sheet(outline, heightOf, mat, options, fine = 0, cuts = []) {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
+  if (fine && !cuts.length) smoothNormals(geometry, positions.length / 3);
   return mesh(geometry, mat, options);
 }
 
@@ -1183,7 +1575,7 @@ function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options
     lower = [];
     upperOutline.forEach((point, index) => {
       const next = (index + 1) % upperOutline.length;
-      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / fine));
+      const parts = Math.max(1, Math.ceil(Math.hypot(upperOutline[next][0] - point[0], upperOutline[next][1] - point[1]) / limitOver(fine, [point, upperOutline[next]])));
       for (let part = 0; part < parts; part++) {
         const share = part / parts;
         const between = (outline) => [outline[index][0] + (outline[next][0] - outline[index][0]) * share, outline[index][1] + (outline[next][1] - outline[index][1]) * share];
@@ -1254,7 +1646,7 @@ function area(group, object, look, site) {
   const terrain = terrainOf(site);
   const steps = shapesGround(object) ? [] : terrain.levels.map(({ area: other }) => other)
     .filter((other) => boxesMeet(worldBox(object), worldBox(other)) && overlap(worldOutline(object), worldOutline(other)));
-  const fine = terrain.fine || (steps.length ? 1.5 : 0);
+  const fine = terrain.fineAt ? (x, z) => terrain.fineAt(...toWorld(object, x, z)) : terrain.fine || (steps.length ? 1.5 : 0);
   // Where the ground steps at such an area's edge, the cover is cut so it does not slant across the step
   const cuts = steps.map((other) => areaOutline(other).map((point) => toLocal(object, ...toWorld(other, ...point))));
   // The group stands at the ground's height at the area's centre
@@ -1280,7 +1672,7 @@ function area(group, object, look, site) {
     group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
     group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
   }
-  group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, fine, cuts));
+  group.add(sheet(outline, top, areaMaterial(kind, look, terrain.fine ? { flatShading: false } : {}), { cast: false }, fine, cuts));
   group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
 }
 
@@ -1391,13 +1783,24 @@ function consumer(object) {
     const tank = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.6, 14), material("#cfd5dc", { roughness: 0.5 }));
     tank.position.y = 0.8;
     group.add(tank);
+  } else if (object.figure === "heat_pump") {
+    // An outdoor unit on two feet: a light case, the fan's grille at its front
+    const [w, d] = [object.width ?? 1, object.depth ?? 0.4];
+    for (const x of [-w * 0.35, w * 0.35]) group.add(box(0.08, 0.12, d, material("#4a4f56"), x, 0, 0));
+    group.add(box(w, 0.85, d, material("#e7e9ec", { roughness: 0.6 }), 0, 0.12, 0));
+    const grille = mesh(new THREE.CircleGeometry(Math.min(w, 0.85) * 0.36, 24), material("#2b3036", { side: THREE.DoubleSide }), { cast: false });
+    grille.position.set(-w * 0.12, 0.12 + 0.425, d / 2 + 0.005);
+    group.add(grille);
+    const hub = mesh(new THREE.CircleGeometry(0.05, 12), material("#9aa0a8"), { cast: false });
+    hub.position.set(-w * 0.12, 0.12 + 0.425, d / 2 + 0.008);
+    group.add(hub);
   } else {
     group.add(box(object.width * 0.8, 0.7, object.depth * 0.8, material("#7b8794")));
   }
   return result(group, 2);
 }
 
-const BUILDERS = { building, garage, carport, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
+const BUILDERS = { building, garage, carport, balcony, awning, fence, wallbox, battery, grid, inverter, tree, obstacle, path, street, stairs, consumer };
 const UP = new THREE.Vector3(0, 1, 0);
 // These lie on the ground and follow its slope; everything else stands upright
 const LYING = new Set(["street", "fence"]);
@@ -1424,7 +1827,7 @@ export function footprint(object) {
 
 // Sizes of an object the backend has not filled in yet (a proposal or a new object until its check)
 const SIZES = {
-  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
+  building: [10, 8], garage: [6.5, 6.5], carport: [6, 5.5], balcony: [3, 1.5], awning: [4, 3], fence: [6, 0.1], battery: [0.8, 0.5], wallbox: [0.5, 0.3],
   grid: [0.5, 0.35], inverter: [0.45, 0.2], consumer: [0.8, 0.8], obstacle: [4, 4], path: [2, 6], street: [34, 6], stairs: [1.2, 2],
 };
 
@@ -1468,6 +1871,15 @@ function toWorld(object, x, z) {
 /** Whether an area changes the ground's height or slope instead of only covering it (as Path.shapes_ground in config/site.py). */
 export function shapesGround(object) {
   return object.kind === "path" && !isLine(object) && ((object.height ?? 0) !== 0 || (object.slope ?? null) !== null);
+}
+
+/** What covers the ground at a place: the topmost area there, else the plot's own cover (as Ground.cover in config/site.py). */
+export function coverAt(site, x, z) {
+  let cover = site?.ground ?? "lawn";
+  for (const object of site?.objects ?? []) {
+    if (object.kind === "path" && holds(object, x, z)) cover = object.material ?? "paving";
+  }
+  return cover;
 }
 
 /** Whether a place of the plot lies on an area (as Path.holds). */
@@ -1535,6 +1947,132 @@ function smoothSurface(points) {
   return (x, z) => points.reduce((sum, [px, pz], index) => sum + solution[index] * plate(Math.hypot(x - px, z - pz)), level + alongX * x + alongZ * z);
 }
 
+// Height lines are known every so many metres along them, at most this many places in all (as in config/site.py)
+const LINE_STEP = 1;
+// How small the pieces of the ground are drawn near height lines
+const LINE_FINE = 0.4;
+// How far from a height line its ground is drawn that fine, in metres
+const LINE_REACH = 1.5;
+const MAX_SAMPLES = 1500;
+
+/** Places [x, z, height] of known height along the height lines, as _line_samples in config/site.py. */
+function lineSamples(lines) {
+  let length = 0;
+  for (const line of lines) for (let i = 1; i < line.points.length; i++) length += Math.hypot(line.points[i][0] - line.points[i - 1][0], line.points[i][1] - line.points[i - 1][1]);
+  const step = Math.max(LINE_STEP, length / MAX_SAMPLES);
+  const samples = [];
+  for (const line of lines) {
+    const height = line.height ?? 0;
+    for (let i = 1; i < line.points.length; i++) {
+      const [[ax, az], [bx, bz]] = [line.points[i - 1], line.points[i]];
+      const parts = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+      for (let k = 0; k < parts; k++) samples.push([ax + ((bx - ax) * k) / parts, az + ((bz - az) * k) / parts, height]);
+    }
+    const last = line.points[line.points.length - 1];
+    samples.push([last[0], last[1], height]);
+  }
+  return samples;
+}
+
+/** Centre and squared radius of the circle through three places; null when they lie in one line. */
+function circumcircle(a, b, c) {
+  const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+  if (Math.abs(d) < 1e-12) return null;
+  const [sa, sb, sc] = [a[0] ** 2 + a[1] ** 2, b[0] ** 2 + b[1] ** 2, c[0] ** 2 + c[1] ** 2];
+  const x = (sa * (b[1] - c[1]) + sb * (c[1] - a[1]) + sc * (a[1] - b[1])) / d;
+  const z = (sa * (c[0] - b[0]) + sb * (a[0] - c[0]) + sc * (b[0] - a[0])) / d;
+  return [x, z, (a[0] - x) ** 2 + (a[1] - z) ** 2];
+}
+
+/** Triangles over places [x, z], none with another place inside its circle (Bowyer-Watson), as delaunay in config/site.py. */
+export function delaunay(places) {
+  if (places.length < 3) return [];
+  const xs = places.map((p) => p[0]);
+  const zs = places.map((p) => p[1]);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 1) * 20;
+  const [mx, mz] = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...zs) + Math.min(...zs)) / 2];
+  const every = [...places, [mx - span, mz - span], [mx + span, mz - span], [mx, mz + span]];
+  const count = places.length;
+  let triangles = [{ corners: [count, count + 1, count + 2], circle: circumcircle(every[count], every[count + 1], every[count + 2]) }];
+  for (let index = 0; index < count; index++) {
+    const [x, z] = every[index];
+    const bad = new Set(triangles.filter((t) => t.circle && (x - t.circle[0]) ** 2 + (z - t.circle[1]) ** 2 < t.circle[2] - 1e-9));
+    const edges = new Map();
+    for (const { corners: [a, b, c] } of bad) {
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+        const key = p < q ? `${p}|${q}` : `${q}|${p}`;
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    triangles = triangles.filter((t) => !bad.has(t));
+    for (const [key, seen] of edges) {
+      if (seen !== 1) continue;
+      const [a, b] = key.split("|").map(Number);
+      triangles.push({ corners: [a, b, index], circle: circumcircle(every[a], every[b], every[index]) });
+    }
+  }
+  return triangles.filter((t) => t.circle && Math.max(...t.corners) < count).map((t) => t.corners);
+}
+
+/**
+ * A surface straight between points [x, z, value]: flat triangles between neighbours, the same as
+ * linear_surface in config/site.py. Beyond the outermost points the value of the nearest edge.
+ */
+function linearSurface(points) {
+  const unique = new Map();
+  for (const [x, z, value] of points) {
+    const key = `${Math.round(x * 1e6)}|${Math.round(z * 1e6)}`;
+    if (!unique.has(key)) unique.set(key, [x, z, value]);
+  }
+  const list = [...unique.values()];
+  const triangles = delaunay(list.map(([x, z]) => [x, z]));
+  if (!triangles.length) return smoothSurface(list);
+  const seen = new Map();
+  for (const [a, b, c] of triangles) {
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const key = p < q ? `${p}|${q}` : `${q}|${p}`;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+  }
+  const hull = [...seen].filter(([, times]) => times === 1).map(([key]) => key.split("|").map(Number));
+  // A grid of cells, each with the triangles reaching into it, so a place finds its triangle fast
+  const minX = Math.min(...list.map((p) => p[0]));
+  const minZ = Math.min(...list.map((p) => p[1]));
+  const size = Math.max(Math.sqrt(((Math.max(...list.map((p) => p[0])) - minX) * (Math.max(...list.map((p) => p[1])) - minZ)) / triangles.length) * 2, 0.5);
+  const cells = new Map();
+  triangles.forEach(([a, b, c], index) => {
+    const corners = [list[a], list[b], list[c]];
+    const [x0, x1] = [Math.floor((Math.min(...corners.map((p) => p[0])) - minX) / size), Math.floor((Math.max(...corners.map((p) => p[0])) - minX) / size)];
+    const [z0, z1] = [Math.floor((Math.min(...corners.map((p) => p[1])) - minZ) / size), Math.floor((Math.max(...corners.map((p) => p[1])) - minZ) / size)];
+    for (let i = x0; i <= x1; i++) for (let k = z0; k <= z1; k++) {
+      const key = `${i}|${k}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(index);
+    }
+  });
+  return (x, z) => {
+    for (const index of cells.get(`${Math.floor((x - minX) / size)}|${Math.floor((z - minZ) / size)}`) ?? []) {
+      const [a, b, c] = triangles[index];
+      const [[ax, az, va], [bx, bz, vb], [cx, cz, vc]] = [list[a], list[b], list[c]];
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+      const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+      if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9) return u * va + v * vb + (1 - u - v) * vc;
+    }
+    // Beyond the known places: the value at the nearest place of the outer edge
+    let best = Infinity;
+    let nearest = 0;
+    for (const [a, b] of hull) {
+      const [[ax, az, va], [bx, bz, vb]] = [list[a], list[b]];
+      const length = (bx - ax) ** 2 + (bz - az) ** 2;
+      const t = Math.min(Math.max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length, 0), 1);
+      const distance = (x - ax - t * (bx - ax)) ** 2 + (z - az - t * (bz - az)) ** 2;
+      if (distance < best) [best, nearest] = [distance, va + t * (vb - va)];
+    }
+    return nearest;
+  };
+}
+
 const terrains = new WeakMap();
 /**
  * The ground of a site (as Ground in config/site.py): its even slope, its free form through the
@@ -1547,13 +2085,26 @@ function terrainOf(site) {
   if (!terrain) {
     terrain = { slope: site.terrain?.slope ?? 0, direction: site.terrain?.direction ?? 0, levels: [], free: null, fine: 0 };
     const points = site.terrain?.points ?? [];
-    if (points.length) {
-      // The height points bend the even slope: the surface runs through what each lies above or below it
-      terrain.free = smoothSurface(points.map((point) => [point.x, point.z, (point.height ?? 0) + fall(terrain.slope, terrain.direction, point.x, point.z)]));
+    const lines = (site.terrain?.lines ?? []).filter((line) => (line.points ?? []).length >= 2);
+    const known = [...points.map((point) => [point.x, point.z, point.height ?? 0]), ...lineSamples(lines)];
+    if (known.length) {
+      // The height points and lines bend the even slope: the surface runs through what each lies above or below it
+      const lifted = known.map(([x, z, height]) => [x, z, height + fall(terrain.slope, terrain.direction, x, z)]);
+      terrain.free = lines.length || site.terrain?.form === "linear" ? linearSurface(lifted) : smoothSurface(lifted);
     }
-    if (points.length >= 3) {
+    if (known.length >= 3) {
       const bounds = siteBounds(site);
       terrain.fine = Math.min(Math.max(Math.sqrt(((bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ)) / 2500), 1), 3);
+      if (lines.length) {
+        // A bank of a metre or two needs finer pieces, but only near the lines
+        const segments = lines.flatMap((line) => line.points.slice(1).map((point, index) => [line.points[index], point]));
+        const coarse = terrain.fine;
+        terrain.fineAt = (x, z) => (segments.some(([[ax, az], [bx, bz]]) => {
+          const length = (bx - ax) ** 2 + (bz - az) ** 2 || 1e-9;
+          const t = Math.min(Math.max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length, 0), 1);
+          return (x - ax - t * (bx - ax)) ** 2 + (z - az - t * (bz - az)) ** 2 < LINE_REACH ** 2;
+        }) ? LINE_FINE : coarse);
+      }
     }
     for (const object of site.objects ?? []) {
       if (shapesGround(object)) terrain.levels.push({ area: object, reference: heightWith(terrain, terrain.levels.length, object.x ?? 0, object.z ?? 0) });
@@ -1754,6 +2305,7 @@ function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
   const positions = [];
   const at = ([x, z], height) => [x, height(x, z), z];
   for (const [a, b, c] of triangles) positions.push(...at(all[a], top), ...at(all[b], top), ...at(all[c], top));
+  const surface = positions.length;
   contour.forEach((point, index) => {
     const next = contour[(index + 1) % contour.length];
     positions.push(...at(point, top), ...at(next, top), ...at(next, bottom), ...at(point, top), ...at(next, bottom), ...at(point, bottom));
@@ -1761,7 +2313,32 @@ function prism(points, top, bottom, mat, options, holes = [], fine = 0) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
+  if (fine) smoothNormals(geometry, surface / 3);
   return mesh(geometry, mat, options);
+}
+
+/**
+ * Normals shared by the triangles meeting at a place, for the first so many corners of a geometry
+ * (a ground drawn in small pieces): its folds then shade softly instead of in the pieces' teeth.
+ */
+function smoothNormals(geometry, count) {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const sums = new Map();
+  const key = (i) => `${Math.round(position.getX(i) * 1000)}|${Math.round(position.getZ(i) * 1000)}`;
+  for (let i = 0; i < count; i++) {
+    const sum = sums.get(key(i)) ?? [0, 0, 0];
+    sum[0] += normal.getX(i);
+    sum[1] += normal.getY(i);
+    sum[2] += normal.getZ(i);
+    sums.set(key(i), sum);
+  }
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = sums.get(key(i));
+    const size = Math.hypot(x, y, z) || 1;
+    normal.setXYZ(i, x / size, y / size, z / size);
+  }
+  normal.needsUpdate = true;
 }
 
 /**
@@ -1791,9 +2368,11 @@ export function buildGround(site, look) {
   const both = { side: THREE.DoubleSide };
   const holes = groundHoles(site, corners);
   const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
-  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), fine));
-  const ground = look.snow ? material(SNOW, both) : areaMaterial(site.ground ?? "lawn", look, both);
-  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), fine));
+  group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), terrain.fineAt ?? fine));
+  // Free terrain shades softly over its folds
+  const soft = fine ? { ...both, flatShading: false } : both;
+  const ground = look.snow ? material(SNOW, soft) : areaMaterial(site.ground ?? "lawn", look, soft);
+  group.add(prism(corners.map((corner) => [corner.x, corner.z]), height, (x, z) => height(x, z) - step, ground, { cast: false }, cut(holes.filter((hole) => hole.within)), terrain.fineAt ?? fine));
   // Borders stand a little inside their edge; which side is inside follows from the outline's sense of rotation
   const area = corners.reduce((sum, a, i) => sum + a.x * corners[(i + 1) % corners.length].z - corners[(i + 1) % corners.length].x * a.z, 0);
   corners.forEach((corner, index) => {
@@ -1817,6 +2396,8 @@ export function buildGround(site, look) {
       const part = new THREE.Group();
       // What kind of border it is, for the light it lets through (lib/site/shading.js)
       part.userData.border = corner.border;
+      // Which edge, from its first corner: a click on it opens the border's setting
+      part.userData.edge = index;
       fenceMeshes(part, corner.border, length, corner.border_height ?? 0.8, 0.5, corner.border === "planted" ? "#3f7a3a" : "#7a5c40", look);
       part.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, upright, new THREE.Vector3().crossVectors(along, upright)));
       part.position.copy(from).addScaledVector(along, length / 2).addScaledVector(inward, 0.25);

@@ -8,7 +8,7 @@ import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
 import { PALETTE } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
-import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, sunCell } from "../lib/site/shading.js";
+import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -21,6 +21,12 @@ const SCENES_MAX = 12;
 const REMEMBER = "sunflow.site";
 // Whether the lines from the labels to their objects are shown, per browser
 const LEADERS = "sunflow.site.leaders";
+// What a further kWh of battery must save a year to be worth it: about 400 € per kWh over 15 years
+const BATTERY_WORTH = 25;
+// While editing: the labels shown, the palette and the settings hidden (each browser remembers)
+const EDIT_LABELS = "sunflow.site.edit-labels";
+const HIDE_PALETTE = "sunflow.site.hide-palette";
+const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 
 /**
  * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
@@ -60,9 +66,27 @@ class SunflowSite extends LitElement {
     _top: { state: true },
     _steps: { state: true },
     _help: { state: true },
+    // Measuring: two clicks in the scene give a distance
+    _measure: { state: true },
     _leaders: { state: true },
     _more: { state: true },
     _activeHeight: { state: true },
+    // The plot border clicked in the scene, by its first corner: the settings show its field
+    _activeBorder: { state: true },
+    // Consumption and prices for the self-use estimate (null: not asked yet), and a battery size to try
+    _usage: { state: true },
+    _tryBattery: { state: true },
+    // How many modules of the selected object's arrays found room on their surfaces
+    _fit: { state: true },
+    _editLabels: { state: true },
+    _hidePalette: { state: true },
+    _hideInspector: { state: true },
+    _entities: { state: true },
+    _entityList: { state: true },
+    // Objects chosen besides the selected one (Ctrl or Cmd and a click)
+    _also: { state: true },
+    _terrainTool: { state: true },
+    _drawing: { state: true },
     _shading: { state: true },
     _shadingKey: { state: true },
     _shade: { state: true },
@@ -70,6 +94,7 @@ class SunflowSite extends LitElement {
     _climate: { state: true },
     _pvgis: { state: true },
     _fetching: { state: true },
+    _horizonNote: { state: true },
   };
 
   static styles = [
@@ -112,12 +137,17 @@ class SunflowSite extends LitElement {
         place-items: center; cursor: pointer; }
       .viewbar button:hover { background: var(--sf-subtle); }
       .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
+      .edit-float { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+        border-radius: 10px; box-shadow: var(--sf-shadow-md); z-index: 2; }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
-      .viewbar .more { display: none; }
+      .viewbar .more, .viewbar .narrow-only { display: none; }
       @container (max-width: 480px) {
         /* On a narrow scene the extra tools open above the bar as a second row */
         .viewbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); width: max-content; }
         .viewbar .more { display: grid; order: 1; }
+        .viewbar .narrow-only { display: grid; }
+        /* On a narrow scene the labels stand in a row at its top: the edit button goes into the bar below */
+        .edit-float { display: none; }
         .viewbar .extra { display: none; order: -1; }
         .viewbar.more-open .extra { display: grid; }
         .viewbar.more-open::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
@@ -126,6 +156,9 @@ class SunflowSite extends LitElement {
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
       .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+      .hint .tools { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
+      .hint .tools button { background: none; }
+      .hint .tools button[aria-pressed="true"] { background: #ffffff; color: #14202e; }
       .variants { position: absolute; left: 10px; top: 10px; z-index: 2; width: min(300px, calc(100% - 20px)); padding: 8px; border-radius: 12px;
         background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); display: flex; flex-direction: column; gap: 2px; }
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
@@ -133,8 +166,23 @@ class SunflowSite extends LitElement {
       .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+      .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
+      .shade h4 { margin: 6px 0 0; font-size: 13px; }
+      .shade table.selfuse td:not(:first-child), .shade table.selfuse th { text-align: right; white-space: nowrap; }
+      .shade .selfuse-inputs { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
+      .shade .selfuse-inputs input { width: 80px; }
+      .shade .months { margin: 8px 0; }
+      .shade .months figcaption { font-size: 12px; color: var(--sf-muted); margin-bottom: 2px; }
+      .shade .months svg { width: 100%; height: auto; display: block; }
+      .shade .months .axis { stroke: var(--sf-border); stroke-width: 1; }
+      .shade .months rect.present, .shade .months i.present { fill: #e0a100; background: #e0a100; }
+      .shade .months rect.planned, .shade .months i.planned { fill: #9fb4d8; background: #9fb4d8; }
+      .shade .months text { font-size: 9px; fill: var(--sf-muted); text-anchor: middle; }
+      .shade .months .legend { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--sf-muted); }
+      .shade .months .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
       .shade > * { flex-shrink: 0; }
       .shade .note { color: var(--sf-muted); font-size: 11px; }
+      .shade .caveat { padding: 6px 9px; border-left: 3px solid var(--sf-warn-text); background: var(--sf-warn-bg); border-radius: 4px; color: var(--sf-warn-text); }
       .shade .link.under { color: var(--sf-primary-text); text-decoration: underline; }
       .shade svg.map rect.now { fill: none; stroke: var(--sf-text); stroke-width: 2; }
       .sunpanel { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: min(520px, calc(100% - 24px)); padding: 12px 14px;
@@ -203,6 +251,12 @@ class SunflowSite extends LitElement {
         :host { height: auto; }
         .stage { flex-direction: column; }
         .canvas { height: 62vh; flex: none; }
+        /* Viewing on a small screen: the scene fills the screen below where it begins, above the menu at the bottom */
+        .stage.viewing .canvas { height: calc(100dvh - var(--scene-top, 0px) - var(--menu-bottom, 12px)); min-height: 320px; }
+      }
+      @media (max-width: 700px) {
+        /* The menu is a bar at the bottom there */
+        :host { --menu-bottom: calc(72px + env(safe-area-inset-bottom)); }
         .palette { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
         .palette h3 { display: none; }
         .tiles { display: flex; }
@@ -229,6 +283,7 @@ class SunflowSite extends LitElement {
     this._snowPlanes = null;
     this._editing = false;
     this._selected = null;
+    this._also = [];
     this._errors = [];
     this._error = null;
     this._busy = false;
@@ -241,12 +296,23 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._usage = null;
+    this._tryBattery = null;
+    this._openAsked = (event) => this._open(event.detail.id);
+    this._resized = () => this.requestUpdate();
+    this._entities = {};
+    this._entityList = null;
+    this._terrainTool = "point";
+    this._drawing = null;
     this._grid = true;
     this._top = false;
     // Steps that can be taken back and done again, counted for the buttons
     this._steps = { undo: 0, redo: 0 };
     this._help = false;
     this._leaders = this._stored(LEADERS) !== "off";
+    this._editLabels = this._stored(EDIT_LABELS) === "on";
+    this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
@@ -267,6 +333,8 @@ class SunflowSite extends LitElement {
     this._load(this._remembered());
     this._stopPolling = poll(() => this._refresh(), REFRESH_MS);
     window.addEventListener("keydown", this._keys);
+    window.addEventListener("sf-site-open", this._openAsked);
+    window.addEventListener("resize", this._resized);
   }
 
   disconnectedCallback() {
@@ -275,6 +343,29 @@ class SunflowSite extends LitElement {
     clearInterval(this._playTimer);
     clearTimeout(this._checkTimer);
     window.removeEventListener("keydown", this._keys);
+    window.removeEventListener("sf-site-open", this._openAsked);
+    window.removeEventListener("resize", this._resized);
+    // The menu's choice of properties belongs to this page
+    window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
+  }
+
+  updated() {
+    // A newly bound entity shows its state at once, not only at the next poll
+    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
+    if (this._site && ids !== this._entityIds) this._refreshEntities();
+    // How far down the scene begins, so on a small screen it fills the rest
+    const stage = this.renderRoot.querySelector(".stage");
+    if (stage) {
+      const top = `${Math.round(stage.getBoundingClientRect().top + window.scrollY)}px`;
+      if (this.style.getPropertyValue("--scene-top") !== top) this.style.setProperty("--scene-top", top);
+    }
+    // The menu offers the properties to switch between (the tab "Grundstück")
+    const scenes = this._scenes.map((scene) => ({ id: scene.id, name: scene.id === this._site?.id ? this._site?.name ?? scene.name : scene.name }));
+    const told = JSON.stringify({ scenes, current: this._site?.id ?? null });
+    if (told !== this._told) {
+      this._told = told;
+      window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: JSON.parse(told) }));
+    }
   }
 
   _remembered() {
@@ -304,6 +395,20 @@ class SunflowSite extends LitElement {
   _toggleLeaders() {
     this._leaders = !this._leaders;
     this._store(LEADERS, this._leaders ? "on" : "off");
+  }
+
+  /** The view as it is now becomes the scene's own: it opens with it and "show all" returns to it. */
+  _keepView() {
+    const view = this._scene?.currentView();
+    if (!view) return;
+    // A change like any other: kept with "Speichern"
+    this._change((site) => { site.view = view; });
+  }
+
+  /** Turn a remembered switch of the editor over. */
+  _flip(name, key) {
+    this[name] = !this[name];
+    this._store(key, this[name] ? "on" : "off");
   }
 
   /** Load a property (the first without an id, or when the remembered one is gone) with everything its scene needs. */
@@ -361,7 +466,37 @@ class SunflowSite extends LitElement {
     } catch {
       // The scene keeps the last values; the next poll tries again
     }
+    await this._refreshEntities();
   }
+
+  /** The states of the Home Assistant entities bound to objects of the scene. */
+  async _refreshEntities() {
+    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort();
+    this._entityIds = ids.join(",");
+    if (!ids.length) {
+      // The same empty states: a new object would tell the scene something changed
+      if (Object.keys(this._entities).length) this._entities = {};
+      return;
+    }
+    try {
+      const states = Object.fromEntries((await api.sceneEntities(ids)).map((state) => [state.entity_id, state]));
+      if (JSON.stringify(states) !== JSON.stringify(this._entities)) this._entities = states;
+    } catch {
+      // The labels keep the last states
+    }
+  }
+
+  /** All of Home Assistant's entities, to bind one to an object: loaded once, when the editor asks. */
+  async _loadEntityList() {
+    if (this._entityList) return;
+    this._entityList = [];
+    try {
+      this._entityList = await api.sceneEntities();
+    } catch {
+      this._entityList = null;
+    }
+  }
+
 
   async _refreshSnow() {
     try {
@@ -397,7 +532,9 @@ class SunflowSite extends LitElement {
       const sent = this._site;
       try {
         const result = await api.checkSiteScene(sent);
-        this._errors = result.errors;
+        // A height line being drawn has one point at first: no error yet
+        const drawing = (error) => this._drawing !== null && error.loc?.[0] === "terrain" && error.loc[1] === "lines" && error.loc[2] === this._drawing;
+        this._errors = result.errors.filter((error) => !drawing(error));
         // A newer change waits for its own check
         if (!result.errors.length && this._site === sent) {
           this._site = result.site;
@@ -418,6 +555,11 @@ class SunflowSite extends LitElement {
   }
 
   /** Change the site, remembering the state before for undo. */
+  willUpdate(changed) {
+    // Leaving the terrain or the editor ends a line being drawn
+    if (this._drawing !== null && (!this._terrainEdit || !this._editing) && (changed.has("_terrainEdit") || changed.has("_editing"))) this._finishLine();
+  }
+
   _change(mutate) {
     this._remembering();
     const site = structuredClone(this._site);
@@ -465,12 +607,18 @@ class SunflowSite extends LitElement {
   }
 
   _onKey(event) {
+    if (event.key === "Escape" && this._measure) {
+      this._measure = false;
+      return;
+    }
     if (!this._editing) return;
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (event.key === "Escape") {
-      if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
+      if (this._drawing !== null) {
+        this._finishLine();
+      } else if (this._placing || this._variants || this._terrainEdit || this._plotEdit) {
         this._placing = null;
         this._variants = null;
         this._terrainEdit = false;
@@ -496,19 +644,85 @@ class SunflowSite extends LitElement {
       event.preventDefault();
     } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
       event.preventDefault();
-      this._remove(this._selected);
+      this._removeChosen();
     } else if (event.key.startsWith("Arrow") && this._selected) {
       // Nudge by the grid, a metre with Shift, in the direction the key points on the screen
       event.preventDefault();
       const step = event.shiftKey ? 1 : SNAP;
       const [ax, az] = this._scene?.arrowStep(event.key) ?? { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
       const [dx, dz] = [ax * step, az * step];
+      const chosen = new Set(this._chosen());
       this._change((site) => {
-        const object = this._object(site);
-        object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;
-        object.z = Math.round(((object.z ?? 0) + dz) * 100) / 100;
+        for (const object of site.objects.filter((entry) => chosen.has(entry.id))) {
+          object.x = Math.round(((object.x ?? 0) + dx) * 100) / 100;
+          object.z = Math.round(((object.z ?? 0) + dz) * 100) / 100;
+        }
       });
     }
+  }
+
+  /** The objects chosen besides the selected one, the same list while they stay the same (the scene redraws for a new one). */
+  _alsoList() {
+    const also = this._chosen().slice(1);
+    if (!this._alsoShown || this._alsoShown.join(",") !== also.join(",")) this._alsoShown = also;
+    return this._alsoShown;
+  }
+
+  /** All objects chosen: the selected one first, then those added with Ctrl or Cmd. */
+  _chosen() {
+    // Those added count only while the object they were added to stays selected, and only while they are there
+    const there = new Set((this._site?.objects ?? []).map((object) => object.id));
+    const also = this._alsoOf === this._selected ? this._also : [];
+    return this._selected ? [this._selected, ...also.filter((id) => id !== this._selected && there.has(id))] : [];
+  }
+
+  /** A click in the scene: chooses one object, or with Ctrl or Cmd adds it to the choice or takes it out. */
+  /** A click on a plot border: the plot's settings, with the border's field marked. */
+  _chooseBorder(index) {
+    this._selected = null;
+    this._also = [];
+    this._activeBorder = index;
+  }
+
+  _choose({ id, toggle }) {
+    this._activeBorder = null;
+    if (!toggle || !id) {
+      this._selected = id;
+      this._also = [];
+      return;
+    }
+    const also = this._chosen().slice(1);
+    if (!this._selected) {
+      this._selected = id;
+      this._also = [];
+    } else if (id === this._selected) {
+      // The next one chosen becomes the one the settings show
+      [this._selected = null, ...this._also] = also;
+    } else {
+      this._also = also.includes(id) ? also.filter((other) => other !== id) : [...also, id];
+    }
+    this._alsoOf = this._selected;
+  }
+
+  /** Remove all objects chosen. */
+  _removeChosen() {
+    const chosen = new Set(this._chosen());
+    this._change((site) => {
+      site.objects = site.objects.filter((object) => !chosen.has(object.id));
+    });
+    this._selected = null;
+    this._also = [];
+  }
+
+  /** Objects moved together by a drag in the scene. */
+  _moveMany(moves) {
+    const by = new Map(moves.map((move) => [move.id, move]));
+    this._change((site) => {
+      for (const object of site.objects) {
+        const move = by.get(object.id);
+        if (move) Object.assign(object, { x: move.x, z: move.z });
+      }
+    });
   }
 
   /** Pick what to place: the next click in the scene puts it there. An entry with variants opens them first. */
@@ -581,6 +795,38 @@ class SunflowSite extends LitElement {
       await this.updateComplete;
     }
     this._scene?.activate(index === null ? null : `height-${index}`);
+  }
+
+  /** A click on the ground while the terrain is edited: a height point, or the next point of the height line being drawn. */
+  _terrainClick({ x, z, height }) {
+    if (this._terrainTool !== "line") {
+      this._heights((points) => [...points, { x, z, height }]);
+      return;
+    }
+    if (this._drawing === null) {
+      // A new line at the ground's height where it begins
+      this._drawing = this._site?.terrain?.lines?.length ?? 0;
+      this._lines((lines) => { lines.push({ points: [[x, z]], height }); });
+    } else {
+      this._lines((lines) => { lines[this._drawing]?.points.push([x, z]); });
+    }
+  }
+
+  /** The height line being drawn is done; with a single point it is no line and goes. */
+  _finishLine() {
+    if (this._drawing === null) return;
+    const index = this._drawing;
+    this._drawing = null;
+    if ((this._site?.terrain?.lines?.[index]?.points.length ?? 0) < 2) this._lines((lines) => { lines.splice(index, 1); });
+  }
+
+  /** The height lines of free terrain, changed in a copy. */
+  _lines(change) {
+    this._change((site) => {
+      const lines = (site.terrain?.lines ?? []).map((line) => ({ ...line, points: line.points.map((point) => [...point]) }));
+      change(lines);
+      site.terrain = { ...(site.terrain ?? {}), lines };
+    });
   }
 
   /** The height points of free terrain, changed as a list. */
@@ -819,12 +1065,40 @@ class SunflowSite extends LitElement {
     }
   }
 
+  /**
+   * The horizon as the measurements show it (planning/pv_horizon.py): up to where every forecast plane that
+   * can tell stays dark under a clear sky. Taken into the scene as a proposal, to check and adjust.
+   */
+  async _learnHorizon() {
+    this._horizonNote = t("Sunflow sieht in den Messwerten nach …");
+    try {
+      const sun = await api.pvSun();
+      const points = sun.horizon ?? [];
+      if (!points.length) {
+        this._horizonNote = sun.computing
+          ? t("Sunflow lernt gerade aus den Messwerten. Bitte in einigen Minuten noch einmal versuchen.")
+          : t("Die Messwerte zeigen keinen Horizont: Entweder scheint die Sonne auch tief stehend frei auf die Flächen, oder es gibt noch zu wenige klare Stunden mit tiefer Sonne.");
+        return;
+      }
+      this._change((site) => { site.horizon = points.map(([direction, height]) => [direction, height]); });
+      this._horizonNote = t("Übernommen: bis {height}° hoch. Bitte prüfen: Auch nahe Bäume oder Häuser, die alle Flächen zugleich verschatten, zählen hier mit. Stehen sie schon in der Szene, die Höhe in ihrer Richtung wieder senken.", {
+        height: number(Math.max(...points.map(([, height]) => height)), Math.max(...points.map(([, height]) => height)) % 1 ? 1 : 0),
+      });
+    } catch (err) {
+      this._horizonNote = t("Horizont nicht ermittelt: {error}", { error: err.message });
+    }
+  }
+
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
     this._shade = { ...this._shade, open: !this._shade.open };
     if (this._shade.open && this._learned === null) {
       this._learned = [];
       api.pvSun().then((sun) => { this._learned = sun.planes ?? []; }).catch(() => { this._learned = []; });
+    }
+    if (this._shade.open && this._usage === null) {
+      this._usage = {};
+      api.sceneUsage().then((usage) => { this._usage = usage; }).catch(() => { this._usage = {}; });
     }
   }
 
@@ -851,8 +1125,20 @@ class SunflowSite extends LitElement {
     const object = this._site?.objects.find((entry) => entry.id === array.object);
     const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
     const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const plane = this._planes.find((entry) => entry.key === array.plane)?.name;
     const name = object?.name ?? KINDS[object?.kind] ?? array.object;
-    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface].filter(Boolean).join(" · ");
+    return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface, plane].filter(Boolean).join(" · ");
+  }
+
+  /** The arrays' names, numbered where two would read the same. */
+  _arrayNames(arrays) {
+    const names = arrays.map((array) => this._arrayName(array));
+    const seen = new Map();
+    return names.map((name) => {
+      if (names.filter((other) => other === name).length < 2) return name;
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      return `${name} · ${t("Feld {number}", { number: seen.get(name) })}`;
+    });
   }
 
   /** The moment the scene shows instead of now: the chosen day at the chosen time; null for now. The same object while nothing changes. */
@@ -919,10 +1205,10 @@ class SunflowSite extends LitElement {
 
   render() {
     const several = this._scenes.length > 1;
+    // Viewing needs no bar: the edit button floats over the scene, the properties are chosen in the menu
     return html`
-      <div class="bar ${this._editing ? "editing" : ""}">
-        <h1>${t("Grundstück")}</h1>
-        ${several || this._editing ? this._renderTabs() : nothing}
+      ${this._editing ? html`<div class="bar editing">
+        ${this._renderTabs()}
         <span class="grow"></span>
         ${this._editing
           ? html`
@@ -938,21 +1224,22 @@ class SunflowSite extends LitElement {
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
                 @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
-          : html`<button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
-              @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span class="label">${t("Bearbeiten")}</span></button>`}
-      </div>
+          : nothing}
+      </div>` : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${!this._saved && this._site && !this._error
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
-      <div class="stage">
-        ${this._editing ? this._renderPalette() : nothing}
+      <div class="stage ${this._editing ? "" : "viewing"}">
+        ${this._editing && !this._hidePalette ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} .leaders=${this._leaders} .snap=${this._grid ? SNAP : 0}
-            @select=${(event) => { this._selected = event.detail.id; }}
-            @move=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { x: event.detail.x, z: event.detail.z }))}
+            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .also=${this._alsoList()}
+            @select=${(event) => this._choose(event.detail)}
+            @border-select=${(event) => this._chooseBorder(event.detail.index)}
+            @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
             @resize=${(event) => this._change((site) => {
               const { id, ...size } = event.detail;
@@ -973,7 +1260,20 @@ class SunflowSite extends LitElement {
             @route-move=${(event) => this._route(event.detail.id, (route) => route.map((point, at) => (at === event.detail.index ? [event.detail.x, event.detail.z] : point)))}
             @route-add=${(event) => this._route(event.detail.id, (route) => [...route.slice(0, event.detail.index), [event.detail.x, event.detail.z], ...route.slice(event.detail.index)])}
             @route-remove=${(event) => this._route(event.detail.id, (route) => route.filter((_, at) => at !== event.detail.index))}
-            @height-add=${(event) => this._heights((points) => [...points, event.detail])}
+            @port-move=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.port = [event.detail.x, event.detail.z]; })}
+            @port-remove=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.port = null; })}
+            @entry-move=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.entry = [event.detail.x, event.detail.z]; })}
+            @entry-remove=${(event) => this._change((site) => { const object = site.objects.find((entry) => entry.id === event.detail.id); if (object) object.entry = null; })}
+            @height-add=${(event) => this._terrainClick(event.detail)}
+            @hline-move=${(event) => this._lines((lines) => { lines[event.detail.line].points[event.detail.index] = [event.detail.x, event.detail.z]; })}
+            @hline-set=${(event) => this._lines((lines) => { lines[event.detail.line].height = event.detail.height; })}
+            @hline-add=${(event) => this._lines((lines) => { lines[event.detail.line].points.splice(event.detail.index, 0, [event.detail.x, event.detail.z]); })}
+            @hline-remove=${(event) => this._lines((lines) => {
+              const line = lines[event.detail.line];
+              line.points.splice(event.detail.index, 1);
+              // A line needs two points: with one left it goes
+              if (line.points.length < 2) lines.splice(event.detail.line, 1);
+            })}
             @height-move=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, x: event.detail.x, z: event.detail.z } : point)))}
             @height-set=${(event) => this._heights((points) => points.map((point, index) => (index === event.detail.index ? { ...point, height: event.detail.height } : point)))}
             @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}
@@ -984,13 +1284,16 @@ class SunflowSite extends LitElement {
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
+          ${this._editing || this._shade.open ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+            @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
         </div>
-        ${this._editing
+        ${this._editing && !this._hideInspector
           ? html`<aside>
-              <sf-site-inspector .site=${this._site} .schema=${this._schema} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
-                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight}
+              <sf-site-inspector .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+                .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
-                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching}
+                .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching} .horizonNote=${this._horizonNote}
+                @horizon-learn=${() => this._learnHorizon()}
                 @export=${() => this._export()}
                 @import=${(event) => this._import(event.detail.text)}
                 @climate-fetch=${() => this._fetchClimate()}
@@ -1056,8 +1359,17 @@ class SunflowSite extends LitElement {
         <button @click=${() => { this._placing = null; }}>${t("Abbrechen (Esc)")}</button></div>`;
     }
     if (this._terrainEdit) {
-      return html`<div class="hint" role="status">${t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt")}
-        <button @click=${() => { this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
+      const tool = (name, label) => html`<button aria-pressed=${String(this._terrainTool === name)}
+        @click=${() => { this._finishLine(); this._terrainTool = name; }}>${label}</button>`;
+      const text = this._terrainTool === "line"
+        ? this._drawing !== null
+          ? t("Klicken setzt den nächsten Punkt")
+          : t("Klicken beginnt eine Linie · Umschalt+Ziehen hebt und senkt sie")
+        : t("Klicken setzt einen Höhenpunkt · ziehen verschiebt · Umschalt+Ziehen hebt und senkt · Doppelklick entfernt");
+      return html`<div class="hint" role="status">
+        <span class="tools">${tool("point", t("Punkte"))}${tool("line", t("Linien"))}</span>${text}
+        ${this._drawing !== null ? html`<button @click=${() => this._finishLine()}>${t("Linie fertig (Esc)")}</button>` : nothing}
+        <button @click=${() => { this._finishLine(); this._terrainEdit = false; }}>${t("Fertig")}</button></div>`;
     }
     if (this._plotEdit) {
       return html`<div class="hint" role="status">${t("Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie")}
@@ -1066,8 +1378,10 @@ class SunflowSite extends LitElement {
     const chosen = this._selected && this._site?.objects?.find((object) => object.id === this._selected);
     if (chosen) {
       // Leaving an object by a button: a click on free space too easily hits another one
+      const more = this._chosen().length - 1;
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
-        <button @click=${() => { this._selected = null; }}>${t("Fertig (Esc)")}</button></div>`;
+        ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
+        <button @click=${() => { this._selected = null; this._also = []; }}>${t("Fertig (Esc)")}</button></div>`;
     }
     return nothing;
   }
@@ -1079,6 +1393,7 @@ class SunflowSite extends LitElement {
     const tool = (symbol, label, action, pressed, extra = false) => html`<button class=${extra ? "extra" : ""} title=${label} aria-label=${label}
       aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
     return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
+      ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
       ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
       ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
       ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}
@@ -1086,8 +1401,17 @@ class SunflowSite extends LitElement {
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
-      ${this._editing ? tool("gridLines", t("Raster (25 cm); Alt beim Ziehen setzt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
+      ${this._editing ? tool("gridLines", t("Raster (25 cm); Strg beim Ziehen fein (2,5 cm), Alt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
+      ${this._editing
+        ? html`<span class="sep extra"></span>
+            ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
+            ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
+            ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
+            ${tool("pin", t("Diese Ansicht beim Öffnen zeigen"), () => this._keepView(), undefined, true)}
+            <span class="sep extra"></span>`
+        : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}
@@ -1103,6 +1427,7 @@ class SunflowSite extends LitElement {
     const stale = shading && this._shadingKey && shading.key !== this._shadingKey;
     const arrays = shading?.arrays ?? [];
     const chosen = arrays[Math.min(state.array, arrays.length - 1)];
+    const names = this._arrayNames(arrays);
     const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
     return html`<div class="shade" role="dialog" aria-label=${t("Verschattung der Module")}>
       <h3><span>${t("Verschattung der Module")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
@@ -1131,7 +1456,7 @@ class SunflowSite extends LitElement {
               <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
                 <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
-                <td><button class="link" aria-pressed=${array === chosen}>${this._arrayName(array)}</button><br />
+                <td><button class="link" aria-pressed=${array === chosen}>${names[index]}</button><br />
                   <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
                 <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
                 <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
@@ -1148,6 +1473,10 @@ class SunflowSite extends LitElement {
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
+            <p class="caveat">${t("Alle Werte hier sind Näherungen aus einem vereinfachten Modell, keine zugesagten Erträge oder Einsparungen. Vor einem Kauf ersetzen sie weder ein Ertragsgutachten noch das Angebot eines Fachbetriebs.")}</p>
+            ${this._renderMonths(arrays)}
+            ${this._renderSelfUse(shading)}
+            ${this._renderLosses(shading)}
             ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
             <p>${t("Schatten: der Anteil des direkten Sonnenlichts eines Jahres bei klarem Himmel, der die Module nicht erreicht (Laub von Mai bis Oktober).")}</p>
             ${shading.strings?.length ? this._renderStrings(shading.strings) : nothing}
@@ -1157,6 +1486,122 @@ class SunflowSite extends LitElement {
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
     </div>`;
+  }
+
+  /**
+   * Self-use and what it saves a year, against the consumption measured over the last year: the present
+   * arrays, and with the planned ones where there are any; a battery's size and the plant's cost to try.
+   */
+  _renderSelfUse(shading) {
+    const usage = this._usage;
+    if (!shading.profile || !usage?.load_kwh) return nothing;
+    if (usage.load_kwh.some((month) => !month)) {
+      return html`<p class="note">${t("Eigenverbrauch: Dafür braucht Sunflow den gemessenen Verbrauch aus jedem Monat des letzten Jahres; es fehlen noch Monate.")}</p>`;
+    }
+    const arrays = shading.arrays ?? [];
+    const measuredKwh = (this._live?.batteries ?? []).reduce((sum, battery) => sum + (battery.capacity_wh ?? 0), 0) / 1000;
+    const battery = this._tryBattery ?? Math.round(measuredKwh * 10) / 10;
+    const present = selfUse(arrays.filter((array) => !array.planned), shading.profile, usage, battery);
+    const planned = arrays.some((array) => array.planned) ? selfUse(arrays, shading.profile, usage, battery) : null;
+    if (!present) return nothing;
+    const columns = planned ? [[t("vorhanden"), present], [t("mit geplanten"), planned]] : [[t("im Jahr"), present]];
+    const kwh = (value) => `${number(value)} kWh`;
+    const rows = [
+      [t("Erzeugung"), (r) => kwh(r.yield)],
+      [t("selbst verbraucht"), (r) => `${kwh(r.self)} (${r.self_pct} %)`],
+      [t("eingespeist"), (r) => kwh(r.export)],
+      [t("aus dem Netz"), (r) => kwh(r.import)],
+      [t("Autarkie"), (r) => `${r.autarky_pct} %`],
+      [t("Ersparnis"), (r) => (r.saved_eur === null ? "–" : `${number(r.saved_eur)} €`)],
+    ];
+    const cost = this._site?.plant_cost_eur ?? null;
+    // With planned arrays the cost is theirs, paid back by what they add; else the whole plant's
+    const gain = planned && planned.saved_eur !== null && present.saved_eur !== null ? planned.saved_eur - present.saved_eur : present.saved_eur;
+    const payback = cost && gain > 0 ? cost / gain : null;
+    return html`<h4>${t("Eigenverbrauch und Ersparnis")}</h4>
+      <table class="selfuse">
+        <thead><tr><th></th>${columns.map(([label]) => html`<th>${label}</th>`)}</tr></thead>
+        <tbody>${rows.map(([label, show]) => html`<tr><td>${label}</td>${columns.map(([, result]) => html`<td>${show(result)}</td>`)}</tr>`)}</tbody>
+      </table>
+      <div class="selfuse-inputs">
+        <label>${t("Speicher")} <input type="number" min="0" max="100" step="0.5" .value=${String(battery)}
+          @change=${(event) => { this._tryBattery = event.target.value === "" ? null : Math.max(Number(event.target.value), 0); this.requestUpdate(); }} /> kWh</label>
+        <label>${planned ? t("Kosten der geplanten Felder") : t("Kosten der Anlage")} <input type="number" min="0" step="100" .value=${cost === null ? "" : String(cost)}
+          @change=${(event) => this._change((site) => { site.plant_cost_eur = event.target.value === "" ? null : Number(event.target.value); })} /> €</label>
+      </div>
+      ${payback ? html`<p>${t("Rechnet sich nach etwa {years} Jahren – bei gleichbleibenden Preisen und gleichem Verbrauch, ohne Wartung, Zinsen und Alterung des Speichers.", { years: number(payback, 1) })}</p>` : nothing}
+      ${this._renderBatterySize(arrays, shading, usage)}
+      <p class="note">${t("Grob: ein mittlerer Tag je Monat, Stunde für Stunde gegen deinen gemessenen Verbrauch des letzten Jahres; ein Speicher nimmt den Überschuss bis zu 90 % seiner Größe auf. Preise: der mittlere Bezugspreis ({import}) und die Einspeisevergütung ({feed}).", {
+        import: usage.import_eur === null || usage.import_eur === undefined ? "–" : `${number(usage.import_eur * 100, 1)} ct/kWh`,
+        feed: usage.feed_in_eur === null || usage.feed_in_eur === undefined ? "–" : `${number(usage.feed_in_eur * 100, 1)} ct/kWh`,
+      })}</p>`;
+  }
+
+  /**
+   * How large a battery pays: the savings for sizes up to 20 kWh, and up to where each further kWh still saves
+   * BATTERY_WORTH a year (a battery's price per kWh spread over its life, roughly).
+   */
+  _renderBatterySize(arrays, shading, usage) {
+    if (usage.import_eur === null || usage.import_eur === undefined) return nothing;
+    const saved = Array.from({ length: 21 }, (_, kwh) => selfUse(arrays, shading.profile, usage, kwh)?.saved_eur ?? 0);
+    let worth = 0;
+    while (worth < 20 && saved[worth + 1] - saved[worth] >= BATTERY_WORTH) worth += 1;
+    return html`<p>${worth
+      ? t("Speicher: Bis etwa {kwh} kWh spart jede weitere kWh mindestens {eur} € im Jahr (zusammen {total} € mehr als ohne); darüber weniger.", { kwh: worth, eur: BATTERY_WORTH, total: number(saved[worth] - saved[0]) })
+      : t("Speicher: Schon die erste kWh spart weniger als {eur} € im Jahr.", { eur: BATTERY_WORTH })}</p>`;
+  }
+
+  /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
+  _renderMonths(arrays) {
+    const sum = (planned) => Array.from({ length: 12 }, (_, month) => arrays
+      .filter((array) => Boolean(array.planned) === planned && array.monthly_kwh)
+      .reduce((total, array) => total + array.monthly_kwh[month], 0));
+    const [present, planned] = [sum(false), sum(true)];
+    const top = Math.max(...present.map((value, month) => value + planned[month]));
+    if (!top) return nothing;
+    const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
+    const [width, height, bar] = [300, 90, 16];
+    const y = (value) => (value / top) * (height - 14);
+    return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat")}>
+      <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
+      <svg viewBox="0 0 ${width} ${height + 14}" role="img">
+        <line x1="0" x2=${width} y1=${height} y2=${height} class="axis"></line>
+        ${names.map((name, month) => {
+          const x = month * (width / 12) + (width / 12 - bar) / 2;
+          const [a, b] = [y(present[month]), y(planned[month])];
+          return svg`<g><title>${name}: ${number(present[month])} kWh${planned[month] ? ` + ${number(planned[month])} kWh ${t("geplant")}` : ""}</title>
+            <rect class="present" x=${x} y=${height - a} width=${bar} height=${Math.max(a, 0)} rx="2"></rect>
+            ${b ? svg`<rect class="planned" x=${x} y=${height - a - b - (a ? 2 : 0)} width=${bar} height=${b} rx="2"></rect>` : nothing}
+            <text x=${x + bar / 2} y=${height + 11}>${name.slice(0, 1)}</text></g>`;
+        })}
+      </svg>
+      ${planned.some(Boolean) ? html`<div class="legend"><i class="present"></i>${t("vorhanden")}<i class="planned"></i>${t("geplant")}</div>` : nothing}
+    </figure>`;
+  }
+
+  /** Other sizes of an inverter and what they would cut off, with the smallest that loses under one percent. */
+  _renderSizes(inverter) {
+    const sizes = inverter.sizes ?? [];
+    if (!sizes.length) return nothing;
+    const enough = sizes.find(([, pct]) => pct < 1);
+    return html`<br /><span class="note">${t("Andere Größen: {sizes}.", { sizes: sizes.map(([kw, pct]) => `${number(kw, 1)} kW ${number(pct, 1)} %`).join(" · ") })}
+      ${enough ? t("Unter 1 % Kappung ab etwa {kw} kW.", { kw: number(enough[0], 1) }) : nothing}</span>`;
+  }
+
+  /** What the inverters cut off at their AC limit and what the modules' age costs, already taken from kWh/Jahr. */
+  _renderLosses(shading) {
+    const aged = (shading.arrays ?? []).reduce((sum, array) => sum + (array.aged_kwh ?? 0), 0);
+    const inverters = shading.inverters ?? [];
+    if (!aged && !inverters.length) return nothing;
+    const name = (inverter) => this._site?.objects?.find((object) => object.id === inverter.object)?.name ?? t("Wechselrichter");
+    return html`<ul class="losses">
+      ${inverters.map((inverter) => html`<li>${t("{name}: {dc} kWp an {ac} kW (Verhältnis {ratio}) – Kappung etwa {kwh} kWh im Jahr ({pct} %)", {
+        name: name(inverter), dc: number(inverter.dc_kwp, 2), ac: number(inverter.ac_kw, 1), ratio: number(inverter.dc_kwp / inverter.ac_kw, 2),
+        kwh: number(inverter.clipped_kwh), pct: number(inverter.clipped_pct, 1),
+      })}${this._renderSizes(inverter)}</li>`)}
+      ${aged ? html`<li>${t("Alterung der Module seit ihrem Einbau: etwa {kwh} kWh im Jahr weniger", { kwh: number(aged) })}</li>` : nothing}
+    </ul>
+    <p class="note">${t("Schon von kWh/Jahr abgezogen. Die Kappung ist grob geschätzt: über ein Jahr mit klarem Himmel, angerechnet nach dem Anteil direkten Lichts.")}</p>`;
   }
 
   /** The moment the modules' shade is shown for, with the way to choose another. */
@@ -1176,17 +1621,24 @@ class SunflowSite extends LitElement {
   /** Per string what shade costs it over a clear year: by the light alone, as wired, without and with optimizers everywhere. */
   _renderStrings(strings) {
     return html`
-      <h4>${t("Strings: Ertragsverlust durch Schatten")}</h4>
+      <h4>${t("Strings: Ertrag und Verlust durch Schatten")}</h4>
       <table>
-        <thead><tr><th>${t("String")}</th><th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
+        <thead><tr><th>${t("String")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+          <th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
           <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
         <tbody>${strings.map((string) => html`<tr>
           <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
-            : t("{modules} Module in Reihe", { modules: string.modules })}</span></td>
+            : t("{modules} Module in Reihe", { modules: string.modules })}${string.lost_mismatch
+              ? html`<br /><b>${t("verschiedene Modultypen: −{percent} %", { percent: number(string.lost_mismatch, 1) })}</b>` : nothing}</span></td>
+          <td>${(string.kwp ?? null) === null ? "–" : number(string.kwp, 2)}</td><td>${(string.yield_kwh ?? null) === null ? "–" : number(string.yield_kwh)}</td>
           <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
       </table>
-      <p>${t("Bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
+      <p>${t("kWh/Jahr: der Teil des Ertrags der Felder, den die Module des Strings liefern, so wie er verschaltet und verschattet ist; ein String kann über mehrere Felder gehen.")}</p>
+      ${strings.some((string) => string.lost_mismatch)
+        ? html`<p>${t("Verschiedene Modultypen: Ein String führt überall denselben Strom. Module, die mehr könnten, werden gebremst; schwächere überbrückt ihre Bypass-Diode, wenn das mehr bringt. Der Verlust gilt bei jedem Licht und ist in „so“ und in kWh/Jahr enthalten. Gerechnet mit dem Strom im Arbeitspunkt jedes Moduls (Impp), ohne Angabe geschätzt aus Leistung und Größe.")}</p>`
+        : nothing}
+      <p>${t("Verlust bei klarem Himmel über das Jahr. „Licht“: wenn die Leistung nur dem Licht auf jedem Modul folgte. „so“: wie der String verschaltet ist – in Reihe bremst das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind davon frei. Daneben derselbe String ganz ohne Optimierer und mit einem an jedem Modul.")}</p>`;
   }
 
   /** The sun's day and time for the scene: any day of the year, the time of day, a run through the day. */
@@ -1294,13 +1746,13 @@ class SunflowSite extends LitElement {
 
   _renderHelp() {
     const view = [
-      t("Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen."),
+      t("Ziehen auf leerer Fläche oder einem nicht ausgewählten Objekt verschiebt die Ansicht, die rechte Maustaste dreht und neigt sie, das Mausrad oder zwei Finger zoomen. Zwei Finger drehen die Ansicht, gemeinsam hoch oder runter geschoben neigen sie sie."),
     ];
     const editing = [
       t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
       t("Ein Objekt anklicken wählt es aus; ist es ausgewählt, verschiebt ziehen es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
       t("Pfeiltasten schieben um 25 cm (mit Umschalt um 1 m), Strg+D dupliziert, Entf löscht."),
-      t("Strg+Z nimmt zurück, Strg+Y wiederholt. Alt beim Ziehen setzt frei statt im Raster, Esc bricht ab."),
+      t("Strg+Z nimmt zurück, Strg+Y wiederholt. Beim Ziehen rastet Strg auf ein Zehntel des Rasters, Alt setzt frei, Esc bricht ab."),
     ];
     return html`<div class="help" role="dialog" aria-label=${t("Bedienung")}>
       <ul>${[...(this._editing ? editing : []), ...view].map((line) => html`<li>${line}</li>`)}</ul>

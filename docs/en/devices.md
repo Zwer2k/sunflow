@@ -194,6 +194,10 @@ Per car you can also set (Settings → Vehicles → Charging):
   SoC then counts as empty.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
   larger minimum, the smaller maximum and the fewer phases apply.
+- **A charging restart costs** (2 kWh by default): after a pause the car often heats its battery
+  again. The plan pauses charging only where that saves more than this energy at the tariff price
+  (without the grid signal); otherwise the car keeps charging at the smallest current. While it is
+  charging, going on costs no restart. 0 allows any pause.
 - **Charge limit in the car:** caps the target in the plan, as the car stops there itself.
 - **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
   allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to

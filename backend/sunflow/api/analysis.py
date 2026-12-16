@@ -29,6 +29,7 @@ from sunflow.devices.profiles import controls_battery, planned_battery
 from sunflow.devices.site import device_parameters
 from sunflow.ha import HAError
 from sunflow.planning.appliances import learn_usage as learn_appliance_usage
+from sunflow.planning.grid_fees import hour_delta
 from sunflow.planning.plan import feed_in_price
 from sunflow.planning.sources import price_converter
 from sunflow.planning.timing import summary as timing_summary
@@ -254,11 +255,13 @@ async def _price_source(request: Request, config: SunflowConfig, snapshot: Snaps
     entry = next((e for e in snapshot.entities if e["entity_id"] == entity), None) if entity else None
     runner: ShadowRunner = request.app.state.runner
     recorded = await asyncio.to_thread(runner.shadow.hourly_prices, datetime.now(UTC) - timedelta(days=days + 1))
+    tz = await _local_tz(request)
     return PriceSource(
         entity_id=entity,
         fixed=tariff.fixed_price_ct / 100 if tariff.fixed_price_ct is not None else None,
         convert=price_converter(snapshot.states.get(entity) if entity else None, entry, tariff.exchange_surcharge_ct, tariff.exchange_vat_pct),
         recorded=recorded,
+        extra=lambda hour: hour_delta(tariff.grid_fees, hour, tz),
     )
 
 

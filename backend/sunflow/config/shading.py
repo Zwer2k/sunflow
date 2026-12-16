@@ -33,6 +33,10 @@ MAX_VALUES = 2_000_000
 _LOOKS = frozenset({
     "name", "labels", "night_brightness", "day_brightness", "quality", "effects", "color", "wall_color", "car_color", "roof_color",
     "wall_material", "device", "hub", "figure", "ground", "markings", "sidewalks", "sidewalk_width", "railing",
+    # How the scene is looked at, what a label shows and where an energy line runs cast no shade
+    "view", "entity", "route", "port", "entry", "stripes",
+    # What the plant costs only changes its payback
+    "plant_cost_eur",
 })
 
 
@@ -54,6 +58,9 @@ class ArrayShading(Strict):
         description="Estimated yield of a year in kWh: the place's yield per kWp, scaled by the array's direction and tilt and by what shade costs its strings as wired. A rough estimate, not a forecast.",
     )
     unshaded_kwh: float | None = Field(default=None, ge=0, description="The same estimate without any shade.")
+    clipped_kwh: float | None = Field(default=None, ge=0, description="What its inverter cuts off at its AC limit (clipping), already taken from yield_kwh.")
+    aged_kwh: float | None = Field(default=None, ge=0, description="What the modules' ageing since their year of installation costs, already taken from yield_kwh.")
+    monthly_kwh: list[float] | None = Field(default=None, min_length=12, max_length=12, description="yield_kwh spread over the months, January first: the light on the array's face month by month as shaded, weighed by the months' weather (PVGIS where fetched, else typical for central Europe).")
 
     @model_validator(mode="after")
     def _one_row_per_module(self) -> ArrayShading:
@@ -80,8 +87,28 @@ class StringShading(Strict):
     lost_wired: int = Field(ge=0, le=100, description="Percent lost as the string is wired: in series, with the optimizers it has.")
     lost_series: int = Field(ge=0, le=100, description="Percent lost without any optimizer.")
     lost_optimized: int = Field(ge=0, le=100, description="Percent lost with an optimizer on every module.")
+    lost_mismatch: float = Field(
+        default=0, ge=0, le=100,
+        description="Percent its modules lose even unshaded because they differ in current (module types in one string), as wired; part of lost_wired and taken from yield_kwh.",
+    )
+    kwp: float | None = Field(default=None, ge=0, description="Rated power of its modules in kWp.")
+    yield_kwh: float | None = Field(default=None, ge=0, description="Its share of the arrays' estimated yield in a year, in kWh, as wired and shaded.")
     leaf_on: list[int] = Field(description="Per sun cell: percent of its unshaded power the string delivers as wired, with leaves on the trees.")
     leaf_off: list[int] = Field(description="The same without leaves on deciduous trees.")
+
+
+class InverterShading(Strict):
+    """An inverter with an AC limit: the PV arrays behind it and what it cuts off."""
+
+    object: str = Field(description="Id of the inverter object.")
+    device: str | None = Field(default=None, description="The Sunflow device it shows.")
+    ac_kw: float = Field(gt=0, description="Its most AC power in kW.")
+    dc_kwp: float = Field(ge=0, description="The rated power of the arrays behind it in kWp.")
+    clipped_kwh: float = Field(ge=0, description="What it cuts off in a year, roughly.")
+    clipped_pct: float = Field(ge=0, le=100, description="That as percent of what the arrays would give without the limit.")
+    sizes: list[tuple[float, float]] = Field(
+        default_factory=list, max_length=20, description="What other sizes would cut off: [kW, percent] from half the arrays' kWp to all of it.",
+    )
 
 
 class SiteShading(Strict):
@@ -95,6 +122,11 @@ class SiteShading(Strict):
     )
     arrays: list[ArrayShading] = Field(max_length=200)
     strings: list[StringShading] = Field(default_factory=list, max_length=200, description="The strings of the arrays' modules with what shade costs them electrically.")
+    inverters: list[InverterShading] = Field(default_factory=list, max_length=50, description="Inverters with an AC limit and what they cut off (clipping).")
+    profile: list[list[float]] | None = Field(
+        default=None, min_length=12, max_length=12,
+        description="Per month (January first) the share of its yield in each hour of the day (local time, 24 values), for the self-use estimate.",
+    )
     specific_yield: float | None = Field(default=None, description="The yield per kWp of the best unshaded array at the place (kWh per kWp and year) the estimates were scaled with.")
     yield_source: Literal["pvgis", "reference"] = Field(
         default="reference",

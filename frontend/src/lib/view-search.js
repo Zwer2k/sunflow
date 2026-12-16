@@ -20,7 +20,7 @@ export const VIEW_ENTRIES = [
   ["plan", "PV-Erzeugung und Hausverbrauch", "pv solar erzeugung verbrauch last prognose solcast production consumption"],
   ["plan", "Netzbezug und Einspeisung", "netz bezug einspeisung export import grid feed in"],
   ["plan", "Kostenverlauf", "kosten euro ersparnis sparen costs savings"],
-  ["plan", "Bezugspreis", "preis strompreis tarif ct kwh dynamisch price tariff"],
+  ["plan", "Bezugspreis", "preis strompreis tarif ct kwh dynamisch price tariff börsenpreis exchange netzsignal"],
   ["analysis", "Empfehlungen", "empfehlung vorschlag tipp hinweis recommendation suggestion"],
   ["analysis", "Rückblick", "vergangene tage ersparnis ohne steuerung perfekte prognose review past days savings"],
   ["analysis", "Kosten pro Tag", "kosten euro tag stromkosten ersparnis ohne pv costs per day"],

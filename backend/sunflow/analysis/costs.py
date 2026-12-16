@@ -37,6 +37,8 @@ class PriceSource:
     fixed: float | None
     convert: Callable[[float], float] = lambda price: price
     recorded: dict[datetime, float] = field(default_factory=dict)
+    # What a time-variable grid fee adds to the tariff's price in an hour (€/kWh); the recording holds it already
+    extra: Callable[[datetime], float] = lambda hour: 0.0
 
 
 def _hour(row: dict[str, Any]) -> datetime:
@@ -89,13 +91,13 @@ async def hourly_prices(client: HAClient, source: PriceSource, start: datetime, 
         for row in result.get(source.entity_id, []):
             value = row.get("mean") if row.get("mean") is not None else row.get("state")
             if value is not None:
-                prices[_hour(row)] = source.convert(value)
+                prices[_hour(row)] = source.convert(value) + source.extra(_hour(row))
         hours = _hours(start.astimezone(UTC), end)
         if missing := [h for h in hours if h not in prices]:
             try:
                 for moment, value in await state_means(client, source.entity_id, missing[0], end, HOUR):
                     if value is not None:
-                        prices.setdefault(moment, source.convert(value))
+                        prices.setdefault(moment, source.convert(value) + source.extra(moment))
             except HAError as err:
                 _LOGGER.warning("State history of the price %s unavailable, using Sunflow's recording: %s", source.entity_id, err)
     for hour, value in source.recorded.items():
@@ -104,7 +106,7 @@ async def hourly_prices(client: HAClient, source: PriceSource, start: datetime, 
 
     def price_at(hour: datetime) -> float | None:
         if source.fixed is not None and not prices:
-            return source.fixed
+            return source.fixed + source.extra(hour)
         index = bisect_right(known, hour)
         if not index or hour - known[index - 1] > BRIDGE:
             return None

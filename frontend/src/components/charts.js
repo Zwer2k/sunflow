@@ -122,48 +122,62 @@ function frame(start, end, scale, formatY, { onScale = null, zoomed = false } = 
 }
 
 /**
- * Step line of prices; points: [{start, end, price}] in €/kWh, shown in ct/kWh.
+ * Step lines of prices; points: [{start, end, price, estimated?}] in €/kWh, shown in ct/kWh.
+ * `series` ([{name, color, points}]) adds further prices on the same axes (e.g. the exchange price);
  * `range` ({start, end}) sets the time axis of the other charts, cutting off what lies outside;
- * `now` draws a marker.
+ * `now` draws a marker. Estimated prices (not published yet) are dashed.
  */
-export function priceChart(points, label, { range = null, now = null } = {}) {
+export function priceChart(points, label, { range = null, now = null, series = [] } = {}) {
   fit();
-  const parsed = points
+  const parse = (list) => list
     .map((p) => ({ start: new Date(p.start), end: new Date(p.end), ct: p.price * 100, estimated: Boolean(p.estimated) }))
     .filter((p) => !range || (p.end > range.start && p.start < range.end))
     .map((p) => (range ? { ...p, start: new Date(Math.max(p.start, range.start)), end: new Date(Math.min(p.end, range.end)) } : p));
-  if (!parsed.length) return nothing;
-  const start = range?.start ?? parsed[0].start;
-  const end = range?.end ?? parsed.at(-1).end;
-  const { x, y, axes, left } = frame(start, end, niceScale(Math.max(...parsed.map((p) => p.ct)) * 1.05), (v) => `${Math.round(v)} ct`);
+  const lines = [{ name: label, color: SERIES_COLORS[0], points: parse(points) }, ...series.map((s) => ({ ...s, points: parse(s.points) }))]
+    .filter((line) => line.points.length);
+  if (!lines.length) return nothing;
+  const all = lines.flatMap((line) => line.points);
+  const start = range?.start ?? new Date(Math.min(...all.map((p) => p.start)));
+  const end = range?.end ?? new Date(Math.max(...all.map((p) => p.end)));
+  const low = Math.min(0, ...all.map((p) => p.ct));
+  const { x, y, axes, left } = frame(
+    start, end, niceScale(Math.max(...all.map((p) => p.ct)) * 1.05, low < 0 ? low * 1.05 : 0), (v) => `${Math.round(v)} ct`,
+  );
   const nowX = now ? x(now) : null;
-  // Published prices solid, estimated ones (not published yet) dashed; steps only between
-  // adjoining intervals, a gap (e.g. no recording) stays empty instead of a slope across it
-  const adjoins = (i) => i > 0 && Math.abs(parsed[i - 1].end - parsed[i].start) < 1000;
-  const pathOf = (estimated) => parsed
-    .map((p, i) => (p.estimated === estimated
-      ? `${adjoins(i) && parsed[i - 1].estimated === estimated ? "L" : "M"}${x(p.start)},${y(p.ct)} L${x(p.end)},${y(p.ct)}`
-      : ""))
+  // Steps only between adjoining intervals, a gap (e.g. no recording) stays empty instead of a slope across it
+  const pathOf = (parsed, estimated) => parsed
+    .map((p, i) => {
+      if (p.estimated !== estimated) return "";
+      const adjoins = i > 0 && Math.abs(parsed[i - 1].end - p.start) < 1000 && parsed[i - 1].estimated === estimated;
+      return `${adjoins ? "L" : "M"}${x(p.start)},${y(p.ct)} L${x(p.end)},${y(p.ct)}`;
+    })
     .join(" ");
-  const firstEstimate = parsed.find((p) => p.estimated);
+  const firstEstimate = lines[0].points.find((p) => p.estimated) ?? all.find((p) => p.estimated);
+  const at = (line, moment) => line.points.find((p) => p.start <= moment && moment < p.end);
+  const tip = (p) => lines
+    .map((line) => [line, at(line, p.start)])
+    .filter(([, point]) => point)
+    .map(([line, point]) => `${lines.length > 1 ? `${line.name}: ` : ""}${decimal(point.ct.toFixed(1))} ct/kWh${point.estimated ? ` (${t("geschätzt")})` : ""}`)
+    .join("\n");
+  // Hover areas per interval of the first line, else of the longest
+  const slots = lines.reduce((a, line) => (line.points.length > a.length ? line.points : a), lines[0].points);
   return svg`
     <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label=${label}>
       ${axes}
       ${nowX !== null && nowX > left && nowX < W - PAD.right
         ? svg`<line x1=${nowX} x2=${nowX} y1=${PAD.top} y2=${H - PAD.bottom} class="now"></line>`
         : nothing}
-      <path d=${pathOf(false)} fill="none" style="stroke: ${SERIES_COLORS[0]}" stroke-width="2" stroke-linejoin="round"></path>
+      ${lines.map((line) => svg`
+        <path d=${pathOf(line.points, false)} fill="none" style="stroke: ${line.color}" stroke-width="2" stroke-linejoin="round"></path>
+        <path d=${pathOf(line.points, true)} fill="none" style="stroke: ${line.color}" stroke-width="2" stroke-dasharray="5 4"
+          stroke-linejoin="round"></path>`)}
       ${firstEstimate
-        ? svg`<path d=${pathOf(true)} fill="none" style="stroke: ${SERIES_COLORS[0]}" stroke-width="2" stroke-dasharray="5 4"
-              stroke-linejoin="round"></path>
-            <text x=${x(firstEstimate.start) + 4} y=${PAD.top + 10} text-anchor="start" class="axis">${t("geschätzt")}</text>`
+        ? svg`<text x=${x(firstEstimate.start) + 4} y=${PAD.top + 10} text-anchor="start" class="axis">${t("geschätzt")}</text>`
         : nothing}
-      ${parsed.map(
+      ${slots.map(
         (p) => svg`<rect x=${x(p.start)} y=${PAD.top} width=${Math.max(x(p.end) - x(p.start), 1)}
           height=${H - PAD.top - PAD.bottom} class="hit">
-          <title>${timeFormat.format(p.start)}–${timeFormat.format(p.end)}: ${decimal(p.ct.toFixed(1))} ct/kWh${p.estimated
-            ? ` (${t("geschätzt")})`
-            : ""}</title>
+          <title>${timeFormat.format(p.start)}–${timeFormat.format(p.end)}${lines.length > 1 ? "\n" : ": "}${tip(p)}</title>
         </rect>`,
       )}
     </svg>

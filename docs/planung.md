@@ -103,8 +103,9 @@ eng ist:
   100). Lag die PV kaum je weit unter dem Plan, wird der Puffer kleiner und nachts weniger geladen.
 - **Platz für mehr Sonne**: Platz für so viel mehr PV, wie es sich lohnt. Eine kWh zu wenig Platz
   kostet, was die eingespeiste PV ersetzen würde; eine kWh Platz, die leer bleibt, fehlt im Puffer
-  (so viel, wie der Puffer sie bewertet). Je billiger leerer Platz ist, desto sonnigere Tage passen
-  hinein. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
+  (so viel, wie der Puffer sie bewertet, nach Ladeverlusten und Verschleiß). Je billiger leerer Platz
+  ist, desto sonnigere Tage passen hinein. Spart das Laden in der Nacht nach dem Tarif nichts, etwa
+  wenn nur das Netzsignal es auslöst, bleibt Platz für den sonnigsten der gelernten Tage. Lag die PV meist unter dem Plan, bleibt kaum Platz frei, dafür ist der Puffer klein.
 
 Unter „Ladestand“ steht dann, aus wie vielen Tagen gelernt wurde und wo die PV meist lag.
 
@@ -294,21 +295,21 @@ zugelassen. Das ist ein weiches Ziel und kein Ersatz für eine Begrenzung im Wec
 
 Mit **Nach dem Börsenpreis laden und entladen** folgt der Plan zusätzlich dem Börsenpreis, auch mit
 festem Tarif. Ein niedriger Börsenpreis heißt viel Wind- und Sonnenstrom im Netz, ein hoher
-Knappheit. Je Viertelstunde zählt die Abweichung des Börsenpreises von seinem Mittel über den Plan,
-mal dem **Gewicht** (Standard 100 %), als Aufschlag auf den Bezug und als Zuschlag auf die
-Einspeisung. Liegt der Börsenpreis 5 ct unter dem Mittel, kostet Netzstrom im Plan also 5 ct weniger;
-liegt er 5 ct darüber, 5 ct mehr. Daraus folgt:
+Knappheit. Kosten und Verschleiß gehen dabei vor: Sunflow rechnet zuerst den günstigsten Plan ohne
+Börsenpreis. Unter den Plänen, die nicht mehr kosten, wählt es dann den, der am besten zum
+Börsenpreis passt. Daraus folgt:
 
-- Der Speicher lädt aus dem Netz, wo der Börsenpreis am niedrigsten ist, wenn der Unterschied mal
-  Gewicht die Ladeverluste und den Verschleiß übersteigt. Mit festem Tarif sind das meist 6–9 ct je
-  kWh; das Laden aus dem Netz muss erlaubt sein.
-- Wo der Börsenpreis hoch ist, versorgt der Speicher das Haus, statt Netzstrom zu beziehen.
-- Wallbox und Heizstab mit „Kostenoptimal“ laufen eher bei niedrigem Börsenpreis.
-- PV wird bei niedrigem oder negativem Börsenpreis eher gespeichert als eingespeist.
+- Der Speicher lädt nur aus dem Netz, wo es sich auch nach dem Tarif lohnt; Netzdienlich wählt
+  dann die Viertelstunden mit dem niedrigsten Börsenpreis.
+- Wo der Börsenpreis hoch ist, versorgt der Speicher eher das Haus, wenn das nichts kostet.
+- Wallbox und Heizstab mit „Kostenoptimal“ laufen bei gleichem Tarif eher bei niedrigem Börsenpreis.
+- PV wird bei gleicher Vergütung eher gespeichert, wenn der Börsenpreis niedrig ist.
 
-Mehr Gewicht lädt öfter, 0 % schaltet es ab. Die angezeigten Kosten rechnen mit dem echten Preis;
-mit festem Tarif kostet netzdienliches Laden die Verluste und den Verschleiß. Mit dynamischem Tarif
-steckt der Börsenpreis schon im Bezugspreis, das Gewicht verstärkt ihn. Den reinen Börsenpreis wählst
-du unter Einstellungen → Tarif & Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
-Die Planansicht zeigt den so gewichteten Preis als „Bezugspreis mit Netzsignal“, und die Erklärung
-einer Netzladung nennt den Aufschlag.
+Mit festem Tarif wirkt Netzdienlich so vor allem auf den Zeitpunkt; es lädt nie aus dem Netz, nur
+weil der Börsenpreis niedrig ist. Den reinen Börsenpreis wählst du unter Einstellungen → Tarif &
+Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
+Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis und den Börsenpreis, auch für die
+vergangenen Stunden; geschätzte Preise sind gestrichelt. Den vergangenen Börsenpreis liest Sunflow
+aus derselben Quelle wie die Planung: bei einer Entität aus ihren Stundenwerten in Home Assistant,
+bei Energy-Charts aus den schon geladenen Preisen der letzten 8 Tage. Die Erklärung einer
+Netzladung nennt den Aufschlag.

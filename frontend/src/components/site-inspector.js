@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
-import { heightAt, plotCorners } from "../lib/site/build.js";
+import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
@@ -13,6 +13,8 @@ export const KINDS = {
   building: t("Gebäude"),
   garage: t("Garage"),
   carport: t("Carport"),
+  balcony: t("Balkon"),
+  awning: t("Markise"),
   fence: t("Zaun"),
   battery: t("Speicher"),
   inverter: t("Wechselrichter"),
@@ -28,8 +30,9 @@ export const KINDS = {
 // Names of the settings in the editor (the schema's descriptions explain them in the JSON view and to an assistant)
 const FIELDS = {
   name: t("Name"),
-  x: t("Position x"),
-  z: t("Position z"),
+  // Across the plot and along its depth; the height is a third axis of its own
+  x: t("links ↔ rechts"),
+  z: t("hinten ↔ vorn (Straße)"),
   rotation: t("Drehung"),
   width: t("Breite"),
   depth: t("Tiefe"),
@@ -48,8 +51,30 @@ const FIELDS = {
   doors: t("Tore"),
   type: t("Art"),
   crown_diameter: t("Krone"),
+  wall_height: t("Wandhöhe bis zur Traufe"),
+  floor_height: t("Höhe einer Etage"),
+  parapet: t("Attika (über dem Dach)"),
+  parapet_thickness: t("Stärke der Attika"),
+  support: t("Halt"),
+  railing: t("Geländer"),
+  railing_height: t("Höhe des Geländers"),
+  thickness: t("Stärke der Platte"),
+  tilt: t("Neigung"),
+  facing: t("Ausrichtung der Gestelle"),
+  row_spacing: t("Reihenabstand (Mitte zu Mitte)"),
+  column_gap: t("Modulabstand in der Reihe"),
+  stack: t("Module übereinander je Gestell"),
+  ac_power_kw: t("Höchste AC-Leistung"),
+  installed: t("Eingebaut im Jahr"),
+  extension: t("Ausgefahren"),
+  stripes: t("Gestreift"),
+  crown_base: t("Kronenansatz"),
+  crown_shape: t("Kronenform"),
+  branches: t("Äste"),
+  branch_spread: t("Spreizung der Äste"),
   style: t("Art"),
   device: t("Gerät"),
+  entity: t("Entität aus Home Assistant"),
   car_color: t("Farbe des Autos"),
   figure: t("Form"),
   material: t("Belag"),
@@ -79,7 +104,9 @@ const FIELDS = {
   rows: t("Reihen"),
   columns: t("Module je Reihe"),
   power_wp: t("Leistung"),
+  current_a: t("Strom im Arbeitspunkt (Impp)"),
   planned: t("geplant (noch nicht installiert)"),
+  foreign: t("fremde Anlage (wirft nur Schatten)"),
   specific_yield: t("Ertrag einer optimalen Anlage hier"),
   rise: t("Höhenunterschied"),
   railing: t("Geländer"),
@@ -90,11 +117,12 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp",
-  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A",
+  rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
+  thickness: "m", railing_height: "m",
 };
 // Angles get a slider beside their number: [from, to, step]
-const ANGLES = { rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
+const ANGLES = { tilt: [0, 60, 1], facing: [0, 345, 15], rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
 export const OPTIONS = {
   shape: {
     gable: t("Satteldach"), hip: t("Walmdach"), shed: t("Pultdach"), flat: t("Flachdach"), box: t("Quader"), cylinder: t("Zylinder"),
@@ -115,7 +143,10 @@ export const OPTIONS = {
     wood: t("Holz"), picket: t("Lattenzaun"), metal: t("Stabmatten"), chain_link: t("Maschendraht"), wall: t("Mauer"),
     gabion: t("Gabionen"), hedge: t("Hecke"), planted: t("Bepflanzt"), pv: t("PV-Zaun"), none: t("keiner"),
   },
-  figure: { box: t("Kasten"), tank: t("Speicher/Kessel") },
+  figure: { box: t("Kasten"), tank: t("Speicher/Kessel"), heat_pump: t("Wärmepumpe (Außeneinheit)") },
+  support: { cantilever: t("auskragend"), posts: t("auf Stützen") },
+  railing: { bars: t("Stäbe"), glass: t("Glas"), perforated: t("Lochblech"), wall: t("Brüstung"), none: t("keins") },
+  crown_shape: { oval: t("oval"), round: t("rund"), cone: t("kegelförmig"), column: t("säulenförmig") },
   material: {
     ...COVERS, tiles: t("Ziegel"), slate: t("Schiefer"), metal: t("Blech (Stehfalz)"), bitumen: t("Bitumen"), green: t("Gründach"),
   },
@@ -145,8 +176,8 @@ const DRAWN = {
 };
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
-const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "doors", "crown_diameter", "pitch", "rise"]);
-const GENERAL = new Set(["device", "hub"]);
+const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "floor_height", "wall_height", "doors", "crown_diameter", "pitch", "rise"]);
+const GENERAL = new Set(["device", "hub", "entity", "ac_power_kw"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
@@ -170,6 +201,8 @@ const MODULES = [
   [t("Älteres Modul, 300 Wp (0,99 × 1,65 m)"), 0.992, 1.65, 300],
 ];
 const BORDERS = ["none", "hedge", "wood", "picket", "metal", "chain_link", "wall", "gabion", "planted"];
+// The rectangle's sides by the corner they start at, as plotCorners (lib/site/build.js) orders them
+const EDGES = { back: 0, right: 1, front: 2, left: 3 };
 const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t("links")], ["right", t("rechts")]];
 
 /** The schema's own definition behind a property ($ref, or one of anyOf with null). */
@@ -192,11 +225,22 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
+/** Length of a line through points [x, z], in metres. */
+function lineLength(points) {
+  return points.slice(1).reduce((sum, [x, z], index) => sum + Math.hypot(x - points[index][0], z - points[index][1]), 0);
+}
+
 export class SfSiteInspector extends LitElement {
   static properties = {
     site: { attribute: false },
+    // How many modules of each array of the selected object the scene placed: {id, drawn: {"own-0": 8, …}}
+    fit: { attribute: false },
+    // Home Assistant's entities to bind to objects: entity_id and name
+    entityList: { attribute: false },
     // The height point chosen in the scene or the list, by its index
     activeHeight: { attribute: false },
+    // The plot border clicked in the scene, by its first corner (rectangle: back, right, front, left)
+    activeBorder: { attribute: false },
     schema: { attribute: false },
     selected: {},
     planes: { attribute: false },
@@ -215,6 +259,7 @@ export class SfSiteInspector extends LitElement {
     climate: { attribute: false },
     pvgis: { type: Boolean },
     fetching: { type: Boolean },
+    horizonNote: { attribute: false },
     _geoError: { state: true },
     _open: { state: true },
     _json: { state: true },
@@ -289,8 +334,9 @@ export class SfSiteInspector extends LitElement {
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
+      .corner.line { grid-template-columns: 20px 2fr 1.4fr 26px; }
       .corner.head { font-size: 11px; color: var(--sf-muted); }
-      .corner.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
+      .corner.active, .field.active { background: #fff4cc; outline: 2px solid #ffd34d; border-radius: 6px; }
       .corner .n { width: 20px; height: 20px; border-radius: 50%; background: var(--sf-primary-bg); color: var(--sf-primary-text); font-size: 11px;
         font-weight: 600; display: grid; place-items: center; }
       .orientation { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); }
@@ -336,6 +382,11 @@ export class SfSiteInspector extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has("activeBorder") && this.activeBorder !== null && this.activeBorder !== undefined) {
+      const field = this.renderRoot.querySelector(`[data-edge="${this.activeBorder}"]`);
+      field?.scrollIntoView({ block: "nearest" });
+      field?.querySelector("select")?.focus({ preventScroll: true });
+    }
     // A point chosen in the scene shows in the list
     if (changed.has("activeHeight") && this.activeHeight !== null && this.activeHeight !== undefined) {
       this.renderRoot.querySelector(`[data-height="${this.activeHeight}"]`)?.scrollIntoView({ block: "nearest" });
@@ -408,8 +459,8 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** A folding section with its symbol; it stays as the user left it, also for the next object. */
-  _section(key, symbol, title, content, { badge, open = false } = {}) {
-    return html`<details class="section" ?open=${this._open[key] ?? open} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
+  _section(key, symbol, title, content, { badge, open = false, force = false } = {}) {
+    return html`<details class="section" ?open=${force || (this._open[key] ?? open)} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
       <summary>${icon(symbol, 18)}<span class="grow">${title}</span>${badge !== undefined ? html`<span class="badge">${badge}</span>` : nothing}${icon("chevron", 16)}</summary>
       <div class="body">${content}</div>
     </details>`;
@@ -442,6 +493,15 @@ export class SfSiteInspector extends LitElement {
     if (ui === "plane") {
       return html`<sf-picker label=${label} hide-values empty-label=${t("keine")} .options=${this._planeOptions()} .value=${value ?? ""}
         @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker>`;
+    }
+    if (ui === "entity" || ui.startsWith("entity:")) {
+      const domain = ui.split(":")[1];
+      const options = (this.entityList ?? []).filter((entry) => !domain || entry.entity_id.startsWith(`${domain}.`))
+        .map((entry) => ({ value: entry.entity_id, label: entry.name }));
+      // A bound entity stays choosable while the list is still loading
+      if (value && !options.some((option) => option.value === value)) options.unshift({ value, label: value });
+      return html`<sf-picker label=${label} empty-label=${t("keine")} .options=${options} .value=${value ?? ""}
+        @focusin=${() => this._emit("entities-wanted")} @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker>`;
     }
     if (ui.startsWith("device:")) {
       return html`<sf-picker label=${label} hide-values empty-label=${t("keins")} .options=${this._deviceOptions(ui.slice(7))} .value=${value ?? ""}
@@ -550,6 +610,7 @@ export class SfSiteInspector extends LitElement {
       </div>
       ${general.length ? this._section("general", "bolt", t("Gerät und Energie"), general, { open: true }) : nothing}
       ${this._section("place", "move", t("Lage und Größe"), html`${this._fields(definition, object, "", placeable)}
+        ${object.kind === "building" ? this._renderBuildingHeights(object) : nothing}
         ${area && (object.shape === "polygon" || object.shape === "line")
           ? html`<p>${t("In der Szene: Punkte ziehen, das Plus dazwischen fügt einen ein, ein Doppelklick entfernt ihn.")}</p>`
           : nothing}`, { open: true })}
@@ -568,7 +629,9 @@ export class SfSiteInspector extends LitElement {
               : nothing}
             ${look}`)
         : nothing}
-      ${props.roof ? this._section("roof", "roof", t("Dach"), this._fields(resolve(this.schema, props.roof), object.roof ?? {}, "roof.")) : nothing}
+      ${props.roof ? this._section("roof", "roof", t("Dach"), this._fields(resolve(this.schema, props.roof), object.roof ?? {}, "roof.",
+        // The parapet belongs to a flat roof
+        (key) => !key.startsWith("parapet") || (object.roof?.shape ?? "gable") === "flat")) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
@@ -597,6 +660,16 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
+  /** A note when not all modules of an array find room on its surface (the scene drops the others). */
+  _renderFit(object, array, index, wing) {
+    if (this.fit?.id !== object.id || !array.count) return nothing;
+    const drawn = this.fit.drawn[`${wing ?? "own"}-${index}`] ?? 0;
+    if (drawn >= array.count) return nothing;
+    return html`<div class="orientation warn">${drawn
+      ? t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count: array.count })
+      : t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+  }
+
   _renderArrays(object, wing = null) {
     const arrayDef = this.schema?.$defs?.PvArray;
     const moduleDef = this.schema?.$defs?.Module;
@@ -608,7 +681,10 @@ export class SfSiteInspector extends LitElement {
         <div class="card-head">${icon("pv", 16)}<span class="grow">${t("Feld {number}", { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
-        ${this._fields(arrayDef, array, `${prefix}pv.${index}.`, (key) => key !== "strings")}
+        ${this._renderFit(object, array, index, wing)}
+        ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
+          // Direction and spacing of racks only matter with racks; racks stand on roofs only
+          (key) => key !== "strings" && !(["facing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
@@ -627,7 +703,7 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${t("Modul")}</span>
       <select @change=${(event) => {
         const preset = MODULES[Number(event.target.value)];
-        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3] }; });
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
         ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
@@ -696,6 +772,8 @@ export class SfSiteInspector extends LitElement {
     const props = this.schema.properties;
     const only = (...keys) => this._fields(this.schema, site, "", (key) => keys.includes(key));
     const free = (site.outline?.length ?? 0) >= 3;
+    // A border clicked in the scene shows its field, also when the section was closed
+    const border = this.activeBorder !== null && this.activeBorder !== undefined;
     return html`
       <div class="head">
         <span class="kind">${icon("outline", 26)}</span>
@@ -715,7 +793,7 @@ export class SfSiteInspector extends LitElement {
           <button aria-pressed=${!free} @click=${() => this._rectangle()}>${t("Rechteck")}</button>
           <button aria-pressed=${free} @click=${() => this._freeForm()}>${t("Freie Form")}</button>
         </div>
-        ${free ? this._renderCorners(site) : html`${only("width", "depth")}${this._renderBorders(site)}`}`, { open: true })}
+        ${free ? this._renderCorners(site) : html`${only("width", "depth")}${this._renderBorders(site)}`}`, { open: true, force: border })}
       ${this._section("terrain", "terrain", t("Gelände"), html`
         ${only("ground")}
         ${this._fields(resolve(this.schema, props.terrain), site.terrain ?? {}, "terrain.")}
@@ -818,16 +896,32 @@ export class SfSiteInspector extends LitElement {
           .value=${(site.specific_yield ?? null) === null ? "" : String(site.specific_yield)} aria-label=${FIELDS.specific_yield}
           @change=${(event) => this._set("specific_yield", event.target.value === "" ? null : Number(event.target.value))} /><span class="unit">kWh/kWp</span></span></label>
       <p>${t("Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit den Klimadaten des Standorts, wenn du sie abgerufen hast, sonst mit einem groben Wert nach dem Breitengrad.")}</p>
+      <label class="field"><span>${t("Alterung der Module")}</span>
+        <span class="num wide-unit"><input type="number" step="0.1" min="0" max="3" .value=${String(site.degradation ?? 0.5)} aria-label=${t("Alterung der Module")}
+          @change=${(event) => this._set("degradation", event.target.value === "" ? 0.5 : Number(event.target.value))} /><span class="unit">${t("% im Jahr")}</span></span></label>
+      <p>${t("Wie viel Leistung Module im Jahr verlieren, üblich sind 0,3 bis 0,7 %. Zählt für PV-Felder mit Einbaujahr.")}</p>
       ${this._renderClimate(site, place)}
       ${this._renderHorizon(site)}`;
   }
 
   /** What Sunflow reckons with where the scene names no yield per kWp: the climate data fetched for this place, else a rough value by the latitude. */
+  /** How high a building reaches as set: its eaves and the top of its roof. */
+  _renderBuildingHeights(object) {
+    const { eave, ridge } = buildingHeights(object);
+    const shown = (value) => `${(Math.round(value * 100) / 100).toLocaleString(locale())} m`;
+    return html`<p class="note">${(object.roof?.shape ?? "gable") === "flat"
+      ? t("Dach in {eave}, Oberkante der Attika in {ridge} Höhe", { eave: shown(eave + 0.3), ridge: shown(ridge) })
+      : t("Traufe in {eave}, First in {ridge} Höhe", { eave: shown(eave), ridge: shown(ridge) })}</p>`;
+  }
+
   _usualYield(place) {
     if (!place) return "";
     const climate = this.climate;
     const here = climate && Math.abs(climate.latitude - place.latitude) < 0.02 && Math.abs(climate.longitude - place.longitude) < 0.02;
-    return String(here ? Math.round(climate.optimal.yield) : usualYield(place.latitude));
+    // A grey hint, not a value: from the climate data, else roughly by the latitude
+    return here
+      ? t("{value} aus den Klimadaten", { value: Math.round(climate.optimal.yield) })
+      : t("≈ {value} geschätzt", { value: usualYield(place.latitude) });
   }
 
   /** Climate data of the place from PVGIS: asked only when the user allows it, with what is sent told before. */
@@ -880,6 +974,10 @@ export class SfSiteInspector extends LitElement {
         <button class="icon-button small" aria-label=${t("Entfernen")} title=${t("Entfernen")} @click=${() => change((list) => list.splice(index, 1))}>${icon("close", 14)}</button>
       </div>`)}
       <button class="secondary wide" @click=${() => change((list) => list.push([180, 5]))}>${icon("plus", 16)}${t("Richtung hinzufügen")}</button>
+      ${(this.planes ?? []).length
+        ? html`<button class="secondary wide" @click=${() => this._emit("horizon-learn")}>${icon("terrain", 16)}${t("Horizont aus den Messwerten vorschlagen")}</button>
+            ${this.horizonNote ? html`<p role="status">${this.horizonNote}</p>` : nothing}`
+        : nothing}
       <p>${t("Berge, Wald oder Häuser außerhalb der Szene: je Himmelsrichtung (0 Nord, 90 Ost, 180 Süd), wie viele Grad sie über den Horizont ragen. Dazwischen wird gemittelt; steht die Sonne tiefer, zählt sie in der Verschattung als verdeckt.")}</p>`;
   }
 
@@ -919,7 +1017,7 @@ export class SfSiteInspector extends LitElement {
 
   _renderBorders(site) {
     return html`<h4>${t("Ränder (Hecke, Zaun, Mauer)")}</h4>
-      ${SIDES.map(([side, label]) => html`<label class="field half"><span>${label}</span>
+      ${SIDES.map(([side, label]) => html`<label class="field half ${EDGES[side] === this.activeBorder ? "active" : ""}" data-edge=${EDGES[side]}><span>${label}</span>
         <select @change=${(event) => this._set(`borders.${side}.style`, event.target.value)}>
           ${BORDERS.map((style) => html`<option value=${style} ?selected=${style === (site.borders?.[side]?.style ?? (side === "front" ? "none" : "hedge"))}>${OPTIONS.style[style]}</option>`)}
         </select></label>`)}`;
@@ -929,7 +1027,7 @@ export class SfSiteInspector extends LitElement {
     return html`
       <label class="check"><input type="checkbox" .checked=${this.plotEdit} @change=${(event) => this._emit("plot-edit", { on: event.target.checked })} /> ${t("Ecken in der Szene ziehen")}</label>
       <h4>${t("Ecken (x, z in Metern) und der Rand bis zur nächsten Ecke")}</h4>
-      ${site.outline.map((corner, index) => html`<div class="corner">
+      ${site.outline.map((corner, index) => html`<div class="corner ${index === this.activeBorder ? "active" : ""}" data-edge=${index}>
         <span class="n">${index + 1}</span>
         <input type="number" step="0.25" aria-label=${t("x von Ecke {number}", { number: index + 1 })} .value=${String(corner.x)} @change=${(event) => this._set(`outline.${index}.x`, Number(event.target.value))} />
         <input type="number" step="0.25" aria-label=${t("z von Ecke {number}", { number: index + 1 })} .value=${String(corner.z)} @change=${(event) => this._set(`outline.${index}.z`, Number(event.target.value))} />
@@ -950,13 +1048,13 @@ export class SfSiteInspector extends LitElement {
       <h4>${t("Freies Gelände: Höhenpunkte")}</h4>
       <label class="check"><input type="checkbox" .checked=${this.terrainEdit} @change=${(event) => this._emit("terrain-edit", { on: event.target.checked })} /> ${t("Höhenpunkte in der Szene setzen")}</label>
       ${points.length
-        ? html`<div class="corner head"><span></span><span>x</span><span>z</span><span>${t("Höhe (m)")}</span><span></span></div>`
+        ? html`<div class="corner head"><span></span><span>${t("links ↔ rechts")}</span><span>${t("hinten ↔ vorn")}</span><span>${t("Höhe (m)")}</span><span></span></div>`
         : nothing}
       ${points.map((point, index) => html`<div class="corner ${index === this.activeHeight ? "active" : ""}" data-height=${index}
         @click=${() => this._emit("height-active", { index })} @focusin=${() => this._emit("height-active", { index })}>
         <span class="n">${index + 1}</span>
-        <input type="number" step="0.25" aria-label=${t("x von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
-        <input type="number" step="0.25" aria-label=${t("z von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
+        <input type="number" step="0.25" aria-label=${t("links ↔ rechts von Punkt {number}", { number: index + 1 })} .value=${String(point.x)} @change=${(event) => set(index, "x", event.target.value)} />
+        <input type="number" step="0.25" aria-label=${t("hinten ↔ vorn von Punkt {number}", { number: index + 1 })} .value=${String(point.z)} @change=${(event) => set(index, "z", event.target.value)} />
         <input type="number" step="0.05" aria-label=${t("Höhe von Punkt {number}", { number: index + 1 })} .value=${String(point.height ?? 0)} @change=${(event) => set(index, "height", event.target.value)} />
         <button class="icon-button small" title=${t("Höhenpunkt entfernen")} aria-label=${t("Höhenpunkt entfernen")}
           @click=${(event) => { event.stopPropagation(); this._emit("height-active", { index: null }); this._edit((scene) => scene.terrain.points.splice(index, 1)); }}>${icon("close", 14)}</button>
@@ -965,7 +1063,31 @@ export class SfSiteInspector extends LitElement {
       ${points.length
         ? html`<button class="secondary wide" @click=${() => this._edit((scene) => { scene.terrain.points = []; })}>${icon("trash", 16)}${t("Alle Höhenpunkte entfernen")}</button>`
         : nothing}
-      <p>${t("Höhenpunkte sind Stellen, an denen du die Höhe des Bodens kennst (über dem Nullpunkt des Grundstücks). Der Boden geht durch alle Punkte und verläuft dazwischen weich. Ein oder zwei Punkte verschieben das gleichmäßige Gefälle, drei ergeben eine Ebene, mehr formen Kuppen und Mulden.")}</p>`;
+      <p>${t("Höhenpunkte sind Stellen, an denen du die Höhe des Bodens kennst (über dem Nullpunkt des Grundstücks). Der Boden geht durch alle Punkte und verläuft dazwischen weich. Ein oder zwei Punkte verschieben das gleichmäßige Gefälle, drei ergeben eine Ebene, mehr formen Kuppen und Mulden.")}</p>
+      ${this._renderLines(site)}`;
+  }
+
+  /** Height lines and how the ground runs between what is known. */
+  _renderLines(site) {
+    const lines = site.terrain?.lines ?? [];
+    const linear = lines.length > 0 || site.terrain?.form === "linear";
+    return html`
+      <h4>${t("Höhenlinien")}</h4>
+      ${lines.map((line, index) => html`<div class="corner line">
+        <span class="n">${index + 1}</span>
+        <span class="note">${t("{count} Punkte", { count: line.points.length })} · ${(Math.round(lineLength(line.points) * 10) / 10).toLocaleString(locale())} m</span>
+        <input type="number" step="0.05" aria-label=${t("Höhe von Linie {number}", { number: index + 1 })} .value=${String(line.height ?? 0)}
+          @change=${(event) => this._set(`terrain.lines.${index}.height`, Number(event.target.value))} />
+        <button class="icon-button small" title=${t("Höhenlinie entfernen")} aria-label=${t("Höhenlinie entfernen")}
+          @click=${() => this._edit((scene) => scene.terrain.lines.splice(index, 1))}>${icon("close", 14)}</button>
+      </div>`)}
+      <p>${t("Höhenlinien zeichnest du in der Szene: oben „Linien“ wählen, dann Punkt für Punkt klicken. Entlang einer Linie hat der Boden ihre Höhe. Zwei Linien einen Meter auseinander mit verschiedener Höhe ergeben eine Rampe, drei (unten, oben, unten) einen Wall.")}</p>
+      <label class="field">${t("Verlauf zwischen Punkten und Linien")}
+        <select .value=${linear ? "linear" : "smooth"} ?disabled=${lines.length > 0} @change=${(event) => this._set("terrain.form", event.target.value)}>
+          <option value="smooth">${t("weich (biegt sich weit um jeden Punkt)")}</option>
+          <option value="linear">${t("geradlinig (gerade zwischen Nachbarn)")}</option>
+        </select></label>
+      ${lines.length ? html`<p class="note">${t("Mit Höhenlinien verläuft der Boden immer geradlinig.")}</p>` : nothing}`;
   }
 
   /** A height point at each corner of the plot that has none yet, at the ground's height there now. */

@@ -14,6 +14,26 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+/** An entity's state as a label shows it: a position, a number with its unit, on or off, open or closed. */
+function entityValue(state) {
+  if (state.position !== null && state.position !== undefined) return `${Math.round(state.position)} %`;
+  const value = state.state;
+  if (value === null || value === undefined || value === "unavailable" || value === "unknown") return "–";
+  const number = Number(value);
+  if (value !== "" && Number.isFinite(number)) return `${number.toLocaleString(undefined, { maximumFractionDigits: 1 })}${state.unit ? ` ${state.unit}` : ""}`;
+  const words = { on: t("an"), off: t("aus"), open: t("offen"), closed: t("zu"), opening: t("fährt aus"), closing: t("fährt ein"), home: t("zu Hause"), not_home: t("weg") };
+  return words[value] ?? value;
+}
+
+// The place of a gap's length, filled frame by frame: Lit renders the span and never what is in it
+const GAP_TEXT = html`<span class="gap-text"></span>`;
+
+// Objects lying on the ground: no gap is measured to or from them
+const COVERING = new Set(["path", "street", "stairs"]);
+
+// With only live values changing, shadows follow the sun this often
+const SHADOWS_EVERY_MS = 60 * 1000;
+
 // Glass materials the windows are spread over: the finest step of how many are lit
 const GLASSES = 12;
 
@@ -36,12 +56,71 @@ function litShare(date) {
 }
 
 // Pointer travel in px up to which a press counts as a click
+// How long the view must rest before the dots are placed again
+const VIEW_REST_MS = 180;
+/** Zoom per pixel the wheel turns: a usual notch (100) zooms by about 6 %. */
+const WHEEL_ZOOM = 0.0006;
 const CLICK_SLOP = 5;
+/** A snapping step, a tenth of it while Ctrl (Cmd) is held. */
+const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : step);
+
+// How near in px a click must come to an object's corner for a measure to start or end there
+const MEASURE_SNAP = 10;
+// How near in px the pointer must come to a thin object's outline to pick it over the area below
+const PICK_SLOP = 6;
+/** How far, in pixels, a plus between two points keeps from them to show. */
+const ADD_CLEARANCE = 24;
+
+/** Distance on screen from (x, y) to the piece from p to q. */
+function segmentDistance(p, q, x, y) {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x + t * dx - x, p.y + t * dy - y);
+}
+
+/** The convex hull of points on screen (monotone chain). */
+function hull(points) {
+  const sorted = [...points].sort((p, q) => p.x - q.x || p.y - q.y);
+  const cross = (o, p, q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const half = (list) => {
+    const out = [];
+    for (const point of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], point) <= 0) out.pop();
+      out.push(point);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+
+/** How far a point lies from a convex outline in px: 0 inside. */
+function outlineDistance(outline, x, y) {
+  if (outline.length < 3) return Infinity;
+  let sign = 0;
+  let inside = true;
+  let nearest = Infinity;
+  outline.forEach((p, index) => {
+    const q = outline[(index + 1) % outline.length];
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    const side = Math.sign(dx * (y - p.y) - dy * (x - p.x));
+    if (side && sign && side !== sign) inside = false;
+    if (side) sign = side;
+    const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
+    nearest = Math.min(nearest, Math.hypot(x - p.x - t * dx, y - p.y - t * dy));
+  });
+  return inside ? 0 : nearest;
+}
 const MAX_ZOOM = 30;
+// Touch: pixels before two fingers decide between tilting and the rest; radians before they turn the view
+const TOUCH_DECIDE = 12;
+const TOUCH_TURN = 0.17;
 const VIEW_TILT = { start: 0.82, min: 0.3, max: 2.2, top: 40 };
 // Objects whose size is dragged at their edges; a fence only along its length
-const RESIZABLE = new Set(["building", "garage", "carport", "obstacle", "path", "street", "fence"]);
-const MIN_SIZE = { building: 2, garage: 2, carport: 2, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
+const RESIZABLE = new Set(["building", "garage", "carport", "balcony", "awning", "obstacle", "path", "street", "fence"]);
+const MIN_SIZE = { building: 2, garage: 2, carport: 2, balcony: 0.5, awning: 0.5, obstacle: 0.2, path: 0.3, street: 2, fence: 0.5 };
 const length = (value) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
 // Colours of the energy by where it comes from or goes
@@ -70,7 +149,8 @@ const STARS = (() => {
  * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
  * (in the object's own frame), "array-move" {id, wing, index, offset, offset_up} for a block of modules dragged on its
  * surface. While the terrain is edited: "height-add" {x, z, height} (a click on the ground),
- * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}.
+ * "height-move" {index, x, z}, "height-set" {index, height} (Shift+drag), "height-remove" {index}; for height lines
+ * "hline-move" {line, index, x, z}, "hline-set" {line, height} (Shift+drag), "hline-add" {line, index, x, z}, "hline-remove" {line, index}.
  *
  * Mouse: drag moves (objects while editing, else the view), Shift+drag turns an object, the right
  * button turns and tilts the view, the wheel zooms; two fingers zoom and move the view. A selected
@@ -87,6 +167,12 @@ export class SfSiteScene extends LitElement {
     snowPlanes: { attribute: false },
     editing: { type: Boolean },
     selected: { type: String },
+    // The labels with their values left out (while editing, unless asked for)
+    hideLabels: { type: Boolean },
+    // States of the Home Assistant entities bound to objects, by entity id
+    entities: { attribute: false },
+    // Objects chosen besides the selected one: dragged along with it and outlined too
+    also: { attribute: false },
     // For trying the light: a moment other than now
     moment: { attribute: false },
     // While editing: the footprint {width, depth} of an object to place with the next click
@@ -95,6 +181,8 @@ export class SfSiteScene extends LitElement {
     plotEdit: { type: Boolean },
     // While editing: the height points of free terrain are set and dragged
     terrainEdit: { type: Boolean },
+    // Two clicks measure between two points (corners of objects snap); nothing is changed
+    measuring: { type: Boolean, reflect: true },
     // Grid in metres that moving and sizing snap to; 0 free
     snap: { type: Number },
     grid: { type: Boolean },
@@ -117,6 +205,8 @@ export class SfSiteScene extends LitElement {
     canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
     canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
+    .labels[hidden] { display: none; }
+    .labels .label { pointer-events: auto; cursor: pointer; user-select: none; }
     .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .leaders line { stroke: rgba(220, 230, 245, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
     .leaders circle { fill: rgba(235, 242, 255, 0.9); }
@@ -143,6 +233,7 @@ export class SfSiteScene extends LitElement {
     .handle.corner { background: #ffffff; border-color: #0b5cad; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
     .handle.remove { background: #c62828; border-color: #ffffff; color: #ffffff; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
     .handle.active { box-shadow: 0 0 0 3px #ffd34d; }
+    .handle.port { background: #2e9e4f; border-color: #ffffff; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 4px; z-index: 2; }
     .handle.add { background: #0b5cad; border-color: #ffffff; color: #ffffff; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; cursor: copy; }
     .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
     .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
@@ -154,10 +245,22 @@ export class SfSiteScene extends LitElement {
     :host([terrain-edit]) canvas { cursor: crosshair; }
     .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     .outline polygon { fill: rgba(11, 92, 173, 0.08); stroke: #ffffff; stroke-width: 2; stroke-dasharray: 6 4; }
+    .outline line.gap { stroke: #ffd34d; stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .handle.gap { background: rgba(70, 52, 0, 0.85); color: #ffe9a6; }
+    .outline polyline { fill: none; stroke: #1a7f37; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2px #ffffff); }
+    .outline polyline.active { stroke: #e0a800; }
+    .handle.lineheight { width: auto; height: 22px; margin: 0; padding: 0 8px; border-radius: 999px; background: #e9f6ec; border: 2px dashed #1a7f37; color: #14532d;
+      font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
     .readout { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff;
       font: 600 12px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
     .readout.hidden { display: none; }
     :host([placing]) canvas { cursor: copy; }
+    :host([measuring]) canvas { cursor: crosshair; }
+    .measure { position: absolute; left: 0; top: 0; padding: 4px 9px; border-radius: 8px; background: rgba(15, 22, 38, 0.92); color: #ffffff;
+      border: 1px solid #ffd000; font: 600 13px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap;
+      transform: translate(-50%, -130%); }
+    .measure .sub { display: block; font-weight: 400; font-size: 11px; opacity: 0.85; }
+    .measure.hidden { display: none; }
     /* Narrow scenes (phones): every label one small line */
     @container (max-width: 560px) {
       .label { min-width: 0; padding: 3px 7px; border-radius: 8px; }
@@ -177,6 +280,9 @@ export class SfSiteScene extends LitElement {
     this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
+    this.entities = {};
+    this._builtOut = {};
+    this.also = [];
     this.moment = null;
     this.placing = null;
     this.plotEdit = false;
@@ -202,11 +308,14 @@ export class SfSiteScene extends LitElement {
     return html`
       <div class="stars" style="box-shadow: ${STARS}"></div>
       <div class="moon"></div>
-      <svg class="leaders" ?hidden=${!this.leaders}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
-      <div class="labels">
+      <svg class="leaders" ?hidden=${!this.leaders || this.hideLabels}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
+      <div class="labels" ?hidden=${this.hideLabels}>
         ${this._labels.map((label) => label.compact
-          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"}><span class="title">${label.title}</span> <span class="value">${label.value}</span></div>`
-          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"}>
+          ? html`<div class="label compact" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung auf")}
+              @click=${() => this._fold(label.id, false)}><span class="title">${label.title}</span>
+              <span class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</span></div>`
+          : html`<div class="label" data-id=${label.id} data-side=${label.side ?? "auto"} title=${t("Klicken klappt die Beschriftung ein")}
+              @click=${() => this._fold(label.id, true)}>
           <div class="title">${label.title}</div>
           <div class="value" style=${label.color ? `color: ${label.color}` : ""}>${label.value}</div>
           ${label.bar !== undefined && label.bar !== null
@@ -216,11 +325,19 @@ export class SfSiteScene extends LitElement {
         </div>`)}
       </div>
       ${this.plotEdit && this.editing ? html`<svg class="outline"><polygon></polygon></svg>` : nothing}
+      ${this._handles.some((handle) => handle.gap)
+        ? html`<svg class="outline">${this._handles.filter((handle) => handle.gap).map((handle) => svg`<line class="gap" data-gap=${handle.gap}></line>`)}</svg>`
+        : nothing}
+      ${this.terrainEdit && this.editing
+        ? html`<svg class="outline">${(this.site?.terrain?.lines ?? []).map((_, index) => svg`<polyline data-line=${index}
+            class=${this._activePoint?.startsWith(`hline-${index}-`) ? "active" : ""}></polyline>`)}</svg>`
+        : nothing}
       <div class="handles">
-        ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
-          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
+        ${this._handles.map((handle) => html`<button class="handle ${handle.type} ${handle.port ? "port" : ""} ${handle.key === this._activePoint ? "active" : ""}" data-key=${handle.key} title=${handle.title} aria-label=${handle.title}
+          @pointerdown=${(event) => this._handleDown(event, handle)} @dblclick=${() => this._handleDouble(handle)}>${handle.gap ? GAP_TEXT : handle.text ?? HANDLE_ICONS[handle.icon] ?? nothing}</button>`)}
       </div>
       <div class="readout hidden"></div>
+      <div class="measure hidden"></div>
     `;
   }
 
@@ -254,7 +371,14 @@ export class SfSiteScene extends LitElement {
     this._dotCanvas.className = "dots";
     this._renderer.domElement.after(this._dotCanvas);
     this._raycaster = new THREE.Raycaster();
-    this._resize = new ResizeObserver(() => this._fit());
+    // A new size (the editor's panels, a turned phone) keeps the scale: metres per pixel stay as they were
+    this._resize = new ResizeObserver(() => {
+      const unit = this._unit;
+      this._fit();
+      if (!unit || !this._unit) return;
+      this._zoom = Math.min(Math.max((this._zoom * this._unit) / unit, 0.4), MAX_ZOOM);
+      this._fit();
+    });
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
     this._seen = new IntersectionObserver(([entry]) => {
@@ -284,10 +408,25 @@ export class SfSiteScene extends LitElement {
     if (!this._renderer) return;
     // A chosen point belongs to what is being edited
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
-    this._invalidate(!(changed.size === 1 && (changed.has("_labels") || changed.has("_handles"))));
-    if (changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
-    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading")) this._apply();
-    if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("measuring")) this._setMeasure([]);
+    // Another property opens in its own view
+    if (changed.has("site") && this.site && this.site.id !== this._viewOf) {
+      this._viewOf = this.site.id;
+      this._homeView();
+      this._fit();
+    }
+    // Shadows and what hides the energy dots are worked out again only when shapes or the sun can have moved:
+    // a new scene, another moment, snow; live values only once a minute, for the sun's slow path
+    const shaping = ["site", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));
+    const sunMoved = changed.has("live") && performance.now() - (this._shadowsAt ?? -Infinity) > SHADOWS_EVERY_MS;
+    if (shaping || sunMoved) this._shadowsAt = performance.now();
+    this._invalidate(shaping || sunMoved);
+    // An awning moved by its cover is drawn anew
+    // (also the first time: the states come only after the scene was first built)
+    const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => object.kind === "awning" && this._builtOut[object.id] !== this._out(object));
+    if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("entities")) this._apply();
+    if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
@@ -302,10 +441,28 @@ export class SfSiteScene extends LitElement {
       this._azimuth = 180;
       this._tilt = VIEW_TILT.top;
     } else {
-      this._azimuth = VIEW_AZIMUTH;
-      this._tilt = VIEW_TILT.start;
+      this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
+      this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
     }
     this._fit();
+  }
+
+  /** The view as it is now, to keep as the scene's own (SceneView in config/site.py). */
+  currentView() {
+    const round = (value, step) => Math.round(value / step) * step;
+    return {
+      azimuth: ((round(this._azimuth, 1) % 360) + 360) % 360,
+      tilt: Math.min(Math.max(round(this._tilt, 0.01), VIEW_TILT.min), VIEW_TILT.max),
+      zoom: Math.min(Math.max(round(this._zoom, 0.01), 0.3), MAX_ZOOM),
+    };
+  }
+
+  /** Back to the scene's own view (or the usual one): its direction, tilt and nearness, the plot in the middle. */
+  _homeView() {
+    this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
+    this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
+    this._target.set(0, 0, 0);
+    this._zoom = this.site?.view?.zoom ?? 1;
   }
 
   get topView() {
@@ -315,10 +472,7 @@ export class SfSiteScene extends LitElement {
   /** Turn the view a quarter (+1 clockwise, -1 back) or reset it. */
   turn(step) {
     if (step === 0) {
-      this._azimuth = VIEW_AZIMUTH;
-      this._tilt = VIEW_TILT.start;
-      this._target.set(0, 0, 0);
-      this._zoom = 1;
+      this._homeView();
     } else {
       this._azimuth = Math.round((this._azimuth + step * 90) / 45) * 45;
     }
@@ -339,8 +493,16 @@ export class SfSiteScene extends LitElement {
     return direction.map((v) => (Math.abs(v) < 0.38 ? 0 : Math.sign(v)));
   }
 
-  zoom(factor) {
+  zoom(factor, event = null) {
+    const before = event && this._groundAt(event).ground;
     this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
+    this._fit();
+    if (!before) return;
+    // Around the pointer: the ground under it stays there
+    this._camera.updateMatrixWorld();
+    const after = this._groundAt(event).ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -before.y), new THREE.Vector3());
+    if (!after) return;
+    this._target.add(new THREE.Vector3(before.x - after.x, 0, before.z - after.z));
     this._fit();
   }
 
@@ -403,7 +565,10 @@ export class SfSiteScene extends LitElement {
     this._bounds = siteBounds(site);
     this._gridLines();
     for (const object of site.objects) {
-      const group = buildObject(object, look, site);
+      // An awning out as far as its cover says
+      const out = this._out(object);
+      this._builtOut[object.id] = out;
+      const group = buildObject(out === undefined ? object : { ...object, extension: out }, look, site);
       // Each pane gets a glass by its object and place, so the same windows light up every evening
       let pane = 0;
       group.traverse((child) => {
@@ -427,11 +592,27 @@ export class SfSiteScene extends LitElement {
 
   /** Where a line leaves an object: the middle of its side towards the hub, at the ground. */
   _port(object, toward) {
+    if (object.port) {
+      const group = this._objects.get(object.id);
+      const [x, z] = this._portDrag?.id === object.id && !this._portDrag.entry ? [this._portDrag.x, this._portDrag.z] : object.port;
+      if (group) {
+        const at = group.localToWorld(new THREE.Vector3(x, 0, z));
+        return this._onGround(at.x, at.z);
+      }
+    }
     const { width, depth } = footprint(object);
     const dx = toward.x - object.x;
     const dz = toward.z - object.z;
     if (Math.abs(dx) * depth > Math.abs(dz) * width) return this._onGround(object.x + Math.sign(dx) * (width / 2 + 0.3), object.z);
     return this._onGround(object.x, object.z + Math.sign(dz) * (depth / 2 + 0.3));
+  }
+
+  /** A point of an object's own frame, on the ground. */
+  _inFrame(object, [x, z]) {
+    const group = this._objects.get(object.id);
+    if (!group) return null;
+    const at = group.localToWorld(new THREE.Vector3(x, 0, z));
+    return this._onGround(at.x, at.z);
   }
 
   /** A point just over the ground at a place. */
@@ -448,7 +629,8 @@ export class SfSiteScene extends LitElement {
     const drag = this._lineDrag?.id === object.id ? this._lineDrag : null;
     const via = (object.route ?? []).map(([x, z], index) => (drag?.index === index ? this._onGround(drag.x, drag.z) : this._onGround(x, z)));
     const from = this._port(object, via[0] ?? target);
-    const to = this._port(target, via.at(-1) ?? object);
+    const entry = this._portDrag?.entry && this._portDrag.id === object.id ? [this._portDrag.x, this._portDrag.z] : object.entry;
+    const to = (entry && this._inFrame(target, entry)) ?? this._port(target, via.at(-1) ?? object);
     const nodes = [from, ...via, to];
     const corners = via.length ? nodes : [from, this._onGround(to.x, from.z), to];
     const points = corners.filter((p, i, all) => i === 0 || p.distanceTo(all[i - 1]) > 0.05);
@@ -475,14 +657,14 @@ export class SfSiteScene extends LitElement {
     const inverters = new Map(this.site.objects.filter((o) => o.kind === "inverter" && o.device).map((o) => [o.device, o]));
     const planeDevice = new Map(this.planes.map((plane) => [plane.key, plane.device_id]));
     for (const object of this.site.objects) {
-      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned) ? "pv"
+      const kind = (object.pv ?? []).some((array) => array.plane && !array.planned && !array.foreign) ? "pv"
         : object.kind === "battery" ? "battery"
         : object.kind === "inverter" ? "inverter"
         : object.kind === "grid" ? "grid"
         : object.kind === "wallbox" ? "vehicle"
         : object.kind === "consumer" ? "load" : null;
       if (!kind) continue;
-      const device = kind === "pv" ? planeDevice.get(object.pv.find((array) => array.plane && !array.planned).plane) : kind === "battery" ? object.device : null;
+      const device = kind === "pv" ? planeDevice.get(object.pv.find((array) => array.plane && !array.planned && !array.foreign).plane) : kind === "battery" ? object.device : null;
       const target = (device && inverters.get(device)) || hub;
       // The house's own PV only has a way to go when an inverter of its device stands elsewhere
       if (target.id === object.id || object.id === hub.id && target === hub) continue;
@@ -537,10 +719,10 @@ export class SfSiteScene extends LitElement {
     for (const group of this._objects.values()) {
       for (const modules of group.userData.arrays ?? []) {
         // Planned modules are not there yet: the measured power belongs to the others
-        if (modules.userData.plane && !modules.userData.planned) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
+        if (modules.userData.plane && !modules.userData.planned && !modules.userData.foreign) planeModules[modules.userData.plane] = (planeModules[modules.userData.plane] ?? 0) + modules.userData.modules;
       }
     }
-    const arrayPower = (modules) => (modules.userData.planned ? 0
+    const arrayPower = (modules) => (modules.userData.planned || modules.userData.foreign ? 0
       : (planePower[modules.userData.plane] ?? 0) * (modules.userData.modules / (planeModules[modules.userData.plane] || 1)));
     const consumers = new Map((live?.consumers ?? []).map((c) => [c.device_id, c]));
     const batteries = new Map((live?.batteries ?? []).map((b) => [b.device_id, b]));
@@ -552,7 +734,8 @@ export class SfSiteScene extends LitElement {
     const hub = this._hub();
     for (const [id, group] of this._objects) {
       const object = group.userData.object;
-      const arrays = group.userData.arrays ?? [];
+      // Someone else's modules only cast shade: no power, no label
+      const arrays = (group.userData.arrays ?? []).filter((modules) => !modules.userData.foreign);
       const show = object.labels?.show !== false;
       const side = object.labels?.side ?? "auto";
       let pv = 0;
@@ -626,8 +809,21 @@ export class SfSiteScene extends LitElement {
         labels.push({ id, side, compact: true, title: object.name ?? consumer?.name ?? "", value: formatPower(consumer?.power_w ?? 0, consumer?.display) });
       }
     }
+    // The states of bound Home Assistant entities
+    for (const [id, group] of this._objects) {
+      const object = group.userData.object;
+      const state = object.entity && this.entities?.[object.entity];
+      if (!state || object.labels?.show === false) continue;
+      labels.push({ id: `${id}#entity`, anchorOf: id, side: object.labels?.side ?? "auto", title: object.name ?? state.name, value: entityValue(state) });
+    }
     if (hub && live) {
       labels.push({ id: `${hub.id}#home`, anchorOf: hub.id, offset: -1, title: t("Verbrauch Haus"), value: formatPower(load, live.displays?.load), color: "#8fc1ff" });
+    }
+    // Folded by a click in this browser, else as the object's label is set
+    const folded = this._foldedLabels();
+    for (const label of labels) {
+      const object = this._objects.get(label.anchorOf ?? label.id.split("#")[0])?.userData.object;
+      label.compact = folded[label.id] ?? (object?.labels?.compact || label.compact || false);
     }
     this._labels = labels;
     this._updateFlows(arrayPower, live, batteries, consumers);
@@ -797,6 +993,8 @@ export class SfSiteScene extends LitElement {
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
+    this._unit = this.clientHeight ? (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight : null;
+    this._viewChanged = performance.now();
     this._invalidate();
   }
 
@@ -831,6 +1029,7 @@ export class SfSiteScene extends LitElement {
         this._renderer.render(this._scene, this._camera);
         this._placeLabels();
         this._placeHandles();
+        this._placeMeasure();
         this._stale = false;
         this._shadowsStale = false;
       } else if (!due) {
@@ -838,7 +1037,9 @@ export class SfSiteScene extends LitElement {
         return;
       }
       last = time;
-      if (moving && !this._drag) this._drawDots(time / 1000);
+      // While the view moves (a drag, the wheel) the dots wait: where they are hidden is worked out once it rests
+      const resting = !this._drag && time - (this._viewChanged ?? 0) > VIEW_REST_MS;
+      if (moving && resting) this._drawDots(time / 1000);
       else if (this._dotsShown) this._clearDots();
     };
     this._frame = requestAnimationFrame(tick);
@@ -859,7 +1060,10 @@ export class SfSiteScene extends LitElement {
     const occluders = [];
     const collect = (object) => {
       if (!object.visible || object === this._ground || object.userData.track || object === this._ghostMesh) return;
-      if (object.isMesh && !(object.material.transparent && object.material.opacity < 0.5)) occluders.push(object);
+      if (object.isMesh && !(object.material.transparent && object.material.opacity < 0.5)) {
+        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+        occluders.push({ mesh: object, box: object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld) });
+      }
       for (const child of object.children) collect(child);
     };
     for (const child of this._scene.children) if (child.userData.siteContent) collect(child);
@@ -868,6 +1072,7 @@ export class SfSiteScene extends LitElement {
     const projected = new THREE.Vector3();
     const ndc = new THREE.Vector2();
     const hits = [];
+    const corner = new THREE.Vector3();
     let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const flow of this._flows) {
       flow.track = [];
@@ -881,7 +1086,10 @@ export class SfSiteScene extends LitElement {
         raycaster.setFromCamera(ndc, camera);
         raycaster.far = Math.max(raycaster.ray.origin.distanceTo(point) - 0.15, 0);
         hits.length = 0;
-        for (const mesh of occluders) {
+        // A cheap test of the box in the world first: most meshes are far off the ray
+        const ray = raycaster.ray;
+        for (const { mesh, box } of occluders) {
+          if (!ray.intersectBox(box, corner) || corner.distanceToSquared(ray.origin) > raycaster.far * raycaster.far) continue;
           mesh.raycast(raycaster, hits);
           if (hits.length) break;
         }
@@ -981,10 +1189,12 @@ export class SfSiteScene extends LitElement {
       point.y = extra === "home" ? 2 : Math.max(point.y - 2, 0.8);
       group.localToWorld(point);
       point.project(this._camera);
+      // A hidden label measures nothing: its last size keeps its place, so the others do not slide onto it
+      if (element.offsetWidth) element._size = [element.offsetWidth, element.offsetHeight];
+      const [w, h] = element._size ?? [element.offsetWidth, element.offsetHeight];
       items.push({
         element, leader, hidden: point.z > 1, side: element.dataset.side ?? "auto",
-        ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height,
-        w: element.offsetWidth, h: element.offsetHeight,
+        ax: ((point.x + 1) / 2) * width, ay: ((1 - point.y) / 2) * height, w, h,
       });
     }
     if (columns) {
@@ -1005,11 +1215,11 @@ export class SfSiteScene extends LitElement {
         for (const item of column) item.x = left ? GAP + 4 : width - item.w - GAP - 4;
       }
     } else {
-      // Narrow: in rows along the top, ordered from left to right as the objects are
+      // Narrow: in rows along the top, in a fixed order, so they stay put while the view moves
       let x = GAP;
       let y = GAP;
       let row = 0;
-      for (const item of [...items].sort((a, b) => a.ax - b.ax)) {
+      for (const item of items.filter((entry) => !entry.hidden)) {
         if (x + item.w > width - GAP && x > GAP) {
           x = GAP;
           y += row + GAP;
@@ -1044,13 +1254,34 @@ export class SfSiteScene extends LitElement {
       this._scene.remove(this._box);
       this._box = null;
     }
+    for (const outline of this._alsoBoxes ?? []) this._scene.remove(outline);
+    this._alsoBoxes = [];
     const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
     if (group) {
       this._box = new THREE.BoxHelper(group, "#ffd34d");
       this._box.userData.siteContent = true;
       this._scene.add(this._box);
+      for (const id of this.also ?? []) {
+        const other = this._objects.get(id);
+        if (!other) continue;
+        const outline = new THREE.BoxHelper(other, "#8fc1ff");
+        outline.userData.siteContent = true;
+        this._scene.add(outline);
+        this._alsoBoxes.push(outline);
+      }
     }
     this._handles = this._handleList(group);
+    // How many modules of each array of the selected object found room, for the editor to tell when some do not
+    if (group) {
+      const drawn = {};
+      for (const modules of group.userData.arrays ?? []) drawn[`${modules.userData.wing ?? "own"}-${modules.userData.array}`] = modules.userData.modules;
+      // Told only when it changes: the page answers with an update
+      const fit = JSON.stringify({ id: this.selected, drawn });
+      if (fit !== this._fitTold) {
+        this._fitTold = fit;
+        this.dispatchEvent(new CustomEvent("fit", { detail: JSON.parse(fit) }));
+      }
+    }
   }
 
   /** The handles shown, and beside the point last touched a button that removes it (a double click needs a mouse). */
@@ -1066,10 +1297,23 @@ export class SfSiteScene extends LitElement {
     if (this.terrainEdit) {
       // Each height point shows its height; dragging moves it, with Shift up and down
       const drag = this._heightDrag;
-      return (this.site.terrain?.points ?? []).map((point, index) => ({
+      const handles = (this.site.terrain?.points ?? []).map((point, index) => ({
         key: `height-${index}`, type: "height", index, text: signed(drag?.index === index ? drag.height : point.height ?? 0),
         title: t("Höhenpunkt: ziehen verschiebt, Umschalt+Ziehen hebt und senkt, ein Doppelklick entfernt ihn"),
       }));
+      // A height line: its points dragged (with Shift the whole line up and down), a new one on the plus between two, its height in the middle
+      (this.site.terrain?.lines ?? []).forEach((line, index) => {
+        const lineDrag = this._hlineDrag?.line === index ? this._hlineDrag : null;
+        (line.points ?? []).forEach((_, at) => {
+          handles.push({ key: `hline-${index}-${at}`, type: "corner", hline: index, index: at,
+            title: t("Punkt der Höhenlinie: ziehen verschiebt, Umschalt+Ziehen hebt und senkt die Linie, ein Doppelklick entfernt ihn") });
+          if (at < line.points.length - 1) handles.push({ key: `hline-add-${index}-${at}`, type: "add", hline: index, index: at, icon: "plus", title: t("Punkt einfügen") });
+        });
+        if ((line.points ?? []).length) {
+          handles.push({ key: `hline-height-${index}`, type: "lineheight", hline: index, text: signed(lineDrag?.set ? lineDrag.height : line.height ?? 0), title: "" });
+        }
+      });
+      return handles;
     }
     if (this.plotEdit) {
       const corners = plotCorners(this.site);
@@ -1092,9 +1336,14 @@ export class SfSiteScene extends LitElement {
         handles.push({ key: `array-${mesh.userData.wing ?? "own"}-${mesh.userData.array}`, type: "array", icon: "move", mesh, title: t("Module auf der Fläche verschieben") });
       }
     }
+    // Where its energy lines leave or enter it
+    if (this._flows.some((entry) => entry.object.id === object.id || entry.target.id === object.id)) {
+      handles.push({ key: "port", type: "corner", port: true, title: t("Anschlusspunkt der Leitungen ziehen; ein Doppelklick setzt ihn zurück") });
+    }
     // The points of its energy line: dragged, added on the plus between two, removed like the others
     const flow = this._flows.find((entry) => entry.object.id === object.id);
     if (flow) {
+      handles.push({ key: "entry", type: "corner", port: true, entry: true, title: t("Ende der Leitung am Ziel ziehen; ein Doppelklick setzt es zurück") });
       const route = object.route ?? [];
       route.forEach((point, index) => handles.push({ key: `line-${index}`, type: "corner", line: true, index, title: t("Leitungspunkt ziehen; ein Doppelklick entfernt ihn") }));
       for (let index = 0; index <= route.length; index++) {
@@ -1123,7 +1372,87 @@ export class SfSiteScene extends LitElement {
       handles.push({ key: "dim-x", type: "dim", axis: "x", text: length(width), title: "" });
       if (object.kind !== "fence") handles.push({ key: "dim-z", type: "dim", axis: "z", text: length(depth), title: "" });
     }
+    // How far to the next object or the plot's edge, in the four directions
+    if (!COVERING.has(object.kind)) {
+      this._gapOthers = [...this._objects.values()]
+        .filter((other) => other !== group && !COVERING.has(other.userData.object.kind))
+        .map((other) => new THREE.Box3().setFromObject(other));
+      for (const gap of ["+x", "-x", "+z", "-z"]) handles.push({ key: `gap${gap}`, type: "dim", gap, text: "", title: "" });
+    }
     return handles;
+  }
+
+  /** How far an awning is out by its cover (0 to 1); undefined for others or without a state. */
+  _out(object) {
+    if (object.kind !== "awning" || !object.entity) return undefined;
+    const state = this.entities?.[object.entity];
+    if (!state) return undefined;
+    if (state.position !== null && state.position !== undefined) return Math.min(Math.max(Number(state.position) / 100, 0), 1);
+    return state.state === "open" || state.state === "opening" ? 1 : state.state === "closed" || state.state === "closing" ? 0 : undefined;
+  }
+
+  /**
+   * The gaps from the selected object, as it stands now, to the next object or else the plot's edge in
+   * each direction of the plot: from where, to where, how long. Objects lying on the ground do not count.
+   */
+  _gaps() {
+    const group = this._objects.get(this.selected);
+    if (!group) return null;
+    const own = new THREE.Box3().setFromObject(group);
+    const corners = plotCorners(this.site);
+    const y = own.min.y + 0.1;
+    const gaps = {};
+    for (const [key, axis, sign] of [["+x", "x", 1], ["-x", "x", -1], ["+z", "z", 1], ["-z", "z", -1]]) {
+      const across = axis === "x" ? "z" : "x";
+      const face = sign > 0 ? own.max[axis] : own.min[axis];
+      const middle = (own.min[across] + own.max[across]) / 2;
+      let best = Infinity;
+      for (const other of this._gapOthers ?? []) {
+        if (other.max[across] <= own.min[across] || other.min[across] >= own.max[across]) continue;
+        const distance = sign > 0 ? other.min[axis] - face : face - other.max[axis];
+        if (distance >= -0.001 && distance < best) best = distance;
+      }
+      // The plot's edge straight ahead of the face's middle
+      corners.forEach((a, index) => {
+        const b = corners[(index + 1) % corners.length];
+        const [a0, a1, b0, b1] = axis === "x" ? [a.x, a.z, b.x, b.z] : [a.z, a.x, b.z, b.x];
+        if ((a1 - middle) * (b1 - middle) > 0 || a1 === b1) return;
+        const at = a0 + ((b0 - a0) * (middle - a1)) / (b1 - a1);
+        const distance = (at - face) * sign;
+        if (distance >= -0.001 && distance < best) best = distance;
+      });
+      if (!Number.isFinite(best) || best < 0.01 || best > 60) continue;
+      const point = (value) => (axis === "x" ? new THREE.Vector3(value, y, middle) : new THREE.Vector3(middle, y, value));
+      gaps[key] = { from: point(face), to: point(face + sign * best), length: best };
+    }
+    return gaps;
+  }
+
+  /** Labels folded or unfolded by a click, per scene, as this browser remembers them. */
+  _foldedLabels() {
+    try {
+      return JSON.parse(localStorage.getItem(`sunflow.site.labels.${this.site?.id ?? "main"}`) ?? "{}") ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Fold a label to one small line, or unfold it. */
+  _fold(id, compact) {
+    const folded = { ...this._foldedLabels(), [id]: compact };
+    try {
+      localStorage.setItem(`sunflow.site.labels.${this.site?.id ?? "main"}`, JSON.stringify(folded));
+    } catch {
+      // Without storage the fold lasts until the page reloads
+    }
+    this._labels = this._labels.map((label) => (label.id === id ? { ...label, compact } : label));
+  }
+
+  /** The points [x, z] of a height line, the one being dragged at its new place. */
+  _hlinePoints(line) {
+    const points = this.site?.terrain?.lines?.[line]?.points ?? [];
+    const drag = this._hlineDrag;
+    return drag && drag.line === line && !drag.set ? points.map((point, index) => (index === drag.index ? [drag.x, drag.z] : point)) : points;
   }
 
   /** The plot's corners, the one being dragged at its new place. */
@@ -1136,6 +1465,19 @@ export class SfSiteScene extends LitElement {
   /** Where a handle is in the scene. */
   _handlePoint(handle) {
     if (handle.type === "remove") return this._handlePoint(handle.of);
+    if (handle.entry) {
+      const flow = this._flows.find((entry) => entry.object.id === this.selected);
+      if (!flow) return null;
+      const end = this._route(flow.object, flow.target).nodes.at(-1);
+      return end.setY(end.y + 0.1);
+    }
+    if (handle.port) {
+      const object = this._objects.get(this.selected)?.userData.object;
+      const flow = object && this._flows.find((entry) => entry.object.id === object.id || entry.target.id === object.id);
+      if (!flow) return null;
+      const toward = flow.object.id === object.id ? flow.nodes[1] : flow.nodes.at(-2);
+      return this._port(object, toward).setY(this._port(object, toward).y + 0.1);
+    }
     if (handle.line) {
       const flow = this._flows.find((entry) => entry.object.id === this.selected);
       if (!flow) return null;
@@ -1144,6 +1486,10 @@ export class SfSiteScene extends LitElement {
       if (handle.type === "corner") return nodes[handle.index + 1]?.clone().setY(nodes[handle.index + 1].y + 0.1) ?? null;
       const [a, b] = [nodes[handle.index], nodes[handle.index + 1]];
       return a && b ? this._onGround((a.x + b.x) / 2, (a.z + b.z) / 2, 0.1) : null;
+    }
+    if (handle.gap) {
+      const gap = this._gapsNow?.[handle.gap];
+      return gap ? gap.from.clone().lerp(gap.to, 0.5) : null;
     }
     if (handle.type === "dim" && handle.index !== undefined) {
       const corners = this._cornerPoints();
@@ -1163,6 +1509,19 @@ export class SfSiteScene extends LitElement {
     if (handle.type === "array") {
       const { origin, across, up, normal, centre } = handle.mesh.userData.block;
       return handle.mesh.localToWorld(origin.clone().addScaledVector(across, centre[0]).addScaledVector(up, centre[1]).addScaledVector(normal, 0.2));
+    }
+    if (handle.hline !== undefined) {
+      const points = this._hlinePoints(handle.hline);
+      if (!points.length) return null;
+      if (handle.type === "lineheight") {
+        // Beside the middle of the line
+        const middle = Math.floor((points.length - 1) / 2);
+        const [a, b] = [points[middle], points[Math.min(middle + 1, points.length - 1)]];
+        return this._onGround((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.6);
+      }
+      const a = points[handle.index];
+      const b = handle.type === "add" ? points[handle.index + 1] : a;
+      return a && b ? this._onGround((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.1) : null;
     }
     if (handle.type === "height") {
       const drag = this._heightDrag;
@@ -1205,14 +1564,46 @@ export class SfSiteScene extends LitElement {
       const projected = point.clone().project(this._camera);
       return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height];
     };
+    this._gapsNow = this._handles.some((handle) => handle.gap) ? this._gaps() : null;
+    for (const line of this.renderRoot.querySelectorAll(".outline line.gap")) {
+      const gap = this._gapsNow?.[line.dataset.gap];
+      line.style.display = gap ? "" : "none";
+      if (!gap) continue;
+      const [[x1, y1], [x2, y2]] = [project(gap.from), project(gap.to)];
+      line.setAttribute("x1", Math.round(x1));
+      line.setAttribute("y1", Math.round(y1));
+      line.setAttribute("x2", Math.round(x2));
+      line.setAttribute("y2", Math.round(y2));
+    }
+    const points = this._handles.filter((handle) => handle.type === "corner" || handle.type === "height")
+      .map((handle) => this._handlePoint(handle)).filter(Boolean).map(project);
     for (const element of this.renderRoot.querySelectorAll(".handle")) {
       const handle = this._handles.find((entry) => entry.key === element.dataset.key);
+      if (handle?.gap) {
+        // The gap changes with every frame of a drag: its text goes into a span of its own, which Lit leaves alone
+        const text = element.querySelector(".gap-text");
+        if (text) text.textContent = this._gapsNow?.[handle.gap] ? length(this._gapsNow[handle.gap].length) : "";
+        element.classList.add("gap");
+      }
       const point = handle ? this._handlePoint(handle) : null;
-      element.classList.toggle("hidden", !point);
+      const [x, y] = point ? project(point) : [0, 0];
+      // A plus too close to a point on screen would catch the clicks meant for the point
+      const crowded = point && handle.type === "add" && points.some(([px, py]) => Math.hypot(px - x, py - y) < ADD_CLEARANCE);
+      element.classList.toggle("hidden", !point || crowded);
       if (!point) continue;
-      const [x, y] = project(point);
       // A height point's label is centred on its place whatever its width
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" || handle.type === "lineheight" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
+    }
+    for (const element of this.renderRoot.querySelectorAll(".outline polyline")) {
+      // Along the ground, every half metre, so the line lies on it over hills
+      const points = this._hlinePoints(Number(element.dataset.line));
+      const along = points.flatMap(([x, z], index) => {
+        const next = points[index + 1];
+        if (!next) return [[x, z]];
+        const parts = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - z) / 0.5));
+        return Array.from({ length: parts }, (_, k) => [x + ((next[0] - x) * k) / parts, z + ((next[1] - z) * k) / parts]);
+      });
+      element.setAttribute("points", along.map(([x, z]) => project(this._onGround(x, z, 0.05)).map(Math.round).join(",")).join(" "));
     }
     const polygon = this.renderRoot.querySelector(".outline polygon");
     if (polygon) {
@@ -1221,7 +1612,9 @@ export class SfSiteScene extends LitElement {
   }
 
   _round(value, event, step = this.snap) {
-    return step && !event.altKey ? Math.round(value / step) * step : Math.round(value * 100) / 100;
+    if (!step || event.altKey) return Math.round(value * 100) / 100;
+    const fine = fineStep(event, step);
+    return Math.round(Math.round(value / fine) * fine * 1000) / 1000;
   }
 
   _readout(event, text) {
@@ -1250,6 +1643,10 @@ export class SfSiteScene extends LitElement {
     }
     if (handle.type === "add") {
       const point = this._handlePoint(handle);
+      if (handle.hline !== undefined) {
+        this.dispatchEvent(new CustomEvent("hline-add", { detail: { line: handle.hline, index: handle.index + 1, x: this._round(point.x, event), z: this._round(point.z, event) } }));
+        return;
+      }
       if (handle.line) {
         this.dispatchEvent(new CustomEvent("route-add", { detail: { id: this.selected, index: handle.index, x: this._round(point.x, event), z: this._round(point.z, event) } }));
         return;
@@ -1270,6 +1667,7 @@ export class SfSiteScene extends LitElement {
       const point = this.site.terrain.points[handle.index];
       drag.start = { y: event.clientY, x: point.x, z: point.z, height: point.height ?? 0 };
     }
+    if (handle.hline !== undefined) drag.start = { y: event.clientY, height: this.site.terrain.lines[handle.hline].height ?? 0 };
     if (handle.type === "array") {
       // The block moves in the plane of its surface: where the pointer's ray meets it, in the frame the block had at the start
       const mesh = handle.mesh;
@@ -1303,12 +1701,13 @@ export class SfSiteScene extends LitElement {
     if (drag.handle.type === "array") {
       const here = drag.at(event);
       if (!here || !drag.from) return;
-      const { across, up, offset, bottom } = drag.handle.mesh.userData.block;
+      const { across, up, offset, bottom, highest } = drag.handle.mesh.userData.block;
       const moved = here.sub(drag.from);
-      const step = event.altKey ? 0.01 : 0.05;
-      // Not below the eave; sideways as far as wanted, the layout drops what no longer fits
+      const step = event.altKey ? 0.01 : fineStep(event, 0.05);
+      // Not below the eave and not past the top, where rows would drop off and the block with its handle vanish;
+      // sideways the layout keeps it on the surface
       const dx = Math.round(moved.dot(across) / step) * step;
-      const dy = Math.max(Math.round(moved.dot(up) / step) * step, -bottom);
+      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, -bottom), Math.max((highest ?? Infinity) - bottom, 0));
       drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
       drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
       drag.moved = true;
@@ -1328,6 +1727,21 @@ export class SfSiteScene extends LitElement {
       }
       drag.moved = true;
       this._readout(event, this._heightDrag.set ? signed(this._heightDrag.height) : `${length(this._heightDrag.x)} · ${length(this._heightDrag.z)}`);
+      this._handles = this._handleList(null);
+      return;
+    }
+    if (drag.handle.hline !== undefined) {
+      const { handle, start } = drag;
+      if (event.shiftKey) {
+        const height = Math.round((start.height - (event.clientY - start.y) * 0.02) * 20) / 20;
+        this._hlineDrag = { line: handle.hline, height, set: true };
+      } else {
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        this._hlineDrag = { line: handle.hline, index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
+      }
+      drag.moved = true;
+      this._readout(event, this._hlineDrag.set ? signed(this._hlineDrag.height) : `${length(this._hlineDrag.x)} · ${length(this._hlineDrag.z)}`);
       this._handles = this._handleList(null);
       return;
     }
@@ -1354,11 +1768,22 @@ export class SfSiteScene extends LitElement {
     } else if (handle.type === "rotate") {
       const at = drag.group.position;
       const angle = Math.atan2(-(ground.x - at.x), ground.z - at.z) / RAD;
-      const step = event.altKey ? 1 : ROTATE_SNAP;
+      const step = event.altKey ? 1 : fineStep(event, ROTATE_SNAP);
       const rotation = ((Math.round(angle / step) * step) % 360 + 360) % 360;
       placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
       drag.value = rotation;
       this._readout(event, `${rotation}°`);
+    } else if (handle.entry) {
+      const target = this._flows.find((entry) => entry.object.id === this.selected)?.target;
+      const frame = target && this._objects.get(target.id);
+      if (!frame) return;
+      const local = frame.worldToLocal(ground.clone());
+      this._portDrag = { id: this.selected, entry: true, x: this._round(local.x, event), z: this._round(local.z, event) };
+      this._readout(event, `${length(this._portDrag.x)} · ${length(this._portDrag.z)}`);
+    } else if (handle.port) {
+      const local = drag.group.worldToLocal(ground.clone());
+      this._portDrag = { id: this.selected, x: this._round(local.x, event), z: this._round(local.z, event) };
+      this._readout(event, `${length(this._portDrag.x)} · ${length(this._portDrag.z)}`);
     } else if (handle.line) {
       this._lineDrag = { id: this.selected, index: handle.index, x: this._round(ground.x, event), z: this._round(ground.z, event) };
       this._readout(event, `${length(this._lineDrag.x)} · ${length(this._lineDrag.z)}`);
@@ -1392,6 +1817,18 @@ export class SfSiteScene extends LitElement {
         const detail = moved.set ? { index: moved.index, height: moved.height } : { index: moved.index, x: moved.x, z: moved.z };
         this.dispatchEvent(new CustomEvent(moved.set ? "height-set" : "height-move", { detail }));
       }
+      return;
+    }
+    if (handle.hline !== undefined) {
+      const moved = this._hlineDrag;
+      this._hlineDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent(moved.set ? "hline-set" : "hline-move", { detail: moved }));
+      return;
+    }
+    if (handle.port) {
+      const moved = this._portDrag;
+      this._portDrag = null;
+      if (drag.moved && moved) this.dispatchEvent(new CustomEvent(moved.entry ? "entry-move" : "port-move", { detail: { id: moved.id, x: moved.x, z: moved.z } }));
       return;
     }
     if (handle.line) {
@@ -1443,6 +1880,8 @@ export class SfSiteScene extends LitElement {
   _removePoint(handle) {
     this._setActive(null);
     if (handle.type === "height") this.dispatchEvent(new CustomEvent("height-remove", { detail: { index: handle.index } }));
+    else if (handle.hline !== undefined) this.dispatchEvent(new CustomEvent("hline-remove", { detail: { line: handle.hline, index: handle.index } }));
+    else if (handle.port) this.dispatchEvent(new CustomEvent(handle.entry ? "entry-remove" : "port-remove", { detail: { id: this.selected } }));
     else if (handle.line) this.dispatchEvent(new CustomEvent("route-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.own && handle.type === "corner") this.dispatchEvent(new CustomEvent("point-remove", { detail: { id: this.selected, index: handle.index } }));
     else if (handle.type === "corner") this.dispatchEvent(new CustomEvent("corner-remove", { detail: { index: handle.index } }));
@@ -1515,6 +1954,182 @@ export class SfSiteScene extends LitElement {
   }
 
   /** The ray under the pointer and where it meets the ground (the sloped plane through the plot's centre). */
+  /**
+   * The object or plot border under the pointer: {id} or {edge} (the border's first corner), else empty.
+   * The ray decides first; thin things it misses (a fence from above, a picket fence between its boards)
+   * win over the area below when their outline on screen lies within a few pixels of the pointer.
+   */
+  _pickAt(event, ray) {
+    const ground = (group) => ["path", "street"].includes(group?.userData.object?.kind);
+    const borders = this._ground ? this._ground.children.filter((part) => part.userData.edge !== undefined) : [];
+    const [hit] = ray.intersectObjects([...this._objects.values(), ...borders], true);
+    let edge;
+    for (let node = hit?.object; node && edge === undefined; node = node.parent) edge = node.userData.edge;
+    if (edge !== undefined) return { edge };
+    const id = hit?.object.userData.objectId ?? null;
+    if (id && !ground(this._objects.get(id))) return { id };
+    const rect = this.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    let best = null;
+    // The slimmest outline wins: a big crown or roof around the pointer must not hide the fence it missed
+    const near = (group, found) => {
+      const outline = this._screenOutline(group, rect);
+      if (!outline || outlineDistance(outline, px, py) > PICK_SLOP) return;
+      const area = Math.abs(outline.reduce((sum, p, i) => sum + p.x * outline[(i + 1) % outline.length].y - outline[(i + 1) % outline.length].x * p.y, 0)) / 2;
+      if (!best || area < best.area) best = { found, area };
+    };
+    for (const [other, group] of this._objects) if (group.visible && !ground(group)) near(group, { id: other });
+    for (const part of borders) near(part, { edge: part.userData.edge });
+    // The nearest energy line chooses the object it comes from, even over a lawn or path
+    let line = PICK_SLOP;
+    for (const flow of this._flows) {
+      const screen = flow.points.map((point) => {
+        const projected = point.clone().project(this._camera);
+        return { x: ((projected.x + 1) / 2) * rect.width, y: ((1 - projected.y) / 2) * rect.height };
+      });
+      const distance = Math.min(...screen.slice(1).map((q, i) => segmentDistance(screen[i], q, px, py)));
+      if (distance <= line) {
+        line = distance;
+        // The piece between two of its nodes (ends and route points) a new point goes into
+        const nodes = flow.nodes.map((node) => {
+          const projected = node.clone().project(this._camera);
+          return { x: ((projected.x + 1) / 2) * rect.width, y: ((1 - projected.y) / 2) * rect.height };
+        });
+        const pieces = nodes.slice(1).map((q, i) => segmentDistance(nodes[i], q, px, py));
+        best = { found: { id: flow.object.id, piece: pieces.indexOf(Math.min(...pieces)) }, area: 0 };
+      }
+    }
+    return best?.found ?? (id ? { id } : {});
+  }
+
+  /** An object's box in its own frame (a rotated fence stays slim), kept until the object is built again. */
+  _localBox(group) {
+    group.updateMatrixWorld();
+    let box = group.userData.localBox;
+    if (!box) {
+      box = new THREE.Box3();
+      const inverse = group.matrixWorld.clone().invert();
+      group.traverse((child) => {
+        if (!child.isMesh || !child.geometry) return;
+        child.geometry.computeBoundingBox();
+        box.union(child.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, child.matrixWorld)));
+      });
+      group.userData.localBox = box;
+    }
+    return box;
+  }
+
+  /** The outline on screen, in pixels, of an object's box in its own frame (a rotated fence stays slim). */
+  _screenOutline(group, rect) {
+    const box = this._localBox(group);
+    if (box.isEmpty()) return null;
+    const points = [];
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      const point = new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld).project(this._camera);
+      if (point.z > 1) return null;
+      points.push({ x: ((point.x + 1) / 2) * rect.width, y: ((1 - point.y) / 2) * rect.height });
+    }
+    return hull(points);
+  }
+
+  /**
+   * The point to measure from or to under the pointer: a corner of an object near it (within a few
+   * pixels on screen), else where the pointer meets an object or the ground.
+   */
+  _measurePoint(event) {
+    const rect = this.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    let best = null;
+    for (const group of this._objects.values()) {
+      if (!group.visible) continue;
+      for (const corner of this._corners(group)) {
+        const screen = corner.clone().project(this._camera);
+        if (screen.z > 1) continue;
+        const distance = Math.hypot(((screen.x + 1) / 2) * rect.width - px, ((1 - screen.y) / 2) * rect.height - py);
+        if (distance <= MEASURE_SNAP && (!best || distance < best.distance)) best = { point: corner, distance };
+      }
+    }
+    if (best) return best.point;
+    const { ray, ground } = this._groundAt(event);
+    const hit = ray.intersectObjects([...this._objects.values()], true)[0];
+    return hit?.point.clone() ?? ground;
+  }
+
+  /**
+   * Where a measure snaps on an object: the corners of its footprint (its points for an area or a line,
+   * else its width and depth, without roof overhangs) at its foot and at its top.
+   */
+  _corners(group) {
+    const box = this._localBox(group);
+    if (box.isEmpty()) return [];
+    const object = group.userData.object ?? {};
+    const points = (object.points ?? []).length
+      ? object.points
+      : object.width && object.depth
+        ? [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [(sx * object.width) / 2, (sz * object.depth) / 2]))
+        : [[box.min.x, box.min.z], [box.min.x, box.max.z], [box.max.x, box.min.z], [box.max.x, box.max.z]];
+    const levels = object.kind === "path" || object.kind === "street" ? [box.max.y] : [box.min.y, box.max.y];
+    return points.flatMap(([x, z]) => levels.map((y) => new THREE.Vector3(x, y, z).applyMatrix4(group.matrixWorld)));
+  }
+
+  /** The measured points (none, a start, or start and end) and where the pointer is while the end is open. */
+  _setMeasure(points, hover = null) {
+    this._measure = points;
+    if (!this._measureLine) {
+      const material = new THREE.LineBasicMaterial({ color: "#ffd000", depthTest: false, transparent: true });
+      this._measureLine = new THREE.Line(new THREE.BufferGeometry(), material);
+      this._measureLine.renderOrder = 1000;
+      const dot = new THREE.MeshBasicMaterial({ color: "#ffd000", depthTest: false, transparent: true });
+      this._measureDots = [0, 1].map(() => {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), dot);
+        mesh.renderOrder = 1001;
+        return mesh;
+      });
+      this._scene.add(this._measureLine, ...this._measureDots);
+    }
+    const ends = hover && points.length === 1 ? [points[0], hover] : points;
+    this._measureLine.visible = ends.length === 2;
+    if (ends.length === 2) this._measureLine.geometry.setFromPoints(ends);
+    this._measureDots.forEach((mesh, index) => {
+      mesh.visible = Boolean(points[index]);
+      if (points[index]) mesh.position.copy(points[index]);
+    });
+    this._measureEnds = ends;
+    this._invalidate();
+  }
+
+  /** The measure's text at the middle of its line: the length, and apart the run, the rise and the direction. */
+  _placeMeasure() {
+    const element = this.renderRoot.querySelector(".measure");
+    if (!element) return;
+    const ends = this.measuring ? this._measureEnds ?? [] : [];
+    const scale = (this._camera.top - this._camera.bottom) / this._zoom / Math.max(this.clientHeight, 1);
+    for (const mesh of this._measureDots ?? []) mesh.scale.setScalar(Math.max(scale * 5, 0.02));
+    if (ends.length !== 2) {
+      element.classList.add("hidden");
+      return;
+    }
+    const [a, b] = ends;
+    const run = Math.hypot(b.x - a.x, b.z - a.z);
+    const rise = b.y - a.y;
+    // Compass direction from the first point to the second: the scene's -z is north rotated by the plot's north
+    const bearing = ((Math.atan2(b.x - a.x, -(b.z - a.z)) / RAD + (this.site?.north ?? 0)) % 360 + 360) % 360;
+    const middle = a.clone().add(b).multiplyScalar(0.5).project(this._camera);
+    const rect = this.getBoundingClientRect();
+    const signed = `${rise >= 0 ? "+" : "−"}${length(Math.abs(rise))}`;
+    element.innerHTML = "";
+    element.append(length(a.distanceTo(b)));
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = `${t("waagrecht")} ${length(run)} · ${t("Höhe")} ${signed} · ${Math.round(bearing)}°`;
+    element.append(sub);
+    element.classList.remove("hidden");
+    element.style.left = `${Math.round(((middle.x + 1) / 2) * rect.width)}px`;
+    element.style.top = `${Math.round(((1 - middle.y) / 2) * rect.height)}px`;
+  }
+
   _groundAt(event) {
     const rect = this.getBoundingClientRect();
     const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1534,7 +2149,9 @@ export class SfSiteScene extends LitElement {
     const canvas = this._renderer.domElement;
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      this.zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+      // By how far the wheel turned: a notch zooms a little, a touchpad's many small steps add up smoothly
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1);
+      this.zoom(Math.exp(-Math.min(Math.max(pixels, -120), 120) * WHEEL_ZOOM), event);
     }, { passive: false });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerleave", () => {
@@ -1547,7 +2164,11 @@ export class SfSiteScene extends LitElement {
       if (this._pointers.size === 2) {
         // Two fingers: zoom by their distance, move the view by their middle
         const [a, b] = [...this._pointers.values()];
-        this._drag = { pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this._zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone() };
+        this._drag = {
+          pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, angle: Math.atan2(b.y - a.y, b.x - a.x),
+          zoom: this._zoom, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max),
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone(), mode: null,
+        };
         return;
       }
       if (event.button === 2) {
@@ -1555,17 +2176,29 @@ export class SfSiteScene extends LitElement {
         return;
       }
       const pan = { pan: true, x: event.clientX, y: event.clientY, target: this._target.clone() };
+      if (this.measuring) {
+        this._drag = { ...pan, pan: false, measure: true };
+        return;
+      }
       if (this.editing && (this.placing || this.terrainEdit)) {
         this._drag = { ...pan, pan: false, place: true };
         return;
       }
       const picking = this.editing && !this.plotEdit;
       const { ray, ground } = this._groundAt(event);
-      const hit = picking ? ray.intersectObjects([...this._objects.values()], true)[0] : null;
-      const id = hit?.object.userData.objectId ?? null;
-      // Only the selected object is dragged; on anything else a drag moves the view and a click selects
-      if (picking && id !== this.selected) {
-        this._drag = { ...pan, pick: id };
+      const { id = null, edge = null, piece = null } = picking ? this._pickAt(event, ray) : {};
+      // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
+      // With Ctrl or Cmd a click adds an object to the choice or takes it out
+      const toggle = event.ctrlKey || event.metaKey;
+      const chosen = id === this.selected || (this.also ?? []).includes(id);
+      // A chosen object with Ctrl held: a click takes it out of the choice, a drag moves it on the fine grid
+      if (picking && (!chosen || edge !== null)) {
+        this._drag = { ...pan, pick: id, edge, toggle };
+        return;
+      }
+      // Dragging the line of the selected object lays a new point of it there
+      if (picking && piece !== null && id === this.selected) {
+        this._drag = { x: event.clientX, y: event.clientY, lineInsert: true, id, index: piece };
         return;
       }
       if (id && ground && event.shiftKey) {
@@ -1574,7 +2207,11 @@ export class SfSiteScene extends LitElement {
         this._drag = { rotate: true, id, group, start, rotation: group.userData.object.rotation ?? 0, moved: false };
       } else if (id && ground) {
         const group = this._objects.get(id);
-        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false };
+        // The other chosen objects move along, each from where it stood
+        const others = [this.selected, ...(this.also ?? [])].filter((other) => other && other !== id).map((other) => this._objects.get(other)).filter(Boolean)
+          .map((other) => ({ group: other, x: other.userData.object.x ?? 0, z: other.userData.object.z ?? 0 }));
+        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
+          from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others, toggle };
       } else {
         this._drag = pan;
       }
@@ -1583,8 +2220,12 @@ export class SfSiteScene extends LitElement {
       if (this._pointers.has(event.pointerId)) this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const drag = this._drag;
       // A dragged object moves its shadow; the view or the placing preview only the picture
-      if (drag || this.placing) this._invalidate(Boolean(drag && (drag.id || drag.rotate)));
+      if (drag || this.placing) this._invalidate(Boolean(drag && !drag.lineInsert && (drag.id || drag.rotate)));
       if (!drag) {
+        if (this.measuring && this._measure?.length === 1) {
+          const point = this._measurePoint(event);
+          if (point) this._setMeasure([this._measure[0]], point);
+        }
         if (this.placing && this._ghostMesh) {
           const { ground } = this._groundAt(event);
           this._ghostMesh.visible = Boolean(ground);
@@ -1600,15 +2241,36 @@ export class SfSiteScene extends LitElement {
       const scale = (this._camera.top - this._camera.bottom) / this._zoom / this.clientHeight;
       const panBy = (dx, dy) => {
         const right = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 0);
-        const up = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 1);
+        const up = new THREE.Vector3().setFromMatrixColumn(this._camera.matrixWorld, 1).setY(0);
+        // Seen at a slant the ground is foreshortened up the screen: the view moves farther there so
+        // the ground stays under the pointer
+        const forward = up.length();
+        up.divideScalar(Math.max(forward, 0.2) ** 2);
         const move = right.multiplyScalar(-dx * scale).add(up.multiplyScalar(dy * scale));
         this._target.copy(drag.target).add(new THREE.Vector3(move.x, 0, move.z));
       };
       if (drag.pinch) {
         const [a, b] = [...this._pointers.values()];
         if (!a || !b) return;
+        const [dx, dy] = [(a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y];
+        const spread = Math.hypot(a.x - b.x, a.y - b.y) - drag.distance;
+        let turn = Math.atan2(b.y - a.y, b.x - a.x) - drag.angle;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        // Two fingers moved up or down together tilt; anything else zooms, turns and moves
+        if (!drag.mode && Math.hypot(dx, dy, spread) > TOUCH_DECIDE) {
+          drag.mode = Math.abs(dy) > 2 * Math.abs(dx) && Math.abs(spread) < TOUCH_DECIDE && Math.abs(turn) < TOUCH_TURN ? "tilt" : "free";
+        }
+        if (drag.mode === "tilt") {
+          this._tilt = Math.min(Math.max(drag.tilt + dy * 0.006, VIEW_TILT.min), VIEW_TILT.max);
+          this._fit();
+          return;
+        }
+        if (!drag.mode) return;
+        // A turn starts only past a small angle, so zooming does not twist the view
+        if (!drag.turning && Math.abs(turn) > TOUCH_TURN) drag.turning = Math.sign(turn) * TOUCH_TURN;
+        if (drag.turning) this._azimuth = drag.azimuth - ((turn - drag.turning) * 180) / Math.PI;
         this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), MAX_ZOOM);
-        panBy((a.x + b.x) / 2 - drag.x, (a.y + b.y) / 2 - drag.y);
+        panBy(dx, dy);
         this._fit();
         return;
       }
@@ -1617,6 +2279,25 @@ export class SfSiteScene extends LitElement {
         this._tilt = Math.min(Math.max(drag.tilt + (event.clientY - drag.y) * 0.006, VIEW_TILT.min), VIEW_TILT.max);
         this._fit();
         return;
+      }
+      if (drag.lineInsert) {
+        if (!drag.started && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) return;
+        const { ground } = this._groundAt(event);
+        if (!ground) return;
+        const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
+        if (!drag.started) {
+          drag.started = true;
+          this.dispatchEvent(new CustomEvent("route-add", { detail: { id: drag.id, index: drag.index, x, z } }));
+        }
+        this._lineDrag = { id: drag.id, index: drag.index, x, z };
+        this._readout(event, `${length(x)} · ${length(z)}`);
+        return;
+      }
+      if (drag.measure) {
+        // A click sets a point; dragging moves the view instead
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) return;
+        drag.measure = false;
+        drag.pan = true;
       }
       if (drag.place) {
         // A click places; dragging further moves the view instead
@@ -1629,7 +2310,8 @@ export class SfSiteScene extends LitElement {
         if (!ground) return;
         const angle = Math.atan2(ground.x - drag.group.position.x, ground.z - drag.group.position.z) / RAD;
         // Clockwise seen from above, in steps
-        const rotation = (Math.round((drag.rotation - (angle - drag.start)) / ROTATE_SNAP) * ROTATE_SNAP % 360 + 360) % 360;
+        const step = event.altKey ? 1 : fineStep(event, ROTATE_SNAP);
+        const rotation = Math.round(((Math.round((drag.rotation - (angle - drag.start)) / step) * step % 360 + 360) % 360) * 10) / 10;
         placeObject(drag.group, drag.group.userData.object, this.site, { rotation });
         drag.value = rotation;
         drag.moved = true;
@@ -1647,30 +2329,51 @@ export class SfSiteScene extends LitElement {
       const x = this._round(ground.x + drag.dx, event);
       const z = this._round(ground.z + drag.dz, event);
       placeObject(drag.group, drag.group.userData.object, this.site, { x, z });
+      for (const other of drag.others ?? []) {
+        other.to = { x: Math.round((other.x + x - drag.from.x) * 100) / 100, z: Math.round((other.z + z - drag.from.z) * 100) / 100 };
+        placeObject(other.group, other.group.userData.object, this.site, other.to);
+      }
       drag.moved = true;
       drag.x = x;
       drag.z = z;
       this._readout(event, `${length(x)} · ${length(z)}`);
       this._box?.update();
+      for (const outline of this._alsoBoxes ?? []) outline.update();
     });
     const end = (event) => {
       this._pointers.delete(event.pointerId);
       const drag = this._drag;
       this._drag = null;
       this._hideReadout();
-      if (drag?.place && event.type === "pointerup") {
+      if (drag?.lineInsert) {
+        const moved = this._lineDrag;
+        this._lineDrag = null;
+        if (drag.started && moved) this.dispatchEvent(new CustomEvent("route-move", { detail: moved }));
+        this._refreshHandles();
+      } else if (drag?.measure && event.type === "pointerup") {
+        const point = this._measurePoint(event);
+        if (point) this._setMeasure(this._measure?.length === 1 ? [this._measure[0], point] : [point]);
+      } else if (drag?.place && event.type === "pointerup") {
         const { ground } = this._groundAt(event);
         if (!ground) return;
         const [x, z] = [this._round(ground.x, event), this._round(ground.z, event)];
         // On the terrain a click sets a height point at the ground's height there; else it places the object picked
         if (this.terrainEdit) this.dispatchEvent(new CustomEvent("height-add", { detail: { x, z, height: Math.round(heightAt(this.site, x, z) * 20) / 20 } }));
         else this.dispatchEvent(new CustomEvent("place", { detail: { x, z } }));
+      } else if (drag?.edge !== null && drag?.edge !== undefined && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
+        this.dispatchEvent(new CustomEvent("border-select", { detail: { index: drag.edge } }));
       } else if (drag && "pick" in drag && event.type === "pointerup" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < CLICK_SLOP) {
-        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick } }));
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.pick, toggle: drag.toggle } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && drag.toggle) {
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id, toggle: true } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && (this.also ?? []).length) {
+        // A plain click on one of several chosen objects chooses it alone
+        this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {
-        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z } }));
+        const also = (drag.others ?? []).filter((other) => other.to).map((other) => ({ id: other.group.userData.object.id, ...other.to }));
+        this.dispatchEvent(new CustomEvent("move", { detail: { id: drag.id, x: drag.x, z: drag.z, also } }));
       }
     };
     canvas.addEventListener("pointerup", end);

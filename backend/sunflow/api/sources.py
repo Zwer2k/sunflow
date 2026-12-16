@@ -24,12 +24,14 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import pv_strings, site_status
 from sunflow.ha import HAClient, HAError
 from sunflow.planning.forecast_export import as_response, export_forecasts
+from sunflow.planning.grid_fees import with_grid_fees
 from sunflow.planning.learning_sources import (
     learning_candidates,
     module_temperature_sources,
     plane_optimizer_temperatures,
 )
-from sunflow.planning.plan import cloud_coverage, weather_entity
+from sunflow.planning.plan import cloud_coverage, exchange_prices, weather_entity
+from sunflow.planning.pv_horizon import learned_horizon
 from sunflow.planning.sources import (
     ForecastPoint,
     PricePoint,
@@ -280,6 +282,8 @@ async def get_pv_sun(request: Request, refresh: bool = False) -> dict[str, Any]:
         "computed_at": runner.sun_learned_at.isoformat() if runner.sun_learned_at else None,
         "error": runner.sun_error,
         "planes": [plane.as_dict() for plane in runner.sun_planes],
+        # What hides a low sun from every plane, as a proposal for the property scene's horizon
+        "horizon": [[direction, height] for direction, height in learned_horizon(runner.sun_planes)],
         "episodes": [episode.as_dict() for episode in runner.soiling.episodes],
         "season": await _season(request, runner),
         # Snow on the modules now or ahead, as the latest plan follows it
@@ -310,13 +314,17 @@ async def get_tariff_series(
 ) -> dict[str, Any]:
     """Return the import price schedule (€/kWh) of the given or configured source."""
     tariff = request.app.state.store.load().tariff
+    # The time-variable grid fee belongs to the tariff in use, not to another source being looked at
+    fees = tariff.grid_fees if entity_id in (None, tariff.import_entity_id) else None
     entity_id = entity_id or tariff.import_entity_id
     if entity_id is None:
         if tariff.fixed_price_ct is None:
             raise HTTPException(status_code=404, detail="No price source configured")
         start = _slot_start()
-        point = PricePoint(start=start, end=start + timedelta(hours=hours), price=tariff.fixed_price_ct / 100)
-        return {"entity_id": None, "adapter": "fixed", "points": [asdict(point)]}
+        points = [PricePoint(start=start, end=start + timedelta(hours=hours), price=tariff.fixed_price_ct / 100)]
+        if fees is not None and fees.windows:
+            points = with_grid_fees(points, fees, await _local_tz(request))
+        return {"entity_id": None, "adapter": "fixed", "points": [asdict(p) for p in points]}
     snapshot = await _snapshot(request)
     if (state := snapshot.states.get(entity_id)) is None:
         raise HTTPException(status_code=404, detail=f"Unknown entity {entity_id}")
@@ -328,12 +336,24 @@ async def get_tariff_series(
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err
+    points = with_grid_fees(points, fees, await _local_tz(request))
     return {
         "entity_id": entity_id,
         "adapter": detect_price_adapter(state.get("attributes", {}), (entry or {}).get("platform")),
         "exchange": is_exchange(state, entry),
         "points": [asdict(p) for p in points],
     }
+
+
+@router.get("/tariff/exchange")
+async def get_tariff_exchange(request: Request) -> dict[str, Any]:
+    """The net exchange price ahead (€/kWh) as the plan uses it: published, then estimated."""
+    config = request.app.state.store.load()
+    snapshot = await _snapshot(request)
+    exchange = await exchange_prices(request.app.state.ha, snapshot, config, _slot_start(), await _local_tz(request))
+    if exchange is None:
+        raise HTTPException(status_code=404, detail="No exchange price available")
+    return {"points": [asdict(p) for p in exchange.points], "attribution": exchange.attribution}
 
 
 @router.get("/forecast/series")
