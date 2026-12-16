@@ -1,1 +1,0 @@
-Plan: "Why does the battery give less than it could?" explains every time the plan holds the battery or limits its discharge: what comes from the grid instead and at what price, and what the energy is kept for – a consumer that shall not charge from the home battery, dearer hours afterwards, the buffer for a poor day, or the time after the plan. MCP: `holds` in `get_plan`.
