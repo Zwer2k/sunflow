@@ -25,7 +25,7 @@ export const STRATEGIES = {
       t("Wie „Ausgewogen“, aber jede eingespeiste kWh zählt im Plan 5 ct weniger."),
       t("Dadurch kaum Netzladen vor sonnigen Tagen, der Speicher ist vor dem Mittag leerer, Überschuss geht eher an Verbraucher als ins Netz."),
       t("Kein Unterschied zu „Ausgewogen“, solange ohnehin kaum eingespeist wird, z. B. im Winter."),
-      t("Kennt keine Einspeisebegrenzung – dafür „Netzdienlich“ mit Einspeisegrenze verwenden."),
+      t("Kennt keine Einspeisebegrenzung – dafür die „Feste Einspeisegrenze“ oder „Netzdienlich“ mit Einspeisegrenze verwenden."),
     ],
   },
   autarky: {

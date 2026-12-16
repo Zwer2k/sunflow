@@ -421,6 +421,8 @@ export default {
   "{years} Jahre": "{years} years",
   "Ø letzte Minuten": "Ø last minutes",
   "Ø letzte Minuten: Netz {grid}, Speicher {battery}": "Ø last minutes: grid {grid}, battery {battery}",
+  "über der Einspeisegrenze (verloren)": "above the feed-in limit (lost)",
+  "über der Einspeisegrenze verloren {energy}": "lost above the feed-in limit {energy}",
   "Über die Heatmap fahren für Werte; antippen setzt die Uhrzeit des Dachs.": "Move over the heatmap for values; tapping sets the roof's time.",
   "Über {limit} – steht im Log mit dem längsten Abschnitt.": "Over {limit} – logged with its longest part.",
   "üblich": "typical",

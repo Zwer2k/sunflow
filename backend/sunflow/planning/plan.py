@@ -1539,6 +1539,7 @@ def optimizer_settings(config: SunflowConfig, battery: BatterySpec, battery_devi
         import_penalty_ct_per_kwh=AUTARKY_IMPORT_PENALTY_CT if autarky else 0.0,
         export_soft_limit_w=options.export_limit_w if options.grid_friendly else None,
         import_soft_limit_w=options.import_limit_w if options.grid_friendly else None,
+        export_cap_w=options.export_cap_w,
         export_penalty_ct_per_kwh=PV_ABSORPTION_PENALTY_CT if strategy == "pv_absorption" else 0.0,
         reserve_wh=battery.capacity_wh * options.backup_reserve_pct / 100 if options.backup_reserve else 0.0,
         # The SoC comes in whole percent: one step below the reserve waits for a cheap slot

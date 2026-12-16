@@ -117,6 +117,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    festem Preis wie bei dynamischen Tarifen.*
 2. **Solarspitzengesetz**: Bei negativen Preisen keine Vergütung, bei Neuanlagen ohne
    Smart-Meter-Gateway 60 % Einspeisegrenze; beides in der Planung berücksichtigen.
+   *Umgesetzt: das Vergütungsmodell „Solarspitzengesetz“ (keine Vergütung bei negativem
+   Börsenpreis) und die „Feste Einspeisegrenze“ unter Planung: mehr als sie speist der Plan nicht
+   ein, PV darüber gilt als verloren, und der Speicher hält dafür Platz frei.*
 3. **Preisprognose verbessern**: Statt Mittel der letzten zwei Wochen ein Modell aus Wochentag,
    Uhrzeit sowie Wind- und PV-Prognose (Energy-Charts), für die Stunden nach den veröffentlichten
    Preisen.
