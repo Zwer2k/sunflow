@@ -13,9 +13,10 @@ Rules (11): Sunflow does not predict when the compressor switches; it reacts to 
   differs by more than the deadband (valid heating only).
 - Restart: the compressor has been off for RESTART_AFTER although heat is wanted (program heating, mode
   heat, no block, no hot water or defrost, room below its target + RESTART_DEMAND) - whatever stopped it,
-  also after hot water or defrost. Then the set value is raised in one step to Tv + start margin (protection
-  step "start").
-- Lowering: after a start the set value is left alone for LOWER_AFTER, then it goes to the flow target in
+  also after hot water or defrost. Then the set value is raised in one step to the colder of flow and return +
+  start margin (protection step "start"), once; still off RESTART_AFTER later, the value is taken anew.
+- Lowering: after a start the set value is left alone for LOWER_AFTER (after Sunflow started: from when Home
+  Assistant says the compressor runs in heating, unknown counts as now), then it goes to the flow target in
   one step - not below the shutdown bound (peak of Tv − stop margin + swing), unless the stop margin is being
   learned (learning phase, chosen by the user): then straight to the flow target, so the heat pump shows
   where it stops; every stop is recorded (heat_pump_samples) and classified when learning (learned.py).
@@ -218,6 +219,8 @@ class Guard:
         self.run_since: datetime | None = None
         self.off_since: datetime | None = None
         self._seen = False
+        # The restart of the running off spell: (off since, value taken at, value)
+        self._restart: tuple[datetime, datetime, float] | None = None
         self.last: GuardResult | None = None
         # Writing for real this minute and when Sunflow last switched the real block
         self._writing = False
@@ -296,8 +299,11 @@ class Guard:
         """When the compressor started running in heating; since when it is off outside hot water and defrost."""
         if running:
             if self.run_since is None:
-                # The first minute after Sunflow started: how long it runs is not known, it counts as settled
-                self.run_since = now if self._seen else now - LOWER_AFTER
+                # Seen starting: now. The first minute after Sunflow started: since Home Assistant says the
+                # compressor runs in heating; unknown counts as just started
+                known = (reading.compressor_since, reading.activity_since)
+                since = max(known) if not self._seen and None not in known else None  # type: ignore[type-var]
+                self.run_since = since if since is not None and since <= now else now
             self.off_since = None
             return
         self.run_since = None
@@ -435,12 +441,20 @@ class Guard:
                 return
             result.off_since = self.off_since
             result.restart_at = self.off_since + RESTART_AFTER
-            result.floor_c = clamp(round_up(tv + data.values.start_margin, step), low, high, step)
+            # With the compressor off the flow sensor may show heat left in the indoor unit: the colder of flow
+            # and return is the heating circuit
+            back = data.reading.values.get("return_temperature")
+            value = clamp(round_up(min(tv, back if back is not None else tv) + data.values.start_margin, step), low, high, step)
             if now < result.restart_at:
+                result.floor_c = value
                 result.phase = PHASE_OFF
                 result.wait = _wait(WAIT_OFF, until=result.restart_at)
                 return
             result.phase = PHASE_RESTART
+            # Raised once; still off RESTART_AFTER later, the value is taken anew
+            if self._restart is None or self._restart[0] != self.off_since or now - self._restart[1] >= RESTART_AFTER:
+                self._restart = (self.off_since, now, value)
+            result.floor_c = self._restart[2]
             if result.floor_c > self.written_c + _EPS:
                 self._request(result, result.floor_c, START)
             return

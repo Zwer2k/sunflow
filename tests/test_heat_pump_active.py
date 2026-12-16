@@ -92,7 +92,7 @@ class Hpsu:
     def reading(self) -> Reading:
         return Reading(
             program="heating", activity="heating" if self.compressor else "idle", strategy="fixed", blocked=self.blocked,
-            error="err_0", compressor=self.compressor,
+            error="err_0", compressor=self.compressor, compressor_since=NOW - timedelta(hours=1), activity_since=NOW - timedelta(hours=1),
             values={
                 "flow_temperature": round(self.tv, 1), "flow_setpoint": self.effective,
                 "max_flow_setpoint": self.max_setpoint if self.shown_setpoint is None else self.shown_setpoint, "bypass_valve": 0.0,

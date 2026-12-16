@@ -202,10 +202,14 @@ zurück.
   max(Vorlauf-Ziel, Untergrenze): Liegt das Vorlauf-Ziel tiefer, sinkt er in Stufen, mit dem Vorlauf. Solange
   die Untergrenze den Stellwert über dem Vorlauf-Ziel hält, läuft der langsame Anteil der Korrektur nicht
   weiter nach unten. Steigt Tv über die Untergrenze, führt Sunflow den Stellwert nach (+ Schwankung als Abstand).
-- **Nach dem Start** 10 min warten (nur Nachführen), dann wie oben.
+- **Nach dem Start** 10 min warten (nur Nachführen), dann wie oben. Startet Sunflow, während der Kompressor
+  läuft, zählt die Zeit ab dem Moment, seit dem Home Assistant Kompressor an und Aktivität Heizen zeigt;
+  unbekannt zählt als gerade gestartet.
 - **Wiederanlauf:** Ist der Kompressor 5 min aus, obwohl Wärme gewollt ist (Programm Heizen, keine Sperre,
   kein Warmwasser/Abtauen, Raum-Ist < Soll + 0,5 K; Raum unbekannt zählt als gewollt), hebt Sunflow den
-  Stellwert einmal auf Tv + Einschaltabstand (Start 3 K). Der Grund des Aus spielt keine Rolle.
+  Stellwert einmal auf den kälteren Wert von Tv und Tr + Einschaltabstand (Profil, HPSU 3,5 K): Bei stehendem
+  Kompressor kann der Vorlauffühler Restwärme im Innengerät zeigen, der Rücklauf zeigt den Heizkreis. Ist der
+  Kompressor weitere 5 min später noch aus, wird der Wert neu gebildet. Der Grund des Aus spielt keine Rolle.
 - Während Warmwasser und Abtauen wird nichts geschrieben.
 - **Gewollt aus** nur über die Raumthermostat-Sperre: Raum-Ist ≥ Soll + 0,5 K, das Vorlauf-Ziel an der
   Untergrenze des Stellwerts (oder es gibt keines) und nichts mehr zu senken – der Kompressor ist aus, oder
@@ -213,11 +217,18 @@ zurück.
   Heizbetrieb nach den 10 min. Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum; jeder Zustand mindestens
   20 min. Eine Sperre, die Sunflow nicht gesetzt hat, hebt es nie auf; es zeigt sie an und regelt erst danach
   wieder.
-- **Abschaltgrenze lernen:** Jeder Kompressor-Stopp wird mit Tv, `tv_max`, TVBH, Tv des UART-Geräts,
-  wirksamem Soll, Aktivität und Sperre aufgezeichnet und eingeordnet: Abtauen/Warmwasser folgt innerhalb
-  10 min, Sperre, andere Aktivität – sonst „Abschaltregel“. Abschaltgrenze = 10-%-Quantil von Tv − Soll
-  dieser Stopps (0,5–8 K, letzte 14 Tage) ab 5 Stopps; größer als der Profilwert erst ab 10. Bis dahin der
-  Profilwert (3 K).
+- **Abschaltgrenze** (wie weit Tv über dem Soll liegen darf, bevor die WP den Kompressor stoppt): Start ist der
+  Profilwert (HPSU 2 K, also Stellwert höchstens 1,5 K unter dem Vorlauf). Gelernt wird von zwei Seiten:
+  - **Überstanden** (hebt an): in Zeilen im Dauerlauf ohne Ereignis der Abstand `tv_max` − wirksamer Soll;
+    der drittgrößte Wert der letzten 28 Tage gilt als mehrfach überstanden. Liegt er über dem Startwert, ist er
+    die Grenze.
+  - **Gestoppt** (senkt nur): Jeder Kompressor-Stopp wird mit Tv, `tv_max`, TVBH, Tv des UART-Geräts, wirksamem
+    Soll, Stellwert, Aktivität und Sperre aufgezeichnet und eingeordnet: Abtauen/Warmwasser folgt innerhalb
+    10 min, Sperre (auch Sunflows eigene, bis 2 min vorher gesetzt), andere Aktivität – sonst „Abschaltregel“.
+    Abstand = Tv (Spitze) − geltender Soll (der kleinere von Stellwert und wirksamem Soll, weil der wirksame
+    einem Schreibvorgang Sekunden nachläuft), gezählt bei 0,5–8 K, letzte 14 Tage. Ein Stopp bis 2 min nach
+    einem Absenken des Stellwerts (von Sunflow oder fremd) zählt sofort: die Grenze ist höchstens der kleinste
+    solche Abstand. Die übrigen zählen ab 5 Stopps mit ihrem 10-%-Quantil.
 - **Lernphase** (Schalter je WP, Start aus): keine Untergrenze, Sunflow senkt bis aufs Vorlauf-Ziel und
   lässt den Kompressor abschalten; der Wiederanlauf holt ihn zurück. Zum Ausmessen der Abschaltgrenze.
 
@@ -371,8 +382,9 @@ Offen, in dieser Reihenfolge:
    Kälteeinbruch laut Prognose im Spielraum vorheizen.
 4. **Planziel an den Regler** (14).
 5. Prognose (7): verwendete Änderung speichern, Vorausschau und Gewicht aus den Daten lernen, Sensoren in HA.
-6. Abschaltgrenze (11) schneller lernen; welcher Tv-Fühler. Die HPSU-Einstellung „Vorlauftemperatur
-   Überhöhung“ taugt nicht als Quelle (gleicher Wert bei Anlagen, die verschieden abschalten).
+6. Abschaltgrenze (11): Startwert, überstandene Abstände und Einschaltabstand an weiteren Anlagen prüfen;
+   welcher Tv-Fühler. Die HPSU-Einstellung „Vorlauftemperatur Überhöhung“ taugt nicht als Quelle (gleicher
+   Wert bei Anlagen, die verschieden abschalten).
 7. Wechselt die Zusammensetzung des Raum-Ist, verfälscht das die Drift einzelner Beobachtungen (8); prüfen,
    ob die Drift je Raum gebildet werden soll.
 8. Startwerte Budget nach einigen Wochen prüfen.

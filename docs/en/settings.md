@@ -241,22 +241,29 @@ flow target, the slow part of the correction does not move further in that direc
 
 **Protection against shutdowns:** a set value that is too low must not make the compressor stop. So Sunflow
 lowers the set value only **in steps**: never lower than the **stop margin** allows (highest flow of the last 5
-minutes − stop margin + swing, for the HPSU at most 2.5 K below the flow); when the flow falls, the next step
+minutes − stop margin + swing, for the HPSU at first at most 1.5 K below the flow); when the flow falls, the next step
 follows after the minimum spacing. When the flow rises towards the stop margin, Sunflow raises the set value
-with it. After a start it waits 10 minutes. During hot water and defrosting Sunflow writes nothing; it writes
+with it. After a start it waits 10 minutes (also when Sunflow itself starts anew while the compressor has only
+run for a short time). During hot water and defrosting Sunflow writes nothing; it writes
 the flow target only in valid heating (not in the after-run of hot water or defrosting and not before the
 bypass valve has been closed for 10 minutes). When the compressor has been **off for 5 minutes** anyway
 although the rooms need heat (room temperature below setpoint + 0.5 K, no block, no hot water and no
-defrosting right now) – whatever the reason –, Sunflow raises the set value in one step to flow + start margin
-(profile, 3 K for the HPSU): **restart**. When the set value differs from the flow target, the block
+defrosting right now) – whatever the reason –, Sunflow raises the set value in one step to the colder of flow
+and return + start margin (profile, 3.5 K for the HPSU): **restart**. With the compressor off the flow sensor
+often shows heat left in the indoor unit, the return shows the temperature of the heating circuit. Sunflow
+raises once; when the compressor is still off five minutes later, it takes the value anew. When the set value
+differs from the flow target, the block
 **Protection** of the control chain shows why it waits and until when (e.g. "waits until 09:05 (no valid
 heating: after-run of defrosting)"); a click shows the tile "Set value → flow target" with all reasons.
 
-Sunflow learns the stop margin from real stops: each compressor stop is recorded with the flow (also the
-UART device's, if there is one), the flow setpoint and the context, and classified – defrosting or hot
-water follows, block, other activity, else "shutdown rule". The flow − setpoint distances of the
-shutdown-rule stops (from 5, of the last 14 days) give the margin; one larger than the profile's (3 K)
-only from 10. Until then the profile value applies. In the **learning phase** (switch in the section
+The stop margin (how far the flow may lie above the setpoint before the heat pump stops the compressor)
+starts at the profile's value (HPSU 2 K) and is learned from two sides. **Ran through:** when the flow lay
+further above the setpoint several times in steady running (three times in the last 28 days) without the
+compressor stopping, the margin grows up to there – the steps when lowering get larger. **Stopped:** each
+compressor stop is recorded with the flow (also the UART device's, if there is one), the setpoint and the
+context, and classified – defrosting or hot water follows, block, other activity, else "shutdown rule". A
+shutdown-rule stop shortly after the set value was lowered lowers the margin at once to its flow − setpoint
+distance; the others count from 5 stops (of the last 14 days). In the **learning phase** (switch in the section
 "Learned", off at first) Sunflow lowers without these steps to the flow target and lets the compressor stop,
 so the heat pump shows when it switches off; the restart brings it back. Switch it on only to measure the stop margin.
 The table **Compressor stops** shows the latest stops with their kind and distance.

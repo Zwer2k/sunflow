@@ -253,23 +253,30 @@ Stellwert über dem Vorlauf-Ziel, läuft der langsame Anteil der Korrektur nicht
 
 **Schutz vor Abschaltungen:** Der Kompressor soll nicht durch einen zu tiefen Stellwert ausgehen. Sunflow
 senkt den Stellwert deshalb nur **in Stufen**: nie tiefer, als die **Abschaltgrenze** erlaubt (höchster Vorlauf
-der letzten 5 Minuten − Abschaltgrenze + Schwankung, bei der HPSU also höchstens 2,5 K unter dem Vorlauf);
+der letzten 5 Minuten − Abschaltgrenze + Schwankung, bei der HPSU anfangs höchstens 1,5 K unter dem Vorlauf);
 fällt der Vorlauf, folgt nach dem Mindestabstand die nächste Stufe. Steigt der Vorlauf Richtung
-Abschaltgrenze, führt Sunflow den Stellwert nach. Nach einem Start wartet es 10 Minuten. Während Warmwasser
+Abschaltgrenze, führt Sunflow den Stellwert nach. Nach einem Start wartet es 10 Minuten (auch wenn Sunflow
+selbst neu startet, während der Kompressor erst kurz läuft). Während Warmwasser
 und Abtauen schreibt Sunflow nichts; das Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im
 Nachlauf nach Warmwasser/Abtauen und nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist). Ist der
 Kompressor trotzdem **5 Minuten aus**, obwohl die Räume Wärme brauchen (Raum-Ist unter Raum-Soll + 0,5 K, keine
 Sperre, kein Warmwasser und kein Abtauen gerade) – egal warum –, hebt Sunflow den Stellwert in einem Schritt
-auf Vorlauf + Einschaltabstand (Profil, bei der HPSU 3 K): **Wiederanlauf**. Weicht der Stellwert vom
+auf den kälteren Wert von Vorlauf und Rücklauf + Einschaltabstand (Profil, bei der HPSU 3,5 K):
+**Wiederanlauf**. Bei stehendem Kompressor zeigt der Vorlauffühler oft Restwärme im Innengerät, der Rücklauf
+die Temperatur des Heizkreises. Sunflow hebt einmal an; ist der Kompressor fünf Minuten später noch aus,
+bildet es den Wert neu. Weicht der Stellwert vom
 Vorlauf-Ziel ab, zeigt der Block **Schutz** in der Regelkette, warum er wartet und bis wann (z. B. „wartet bis
 09:05 (kein gültiger Heizbetrieb: Nachlauf nach Abtauen)“); ein Klick zeigt die Kachel „Stellwert →
 Vorlauf-Ziel“ mit allen Gründen.
 
-Die Abschaltgrenze lernt Sunflow aus echten Abschaltungen: Jeder Stopp des Kompressors wird mit Vorlauf
-(auch dem des UART-Geräts, falls vorhanden), Vorlauf-Soll und Umfeld aufgezeichnet und eingeordnet –
-Abtauen oder Warmwasser folgt, Sperre, andere Aktivität, sonst „Abschaltregel“. Aus den Abständen
-Vorlauf − Soll der Abschaltregel-Stopps (ab 5, aus den letzten 14 Tagen) ergibt sich die Grenze; eine
-größere als die des Profils (3 K) erst ab 10. Bis dahin gilt der Profilwert. In der **Lernphase**
+Die Abschaltgrenze (wie weit der Vorlauf über dem Soll liegen darf, bevor die Wärmepumpe den Kompressor
+stoppt) beginnt beim Wert des Profils (HPSU 2 K) und wird von zwei Seiten gelernt. **Überstanden:** Lag der
+Vorlauf im Dauerlauf mehrfach (dreimal in den letzten 28 Tagen) weiter über dem Soll, ohne dass der Kompressor
+ausging, wächst die Grenze bis dorthin – die Stufen beim Absenken werden größer. **Gestoppt:** Jeder Stopp des
+Kompressors wird mit Vorlauf (auch dem des UART-Geräts, falls vorhanden), Soll und Umfeld aufgezeichnet und
+eingeordnet – Abtauen oder Warmwasser folgt, Sperre, andere Aktivität, sonst „Abschaltregel“. Ein
+Abschaltregel-Stopp kurz nach einem Absenken des Stellwerts senkt die Grenze sofort auf seinen Abstand
+Vorlauf − Soll; die übrigen zählen ab 5 Stopps (aus den letzten 14 Tagen). In der **Lernphase**
 (Schalter im Abschnitt „Gelernt“, zu Beginn aus) senkt Sunflow ohne diese Stufen bis aufs Vorlauf-Ziel und
 lässt den Kompressor abschalten, damit die Wärmepumpe zeigt, wann sie abschaltet; der Wiederanlauf holt ihn
 zurück. Nur zum Ausmessen der Abschaltgrenze einschalten. Die Tabelle **Abschaltungen des

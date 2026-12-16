@@ -90,7 +90,7 @@ flow_control:
       when: {strategy_select: weather_dependent}
       setpoint_kind: curve
       enabled: false
-  compressor_rules: {start_margin: 3.0, stop_margin: 3.0}
+  compressor_rules: {start_margin: 3.5, stop_margin: 2.0}
   # Start values until Sunflow learned its own (stop margin from the compressor stops, heat_pump.md 11)
   learned_defaults: {steady_swing: 0.5}
   adopt_delay: 60s

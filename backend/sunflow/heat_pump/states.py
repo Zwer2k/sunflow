@@ -96,6 +96,8 @@ class Reading:
     bypass_closed_since: datetime | None = None
     # When the activity last changed (Home Assistant)
     activity_since: datetime | None = None
+    # When the compressor last switched (Home Assistant)
+    compressor_since: datetime | None = None
     # Role -> shown text Sunflow does not know
     unknown: dict[str, str] = field(default_factory=dict)
 
@@ -162,6 +164,7 @@ def read(
         values=dict(values),
         bypass_closed_since=_since(states.get("bypass_valve")) if bypass == 0 else None,
         activity_since=_since(states.get("activity")),
+        compressor_since=_since(states.get("compressor")),
         unknown=unknown,
     )
 

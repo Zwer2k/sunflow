@@ -199,7 +199,9 @@ STOP_MARGIN_K = 3.0
 STEADY_SWING_K = 0.5
 BLOCK_MIN_S = 20 * 60
 # Restart: the compressor off this long although heat is wanted (also after hot water or defrost) - Sunflow
-# raises the set value to Tv + start margin. Heat is wanted while the room is below its target + RESTART_DEMAND_K.
+# raises the set value to the colder of flow and return + start margin (with the compressor off the flow sensor
+# may show heat left in the indoor unit, the return shows the heating circuit), once; still off another
+# RESTART_AFTER_S later, the value is taken anew. Heat is wanted while the room is below its target + RESTART_DEMAND_K.
 RESTART_AFTER_S = 5 * 60
 RESTART_DEMAND_K = 0.5
 # After a start the set value is left alone this long, then lowered to the flow target in one step
@@ -216,16 +218,22 @@ SWING_MIN_ROWS = 288
 SWING_QUANTILE = 0.95
 SWING_STEADY_ROWS = 3
 STEADY_COMPRESSOR_SHARE = 0.99
-# Stop margin learned from the compressor stops of the last STOP_LEARN_DAYS: a stop is classified by what
-# follows within STOP_CLASSIFY_S (defrost, hot water) or the block; the unexplained ones with Tv above the
-# effective setpoint within STOP_MARGIN_RANGE_K count, their STOP_QUANTILE from STOP_MIN_EVENTS on (a margin
-# above the profile's from STOP_MIN_EVENTS_ABOVE). The status shows the latest STOPS_SHOWN stops.
+# Stop margin (11): how far Tv may rise above the setpoint before the heat pump stops the compressor. It starts
+# at the profile's value and is learned from two sides. What the compressor ran through: the
+# STOP_SURVIVED_COUNT-th largest distance of the peak of Tv above the effective setpoint in rows of steady
+# running without events raises it. Where it stopped: the compressor stops of the last STOP_LEARN_DAYS are
+# classified by what follows within STOP_CLASSIFY_S (defrost, hot water) or the block (also Sunflow's own within
+# STOP_AFTER_WRITE_S before); of the unexplained ones with Tv above the set value in force within
+# STOP_MARGIN_RANGE_K, a stop within STOP_AFTER_WRITE_S after the set value was lowered counts at once (the
+# smallest of them), the others by their STOP_QUANTILE from STOP_MIN_EVENTS on; both only lower the margin.
+# The status shows the latest STOPS_SHOWN stops.
 STOP_LEARN_DAYS = 14
 STOP_CLASSIFY_S = 10 * 60
 STOP_MARGIN_RANGE_K = (0.5, 8.0)
 STOP_QUANTILE = 0.1
 STOP_MIN_EVENTS = 5
-STOP_MIN_EVENTS_ABOVE = 10
+STOP_SURVIVED_COUNT = 3
+STOP_AFTER_WRITE_S = 120
 STOPS_SHOWN = 30
 # Shown in the status: the latest planned writes
 GUARD_RECENT_MAX = 20

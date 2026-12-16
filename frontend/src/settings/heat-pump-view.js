@@ -853,7 +853,7 @@ class SunflowHeatPump extends LitElement {
         };
       case "guard":
         return {
-          help: t("Der Kompressor soll nicht durch Sunflow ausgehen: Der Stellwert sinkt nur in Stufen, nie tiefer als die Abschaltgrenze erlaubt (höchster Vorlauf − Abschaltgrenze + Schwankung); fällt der Vorlauf, folgt die nächste Stufe. Nach einem Start, nach Warmwasser und Abtauen wartet Sunflow 10 Minuten; steigt der Vorlauf Richtung Abschaltgrenze, zieht es den Stellwert nach. Ist der Kompressor trotzdem 5 Minuten aus, obwohl die Räume Wärme brauchen, hebt Sunflow den Stellwert auf Vorlauf + Einschaltabstand (Wiederanlauf). Bewusst aus geht die Wärmepumpe nur über die Raumthermostat-Sperre: wenn der Raum deutlich zu warm ist und der Stellwert nicht weiter herunter kann."),
+          help: t("Der Kompressor soll nicht durch Sunflow ausgehen: Der Stellwert sinkt nur in Stufen, nie tiefer als die Abschaltgrenze erlaubt (höchster Vorlauf − Abschaltgrenze + Schwankung); fällt der Vorlauf, folgt die nächste Stufe. Nach einem Start, nach Warmwasser und Abtauen wartet Sunflow 10 Minuten; steigt der Vorlauf Richtung Abschaltgrenze, zieht es den Stellwert nach. Ist der Kompressor trotzdem 5 Minuten aus, obwohl die Räume Wärme brauchen, hebt Sunflow den Stellwert einmal auf den kälteren Wert von Vorlauf und Rücklauf + Einschaltabstand (Wiederanlauf). Bewusst aus geht die Wärmepumpe nur über die Raumthermostat-Sperre: wenn der Raum deutlich zu warm ist und der Stellwert nicht weiter herunter kann."),
           tiles: [
             tile(t("Stellwert → Vorlauf-Ziel"),
               `${one(guard.setpoint_c)} → ${guard.desired_c == null ? "–" : one(guard.desired_c)} °C`,
@@ -1139,11 +1139,13 @@ class SunflowHeatPump extends LitElement {
         </div>
         <div>
           <div class="title-row"><h3>${t("Verhalten der Wärmepumpe")}</h3></div>
-          <p class="help small">${t("Werte, mit denen Sunflow Abschaltungen vermeidet. Solange zu wenig gelernt ist, gelten die Startwerte des Geräteprofils.")}</p>
+          <p class="help small">${t("Werte, mit denen Sunflow Abschaltungen vermeidet. Solange zu wenig gelernt ist, gelten die Startwerte des Geräteprofils. Die Abschaltgrenze wächst mit dem, was der Kompressor mehrfach überstanden hat, und sinkt sofort, wenn er kurz nach einem Absenken abschaltet.")}</p>
           ${guard.values
             ? html`<div class="tiles">
-                ${tile(t("Abschaltgrenze"), `${two(values.stop_margin)} K`, t("{source}; aus {count} Abschaltungen", { source: source("stop_margin"), count: guard.learned?.stop_samples ?? 0 }))}
-                ${tile(t("Einschaltabstand"), `${two(values.start_margin)} K`, t("Wiederanlauf auf Vorlauf + diesen Wert"))}
+                ${tile(t("Abschaltgrenze"), `${two(values.stop_margin)} K`, guard.learned?.stop_survived != null
+                  ? t("{source}; {count} Abschaltungen, mehrfach überstanden: {k} K", { source: source("stop_margin"), count: guard.learned?.stop_samples ?? 0, k: two(guard.learned.stop_survived) })
+                  : t("{source}; aus {count} Abschaltungen", { source: source("stop_margin"), count: guard.learned?.stop_samples ?? 0 }))}
+                ${tile(t("Einschaltabstand"), `${two(values.start_margin)} K`, t("Wiederanlauf auf den kälteren Wert von Vorlauf und Rücklauf + diesen Wert"))}
                 ${tile(t("Schwankung im Betrieb"), `${two(values.steady_swing)} K`, source("steady_swing"))}
                 ${tile(t("Leistungsbereich"), `${decimal((values.power_min_w / 1000).toFixed(1))}–${decimal((values.power_max_w / 1000).toFixed(1))} kW`, source("power"))}
               </div>`

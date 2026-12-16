@@ -16,7 +16,7 @@ import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
-from sunflow.heat_pump.defaults import STOP_MIN_EVENTS, STOP_MIN_EVENTS_ABOVE, SWING_MIN_ROWS
+from sunflow.heat_pump.defaults import STOP_MIN_EVENTS, SWING_MIN_ROWS
 from sunflow.heat_pump.guard import Guard, GuardInput, GuardResult, daily_counts
 from sunflow.heat_pump.learned import Learned, classify_stops, learn, values
 from sunflow.heat_pump.limits import ControlSettings, clamp, round_up, setpoint_range
@@ -53,6 +53,8 @@ class Sim:
         self.mode = "heat"
         # Further role values of the reading
         self.extra: dict[str, float | None] = {}
+        # Since when Home Assistant shows the compressor and the activity as they are: long before Sunflow started
+        self.since: datetime | None = NOW - timedelta(hours=1)
         self.results: list[tuple[datetime, float, GuardResult]] = []
 
     def minute(
@@ -62,6 +64,7 @@ class Sim:
         reading = Reading(
             program="heating", activity=activity, strategy=strategy, blocked=blocked, error="err_0", compressor=compressor,
             values={"flow_temperature": tv, "flow_setpoint": self.effective, "max_flow_setpoint": self.real_setpoint, "bypass_valve": bypass} | self.extra,
+            compressor_since=self.since, activity_since=self.since,
         )
         if valid is None:
             valid = activity == "heating" and compressor and bypass == 0
@@ -144,6 +147,64 @@ def test_hot_water_and_defrost_start_the_wait_anew() -> None:
 
     assert all(r.phase == "off" for r in waiting)
     assert sim.writes() == [("start", 30.0)]
+
+
+@pytest.mark.parametrize(
+    ("flow", "back", "value"),
+    [
+        pytest.param(27.0, 26.0, 29.0, id="return colder"),
+        pytest.param(37.0, 27.0, 30.0, id="flow sensor shows heat left in the indoor unit"),
+        pytest.param(26.0, 27.5, 29.0, id="flow colder"),
+        pytest.param(27.0, None, 30.0, id="no return temperature"),
+    ],
+)
+def test_restart_from_the_colder_of_flow_and_return(flow: float, back: float | None, value: float) -> None:
+    sim = Sim(written=28.0)
+    sim.extra = {"return_temperature": back}
+    sim.off(6, tv=flow)
+
+    assert sim.writes() == [("start", value)]
+
+
+def test_restart_does_not_chase_a_rising_flow_and_is_taken_anew_after_five_more_minutes() -> None:
+    """With the compressor off the flow sensor rises: one write; still off 5 minutes later, the value is taken anew."""
+    sim = Sim(written=28.0)
+    sim.off(5, tv=27.0)
+    first = sim.run([27.0, 27.4, 27.8, 28.2, 28.6], compressor=False, activity="idle")
+    again = sim.minute(29.0, compressor=False, activity="idle")
+
+    assert [r.floor_c for r in first] == [30.0] * 5
+    assert (again.floor_c, sim.writes()) == (32.0, [("start", 30.0), ("start", 32.0)])
+
+
+def test_a_new_off_spell_takes_its_own_restart_value() -> None:
+    sim = Sim(written=28.0)
+    sim.off(6, tv=27.0)
+    sim.real_setpoint = sim.effective = 30.0
+    sim.run([29.0] * 2)
+    sim.off(6, tv=28.0)
+
+    assert sim.writes() == [("start", 30.0), ("start", 31.0)]
+
+
+@pytest.mark.parametrize(
+    ("since", "phases"),
+    [
+        pytest.param(timedelta(hours=1), ["running"] * 3, id="running for long"),
+        pytest.param(timedelta(minutes=8), ["starting", "starting", "running"], id="started 8 minutes before"),
+        pytest.param(None, ["starting"] * 3, id="unknown: counts as just started"),
+    ],
+)
+def test_first_minutes_after_sunflow_started(since: timedelta | None, phases: list[str]) -> None:
+    """Sunflow starts while the compressor runs: the wait after a start counts from when Home Assistant says it
+    runs in heating."""
+    sim = Sim(written=33.0)
+    sim.since = NOW - since if since is not None else None
+    sim.target = 30.0
+    results = sim.run([31.0] * 3)
+
+    assert [r.phase for r in results] == phases
+    assert [bool(r.writes) for r in results] == [p == "running" and i == phases.index("running") for i, p in enumerate(phases)]
 
 
 def test_user_maximum_caps_the_restart() -> None:
@@ -527,15 +588,94 @@ def test_stop_margin_learned_from_unexplained_stops() -> None:
     assert len(margins) - 2 >= STOP_MIN_EVENTS
 
 
-def test_a_larger_stop_margin_needs_more_stops() -> None:
-    """The safe direction first: above the profile's value only from STOP_MIN_EVENTS_ABOVE stops."""
-    rows = _steady_rows(80)
-    few = [(10 + 3 * i, _stop(datetime.fromisoformat(rows[-(10 + 3 * i)]["start"]) + MIN, 3.5)) for i in range(STOP_MIN_EVENTS)]
+def _lowering(at: datetime, **extra: Any) -> dict[str, Any]:
+    return {"at": at.isoformat(), "kind": "write", "reason": "normal", "value_c": 28.0, "from_c": 33.0, "shadow": False} | extra
 
-    assert learn(_with_stops(rows, few), NOW, start_stop_margin=3.0).stop_margin is None
+
+@pytest.mark.parametrize(
+    ("write", "margin", "lowered"),
+    [
+        pytest.param(_lowering(NOW - 61 * MIN), 2.4, True, id="Sunflow lowered the set value a minute before"),
+        pytest.param(_lowering(NOW - 61 * MIN, kind="foreign_write", reason=None), 2.4, True, id="someone else lowered it"),
+        pytest.param(_lowering(NOW - 61 * MIN, shadow=True), None, False, id="only a virtual write"),
+        pytest.param(_lowering(NOW - 61 * MIN, value_c=34.0), None, False, id="raised"),
+        pytest.param(_lowering(NOW - 70 * MIN), None, False, id="lowered ten minutes before"),
+    ],
+)
+def test_a_stop_just_after_lowering_counts_at_once(write: dict[str, Any], margin: float | None, lowered: bool) -> None:
+    """One stop 2.4 K above the set value: with the start value 3 K the margin is 2.4 K at once, if the set
+    value was lowered just before."""
     rows = _steady_rows(80)
-    many = [(10 + 3 * i, _stop(datetime.fromisoformat(rows[-(10 + 3 * i)]["start"]) + MIN, 3.5)) for i in range(STOP_MIN_EVENTS_ABOVE)]
-    assert learn(_with_stops(rows, many), NOW, start_stop_margin=3.0).stop_margin == 3.5
+    stop = _stop(NOW - 60 * MIN, 2.4)
+    _with_stops(rows, [(13, write), (12, stop)])
+
+    learned = learn(rows, NOW, start_stop_margin=3.0)
+
+    assert (learned.stop_margin, learned.stops[0]["lowered"]) == (margin, lowered)
+
+
+def test_the_set_value_in_force_counts_when_the_effective_setpoint_lags() -> None:
+    """The stop comes seconds after the write: the effective setpoint still shows the old value."""
+    rows = _steady_rows(80)
+    stop = _stop(NOW - 60 * MIN, 2.4, setpoint_c=33.9)
+    _with_stops(rows, [(12, _lowering(NOW - 60 * MIN - timedelta(seconds=6), value_c=30.0, from_c=33.9)), (12, stop)])
+
+    [found] = classify_stops(rows, NOW)
+
+    assert (found["kind"], found["setpoint_c"], found["margin_k"], found["lowered"]) == ("unexplained", 30.0, 2.4, True)
+
+
+def test_a_stop_just_after_sunflows_own_block_is_the_block() -> None:
+    """The block is switched seconds before the compressor stops; the reading of the minute before does not show it yet."""
+    rows = _steady_rows(80)
+    block = {"at": (NOW - 60 * MIN - timedelta(seconds=6)).isoformat(), "kind": "write", "reason": "block_on", "block": True, "shadow": False}
+    _with_stops(rows, [(12, block), (12, _stop(NOW - 60 * MIN, 0.7))])
+
+    assert [s["kind"] for s in classify_stops(rows, NOW)] == ["block"]
+
+
+@pytest.mark.parametrize(
+    ("distances", "start", "margin", "ran_through"),
+    [
+        pytest.param([2.6, 2.4, 2.3, 1.0], 2.0, 2.3, 2.3, id="three times 2.3 K or more: raised"),
+        pytest.param([2.6, 2.4, 1.0], 2.0, None, 1.0, id="only twice: the start value stays"),
+        pytest.param([1.8, 1.7, 1.6], 2.0, None, 1.6, id="below the start value: it stays"),
+        pytest.param([2.6, 2.4], 2.0, None, None, id="fewer rows than needed"),
+    ],
+)
+def test_what_the_compressor_ran_through_raises_the_stop_margin(
+    distances: list[float], start: float, margin: float | None, ran_through: float | None,
+) -> None:
+    rows = _steady_rows(len(distances) + 10)
+    for row, distance in zip(rows[5:], distances, strict=False):
+        row |= {"setpoint_c": 30.0, "tv_max_c": 30.0 + distance}
+
+    learned = learn(rows, NOW, start_stop_margin=start)
+
+    assert (learned.stop_margin, learned.stop_survived) == (margin, ran_through)
+
+
+def test_a_stop_lowers_what_the_compressor_ran_through() -> None:
+    """Ran through 2.6 K three times, then stopped at 2.2 K after lowering: 2.2 K."""
+    rows = _steady_rows(80)
+    for row in rows[5:8]:
+        row |= {"setpoint_c": 30.0, "tv_max_c": 32.6}
+    _with_stops(rows, [(13, _lowering(NOW - 61 * MIN)), (12, _stop(NOW - 60 * MIN, 2.2))])
+
+    learned = learn(rows, NOW, start_stop_margin=2.0)
+
+    assert (learned.stop_survived, learned.stop_margin, values(ControlSettings(), learned).stop_margin) == (2.6, 2.2, 2.2)
+
+
+def test_rows_with_events_or_without_steady_running_do_not_count_as_ran_through() -> None:
+    rows = _steady_rows(20)
+    for row in rows[5:9]:
+        row |= {"setpoint_c": 30.0, "tv_max_c": 32.5}
+    rows[5]["events"] = [_lowering(NOW)]
+    rows[6]["compressor"] = 0.5
+
+    # Row 6 not steady, and with it the three after it; row 5 has an event
+    assert learn(rows, NOW, start_stop_margin=2.0).stop_survived is None
 
 
 def test_too_little_data_keeps_the_start_values() -> None:
@@ -551,7 +691,7 @@ def test_settings_from_the_profile_and_the_entities(library: Any) -> None:
     settings = ControlSettings.from_profile(library.profiles[PROFILE], infos(library.profiles[PROFILE]))
 
     assert (settings.step, settings.entity_min, settings.entity_max) == (0.1, 20.0, 90.0)
-    assert (settings.start_margin, settings.stop_margin, settings.steady_swing) == (3.0, 3.0, 0.5)
+    assert (settings.start_margin, settings.stop_margin, settings.steady_swing) == (3.5, 2.0, 0.5)
     assert (settings.power_min_w, settings.power_max_w, settings.block_min_s, settings.has_block) == (600, 6000, 1200, True)
     # Without the entity's step: the coarsest allowed step, rounding stays safe
     assert ControlSettings.from_profile(library.profiles[PROFILE], None).step == 0.5
@@ -632,12 +772,13 @@ async def test_recorder_notes_planned_writes(tmp_path: Path, library: Any, monke
 
     events = [e for row in rows for e in row["events"]]
     writes = [e for e in events if e["kind"] == "write"]
-    assert [(w["reason"], w.get("value_c")) for w in writes] == [("start", 31.0), ("block_on", None)]
+    # Restart from the colder of flow (28.0 °C) and return (26.0 °C) + 3.5 K
+    assert [(w["reason"], w.get("value_c")) for w in writes] == [("start", 29.5), ("block_on", None)]
     assert all(w["shadow"] for w in writes)
     [stop] = [e for e in events if e["kind"] == "stop"]
     assert (stop["activity"], stop["blocked"], stop["tvbh_c"], stop["tv_uart_c"]) == ("heating", False, 30.2, None)
-    assert (status["shadow"], status["block"], status["block_reason"], status["setpoint_c"]) == (True, True, "room_warm", 31.0)
-    assert status["values"]["stop_margin"] == 3.0 and status["learn_stops"] is False
+    assert (status["shadow"], status["block"], status["block_reason"], status["setpoint_c"]) == (True, True, "room_warm", 29.5)
+    assert status["values"]["stop_margin"] == 2.0 and status["learn_stops"] is False
     assert any(n.startswith("Nur Lernen: Sunflow würde die Raumthermostat-Sperre setzen") for n in pump.notes())
     today = answer["days"][0]
     assert (today["start"], today["block_on"], today["setpoint"], today["stops"]) == (1, 1, 1, 1)
