@@ -260,6 +260,11 @@ How well do forecasts and decisions match reality?
   values the saving is a little too high, as import and export within an
   hour net out. Sunflow controls nothing here.
 - **Efficiencies**: battery and inverter over 30 days, 90 days or a year.
+- **Capacity of the batteries (test)**: for batteries with charge and discharge counters the usable
+  capacity per month, from runs over at least 30 % state of charge. Charging counts the energy
+  before the losses, discharging after them; the mean of both is the capacity, whatever the
+  efficiency. Beside it the share of the capacity set (ageing) and the efficiency each way.
+  Planning keeps reckoning with the capacity set.
 - **Learning**: how much of the PV forecast actually arrives (overall, per cloud cover,
   per hour, per plane) and how far the house consumption model is. Per roof plane, "Relearn from
   today" resets learning, e.g. after trimming a tree. Sunflow notices snow, leaves and cleaning itself

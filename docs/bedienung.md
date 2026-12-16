@@ -270,6 +270,11 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Kaufpreis angegeben, steht bei „Gemessen“ seine Amortisation gegenüber gar keinem Speicher. Mit Stundenwerten ist die Ersparnis etwas zu hoch, weil Bezug und
   Einspeisung innerhalb einer Stunde verrechnet werden. Sunflow steuert dabei nichts.
 - **Wirkungsgrade**: Speicher und Wechselrichter über 30 Tage, 90 Tage oder ein Jahr.
+- **Kapazität der Speicher (Test)**: für Speicher mit Lade- und Entladezählern die nutzbare
+  Kapazität je Monat, aus Läufen über mindestens 30 % Ladestand. Laden zählt die Energie vor den
+  Verlusten, Entladen danach; das Mittel aus beiden ist die Kapazität, unabhängig vom Wirkungsgrad.
+  Daneben der Anteil an der eingestellten Kapazität (Alterung) und der Wirkungsgrad je Richtung.
+  Die Planung rechnet weiter mit der eingestellten Kapazität.
 - **Lernen**: wie gut die PV-Prognose ankommt (gesamt, je Bewölkung, je Stunde, je Fläche) und
   wie weit das Modell für den Hausverbrauch ist. Je Dachfläche setzt „Neu lernen ab heute“ das
   Lernen zurück, z. B. nach einem Baumschnitt. Schnee, Laub und Säubern erkennt Sunflow selbst im

@@ -67,6 +67,7 @@ class SunflowAnalysis extends LitElement {
     _energyError: { state: true },
     _efficiency: { state: true },
     _efficiencyDays: { state: true },
+    _capacity: { state: true },
     _pvLearning: { state: true },
     _inventory: { state: true },
     _pvSun: { state: true },
@@ -148,6 +149,12 @@ class SunflowAnalysis extends LitElement {
       // Optional section; without planes or shadow data there is nothing to show
       if (days === this._pvPlaneDays) this._pvPlanes = [];
     }
+  }
+
+  /** The usable capacity of each battery month by month; a battery without energy counters has none. */
+  async _loadCapacity(batteries) {
+    const results = await Promise.all(batteries.map((b) => api.capacity(b.device_id).then((data) => (data ? { ...data, name: b.inverter } : null)).catch(() => null)));
+    this._capacity = results.filter((data) => data && data.months.length);
   }
 
   _setPvPlaneDays(days) {
@@ -383,7 +390,10 @@ class SunflowAnalysis extends LitElement {
     api.pvLearning().then((data) => (this._pvLearning = data)).catch(() => (this._pvLearning = null));
     this._loadEnergy();
     this._loadEfficiency();
-    api.batteries().then((list) => (this._batteryNames = Object.fromEntries(list.map((b) => [b.device_id, b.inverter])))).catch(() => {});
+    api.batteries().then((list) => {
+      this._batteryNames = Object.fromEntries(list.map((b) => [b.device_id, b.inverter]));
+      this._loadCapacity(list);
+    }).catch(() => {});
     try {
       this._shadow = await api.shadow();
       this._error = null;
@@ -410,6 +420,7 @@ class SunflowAnalysis extends LitElement {
       ${this._renderReview()}
       <sf-battery-planner></sf-battery-planner>
       ${this._renderEfficiency()}
+      ${this._renderCapacity()}
       ${this._renderPvPlanes()}
       ${this._renderPvLearning()}
       ${this._renderPvSun()}
@@ -1078,6 +1089,25 @@ class SunflowAnalysis extends LitElement {
           // Noise can push single days above 100 %; the axis grows instead of cutting them off
           yMax: Math.max(1, ...values),
         })}
+      </section>
+    `;
+  }
+
+  /** The battery's usable capacity as measured, month by month (shadow mode: planning keeps the capacity set). */
+  _renderCapacity() {
+    if (!this._capacity?.length) return nothing;
+    return html`
+      <section>
+        <h2>${t("Kapazität der Speicher (Test)")}</h2>
+        <p class="small muted help">${t("Aus Lade- und Entladeläufen über mindestens {pct} % Ladestand: wie viel Energie je Prozent geladen und entladen wurde. Laden zählt die Energie vor den Verlusten, Entladen danach; das Mittel aus beiden ist die nutzbare Kapazität, unabhängig vom Wirkungsgrad. Ein Monat braucht mindestens zwei Läufe in jede Richtung. Die Planung rechnet weiter mit der eingestellten Kapazität.", { pct: this._capacity[0].min_sweep_pct })}</p>
+        ${this._capacity.map((battery) => html`
+          <h3>${battery.name} · ${t("eingestellt {capacity}", { capacity: formatValue(battery.set_wh, "Wh") })}</h3>
+          <div class="table-wrap"><table class="review">
+            <thead><tr><th>${t("Monat")}</th><th>${t("nutzbar")}</th><th>${t("Anteil")}</th><th>${t("Wirkungsgrad je Richtung")}</th><th>${t("Läufe")}</th></tr></thead>
+            <tbody>${battery.months.map((month) => html`<tr>
+              <td>${month.month}</td><td>${formatValue(month.capacity_wh, "Wh")}</td><td>${month.health_pct} %</td>
+              <td>${Math.round(month.efficiency * 100)} %</td><td>${month.charge_runs} / ${month.discharge_runs}</td></tr>`)}</tbody>
+          </table></div>`)}
       </section>
     `;
   }
