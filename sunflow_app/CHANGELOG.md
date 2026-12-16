@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.82.5
+
+### New
+
+Analysis: "Capacity of the batteries (test)" shows, for batteries with charge and discharge counters, the usable capacity month by month, measured from charge and discharge runs over at least 30 % state of charge, with its share of the capacity set (ageing) and the efficiency each way. Shadow mode: planning keeps the capacity set. MCP: `get_battery_capacity`.
+
+Plan: "Why does the battery give less than it could?" explains every time the plan holds the battery or limits its discharge: what comes from the grid instead and at what price, and what the energy is kept for – a consumer that shall not charge from the home battery, dearer hours afterwards, the buffer for a poor day, or the time after the plan. MCP: `holds` in `get_plan`.
+
+**Fixed feed-in limit** (Settings → Planning), for example 60 % of the modules' power by the German solar peak law: the plan feeds in no more than this, counts PV above it as lost when nothing takes it, keeps room in the battery for the midday peak and puts consumers into those hours. The plan view shows what is lost all the same, and the savings compare with a battery that is full before noon. The inverter keeps the limit itself; Sunflow limits nothing. Nothing changes until a limit is entered.
+
+### Fixed
+
+The horizon proposed from the measurements leaves out what the property scene already shades itself (by its computed shading): it holds only what the scene does not explain, such as hills or buildings beyond it. Before, a neighbouring building that stands in the scene was proposed once more as horizon.
+
 ## 0.82.4
 
 ### Fixed
