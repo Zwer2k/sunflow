@@ -1,7 +1,7 @@
 """Writing to the heat pump for real (design/heat_pump.md, 4, 12).
 
-The user's switch per heat pump (DeviceConfig.flow_active, default off); taking over with the
-correction set so that the flow target is the real Max T-Vorlauf; the set value (EEPROM, EepromGuard) and the block go to the heat pump through a fake Home
+The user's switch per heat pump (DeviceConfig.flow_active, default off); taking over with the integral part
+of the correction at 0; the set value (EEPROM, EepromGuard) and the block go to the heat pump through a fake Home
 Assistant; a failed write is taken back; the check after adopt_delay; switching off resets nothing. The
 acceptance is a simulation with a simple HPSU (section 14): it takes Max T-Vorlauf over after 60 s, starts
 and stops by the 3 K rules, jumps after a start and follows the room thermostat block. Nothing here talks to
@@ -228,42 +228,44 @@ async def test_shadow_writes_nothing(tmp_path: Path) -> None:
 # Taking over
 
 
-async def test_switching_on_sets_the_correction_to_the_real_value(tmp_path: Path) -> None:
+async def test_switching_on_starts_the_integral_part_at_zero(tmp_path: Path) -> None:
     plant = Plant(tmp_path)
-    # The curve asks for 30 °C, the heat pump runs at 31 °C
-    plant.target(30.0)
+    # The curve asks for 30.6 °C, the heat pump runs at 31 °C
+    plant.target(30.6)
     await plant.run(5)
-    # A correction run up in the shadow, a virtual write in the guard
+    # An integral part run up in the shadow, a virtual write in the guard
     plant.flow._correction("hp", "fixed").value_k = 2.0
     plant.flow.guard("hp").written_c = 35.0
     plant.device.flow_active = True
     taken = await plant.minute()
 
-    # No jump: the flow target is the real Max T-Vorlauf, the correction the rest
-    assert taken["correction_k"] == pytest.approx(1.0) and taken["target_c"] == pytest.approx(31.0)
+    # The flow target is the curve from the first minute, whatever the shadow had run up to
+    assert (taken["integral_k"], taken["correction_k"]) == (0.0, 0.0) and taken["target_c"] == pytest.approx(30.6)
     assert taken["setpoint"]["mode"] == "active"
-    # The guard starts from the real Max T-Vorlauf, without time or reason; nothing needed, nothing written
+    # The guard starts from the real Max T-Vorlauf, without time or reason; within the deadband nothing is written
     assert (taken["setpoint"]["written_c"], taken["setpoint"]["written_at"], taken["setpoint"]["written_reason"]) == (31.0, None, None)
     assert plant.ha.calls == []
     assert any("Lernen + Regeln eingeschaltet" in n for n in plant.notes)
     assert any("übernimmt die Wärmepumpe: Max T-Vorlauf 31" in n for n in plant.notes)
     # The flags survive a restart: no second takeover
     stored = HeatPumpStateStore(tmp_path).devices["hp"]
-    assert (stored["active"], stored["writing"], stored["corrections"]["fixed"]) == (True, True, pytest.approx(1.0))
+    assert (stored["active"], stored["writing"], stored["corrections"]["fixed"]) == (True, True, 0.0)
     # The next minutes go on from there
     again = await plant.minute()
-    assert again["correction_k"] == pytest.approx(1.0) and plant.ha.calls == []
+    assert again["integral_k"] == 0.0 and plant.ha.calls == []
 
 
-async def test_takeover_limits_the_correction(tmp_path: Path) -> None:
+async def test_takeover_writes_the_flow_target_when_the_heat_pump_was_set_elsewhere(tmp_path: Path) -> None:
+    """The heat pump runs at 31 °C, the curve asks for 29 °C: Sunflow writes it, it does not keep the value found."""
     plant = Plant(tmp_path)
-    # The curve asks for 26 °C, the heat pump runs at 31 °C: more than the limit of the correction
-    plant.target(26.0)
+    plant.target(29.0)
     await plant.run(3)
     plant.device.flow_active = True
     taken = await plant.minute()
 
-    assert taken["correction_k"] == pytest.approx(3.0) and taken["target_c"] == pytest.approx(29.0)
+    assert (taken["integral_k"], taken["target_c"]) == (0.0, pytest.approx(29.0))
+    assert plant.writes() == [("normal", 29.0)]
+    assert plant.ha.calls == [("number", "set_value", {"value": 29.0}, SETPOINT_ENTITY)]
 
 
 async def test_takeover_with_a_foreign_block_keeps_it(tmp_path: Path) -> None:
@@ -379,14 +381,19 @@ def test_adopt_check_limited_while_heating() -> None:
                               "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0}
 
 
-async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path) -> None:
-    plant = Plant(tmp_path)
+async def _warm_until_blocked(plant: Plant) -> None:
+    """Sunflow controls, then the room is 0.6 K above its target: the flow target falls to the lowest set value,
+    the set value follows above the shutdown bound, then the block."""
     await plant.run(3)
     plant.device.flow_active = True
     await plant.run(2)
-    # The room 0.6 K above its target: Sunflow sets the block
     plant.room = 21.6
-    await plant.run(3)
+    await plant.run(40)
+
+
+async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
 
     assert ("switch", "turn_on", {}, BLOCK_ENTITY) in plant.ha.calls
     guard = plant.flow.guard("hp")
@@ -394,17 +401,20 @@ async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path
     assert plant.hpsu.blocked and not plant.hpsu.compressor
     assert any(n.startswith("Raumthermostat-Sperre gesetzt") for n in plant.notes)
     assert not any("nicht von Sunflow" in n for n in plant.notes)
+    # Lowered first, down to the lowest set value, without the heat pump switching off by itself
+    writes = plant.writes()
+    lowered = [v for _, v in writes[:-1]]
+    assert writes[-1] == ("block_on", True) and [r for r, _ in writes[:-1]] == ["normal"] * len(lowered)
+    assert lowered == sorted(lowered, reverse=True) and len(lowered) >= 2 and 25.0 <= lowered[-1] <= 25.5
+    assert plant.hpsu.stops == []
     # The block does not count in the EEPROM budget
-    assert plant.eeprom_times() == []
+    assert len(plant.eeprom_times()) == len(writes) - 1
 
 
 async def test_own_block_released_by_someone_else(tmp_path: Path) -> None:
     plant = Plant(tmp_path)
-    await plant.run(3)
-    plant.device.flow_active = True
-    await plant.run(2)
-    plant.room = 21.6
-    await plant.run(2)
+    await _warm_until_blocked(plant)
+    assert plant.flow.guard("hp").block is True
     plant.hpsu.blocked = False
     # Within the confirm time the own switch counts; after it the heat pump's state
     await plant.run(11)
@@ -419,11 +429,7 @@ async def test_own_block_released_by_someone_else(tmp_path: Path) -> None:
 
 async def test_switching_off_resets_nothing(tmp_path: Path) -> None:
     plant = Plant(tmp_path)
-    await plant.run(3)
-    plant.device.flow_active = True
-    await plant.run(2)
-    plant.room = 21.6
-    await plant.run(2)
+    await _warm_until_blocked(plant)
     plant.target(33.0)
     calls = len(plant.ha.calls)
     plant.device.flow_active = False
@@ -453,8 +459,8 @@ async def test_mode_off_writes_nothing_and_takes_over_anew(tmp_path: Path) -> No
     assert status["guard"]["inactive"] == ["mode_off"]
     plant.config.house.climate.mode = "heat"
     back = await plant.minute()
-    # Taken over anew: the flow target is the real Max T-Vorlauf (31 °C), not the correction of before
-    assert back["correction_k"] == pytest.approx(-3.0) and back["target_c"] == pytest.approx(31.0)
+    # Taken over anew: the integral part starts at 0 again, the flow target is the curve
+    assert back["integral_k"] == 0.0 and back["target_c"] == pytest.approx(34.0)
     assert sum("Sunflow übernimmt die Wärmepumpe" in n for n in plant.notes) == 2
 
 
@@ -462,29 +468,29 @@ async def test_mode_off_writes_nothing_and_takes_over_anew(tmp_path: Path) -> No
 
 
 async def test_simulation_block_pause_start_without_self_caused_shutdown(tmp_path: Path) -> None:
-    """Running, the room gets warm (block), cools again (release), the compressor stays off: Sunflow restarts it
-    after 5 minutes, leaves it 10 minutes, lowers once above the shutdown bound; all through the fake Home
-    Assistant, within the budget, no shutdown (learning phase off)."""
+    """Running, the room gets warm: the set value is lowered in steps above the shutdown bound down to the
+    lowest, then the block; the room cools again (release), the compressor stays off: Sunflow restarts it after
+    5 minutes; all through the fake Home Assistant, within the budget, no shutdown by the heat pump itself."""
     plant = Plant(tmp_path, Hpsu(max_setpoint=27.0, tv=26.5, cool_k=0.02))
-    plant.device.flow_learn_stops = False
     plant.target(27.0)
     await plant.run(10)
     plant.device.flow_active = True
     await plant.run(10)
     plant.room = 21.6
-    await plant.run(15)
-    # Released after the block's minimum duration (20 min): the HPSU would not start on 27 °C by itself
+    await plant.run(35)
+    # Released after the block's minimum duration (20 min): the HPSU would not start on 25 °C by itself
     plant.room = 21.1
-    await plant.run(60)
+    await plant.run(80)
 
     setpoint_calls = [c for c in plant.ha.calls if c[3] == SETPOINT_ENTITY]
     block_calls = [c[1] for c in plant.ha.calls if c[3] == BLOCK_ENTITY]
     writes = plant.writes()
     assert block_calls == ["turn_on", "turn_off"]
     reasons = [r for r, _ in writes if r in ("normal", "start", "track")]
-    # One restart: two writes of the set value (restart, lowered once)
-    assert reasons == ["start", "normal"]
-    assert writes[:3] == [("block_on", True), ("block_off", False), ("start", 29.0)]
+    # Lowered in three steps, one restart after the release
+    assert reasons == ["normal", "normal", "normal", "start"]
+    assert [v for _, v in writes[:3]] == [26.4, 25.6, 25.0]
+    assert writes[3:] == [("block_on", True), ("block_off", False), ("start", 27.1)]
     restart = next(f for f in plant.flows if f["guard"]["phase"] == "restart")
     assert restart["guard"]["restart_at"] is not None
     assert len(setpoint_calls) == len(reasons) == len(plant.eeprom_times())
@@ -500,11 +506,12 @@ async def test_simulation_learning_phase_lets_it_stop_and_restarts(tmp_path: Pat
     """Learning the stop margin: lowered straight to the flow target, the HPSU switches off (Tv ≥ setpoint + 3 K);
     5 minutes later Sunflow restarts it, 10 minutes after the start it lowers again."""
     plant = Plant(tmp_path, Hpsu(max_setpoint=35.0, tv=34.0, follow=0.1))
+    plant.device.flow_learn_stops = True
     plant.target(35.0)
     await plant.run(5)
     plant.device.flow_active = True
     await plant.minute()
-    # Taken over without a jump at 35 °C; then the curve asks for 29 °C
+    # Taken over at 35 °C; then the curve asks for 29 °C
     plant.target(29.0)
     await plant.run(61)
 

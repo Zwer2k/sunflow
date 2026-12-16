@@ -1,6 +1,6 @@
 # Wärmepumpe: umgesetzt, aber nicht (genau) im Design
 
-Stand: 25.11.2026 (0.80.37). Arbeitsliste zum Durchgehen: Was der Code tut, ohne dass `heat_pump.md` oder
+Stand: 16.12.2026. Arbeitsliste zum Durchgehen: Was der Code tut, ohne dass `heat_pump.md` oder
 `heat_pump_device.md` es beschreiben (oder nur ungenau). Je Punkt entscheidet der Nutzer:
 **ins Design** (bleibt, wird beschrieben), **ändern** oder **ausbauen**. Erledigte Punkte werden hier
 gestrichen; danach gilt wieder: Code = Design.
@@ -13,7 +13,7 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 **Übergreifende Befunde**
 - Die HPSU meldet bei laufendem Kompressor oft 0–0,35 kW Wärme (Tv ≈ Tr; bei 0,1 K Auflösung ist die
   Wärmeberechnung bei kleiner Spreizung ungenau): 104 von 429 gültigen Zeilen (24 %) ≤ 269 W. Jede Regel,
-  die auf die untere Wärme reagiert, erbt diesen Messfehler (C3, D1). Einschätzung des Nutzers: vor allem
+  die auf die untere Wärme reagiert, erbt diesen Messfehler (D1). Einschätzung des Nutzers: vor allem
   Einschwingen nach einem Wechsel der Betriebsart (Heizen ↔ Abtauen ↔ Warmwasser, Ventile schalten), kein
   Messfehler; das Hausmodell (14.1) verbucht die Wärme dieser Zeilen wie gemessen.
 - Mehrere Werte springen von „Startwert“ auf „gelernt“, sobald eine Mindestmenge erreicht ist (E1, E7, D1).
@@ -24,24 +24,17 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 
 | # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
 |---|---|---|---|---|---|
-| B2 | Die 24 Start-Stunden liegen verteilt auf R − A = 5, 15 und 25 K (`CURVE_PRIOR_X_K`). | `curve.py` | ins Design | Nötiger Teil des Priors: bestimmt, wie stark Startsteilheit und -verschiebung festhalten. Ohne Verteilung wäre die Steilheit unbestimmt. Eine Regel, wirkt nur an einer Stelle. | B5 (Startwerte), Anteil des Gelernten |
 | B3 | Ein Steilheitswert 0 aus der WP gilt als „nicht gesetzt“ (dann Heizflächentyp). | `curve.py` | ins Design | Eine Steilheit 0 als Start ergäbe Vorlauf = Raum-Soll – sicher nicht gemeint. Einfache, eindeutige Regel. | B5 |
-| B4 | Neu gelernt wird außer stündlich auch sofort, wenn sich Heizflächentyp, Räume oder Raumgewichte ändern. | `samples.py` (`curve_key`) | ins Design | Korrektheit: sonst rechnet die Kurve bis zu 1 h mit alten Raumgewichten. | C2 (Korrektur wird beim Kurvenwechsel verschoben) |
+| B4 | Die Heizkurve wird außer stündlich auch sofort neu angepasst, wenn sich Heizflächentyp, Startwerte oder Punkte des Nutzers ändern; ändern sich Räume oder Raumgewichte, werden die Beobachtungen aus der Tabelle neu gebildet. | `samples.py` (`_learn_curve`), `shadow.py` (`curve_key`) | ins Design | Korrektheit: sonst rechnet die Kurve bis zu 1 h mit alten Raumgewichten. | B5 |
 | B5 | Gespeicherte Startsteilheit darf in `config.json` 0–10 sein; gegen den WP-Bereich geprüft wird erst beim Setzen über die API. | `config/models.py`, `api/heat_pump.py` | **ändern** | Dieselbe Frage an zwei Stellen mit verschiedenen Grenzen. Ein von Hand gesetzter Wert außerhalb des WP-Bereichs wird als Prior benutzt, die gelernte Steilheit aber in den WP-Bereich geklemmt – widersprüchlich. Vorschlag: nur eine Prüfung beim Verwenden (WP-Bereich), `config.json` nur Plausibilität. | B2, B3 |
-
-## C. Korrektur (9)
-
-| # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
-|---|---|---|---|---|---|
-| C1 | Ein Schritt höchstens alle 30 min ohne Raumänderung, Δt höchstens 30 min (`CORRECTION_MAX_STEP_S`); was der Raum während einer Pause tat, wird nicht nachgeholt. | `correction.py` | ins Design | Begrenzt das Integral nach Datenlücken; ohne die Grenze würde eine lange Lücke als ein großer Schritt nachgeholt. Fällt eine Pause in eingefrorene Zeit, wäre Nachholen falsch. | H1 (Raum veraltet), H2 (schnelle Änderung friert ein) |
-| C2 | Wechsel des Heizflächentyps (andere Nachstellzeit) und der HK-Funktion lassen die Korrektur nicht springen; je Strategie eine eigene Korrektur. | `correction.py`, `shadow.py` | ins Design | Folgt aus der inkrementellen Form, keine Zusatzregel. | B4 |
-| C3 | Auch die Leistungsgrenzen halten die Korrektur an (Wärme ≥ 95 % des Maximums: nicht weiter hoch; ≤ 105 % des Minimums: nicht weiter runter). | `guard.py` (`_limits`) | **ausbauen** | Beruht auf der unteren Wärme-Messung, die bei kleiner Spreizung unbrauchbar ist: Die Korrektur war in 24 % der gültigen Zeilen nach unten eingefroren (auch jetzt, Grund `power_min`). Die obere Grenze wirkte in 8 von 429 Zeilen. Begrenzung reicht über die Stellwertgrenzen (10), die eindeutig sind. | D1 (liefert die Grenzen), D2 (Wärmequelle), Abschnitt 10 |
+| B6 | Wie stark die Trägheit zu ihrem Startwert gezogen wird (feste Gewichte in beiden Richtungen der Anpassung), und dass eine Beobachtung je Bereich mit ihrem Gewicht ÷ (1 + (Trägheit · Drift)²) eingeht. | `curve.py` (`fit`) | ins Design | Bestimmt, wie schnell die Trägheit dem Gemessenen folgt; in der Simulation mit acht Häusern so geprüft, an echten Anlagen noch nicht. | Korrektur (9: Kp, Ti aus der Trägheit) |
+| B7 | Ein Punkt des Nutzers darf außen −40…30 °C und einen Vorlauf im Bereich der Stellwert-Einstellung (15–70 °C) nennen, der Vorlauf-Überschuss −5…45 K, Raum − Außen 0…60 K; das Diagramm zeigt außen −20…20 °C und höchstens 300 Beobachtungen. | `api/heat_pump.py`, `config/models.py`, `shadow.py` | ins Design (kurz) | Grenzen der Eingabe und Anzeige, keine Rechenregel. | K1 |
 
 ## D. Leistungsbereich der WP (13)
 
 | # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
 |---|---|---|---|---|---|
-| D1 | Gelernt aus Dauerlauf-Zeilen der letzten 28 Tage (ab 288): Minimum = 5-%-Quantil der Wärme, Maximum nur nach oben (99-%-Quantil). Startwerte aus dem Profil (0,6–6 kW). | `learned.py`, `defaults.py` | **ausbauen** (Lernen) | Minimum: nur von C3 genutzt, gelernt aus dem Messfehler (256 W). Maximum: wird nur übernommen, wenn es über dem Profil liegt – gelernt 5,1 kW < 6 kW, wirkt also nie. Ohne C3 bleibt nur die Planung: dort reicht das Maximum aus dem Profil. | C3, I4/I5 (Planung nutzt das Maximum), E1 (gleiche Dauerlauf-Zeilen) |
+| D1 | Gelernt aus Dauerlauf-Zeilen der letzten 28 Tage (ab 288): Minimum = 5-%-Quantil der Wärme, Maximum nur nach oben (99-%-Quantil). Startwerte aus dem Profil (0,6–6 kW). | `learned.py`, `defaults.py` | **ausbauen** (Minimum) | Das Minimum nutzt nichts mehr (die Regel, die die Korrektur daran anhielt, ist entfallen); es wird nur noch angezeigt. Das Maximum hält die Korrektur nach oben an (10) und begrenzt die Planung. | I4/I5 (Planung nutzt das Maximum), E1 (gleiche Dauerlauf-Zeilen) |
 | D2 | „Wärme ins Haus“: wählbare Quelle (Wärmemengenzähler oder Wärme der WP). | `config`, `samples.py` | ins Design | Echte Auswahl des Nutzers, keine verdeckte Regel. Ein Zähler im Heizkreis wäre genauer als die HPSU-Wärme (siehe übergreifender Befund). | C3, D1, Hausmodell (14.1) |
 
 ## E. Schutz (11)

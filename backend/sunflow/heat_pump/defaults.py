@@ -57,24 +57,41 @@ PLAN_MAX_LOAD_SHARE = 0.7
 # The heat pump's last sample counts for the planning this long (room temperature, outside, program)
 PLAN_SAMPLE_MAX_AGE_S = 10 * 60
 
-# Room correction (9): proportional part on the room temperature (the same for every heating surface
-# type), integral time of the default type (each type's own in HEATING_SURFACES, ti_h), deadband of the
-# integral part (also of the setpoint change), limit of the correction and the longest time step counted
-# after a gap
-CORRECTION_KP = 1.0
-CORRECTION_TI_H = 6.0
-ROOM_DEADBAND_K = 0.2
-CORRECTION_LIMIT_K = 3.0
+# Room correction (9): the flow excess asked for besides the hold curve is Kp · (setpoint − room) plus a slow
+# integral part. Both gains follow from the learned inertia of the house (hours the room needs per kelvin of
+# flow excess, curve.py): the room is to approach its setpoint with the time constant inertia /
+# CORRECTION_TAU_DIVISOR within CORRECTION_TAU_RANGE_H, which gives Kp (within CORRECTION_KP_RANGE) and the
+# integral time (within CORRECTION_TI_RANGE_H). The integral part moves only outside CORRECTION_DEADBAND_K, stays
+# within ±CORRECTION_LIMIT_K and counts at most CORRECTION_MAX_STEP_S after a gap.
+CORRECTION_TAU_DIVISOR = 6.0
+CORRECTION_TAU_RANGE_H = (6.0, 24.0)
+CORRECTION_KP_RANGE = (1.0, 6.0)
+CORRECTION_TI_RANGE_H = (3.0, 48.0)
+CORRECTION_DEADBAND_K = 0.05
+CORRECTION_LIMIT_K = 6.0
 CORRECTION_MAX_STEP_S = 30 * 60
-# Outside temperature for the control (7): the measured value is averaged over OUTSIDE_MEAN_S
+# Above the setpoint the whole range of the set value is used before the block (9, 11): from
+# ROOM_DEADBAND_K above it the flow target falls in a straight line to the lowest set value at
+# BLOCK_ROOM_ABOVE_K above it.
+ROOM_DEADBAND_K = 0.2
+# The room temperature for the control (9) is its mean over ROOM_MEAN_S. When the rooms it is made of change (one
+# leaves for a fast change or comes back, 6), it does not jump: the step fades with the time constant ROOM_BLEND_S.
+ROOM_MEAN_S = 15 * 60
+ROOM_BLEND_S = 3600
+# Outside temperature for the control (7): the measured value is averaged over OUTSIDE_MEAN_S; the expected
+# change from the hourly forecast is added, at most ±OUTSIDE_AHEAD_LIMIT_K; the forecast is read again every
+# OUTSIDE_FORECAST_EVERY_S and used for at most OUTSIDE_FORECAST_KEEP_S.
 OUTSIDE_MEAN_S = 15 * 60
+OUTSIDE_AHEAD_LIMIT_K = 5.0
+OUTSIDE_FORECAST_EVERY_S = 30 * 60
+OUTSIDE_FORECAST_KEEP_S = 6 * 3600
 
 # Fast change (6, airing, cooking ...), per room; start values of the setting house.fast_change: an event
 # starts when the room changed by at least FAST_START_K within FAST_START_MIN, down or up (the value before
 # counts as long as the sensor showed it). In kelvin, not in steps of the sensor, so it works the same for
 # sensors reporting in 0.1, 0.3 or 0.5 K. It ends once the fast part is over - the room moved by at most
 # FAST_SETTLE_K over the last FAST_SETTLE_MIN - at the latest after FAST_MAX_H; the slow rest counts again.
-# Meanwhile the room does not count for the room temperature and the correction is frozen. Ended events are
+# Meanwhile the room does not count for the room temperature. Ended events are
 # shown for VENT_RECENT_KEEP, at most VENT_RECENT_MAX of them.
 FAST_START_K = 0.8
 FAST_START_MIN = 20
@@ -90,14 +107,14 @@ FAST_MAX_H_RANGE = (0.5, 12.0)
 VENT_RECENT_KEEP_S = 24 * 3600
 VENT_RECENT_MAX = 20
 
-# Type of the heating surfaces (setting house.heating_surface): start slope of the heating curve (8) when the
-# heat pump does not tell its own, start limits of the set value (10) and integral time of the correction (9;
-# slower surfaces react later, so the correction integrates more slowly).
+# Type of the heating surfaces (setting house.heating_surface): start slope of the hold curve (8) when the heat
+# pump does not tell its own, start limits of the set value (10), start value of the inertia of the house (8,
+# hours per kelvin; slower surfaces react later) and how far the control looks ahead in the forecast (7, hours).
 HEATING_SURFACE_DEFAULT = "underfloor"
 HEATING_SURFACES: dict[str, dict[str, float]] = {
-    "underfloor": {"slope": 0.6, "min_c": 25.0, "max_c": 40.0, "ti_h": CORRECTION_TI_H},
-    "mixed": {"slope": 1.0, "min_c": 25.0, "max_c": 50.0, "ti_h": 4.0},
-    "radiator": {"slope": 1.4, "min_c": 30.0, "max_c": 55.0, "ti_h": 2.0},
+    "underfloor": {"slope": 0.6, "min_c": 25.0, "max_c": 40.0, "inertia_h": 100.0, "ahead_h": 3.0},
+    "mixed": {"slope": 1.0, "min_c": 25.0, "max_c": 50.0, "inertia_h": 60.0, "ahead_h": 2.0},
+    "radiator": {"slope": 1.4, "min_c": 30.0, "max_c": 55.0, "inertia_h": 30.0, "ahead_h": 1.0},
 }
 
 
@@ -106,31 +123,51 @@ def _surface(surface: str | None) -> dict[str, float]:
 
 
 def curve_slope(surface: str | None) -> float:
-    """Start slope of the heating curve for a heating surface type; the default type for an unknown one."""
+    """Start slope of the hold curve for a heating surface type; the default type for an unknown one."""
     return _surface(surface)["slope"]
 
 
-def correction_ti_h(surface: str | None) -> float:
-    """Integral time of the room correction (h) for a heating surface type; the default type for an unknown one."""
-    return _surface(surface)["ti_h"]
+def curve_inertia_h(surface: str | None) -> float:
+    """Start value of the inertia of the house (h per K) for a heating surface type."""
+    return _surface(surface)["inertia_h"]
 
 
-# Heating curve (8), learned from heat_pump_samples every CURVE_REFRESH from the last CURVE_HISTORY_DAYS
-# (half-life CURVE_HALF_LIFE_DAYS). A point is a 5 minute row (worth 1/12 hour) of valid heating, no fast
-# change, room within CURVE_ROOM_BAND_K of its setpoint. The fit is pulled to the start curve as if
-# CURVE_PRIOR_HOURS hours on it said so, spread over CURVE_PRIOR_X_K of R − A; slope within the range of the
-# heat pump's own slope entity, else CURVE_SLOPE_RANGE; shift within ±CURVE_SHIFT_RANGE_K.
-# CURVE_SLOPE_LIMIT only bounds what config.json may hold.
+def outside_ahead_h(surface: str | None) -> float:
+    """How far the control looks ahead in the outside temperature forecast (h) for a heating surface type."""
+    return _surface(surface)["ahead_h"]
+
+
+# Hold curve (8), learned from heat_pump_samples every CURVE_REFRESH_S from the hours since learning began. Each
+# hour gives an observation over the last CURVE_WINDOW_H hours (from CURVE_WINDOW_MIN_H on): mean of room −
+# outside, mean flow excess over the room and the drift of the room. Observations are kept per range of room −
+# outside (CURVE_RANGE_K wide, at most CURVE_RANGE_KEEP each); one counts half once CURVE_DISPLACE_H newer ones
+# of its range came. The line is pulled to the start curve as if CURVE_PRIOR_HOURS hours on it said so, spread
+# over CURVE_PRIOR_X_K of room − outside; what a range knows beyond the line is damped as if CURVE_SHRINK_H hours
+# on the line said so. A point set by the user counts like CURVE_USER_POINT_H hours measured there. Slope within
+# the range of the heat pump's own slope entity, else CURVE_SLOPE_RANGE; shift within ±CURVE_SHIFT_RANGE_K;
+# inertia within CURVE_INERTIA_RANGE_H. The share of the time the heating circuit is served counts over the
+# last CURVE_SHARE_HOURS, not below CURVE_SHARE_MIN. CURVE_SLOPE_LIMIT only bounds what config.json may hold.
 CURVE_REFRESH_S = 3600
-CURVE_HISTORY_DAYS = 28
-CURVE_HALF_LIFE_DAYS = 14
-CURVE_ROOM_BAND_K = 0.3
+CURVE_WINDOW_H = 12
+CURVE_WINDOW_MIN_H = 6
+CURVE_RANGE_K = 3.0
+CURVE_RANGE_KEEP = 300
+CURVE_DISPLACE_H = 72.0
 CURVE_PRIOR_HOURS = 24
 CURVE_PRIOR_X_K = (5.0, 15.0, 25.0)
+CURVE_SHRINK_H = 12.0
+CURVE_USER_POINT_H = 24.0
+CURVE_INERTIA_RANGE_H = (10.0, 500.0)
+CURVE_SHARE_HOURS = 24
+CURVE_SHARE_MIN = 0.5
 CURVE_SLOPE_RANGE = (0.0, 3.0)
 CURVE_SLOPE_LIMIT = 10.0
 CURVE_SLOPE_STEP = 0.01
 CURVE_SHIFT_RANGE_K = 10.0
+# Rows of heat_pump_samples are read in pieces of this many days when the hold curve is learned from the start
+CURVE_READ_DAYS = 14
+# The flow excess a point of the user may name (flow over the room setpoint, K)
+CURVE_POINT_RANGE_K = (-5.0, 45.0)
 
 # Limits (10). The set value stays within the start limits of the heating surface type (HEATING_SURFACES)
 # and the entity's own range (its min/max). Without a step of the entity the coarsest allowed one
@@ -169,7 +206,8 @@ RESTART_DEMAND_K = 0.5
 LOWER_AFTER_S = 10 * 60
 # The shutdown bound counts the peak of Tv over the last PEAK_LOOKBACK_S of running
 PEAK_LOOKBACK_S = 5 * 60
-# Wanted off (block): the room is BLOCK_ROOM_ABOVE_K above its target; released when back within ROOM_DEADBAND_K
+# Wanted off (block): the room is BLOCK_ROOM_ABOVE_K above its target although the flow target is at the lowest set
+# value and nothing is left to lower; released when back within ROOM_DEADBAND_K
 BLOCK_ROOM_ABOVE_K = 0.5
 # Steady swing learned from heat_pump_samples: rows of steady running (the row and SWING_STEADY_ROWS before
 # with the compressor on in at least STEADY_COMPRESSOR_SHARE of their minutes, no start), at least SWING_MIN_ROWS,

@@ -175,6 +175,11 @@ export const api = {
     request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/curve_start`, { slope, shift_k: shiftK }),
   takeHeatPumpCurveStart: (deviceId, origin) =>
     request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/curve_start/${origin}`),
+  heatPumpCurve: (deviceId) => request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/curve`),
+  setHeatPumpCurvePoint: (deviceId, outsideC, flowC) =>
+    request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/curve/point`, { outside_c: outsideC, flow_c: flowC }),
+  clearHeatPumpCurvePoints: (deviceId) => request("DELETE", `/heat_pump/${encodeURIComponent(deviceId)}/curve/points`),
+  restartHeatPumpCurve: (deviceId) => request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/curve/restart`),
   heatPumpShadowWrites: (deviceId, days = 7) =>
     request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/shadow_writes?days=${days}`),
   heatPumpHistory: (deviceId, hours = 24) =>

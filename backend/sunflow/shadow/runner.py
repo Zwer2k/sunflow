@@ -1099,8 +1099,9 @@ class ShadowRunner:
         return house_input(self._store.load(), self._library.profiles, self.flow_shadow, self.house_model, datetime.now(UTC))
 
     def keep_curve_starts(self) -> None:
-        """A heat pump without start values of its heating curve takes the slope its own curve reports, once
-        (design/heat_pump.md, 8); afterwards the stored value applies, whatever the heat pump reports."""
+        """A heat pump without start values of its hold curve takes the slope its own curve reports, once
+        (design/heat_pump.md, 8); afterwards the stored value applies, whatever the heat pump reports. Learning
+        the hold curve begins with the first sample of a heat pump: what was recorded before does not count."""
         flow = self.flow_shadow
         if flow is None:
             return
@@ -1110,6 +1111,9 @@ class ShadowRunner:
             if device.curve_slope_start is None and (slope := flow.heat_pump_slope(device.id)) is not None:
                 device.curve_slope_start, device.curve_start_source = slope, "heat_pump"
                 device.curve_shift_start = device.curve_shift_start or 0.0
+                changed = True
+            if device.curve_learn_since is None and device.id in getattr(flow, "last_minutes", {}):
+                device.curve_learn_since = datetime.now(UTC).replace(microsecond=0)
                 changed = True
         if changed:
             self._store.save(config)

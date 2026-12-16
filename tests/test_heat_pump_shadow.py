@@ -14,8 +14,9 @@ from sunflow.api.house import router as house_router
 from sunflow.api.integration import router as integration_router
 from sunflow.config.models import ClimateSettings, DeviceConfig, HouseSettings, Room, SunflowConfig
 from sunflow.config.store import ConfigStore
-from sunflow.heat_pump.correction import Correction
-from sunflow.heat_pump.defaults import HEATING_SURFACES, correction_ti_h
+from sunflow.heat_pump.correction import Correction, banded, gains
+from sunflow.heat_pump.defaults import HEATING_SURFACES
+from sunflow.heat_pump.outside import OutsideForecast, forecast_points
 from sunflow.heat_pump.rooms import device_sensors, reported_times, room_temperature
 from sunflow.heat_pump.samples import Minute
 from sunflow.heat_pump.shadow import FlowShadow
@@ -31,63 +32,178 @@ PROFILE = "daikin_heat_pump_control/rocon"
 # Correction (9)
 
 
+@pytest.mark.parametrize(
+    ("inertia", "slope", "kp", "ti"),
+    [
+        pytest.param(100.0, 0.5, 4.5, 100 / 6, id="underfloor start: time constant a sixth of the inertia"),
+        pytest.param(30.0, 1.4, 2.6, 6.0, id="quick house: time constant not below 6 h"),
+        pytest.param(300.0, 0.3, 6.0, 300 / 7.3, id="very slow house: Kp at its upper limit"),
+        pytest.param(10.0, 0.5, 1.0, 4.0, id="Kp at its lower limit"),
+        pytest.param(500.0, 0.0, 6.0, 48.0, id="integral time at its upper limit"),
+    ],
+)
+def test_gains_follow_the_inertia(inertia: float, slope: float, kp: float, ti: float) -> None:
+    assert gains(inertia, slope) == pytest.approx((kp, ti))
+
+
 def test_steady_room_below_setpoint_integrates() -> None:
-    """0.5 K below the setpoint for 6 h without any change of the room: +0.5 K (a step every 30 min)."""
+    """0.5 K below the setpoint for 6 h: Kp / Ti · e · t."""
     correction = Correction()
     for minute in range(6 * 60 + 1):
-        correction.step(20.5, 21.0, NOW + minute * MIN)
+        correction.step(0.5, NOW + minute * MIN, 4.5, 18.0)
 
-    assert correction.value_k == pytest.approx(0.5)
+    assert correction.value_k == pytest.approx(4.5 / 18.0 * 0.5 * 6)
 
 
 def test_no_integral_within_deadband() -> None:
     correction = Correction()
     for minute in range(6 * 60 + 1):
-        correction.step(20.85, 21.0, NOW + minute * MIN)
+        correction.step(0.05, NOW + minute * MIN, 4.5, 18.0)
 
     assert correction.value_k == 0.0
 
 
-def test_room_rising_acts_at_once_through_the_proportional_part() -> None:
+def test_held_changes_nothing_not_even_afterwards() -> None:
+    """Held for two hours with the room 1 K too cold: dropped, nothing is made up after releasing."""
     correction = Correction()
-    correction.step(21.0, 21.2, NOW)
-
-    # Within the deadband (21.3 vs 21.2): no integral part
-    assert correction.step(21.3, 21.2, NOW + MIN)
-    assert correction.value_k == pytest.approx(-0.3)
-
-
-def test_frozen_changes_nothing_not_even_afterwards() -> None:
-    """While frozen the room falls by 1 K; it is dropped, nothing is made up after releasing."""
-    correction = Correction()
-    correction.step(21.0, 21.0, NOW)
+    correction.step(1.0, NOW, 4.5, 18.0)
     for minute in range(1, 120):
-        correction.hold(21.0 - minute / 120, NOW + minute * MIN)
+        correction.hold(NOW + minute * MIN)
 
-    correction.step(20.0 + 1 / 120, 20.0, NOW + 120 * MIN)
+    correction.step(1.0, NOW + 120 * MIN, 4.5, 18.0)
 
-    assert correction.value_k == pytest.approx(0.0)
+    assert correction.value_k == pytest.approx(4.5 / 18.0 / 60)
 
 
-@pytest.mark.parametrize(("room", "limit"), [(15.0, 3.0), (27.0, -3.0)])
-def test_clamped_at_the_limit(room: float, limit: float) -> None:
-    correction = Correction(2.9)
-    correction.step(room, 21.0, NOW)
-    for minute in range(1, 48 * 60):
-        correction.step(room, 21.0, NOW + minute * MIN)
+@pytest.mark.parametrize(("error", "limit"), [(6.0, 6.0), (-6.0, -6.0)])
+def test_clamped_at_the_limit(error: float, limit: float) -> None:
+    correction = Correction(5.9)
+    for minute in range(96 * 60):
+        correction.step(error, NOW + minute * MIN, 4.5, 18.0)
 
     assert correction.value_k == limit
-    assert Correction(7.0).value_k == 3.0
+    assert Correction(9.0).value_k == 6.0
 
 
 def test_gap_counts_at_most_30_minutes() -> None:
     """No step for 2 h (e.g. Sunflow not running): the next step counts 30 min."""
     correction = Correction()
-    correction.step(20.0, 21.0, NOW)
+    correction.step(1.0, NOW, 4.5, 18.0)
 
-    correction.step(20.0, 21.0, NOW + timedelta(hours=2))
+    correction.step(1.0, NOW + timedelta(hours=2), 4.5, 18.0)
 
-    assert correction.value_k == pytest.approx(1.0 / 6.0 * 1.0 * 0.5)
+    assert correction.value_k == pytest.approx(4.5 / 18.0 * 0.5)
+
+
+@pytest.mark.parametrize(
+    ("error", "block_up", "block_down", "moved"),
+    [
+        pytest.param(1.0, True, False, False, id="up at a limit"),
+        pytest.param(-1.0, True, False, True, id="down away from the upper limit"),
+        pytest.param(-1.0, False, True, False, id="down at a limit or held by the protection"),
+        pytest.param(1.0, False, True, True, id="up away from the lower limit"),
+    ],
+)
+def test_no_step_towards_a_limit(error: float, block_up: bool, block_down: bool, moved: bool) -> None:
+    correction = Correction()
+    correction.step(error, NOW, 4.5, 18.0)
+
+    assert correction.step(error, NOW + 30 * MIN, 4.5, 18.0, block_up=block_up, block_down=block_down) is moved
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        pytest.param(0.5, 10.0 + 2.0, id="below the setpoint: as asked"),
+        pytest.param(-0.2, 10.0 - 0.8, id="up to the deadband above: as asked"),
+        pytest.param(-0.35, (9.2 + 2.0) / 2, id="halfway to the block: halfway to the lowest set value"),
+        pytest.param(-0.5, 2.0, id="where the block is set: the lowest set value"),
+        pytest.param(-1.0, 2.0, id="further above: the lowest set value"),
+    ],
+)
+def test_band_above_the_setpoint(error: float, expected: float) -> None:
+    """Hold curve plus integral part 10 K, Kp 4, the lowest set value 2 K above the room setpoint."""
+    assert banded(10.0 + 4.0 * error, error, 10.0, 4.0, 2.0) == pytest.approx(expected)
+
+
+def test_band_never_asks_for_more_than_the_correction() -> None:
+    """A lowest set value above what is asked for anyway changes nothing."""
+    assert banded(1.0, -0.4, 2.6, 4.0, 5.0) == 1.0
+
+
+# Outside temperature for the control (7)
+
+
+def _forecast(*values: float, start: datetime = NOW) -> list[dict[str, Any]]:
+    return [{"datetime": (start + timedelta(hours=i)).isoformat(), "temperature": v} for i, v in enumerate(values)]
+
+
+class Weather:
+    """Home Assistant as far as the forecast goes."""
+
+    def __init__(self, forecast: list[dict[str, Any]]) -> None:
+        self.forecast = forecast
+        self.calls = 0
+        self.fail = False
+
+    async def get_state(self, entity_id: str) -> dict[str, Any] | None:
+        return None
+
+    async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None,
+                           target: dict[str, Any] | None = None, return_response: bool = False) -> dict[str, Any]:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("no forecast")
+        assert (domain, service, data, return_response) == ("weather", "get_forecasts", {"type": "hourly"}, True)
+        return {"response": {(target or {})["entity_id"]: {"forecast": self.forecast}}}
+
+
+@pytest.mark.parametrize(
+    ("after", "hours", "expected"),
+    [
+        pytest.param(timedelta(0), 3.0, -3.0, id="three hours ahead"),
+        pytest.param(timedelta(minutes=30), 1.0, -1.0, id="between the hours in a straight line"),
+        pytest.param(timedelta(0), 5.0, -5.0, id="at most 5 K"),
+        pytest.param(timedelta(hours=6), 3.0, None, id="does not reach that far"),
+        pytest.param(timedelta(hours=7), 1.0, None, id="too old"),
+    ],
+)
+async def test_expected_change_of_the_outside_temperature(after: timedelta, hours: float, expected: float | None) -> None:
+    forecast = OutsideForecast()
+    await forecast.refresh(Weather(_forecast(5.0, 4.0, 3.0, 2.0, 0.0, -3.0, -4.0, -5.0, -6.0)), "weather.home", NOW)
+
+    assert forecast.change(NOW + after, hours) == (pytest.approx(expected) if expected is not None else None)
+
+
+async def test_before_the_first_hour_of_the_forecast_that_hours_value() -> None:
+    forecast = OutsideForecast()
+    await forecast.refresh(Weather(_forecast(5.0, 3.0, 1.0, start=NOW + timedelta(minutes=30))), "weather.home", NOW)
+
+    assert (forecast.at(NOW), forecast.change(NOW, 1.0)) == (5.0, pytest.approx(-1.0))
+
+
+async def test_forecast_read_every_half_hour_and_kept_when_it_fails() -> None:
+    weather = Weather(_forecast(5.0, 4.0, 3.0, 2.0))
+    forecast = OutsideForecast()
+    await forecast.refresh(weather, "weather.home", NOW)
+    await forecast.refresh(weather, "weather.home", NOW + 29 * MIN)
+    weather.fail = True
+    await forecast.refresh(weather, "weather.home", NOW + 30 * MIN)
+
+    assert weather.calls == 2
+    assert (forecast.change(NOW + 30 * MIN, 1.0), forecast.fetched_at) == (pytest.approx(-1.0), NOW)
+    # Another weather entity: the old forecast no longer counts
+    await forecast.refresh(weather, "weather.other", NOW + 31 * MIN)
+    assert (forecast.points, forecast.change(NOW + 31 * MIN, 1.0)) == ([], None)
+    await forecast.refresh(weather, None, NOW + 32 * MIN)
+    assert weather.calls == 3
+
+
+def test_forecast_entries_that_cannot_be_read_are_left_out() -> None:
+    items = [*_forecast(5.0, 4.0), {"datetime": "soon", "temperature": 1.0}, {"temperature": 2.0}, {"datetime": NOW.isoformat()}, "x"]
+
+    assert forecast_points(items) == [(NOW, 5.0), (NOW + timedelta(hours=1), 4.0)]
+    assert forecast_points(None) == []
 
 
 # Room temperature (6)
@@ -199,7 +315,7 @@ def _minute(at: datetime, setpoint: float | None = 31.0, valid: bool = True, str
 class House:
     """One heat pump, one room and the shadow control over minutes."""
 
-    def __init__(self, tmp_path: Path, reader: Reader | None = None) -> None:
+    def __init__(self, tmp_path: Path, reader: Any = None) -> None:
         self.tmp_path = tmp_path
         self.device = DeviceConfig(id="hp", ha_device_id="dev", profile=PROFILE, profile_version=2, name="HPSU CAN")
         self.config = SunflowConfig(devices=[self.device], house=HouseSettings(rooms=[Room(entity_id=ROOM)]))
@@ -220,53 +336,162 @@ class House:
         return self.shadow.flow_status("hp")
 
 
+# Start values of an underfloor house: slope 0.6, inertia 100 h → Kp 4.4, integral time 100 / 6 h
+KP, TI = 4.4, 100 / 6
+
+
 async def test_flow_target_from_the_curve_also_during_hot_water(tmp_path: Path) -> None:
-    """21 + 0.6·(21 − 5) = 30.6 (underfloor start slope); hot water freezes the correction, the target stays."""
+    """21 + 0.6·(21 − 5) = 30.6 (underfloor start slope); hot water does not hold the integral part."""
     house = House(tmp_path)
     await house.tick(NOW)
-    await house.tick(NOW + MIN, _minute(NOW + MIN, 48.0, valid=False, frozen=("activity_hot_water",)))
+    await house.tick(NOW + MIN, _minute(NOW + MIN, 48.0, valid=False, frozen=("activity_hot_water", "bypass")))
 
     flow = house.flow()
 
     assert (flow["curve_c"], flow["correction_k"], flow["target_c"], flow["shadow"]) == (30.6, 0.0, 30.6, True)
-    assert flow["frozen"] == ["activity_hot_water"]
+    assert flow["frozen"] == []
+    assert flow["parameters"] == {"kp": 4.4, "ti_h": 16.7, "deadband_k": 0.05, "limit_k": 6.0}
 
 
-async def test_correction_survives_a_restart_a_setpoint_change_holds_nothing(tmp_path: Path) -> None:
+async def test_a_cold_room_raises_the_flow_target_at_once_and_more_over_time(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    house.room = "20.5"
+    await house.tick(NOW)
+    first = house.flow()
+    for minute in range(1, 6 * 60 + 1):
+        await house.tick(NOW + minute * MIN)
+    later = house.flow()
+
+    assert (first["proportional_k"], first["integral_k"], first["target_c"]) == (pytest.approx(KP * 0.5), 0.0, pytest.approx(30.6 + KP * 0.5))
+    assert later["integral_k"] == pytest.approx(KP / TI * 0.5 * 6, abs=1e-3)
+    assert later["correction_k"] == pytest.approx(later["integral_k"] + KP * 0.5, abs=1e-3)
+    assert later["target_c"] == pytest.approx(30.6 + later["correction_k"], abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("room", "target"),
+    [
+        pytest.param("21.2", 30.6 - KP * 0.2, id="a little too warm: as the correction asks"),
+        pytest.param("21.35", (30.6 - KP * 0.2 + 25.0) / 2, id="halfway to the block"),
+        pytest.param("21.5", 25.0, id="where the block is set: the lowest set value"),
+    ],
+)
+async def test_above_the_setpoint_the_whole_range_is_used(tmp_path: Path, room: str, target: float) -> None:
+    house = House(tmp_path)
+    house.room = room
+    await house.tick(NOW)
+
+    assert house.flow()["target_c"] == pytest.approx(target)
+
+
+async def test_room_temperature_for_the_control_is_its_mean_over_15_minutes(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    for minute, room in enumerate(["21.0"] * 10 + ["20.7"] * 5):
+        house.room = room
+        await house.tick(NOW + minute * MIN)
+    mixed = house.flow()["room_c"]
+    for minute in range(15, 25):
+        await house.tick(NOW + minute * MIN)
+
+    assert (mixed, house.flow()["room_c"]) == (20.9, 20.7)
+
+
+async def test_integral_part_survives_a_restart_a_setpoint_change_holds_nothing(tmp_path: Path) -> None:
     house = House(tmp_path)
     house.room = "20.5"
     for minute in range(6 * 60 + 1):
         await house.tick(NOW + minute * MIN)
+    before = house.flow()["integral_k"]
     house.config.house.climate.setpoint_c = 22.0
-    await house.tick(NOW + 362 * MIN)
+    await house.tick(NOW + 361 * MIN)
 
     house.restart()
     house.config.house.climate.setpoint_c = 22.0
-    await house.tick(NOW + 363 * MIN, _minute(NOW + 363 * MIN, valid=False, frozen=("activity_hot_water",)))
+    await house.tick(NOW + 362 * MIN, _minute(NOW + 362 * MIN, valid=False, frozen=("blocked",)))
 
     flow = house.flow()
-    assert flow["correction_k"] == pytest.approx(0.5)
-    # A setpoint change does not hold the correction
-    assert flow["frozen"] == ["activity_hot_water"]
+    assert before == pytest.approx(KP / TI * 0.5 * 6, abs=1e-3)
+    # A setpoint change does not hold the integral part: one more minute with 1.5 K
+    assert flow["integral_k"] == pytest.approx(before + KP / TI * 1.5 / 60, abs=1e-3)
+    assert flow["frozen"] == ["blocked"]
     stored = json.loads((tmp_path / "heat_pump_state.json").read_text())
-    assert stored["devices"]["hp"]["corrections"]["fixed"] == pytest.approx(0.5)
+    assert stored["devices"]["hp"]["corrections"]["fixed"] == pytest.approx(flow["integral_k"], abs=1e-3)
 
 
-async def test_rooms_missing_freezes_and_return_counts_at_most_30_min(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("frozen", "held"),
+    [
+        pytest.param(("activity_hot_water", "bypass"), [], id="hot water"),
+        pytest.param(("activity_defrost",), [], id="defrost"),
+        pytest.param(("after_defrost", "bypass_settling"), [], id="after-run"),
+        pytest.param(("activity_idle",), [], id="compressor pause"),
+        pytest.param(("activity_idle", "blocked"), ["blocked"], id="block"),
+        pytest.param(("program_summer",), ["program_summer"], id="program not heating"),
+        pytest.param(("fault",), ["fault"], id="fault"),
+        pytest.param(("self_limited",), ["self_limited"], id="the heat pump limits the flow itself"),
+        pytest.param(("unusable",), ["unusable"], id="device not usable"),
+    ],
+)
+async def test_what_holds_the_integral_part(tmp_path: Path, frozen: tuple[str, ...], held: list[str]) -> None:
+    house = House(tmp_path)
+    house.room = "20.0"
+    await house.tick(NOW)
+    for minute in range(1, 61):
+        await house.tick(NOW + minute * MIN, _minute(NOW + minute * MIN, valid=False, frozen=frozen))
+
+    flow = house.flow()
+    assert flow["frozen"] == held
+    assert (flow["integral_k"] == 0.0) is bool(held)
+
+
+async def test_mode_off_holds_the_integral_part(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    house.room = "20.0"
+    house.config.house.climate.mode = "off"
+    for minute in range(61):
+        await house.tick(NOW + minute * MIN)
+
+    assert (house.flow()["frozen"], house.flow()["integral_k"]) == (["mode_off"], 0.0)
+
+
+async def test_rooms_missing_holds_and_nothing_is_made_up(tmp_path: Path) -> None:
     house = House(tmp_path)
     house.room = "20.0"
     await house.tick(NOW)
     house.room = "unavailable"
     for minute in range(1, 121):
         await house.tick(NOW + minute * MIN)
-    assert house.flow()["frozen"] == ["rooms_missing"]
+    missing = house.flow()
 
     house.room = "20.0"
     for minute in range(121, 152):
         await house.tick(NOW + minute * MIN)
 
-    # Back after 2 h: the first value is the reference, then one 30 min step of the integral part
-    assert house.flow()["correction_k"] == pytest.approx(1.0 / 6.0 * 1.0 * 0.5, abs=1e-3)
+    assert (missing["frozen"], missing["room_c"], missing["proportional_k"]) == (["rooms_missing"], None, 0.0)
+    # Back after 2 h: 31 minutes with 1 K
+    assert house.flow()["integral_k"] == pytest.approx(KP / TI * 31 / 60, abs=1e-3)
+
+
+async def test_outside_for_the_control_adds_what_the_forecast_expects(tmp_path: Path) -> None:
+    """Underfloor looks 3 h ahead: 2 K colder then, so the curve is asked at 3 °C instead of the measured 5 °C."""
+    weather = Weather(_forecast(6.0, 5.5, 5.0, 4.0, 3.0))
+    house = House(tmp_path, weather)
+    house.config.optimizer.weather_entity = "weather.home"
+    await house.tick(NOW)
+
+    flow = house.flow()
+    assert (flow["outside_measured_c"], flow["outside_c"], flow["curve_c"]) == (5.0, 3.0, pytest.approx(21 + 0.6 * 18))
+    assert flow["forecast"] == {"entity_id": "weather.home", "fetched_at": NOW.isoformat(), "ahead_h": 3.0, "change_k": -2.0}
+
+
+async def test_without_a_forecast_the_measured_outside_temperature(tmp_path: Path) -> None:
+    weather = Weather([])
+    weather.fail = True
+    house = House(tmp_path, weather)
+    await house.tick(NOW, _minute(NOW))
+
+    flow = house.flow()
+    assert (flow["outside_c"], flow["forecast"]["change_k"], flow["forecast"]["entity_id"]) == (5.0, None, None)
 
 
 async def test_stale_rooms_read_by_last_reported_freeze(tmp_path: Path) -> None:
@@ -285,75 +510,46 @@ async def test_stale_rooms_read_by_last_reported_freeze(tmp_path: Path) -> None:
     assert reader.calls == 2
 
 
-async def test_strategy_change_starts_without_jump(tmp_path: Path) -> None:
+async def test_strategy_change_starts_its_own_integral_part(tmp_path: Path) -> None:
     house = House(tmp_path)
-    await house.tick(NOW)
-    house.room = "21.5"
-    await house.tick(NOW + MIN, _minute(NOW + MIN, strategy="weather"))
+    house.room = "20.0"
+    for minute in range(61):
+        await house.tick(NOW + minute * MIN)
+    fixed = house.flow()["integral_k"]
+    await house.tick(NOW + 61 * MIN, _minute(NOW + 61 * MIN, strategy="weather"))
 
-    assert house.flow()["correction_k"] == 0.0
-    assert house.flow()["strategy"] == "weather"
-
-
-# Integral time per heating surface type (9)
-
-
-def test_integral_time_per_heating_surface_type() -> None:
-    assert set(HEATING_SURFACES) == {"underfloor", "mixed", "radiator"}
-    assert {s: correction_ti_h(s) for s in HEATING_SURFACES} == {"underfloor": 6.0, "mixed": 4.0, "radiator": 2.0}
-    # Unknown or missing type: the default's
-    assert correction_ti_h("floor_and_ceiling") == correction_ti_h(None) == 6.0
+    assert fixed > 0.2
+    assert (house.flow()["integral_k"], house.flow()["strategy"]) == (0.0, "weather")
 
 
-@pytest.mark.parametrize(("ti", "expected"), [(6.0, 0.5), (4.0, 0.75), (2.0, 1.5)])
-def test_correction_integrates_with_the_given_integral_time(ti: float, expected: float) -> None:
-    """0.5 K below the setpoint for 6 h: Kp/Ti · e · t."""
-    correction = Correction()
-    for minute in range(6 * 60 + 1):
-        correction.step(20.5, 21.0, NOW + minute * MIN, ti_h=ti)
-
-    assert correction.value_k == pytest.approx(expected)
+# Gains per heating surface type before anything is learned (9)
 
 
-def test_non_positive_integral_time_counts_as_the_default() -> None:
-    correction = Correction()
-    for minute in range(6 * 60 + 1):
-        correction.step(20.5, 21.0, NOW + minute * MIN, ti_h=0.0)
-
-    assert correction.value_k == pytest.approx(0.5)
-
-
-@pytest.mark.parametrize(("surface", "ti"), [("underfloor", 6.0), ("mixed", 4.0), ("radiator", 2.0)])
-async def test_shadow_uses_the_integral_time_of_the_heating_surface(tmp_path: Path, surface: str, ti: float) -> None:
+@pytest.mark.parametrize(
+    ("surface", "kp", "ti"),
+    [("underfloor", 4.4, 16.7), ("mixed", 4.0, 10.0), ("radiator", 2.6, 6.0)],
+)
+async def test_gains_of_the_heating_surface_type_before_anything_is_learned(tmp_path: Path, surface: str, kp: float, ti: float) -> None:
     house = House(tmp_path)
     house.config.house.heating_surface = surface
-    house.room = "20.5"
-    for minute in range(6 * 60 + 1):
-        await house.tick(NOW + minute * MIN)
+    await house.tick(NOW)
 
-    flow = house.flow()
-    assert flow["parameters"]["ti_h"] == ti
-    assert flow["correction_k"] == pytest.approx(0.5 * 6.0 / ti)
+    assert set(HEATING_SURFACES) == {"underfloor", "mixed", "radiator"}
+    assert (house.flow()["parameters"]["kp"], house.flow()["parameters"]["ti_h"]) == (kp, ti)
 
 
-async def test_changing_the_heating_surface_does_not_jump_the_correction(tmp_path: Path) -> None:
-    """Underfloor for 3 h, then radiators: the value stays at the change, only the increments get faster."""
+async def test_changing_the_heating_surface_does_not_jump_the_integral_part(tmp_path: Path) -> None:
     house = House(tmp_path)
     house.room = "20.5"
     for minute in range(3 * 60 + 1):
         await house.tick(NOW + minute * MIN)
-    before = house.flow()["correction_k"]
-    assert before == pytest.approx(0.25)
+    before = house.flow()["integral_k"]
 
     house.config.house.heating_surface = "radiator"
     await house.tick(NOW + 181 * MIN)
-    assert house.flow()["correction_k"] == pytest.approx(before)
-    assert house.flow()["parameters"]["ti_h"] == 2.0
 
-    for minute in range(182, 6 * 60 + 1):
-        await house.tick(NOW + minute * MIN)
-    # 3 h more with Ti 2 h: + 0.5 · 3 / 2
-    assert house.flow()["correction_k"] == pytest.approx(0.25 + 0.75)
+    assert house.flow()["integral_k"] == pytest.approx(before + 2.6 / 6.0 * 0.5 / 60, abs=1e-3)
+    assert house.flow()["parameters"]["ti_h"] == 6.0
 
 
 # Climate entity "Haus" (6) and the room setpoint in the configuration
@@ -495,7 +691,7 @@ def test_setpoint_from_comfort_minimum(tmp_path: Path, comfort: Any, expected: f
 
     assert config.house.climate.setpoint_c == expected
     saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved["version"] == 7
+    assert saved["version"] == 8
     # The former fields stay for older versions
     assert {k: saved["house"][k] for k in house if k != "rooms"} == {k: v for k, v in house.items() if k != "rooms"}
     assert saved["house"]["rooms"][0]["reference"] is True

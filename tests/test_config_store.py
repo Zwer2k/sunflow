@@ -340,10 +340,35 @@ def test_esphome_heat_pump_removed_with_its_references(tmp_path: Path, caplog: p
     assert config.set_aside == {}
     assert (config.planning, config.priorities, config.control.devices, config.display.live_controls) == ({}, ["battery"], {}, [])
     saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved["version"] == CONFIG_VERSION == 7
+    assert saved["version"] == CONFIG_VERSION == 8
     assert "esphome/rotex_hpsu_can" not in json.dumps(saved)
     assert json.loads((tmp_path / "config.v6.json").read_text()) == stored
     assert "Heat pump 'hp' removed: now through the integration Daikin Heat Pump Control" in caplog.text
+
+
+def test_learning_phase_of_the_stop_margin_off_from_version_8(tmp_path: Path) -> None:
+    """Version 7 stored the learning phase of the stop margin on for every heat pump; version 8 switches it off
+    (the user can switch it on again); the previous configuration stays as config.v7.json. Devices that did not
+    store it are left alone."""
+    import json
+
+    stored = {
+        "version": 7,
+        "devices": [_device("hp", "daikin_heat_pump_control/rocon", flow_learn_stops=True, flow_active=True), _device("pv", "huawei_solar/pv_only")],
+        "disabled_devices": [_device("hp2", "daikin_heat_pump_control/rocon", flow_learn_stops=True)],
+    }
+    (tmp_path / "config.json").write_text(json.dumps(stored))
+
+    config = ConfigStore(tmp_path).load()
+    saved = json.loads((tmp_path / "config.json").read_text())
+
+    assert [(d.id, d.flow_learn_stops, d.flow_active) for d in config.devices] == [("hp", False, True), ("pv", False, False)]
+    assert [d["flow_learn_stops"] for d in saved["disabled_devices"]] == [False]
+    assert saved["version"] == 8
+    assert json.loads((tmp_path / "config.v7.json").read_text()) == stored
+    # A second load changes nothing
+    ConfigStore(tmp_path).load()
+    assert json.loads((tmp_path / "config.json").read_text()) == saved
 
 
 def test_device_with_unknown_profile_set_aside(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

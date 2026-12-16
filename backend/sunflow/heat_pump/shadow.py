@@ -1,19 +1,20 @@
 """Flow temperature control of every heat pump (design/heat_pump.md, 3, 6-12).
 
-Each minute: outside temperature for the control (measured, averaged), the heating curve (8)
-    flow target = R + S · (R − A) + P + correction
-with R the room setpoint, A the outside temperature, and the room correction (9). When the learned curve
-changes, the correction is shifted by old − new curve value (within its limit), so the flow target does not
-jump. Then limits, protection (guard.py) and writing (writer.py). With "Nur Lernen" (shadow) everything is
-computed and shown, nothing is written; with "Lernen + Regeln" (DeviceConfig.flow_active, active.py) the set
-value and the block go to the heat pump. Taking over sets the correction so that the flow target equals the
-real Max T-Vorlauf (no jump, within its limit) and starts the protection layer from the real Max T-Vorlauf and
-block; switching off resets nothing.
+Each minute: the outside temperature for the control (measured and averaged, plus the change the forecast
+expects, 7), the hold curve (8) and the room correction (9):
+    flow target = R + (H(R − A) + Kp · (R − room) + integral part) / share
+with R the room setpoint, A the outside temperature, H the flow excess that holds the room and share the part
+of the time the heating circuit is served. Above the setpoint the flow target falls to the lowest set value
+before the block is set. Then limits, protection (guard.py) and writing (writer.py). With "Nur Lernen" (shadow)
+everything is computed and shown, nothing is written; with "Lernen + Regeln" (DeviceConfig.flow_active,
+active.py) the set value and the block go to the heat pump. Taking over starts the integral part at 0 and the
+protection layer from the real Max T-Vorlauf and block; switching off resets nothing.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 import logging
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -24,24 +25,26 @@ from sunflow.i18n import number, t
 
 from .active import MISSING, AdoptCheck, WriteTargets
 from .budget import SETPOINT_REASONS, EepromLog, VirtualLog, WriteBudget
-from .correction import Correction
-from .curve import Curve, Start, start_curve, start_values, usable_slope
+from .correction import Correction, banded, gains
+from .curve import Curve, Knowledge, Start, UserPoint, fit, range_center, range_of, start_curve, start_values, usable_slope
 from .defaults import (
-    CORRECTION_KP,
+    CORRECTION_DEADBAND_K,
     CORRECTION_LIMIT_K,
     CORRECTION_MAX_STEP_S,
-    ROOM_DEADBAND_K,
+    OUTSIDE_MEAN_S,
+    ROOM_BLEND_S,
     ROOM_MARGIN_MAX_K,
     ROOM_MARGIN_STEP_K,
+    ROOM_MEAN_S,
     ROOM_SETPOINT_MAX_C,
     ROOM_SETPOINT_MIN_C,
     ROOM_SETPOINT_STEP_C,
-    OUTSIDE_MEAN_S,
-    correction_ti_h,
+    outside_ahead_h,
 )
 from .guard import BLOCK_OFF, BLOCK_ON, Guard, GuardInput, GuardResult
 from .learned import Learned, values as guard_values
-from .limits import ControlSettings
+from .limits import ControlSettings, setpoint_range
+from .outside import OutsideForecast, weather_entity
 from .rooms import RoomTemperature, StateReader, device_sensors, reported_times, room_temperature
 from .state_store import HeatPumpStateStore
 from .states import UNKNOWN
@@ -58,6 +61,13 @@ REPORTED_EVERY = timedelta(seconds=CORRECTION_MAX_STEP_S)
 # Home Assistant's time zone (local day of the write budget) is read again this often
 TIMEZONE_EVERY = timedelta(hours=1)
 OUTSIDE_MEAN = timedelta(seconds=OUTSIDE_MEAN_S)
+ROOM_MEAN = timedelta(seconds=ROOM_MEAN_S)
+# Reasons heating is not valid (4) that do not hold the integral part of the correction (9): the room goes on
+# telling whether it gets enough while the heat pump makes hot water, defrosts or pauses
+FLOWING = ("activity_hot_water", "activity_defrost", "activity_idle", "after_", "bypass")
+# Outside temperatures the chart of the hold curve covers and how many observations it shows
+CHART_OUTSIDE_C = (-20, 20)
+CHART_OBSERVATIONS = 300
 # Role of the heat pump's own heating curve slope (start value of the curve, 8)
 SLOPE_ROLE = "heating_curve_slope"
 # Whether Sunflow writes to a heat pump for real or computes in the shadow (HA sensors, climate attribute mode)
@@ -81,16 +91,26 @@ def _float(value: Any) -> float | None:
 
 @dataclass(kw_only=True)
 class FlowState:
-    """What the shadow control computed for one heat pump."""
+    """What the flow control computed for one heat pump."""
 
     strategy: str
+    # Flow target − hold curve: what the correction adds in all (integral part, room error, band)
     correction_k: float | None
     target_c: float | None
+    # Why the integral part of the correction is held
     frozen: tuple[str, ...]
     reason: str | None
-    # Outside temperature for the control and the heating curve's flow (8)
+    # Outside temperature for the control (measured plus the forecast's change) and the hold curve's flow (8)
     outside_c: float | None = None
     curve_c: float | None = None
+    # Measured outside temperature (mean) and the change the forecast expects, None without a forecast
+    outside_measured_c: float | None = None
+    forecast_change_k: float | None = None
+    # Integral part and room error part of the correction (K of flow excess), its gains
+    integral_k: float | None = None
+    proportional_k: float | None = None
+    kp: float | None = None
+    ti_h: float | None = None
     # Protection layer (10, 11): set value and writes Sunflow would cause, limits reached
     guard: GuardResult | None = None
     limited: tuple[str, ...] = ()
@@ -107,8 +127,6 @@ class FlowShadow:
         self._data_dir = data_dir or store.data_dir
         house = store.house
         self._corrections: dict[tuple[str, str], Correction] = {}
-        # Taken over this minute: the real Max T-Vorlauf the correction is set to once the curve is known (9)
-        self._adopted: dict[str, float | None] = {}
         # Strategy each heat pump was computed in last (a change starts the new one without a jump)
         self._active: dict[str, str] = {}
         self._reported: dict[str, datetime | None] = {}
@@ -118,14 +136,24 @@ class FlowShadow:
         # Rooms being aired at the last observation
         self.aired: tuple[str, ...] = ()
         self.room: RoomTemperature | None = None
+        # The room temperature for the control: its mean over ROOM_MEAN, None while no room counts (9)
+        self.room_c: float | None = None
+        self._room_values: list[tuple[datetime, float]] = []
+        # The step the room temperature made when its rooms changed, fading (K); the last value with its rooms
+        self._room_bias = 0.0
+        self._room_last: tuple[datetime, float, tuple[str, ...]] | None = None
+        # Outside temperature forecast of the house (7)
+        self.forecast = OutsideForecast()
         self.flows: dict[str, FlowState] = {}
         # The last sample of each heat pump (room heating planning, 7: program, outside temperature)
         self.last_minutes: dict[str, "Minute"] = {}
         self._config: SunflowConfig | None = None
         self._observed_at: datetime | None = None
-        # Learned heating curves per heat pump (from the cache until learned anew), the heat pump's own slope
-        # and the measured outside temperature of the last minutes
+        # Hold curves per heat pump (from the cache until fitted anew), the observations they rest on (computed
+        # from the table after a restart), the heat pump's own slope and the measured outside temperature of
+        # the last minutes
         self.curves: dict[str, Curve] = {}
+        self.knowledge: dict[str, Knowledge] = {}
         for device_id, stored in store.devices.items():
             if (curve := Curve.from_dict(stored.get("curve"))) is not None:
                 self.curves[device_id] = curve
@@ -159,11 +187,15 @@ class FlowShadow:
         # for heat_pump_samples; journal entries (device id, message, warn)
         self.source_events: list[tuple[str, dict[str, Any]]] = []
         self.notes: list[tuple[str, str, bool]] = []
-        # The rooms the room temperature is made of changed with the last observation
-        self._rooms_changed = False
 
-    def set_curve(self, device_id: str, curve: Curve) -> None:
-        """A newly learned curve; kept as cache with the next save."""
+    def set_curve(self, device_id: str, curve: Curve, learned: bool = False) -> None:
+        """A newly fitted curve; kept as cache with the next save. learned: it changed by what was observed
+        (not by the user): what it learned in the direction the integral part had gone moves from there into
+        the curve (8)."""
+        old, flow = self.curves.get(device_id), self.flows.get(device_id)
+        if learned and old is not None and flow is not None and flow.outside_c is not None and self._config is not None and flow.strategy != UNKNOWN:
+            x = self._config.house.climate.setpoint_c - flow.outside_c
+            self._correction(device_id, flow.strategy).learned(curve.hold_k(x) - old.hold_k(x))
         self.curves[device_id] = curve
         self._store.devices.setdefault(device_id, {})["curve"] = curve.as_dict()
 
@@ -226,18 +258,25 @@ class FlowShadow:
         return (self.settings.get(device_id) or ControlSettings()).slope_range
 
     def refresh_curve(self, device_id: str, config: SunflowConfig, now: datetime) -> None:
-        """New start values: the curve and the flow target at once, not only with the next tick (8). The
-        correction stays; the next tick takes over from here."""
+        """New start values or points of the user: the curve and the flow target at once, not only with the
+        next tick (8). The integral part stays; the next tick takes over from here."""
         self._config = config
+        cached = self.curves.get(device_id)
+        if device_id in self.knowledge or cached is None or set(cached.residuals) <= set(cached.user_ranges):
+            # After a restart a curve resting on observations waits until they are read again; the recorder
+            # then fits anew (its key changed)
+            self.set_curve(device_id, self.fitted(device_id, config, now))
         flow = self.flows.get(device_id)
         if flow is None or flow.outside_c is None:
             return
-        curve_c = self.curve(device_id, config, now).flow_c(config.house.climate.setpoint_c, flow.outside_c)
+        setpoint = config.house.climate.setpoint_c
+        curve_c = self.curve(device_id, config, now).flow_c(setpoint, flow.outside_c)
+        if flow.curve_c is not None and flow.target_c is not None:
+            flow.target_c += curve_c - flow.curve_c
         flow.curve_c = curve_c
-        flow.target_c = curve_c + flow.correction_k if flow.correction_k is not None else None
 
     def start(self, device_id: str, config: SunflowConfig) -> Start:
-        """Start values of the heating curve (8): the stored ones, else the heat pump's slope, else the heating
+        """Start values of the hold curve (8): the stored ones, else the heat pump's slope, else the heating
         surface type's."""
         device = next((d for d in config.devices if d.id == device_id), None)
         return start_values(
@@ -245,13 +284,35 @@ class FlowShadow:
             device.curve_start_source if device else None, config.house.heating_surface, self.heat_pump_slope(device_id),
         )
 
+    @staticmethod
+    def user_points(device: DeviceConfig | None) -> list[UserPoint]:
+        """The points of the hold curve the user set (8)."""
+        return [UserPoint(at=p.at, x_k=p.x_k, excess_k=p.excess_k) for p in (device.curve_points if device else [])]
+
+    def curve_key(self, device_id: str, config: SunflowConfig) -> str:
+        """What a fitted curve depends on besides the observations: start values, the user's points, the heating
+        surface type and the range of the slope."""
+        device = next((d for d in config.devices if d.id == device_id), None)
+        start = self.start(device_id, config)
+        points = ";".join(f"{p.at.isoformat()},{p.x_k:.2f},{p.excess_k:.2f}" for p in self.user_points(device))
+        low, high = self.slope_range(device_id)
+        return f"{config.house.heating_surface}|{start.slope:.3f}|{start.shift_k:.2f}|{low:.2f}-{high:.2f}|{points}"
+
+    def fitted(self, device_id: str, config: SunflowConfig, now: datetime) -> Curve:
+        """The hold curve fitted now from the observations in memory, the user's points and the start values."""
+        device = next((d for d in config.devices if d.id == device_id), None)
+        return fit(
+            self.knowledge.get(device_id), self.user_points(device), self.start(device_id, config), now,
+            config.house.heating_surface, self.slope_range(device_id), self.curve_key(device_id, config),
+        )
+
     def curve(self, device_id: str, config: SunflowConfig, now: datetime) -> Curve:
-        """The heating curve in use: the learned one while it rests on the current start values, else the start."""
+        """The hold curve in use: the fitted one while it rests on the current start values, else the start."""
         start = self.start(device_id, config)
         learned = self.curves.get(device_id)
         if learned is not None and start.same(learned.start_slope, learned.start_shift_k):
             return learned
-        return start_curve(start, now)
+        return start_curve(start, now, surface=config.house.heating_surface)
 
     def outside(self, device_id: str, value: float | None, now: datetime) -> float | None:
         """The measured outside temperature averaged over OUTSIDE_MEAN (7); None without a value in that time."""
@@ -267,6 +328,15 @@ class FlowShadow:
             stored = ((self._store.devices.get(device_id) or {}).get("corrections") or {}).get(strategy)
             self._corrections[key] = Correction(_float(stored) or 0.0)
         return self._corrections[key]
+
+    def _reset_corrections(self, device_id: str, stored: dict[str, Any], now: datetime) -> None:
+        """The integral part of every strategy starts at 0 (taking over, learning begun anew)."""
+        strategies = set(stored.get("corrections") or {}) | {s for d, s in self._corrections if d == device_id}
+        for strategy in strategies:
+            correction = self._correction(device_id, strategy)
+            correction.value_k = 0.0
+            correction.hold(now)
+        stored["corrections"] = dict.fromkeys(sorted(strategies), 0.0)
 
     async def _reported_times(self, config: SunflowConfig, states: dict[str, dict[str, Any]], now: datetime) -> dict[str, datetime | None]:
         """last_reported per room sensor, read again when a room changed or REPORTED_EVERY passed."""
@@ -304,9 +374,21 @@ class FlowShadow:
         self._config = config
         reported = await self._reported_times(config, states, now)
         self.aired = self.ventilation.update((room.entity_id for room in config.house.rooms), states, now, config.house.fast_change)
-        before = self.room
         self.room = room_temperature(config.house.rooms, states, reported, now, self.aired)
-        self._rooms_changed = before is not None and before.used != self.room.used
+        self._room_values = [(at, v) for at, v in self._room_values if timedelta(0) <= now - at < ROOM_MEAN]
+        value = self.room.value_c
+        if value is not None:
+            if (last := self._room_last) is not None:
+                self._room_bias *= math.exp(-max((now - last[0]).total_seconds(), 0.0) / ROOM_BLEND_S)
+                if last[2] != self.room.used:
+                    # Other rooms than a minute ago: what that alone changed is no change of the house
+                    self._room_bias += last[1] - value
+            self._room_last = (now, value, self.room.used)
+            self._room_values.append((now, value + self._room_bias))
+            self.room_c = sum(v for _, v in self._room_values) / len(self._room_values)
+        else:
+            # No room counts: nothing to control by, and the mean starts anew when one is back
+            self._room_values, self.room_c, self._room_bias, self._room_last = [], None, 0.0, None
         self._observed_at = now
         return self.aired
 
@@ -317,19 +399,24 @@ class FlowShadow:
         minutes: dict[str, tuple[DeviceConfig, "Minute | None"]],
         now: datetime,
     ) -> None:
-        """One step: room temperature, then curve, correction and flow target per heat pump."""
+        """One step: room temperature and forecast, then hold curve, correction and flow target per heat pump."""
         await self.observe(config, states, now)
         await self._timezone(now)
         room = self.room
         assert room is not None
+        room_c = self.room_c
         setpoint = config.house.climate.setpoint_c
+        surface = config.house.heating_surface
+        ahead_h = outside_ahead_h(surface)
+        await self.forecast.refresh(self._client, weather_entity(config, states), now)
+        change = self.forecast.change(now, ahead_h)
         flows: dict[str, FlowState] = {}
         for device_id, (device, minute) in minutes.items():
             stored = self._store.devices.setdefault(device_id, {})
             if minute is None:
-                # Nothing read (node away): what the room does meanwhile is dropped
+                # Nothing read (node away): the time meanwhile is dropped
                 if (active := self._active.get(device_id)) is not None:
-                    self._correction(device_id, active).hold(room.value_c, now)
+                    self._correction(device_id, active).hold(now)
                 flows[device_id] = FlowState(
                     strategy=active or UNKNOWN,
                     correction_k=self._correction(device_id, active).value_k if active else None,
@@ -339,61 +426,64 @@ class FlowShadow:
             self.last_minutes[device_id] = minute
             reading, evaluation = minute.reading, minute.evaluation
             self._slopes[device_id] = reading.values.get(SLOPE_ROLE)
-            # The user's switch; taking over sets the correction to the real Max T-Vorlauf (below)
-            self._switch(config, device_id, device, minute, stored, room.value_c, now)
-            frozen = list(evaluation.frozen)
-            # A room with a fast change only leaves the room temperature (6); frozen only without any room
-            if room.value_c is None:
+            # The user's switch; taking over starts the integral part at 0 (below)
+            self._switch(config, device_id, device, minute, stored, now)
+            self._learning(device_id, device, stored, now)
+            # Why the integral part is held (9): heating not wanted or not possible, no room
+            frozen = [r for r in evaluation.frozen if not r.startswith(FLOWING)]
+            if room_c is None:
                 frozen.append("rooms_missing")
             if config.house.climate.mode == "off":
-                # Mode off ("Aus"): the correction does not learn either
                 frozen.append("mode_off")
             strategy = reading.strategy
+            curve = self.curve(device_id, config, now)
+            kp, ti_h = gains(curve.inertia_h, curve.slope)
+            error = setpoint - room_c if room_c is not None else None
             if strategy == UNKNOWN:
                 frozen.append("strategy_unknown")
-                correction_k = None
+                integral = None
             else:
                 correction = self._correction(device_id, strategy)
-                guard = self.guard(device_id)
-                # Limits reached in the previous minute (10): the correction does not move beyond them
-                last = guard.last
+                # Limits reached in the previous minute (10, 11): the integral part does not move beyond them
+                last = self.guard(device_id).last
                 if self._active.get(device_id) != strategy:
-                    correction.hold(room.value_c, now)
+                    correction.hold(now)
                     self._active[device_id] = strategy
-                if frozen or room.value_c is None:
-                    correction.hold(room.value_c, now)
+                if frozen or error is None:
+                    correction.hold(now)
                 else:
-                    if self._rooms_changed:
-                        correction.rebase(room.value_c)
                     correction.step(
-                        room.value_c, setpoint, now,
+                        error, now, kp, ti_h,
                         block_up=last is not None and last.freeze_up, block_down=last is not None and last.freeze_down,
-                        ti_h=correction_ti_h(config.house.heating_surface),
                     )
-                correction_k = correction.value_k
-            outside = self.outside(device_id, minute.outside_c, now)
-            curve = self.curve(device_id, config, now)
-            curve_c = curve.flow_c(setpoint, outside) if outside is not None else None
-            if curve_c is not None and correction_k is not None:
-                correction_k = self._follow_curve(device_id, strategy, stored, curve, setpoint, outside)
-            if device_id in self._adopted:
-                correction_k = self._adopt_correction(device_id, strategy, self._adopted.pop(device_id), curve_c, correction_k)
-            if correction_k is not None:
-                stored.setdefault("corrections", {})[strategy] = round(correction_k, 4)
-            target = curve_c + correction_k if curve_c is not None and correction_k is not None else None
-            reason = "no_outside" if curve_c is None else "strategy_unknown" if correction_k is None else None
-            result = await self._guard_step(config, device_id, device, minute, target, room.value_c, now)
+                integral = correction.value_k
+                stored.setdefault("corrections", {})[strategy] = round(integral, 4)
+            measured = self.outside(device_id, minute.outside_c, now)
+            outside = measured + (change or 0.0) if measured is not None else None
+            curve_c = target = proportional = None
+            if outside is not None:
+                hold = curve.hold_k(setpoint - outside)
+                curve_c = setpoint + hold / curve.share
+                if integral is not None:
+                    proportional = kp * error if error is not None else 0.0
+                    low, _ = setpoint_range(surface, minute.control or ControlSettings())
+                    excess = banded(hold + integral + proportional, error or 0.0, hold + integral, kp, (low - setpoint) * curve.share)
+                    target = setpoint + excess / curve.share
+            reason = "no_outside" if curve_c is None else "strategy_unknown" if integral is None else None
+            result = await self._guard_step(config, device_id, device, minute, target, room_c, now)
             stored["guard"] = self.guard(device_id).as_dict()
             flows[device_id] = FlowState(
-                strategy=strategy, correction_k=correction_k, target_c=target,
-                frozen=tuple(sorted(set(frozen))), reason=reason, outside_c=outside, curve_c=curve_c,
+                strategy=strategy, correction_k=target - curve_c if target is not None and curve_c is not None else integral,
+                target_c=target, frozen=tuple(sorted(set(frozen))), reason=reason, outside_c=outside, curve_c=curve_c,
+                outside_measured_c=measured, forecast_change_k=change if measured is not None else None,
+                integral_k=integral, proportional_k=proportional, kp=kp, ti_h=ti_h,
                 guard=result, limited=result.limited if result else (),
             )
         self.flows = flows
         for gone in set(self._store.devices) - set(minutes):
             del self._store.devices[gone]
             self.curves.pop(gone, None)
-            self._adopted.pop(gone, None)
+            self.knowledge.pop(gone, None)
             self.last_minutes.pop(gone, None)
             self._slopes.pop(gone, None)
             self._outside.pop(gone, None)
@@ -411,36 +501,29 @@ class FlowShadow:
         }
         self._store.save()
 
-    def _follow_curve(self, device_id: str, strategy: str, stored: dict[str, Any], curve: Curve, room_c: float, outside_c: float) -> float:
-        """The learned curve changed (same start values): the correction is shifted by old − new curve value at the
-        same room setpoint and outside, so the flow target does not jump (8). New start values (set by the user,
-        or the heating surface type changed) are the user's choice and apply at once. Returns the correction."""
-        correction = self._correction(device_id, strategy)
-        used = stored.get("curve_used") if isinstance(stored.get("curve_used"), dict) else None
-        slope, shift, start, start_shift = (
-            _float((used or {}).get(k)) for k in ("slope", "shift_k", "start_slope", "start_shift_k")
-        )
-        if (
-            slope is not None and shift is not None and start is not None
-            and curve.start.same(start, start_shift or 0.0)
-            and (abs(slope - curve.slope) > 1e-6 or abs(shift - curve.shift_k) > 1e-6)
-        ):
-            old = room_c + slope * (room_c - outside_c) + shift
-            correction.shift(old - curve.flow_c(room_c, outside_c))
-        stored["curve_used"] = {
-            "slope": curve.slope, "shift_k": curve.shift_k, "start_slope": curve.start_slope, "start_shift_k": curve.start_shift_k,
-        }
-        return correction.value_k
+    def _learning(self, device_id: str, device: DeviceConfig, stored: dict[str, Any], now: datetime) -> None:
+        """Learning the hold curve began (anew) (8): what was observed before no longer counts, the curve is the
+        start again and the integral part starts at 0."""
+        since = device.curve_learn_since.isoformat() if device.curve_learn_since else None
+        if "learn_since" in stored and stored["learn_since"] == since:
+            return
+        # Also a state that does not name it yet: what it holds belongs to no learning of the hold curve
+        stored["learn_since"] = since
+        self.knowledge.pop(device_id, None)
+        self.curves.pop(device_id, None)
+        stored.pop("curve", None)
+        stored.pop("curve_used", None)
+        self._reset_corrections(device_id, stored, now)
 
     def _switch(
         self, config: SunflowConfig, device_id: str, device: DeviceConfig, minute: "Minute",
-        stored: dict[str, Any], room_c: float | None, now: datetime,
+        stored: dict[str, Any], now: datetime,
     ) -> bool:
         """The user's switch (4); True while Sunflow takes the heat pump over (switched on, mode heat).
 
-        Switched on: journal; once in mode heat Sunflow takes over (correction so that the flow target is the
-        real Max T-Vorlauf, protection layer from the real values). Switched off: nothing is reset (12), journal; the shadow again. Mode off while switched
-        on writes nothing (inactive); back in mode heat Sunflow takes over anew."""
+        Switched on: journal; once in mode heat Sunflow takes over (integral part at 0, protection layer from
+        the real values). Switched off: nothing is reset (12), journal; the shadow again. Mode off while
+        switched on writes nothing (inactive); back in mode heat Sunflow takes over anew."""
         on = device.flow_active
         self.active[device_id] = on
         was_on = stored.get("active") is True
@@ -460,48 +543,28 @@ class FlowShadow:
                 self.notes.append((device_id, message, True))
         writing = on and config.house.climate.mode == "heat"
         if writing and stored.get("writing") is not True:
-            self._adopt(device_id, minute, stored, room_c, now)
+            self._adopt(device_id, minute, stored, now)
         stored["writing"] = writing
         return writing
 
-    def _adopt(self, device_id: str, minute: "Minute", stored: dict[str, Any], room_c: float | None, now: datetime) -> None:
-        """Taking over (4, 9): the correction of every strategy at 0 (new reference, no step); that of the
-        current strategy is set to the real Max T-Vorlauf once the curve of this minute is known
-        (_adopt_correction). The protection layer from the real Max T-Vorlauf and block; written is only what
-        the rules ask for."""
+    def _adopt(self, device_id: str, minute: "Minute", stored: dict[str, Any], now: datetime) -> None:
+        """Taking over (4, 9): the integral part of every strategy starts at 0 - the flow target is hold curve
+        plus room error from the first minute, whatever Max T-Vorlauf was set to before. The protection layer
+        starts from the real Max T-Vorlauf and block; written is only what the rules ask for."""
         reading = minute.reading
         actual = reading.values.get("max_flow_setpoint")
         self.guard(device_id).adopt(actual, reading.blocked, now)
-        strategies = set(stored.get("corrections") or {}) | {s for d, s in self._corrections if d == device_id}
-        for strategy in strategies:
-            correction = self._correction(device_id, strategy)
-            correction.value_k = 0.0
-            correction.hold(room_c, now)
-        stored["corrections"] = dict.fromkeys(sorted(strategies), 0.0)
-        self._adopted[device_id] = actual
+        self._reset_corrections(device_id, stored, now)
         writer = self.writer(device_id)
         writer.pending, writer.manual_at = None, None
         self.adopt_check(device_id).reset()
         message = t(
-            "Sunflow übernimmt die Wärmepumpe: Max T-Vorlauf {value} °C wie vorgefunden, die Korrektur wird so gesetzt, dass das Vorlauf-Ziel diesem Wert entspricht. Geschrieben wird erst, wenn die Regeln es verlangen.",
+            "Sunflow übernimmt die Wärmepumpe: Max T-Vorlauf {value} °C wie vorgefunden. Das Vorlauf-Ziel folgt ab jetzt Kennlinie und Raum; geschrieben wird, wenn die Regeln es verlangen.",
             value=number(actual) if actual is not None else "–",
         )
         if reading.blocked:
             message = t("{message} Die Raumthermostat-Sperre ist gesetzt, nicht von Sunflow: Sunflow hebt sie nicht auf.", message=message)
         self.notes.append((device_id, message, False))
-
-    def _adopt_correction(
-        self, device_id: str, strategy: str, actual: float | None, curve_c: float | None, correction_k: float | None,
-    ) -> float | None:
-        """Taken over (9): the correction is real Max T-Vorlauf − heating curve, within its limit, so the flow
-        target does not jump. Without the real value, the curve or a strategy it stays at 0. Returns the correction."""
-        if correction_k is None or strategy == UNKNOWN:
-            return correction_k
-        correction = self._correction(device_id, strategy)
-        if actual is not None and curve_c is not None:
-            correction.value_k = 0.0
-            correction.shift(actual - curve_c)
-        return correction.value_k
 
     async def _guard_step(
         self, config: SunflowConfig, device_id: str, device: DeviceConfig, minute: "Minute",
@@ -629,32 +692,101 @@ class FlowShadow:
         return climate_status(config or self._config, self.room, self.ventilation, shadow=not any(self.active.values()))
 
     def flow_status(self, device_id: str) -> dict[str, Any] | None:
-        """Heating curve, correction and flow target of one heat pump (shadow: nothing is written)."""
+        """Hold curve, correction and flow target of one heat pump (shadow: nothing is written)."""
         flow = self.flows.get(device_id)
         if flow is None:
             return None
         surface = self._config.house.heating_surface if self._config else None
+        now = self._observed_at or datetime.now(UTC)
+
+        def rounded(value: float | None, digits: int = 2) -> float | None:
+            return round(value, digits) if value is not None else None
+
         return {
             "shadow": not self.writing_active(device_id),
             "strategy": flow.strategy,
-            "correction_k": round(flow.correction_k, 3) if flow.correction_k is not None else None,
-            "target_c": round(flow.target_c, 2) if flow.target_c is not None else None,
+            "correction_k": rounded(flow.correction_k, 3),
+            "target_c": rounded(flow.target_c),
             "frozen": list(flow.frozen),
             "reason": flow.reason,
-            # Heating curve (8): outside temperature for the control, the curve's flow and the curve in use
-            "outside_c": round(flow.outside_c, 2) if flow.outside_c is not None else None,
-            "curve_c": round(flow.curve_c, 2) if flow.curve_c is not None else None,
-            "curve": self.curve(device_id, self._config, self._observed_at or datetime.now(UTC)).status() if self._config else None,
+            # Hold curve (8): outside temperature for the control, the curve's flow and the curve in use
+            "outside_c": rounded(flow.outside_c),
+            "curve_c": rounded(flow.curve_c),
+            "curve": self.curve(device_id, self._config, now).status() if self._config else None,
+            # Outside temperature (7): measured (mean) and the change the forecast expects (None: no forecast)
+            "outside_measured_c": rounded(flow.outside_measured_c),
+            "forecast": self.forecast.status(now, outside_ahead_h(surface)) | {"change_k": rounded(flow.forecast_change_k)},
+            # Correction (9): integral part and room error part as flow excess, the room temperature it controls by
+            "integral_k": rounded(flow.integral_k, 3),
+            "proportional_k": rounded(flow.proportional_k, 3),
+            "room_c": rounded(self.room_c),
             # The heat pump's own slope as read now (offered to read in again as start value)
             "heat_pump_slope": self.heat_pump_slope(device_id),
             "surface": surface,
             "parameters": {
-                "kp": CORRECTION_KP, "ti_h": correction_ti_h(surface), "deadband_k": ROOM_DEADBAND_K, "limit_k": CORRECTION_LIMIT_K,
+                "kp": rounded(flow.kp), "ti_h": rounded(flow.ti_h, 1), "deadband_k": CORRECTION_DEADBAND_K, "limit_k": CORRECTION_LIMIT_K,
             },
-            # Limits the correction does not move beyond (10); the direction in guard.freeze_up/down
+            # Limits the integral part does not move beyond (10, 11); the direction in guard.freeze_up/down
             "limited": list(flow.limited),
             "guard": self.guard_status(device_id),
             "setpoint": self.setpoint_status(device_id),
+        }
+
+    def curve_chart(self, device_id: str, config: SunflowConfig, now: datetime) -> dict[str, Any]:
+        """The hold curve for the chart (16): flow while the heating circuit is served over the outside
+        temperature at the room setpoint - the curve, the start curve, per range of the outside temperature a
+        handle the user can set, the observations behind them and where the house is now."""
+        device = next((d for d in config.devices if d.id == device_id), None)
+        curve = self.curve(device_id, config, now)
+        setpoint = config.house.climate.setpoint_c
+        share = curve.share
+        knowledge = self.knowledge.get(device_id)
+        low_c, high_c = CHART_OUTSIDE_C
+        outside = list(range(low_c, high_c + 1))
+
+        def start_c(a: float) -> float:
+            return setpoint + (curve.start_slope * (setpoint - a) + curve.start_shift_k) / share
+
+        handles = []
+        for index in range(range_of(setpoint - high_c), range_of(setpoint - low_c) + 1):
+            a = setpoint - range_center(index)
+            if low_c <= a <= high_c:
+                handles.append({
+                    "outside_c": round(a, 2), "flow_c": round(curve.flow_c(setpoint, a), 2),
+                    "hours": round(curve.weights.get(index, 0.0), 1), "user": index in curve.user_ranges,
+                })
+        observations = sorted(
+            (o for kept in (knowledge.ranges.values() if knowledge is not None else ()) for o in kept), key=lambda o: o[0],
+        )[-CHART_OBSERVATIONS:]
+        latest = knowledge.latest if knowledge is not None else None
+        flow = self.flows.get(device_id)
+        settings = self.settings.get(device_id) or ControlSettings()
+        limits = setpoint_range(config.house.heating_surface, settings)
+        return {
+            "setpoint_c": setpoint, "share": round(share, 2), "inertia_h": round(curve.inertia_h),
+            "since": device.curve_learn_since.isoformat() if device and device.curve_learn_since else None,
+            "hours": round(curve.hours, 1), "learned_pct": round(100 * curve.learned_share),
+            "limits": {"min_c": limits[0], "max_c": limits[1]},
+            "curve": [{"outside_c": a, "flow_c": round(curve.flow_c(setpoint, a), 2)} for a in outside],
+            "start": [{"outside_c": a, "flow_c": round(start_c(a), 2)} for a in (low_c, high_c)],
+            "handles": handles,
+            # What held the room in each observation: its flow excess less what its drift took, at the setpoint
+            "observations": [
+                {"at": at.isoformat(), "outside_c": round(setpoint - x, 2), "flow_c": round(setpoint + (y - curve.inertia_h * drift) / share, 2)}
+                for at, x, y, drift, _ in observations
+            ],
+            "points": [
+                {"at": p.at.isoformat(), "outside_c": round(setpoint - p.x_k, 2), "flow_c": round(setpoint + p.excess_k / share, 2)}
+                for p in self.user_points(device)
+            ],
+            "now": {
+                "outside_c": round(flow.outside_c, 2), "flow_c": round(curve.flow_c(setpoint, flow.outside_c), 2),
+                "target_c": round(flow.target_c, 2) if flow.target_c is not None else None,
+            } if flow is not None and flow.outside_c is not None else None,
+            # The last hours: how the room drifted and how far the flow was above what holds it
+            "latest": {
+                "at": latest[0].isoformat(), "drift_k_h": round(latest[3], 3), "surplus_k": round(curve.inertia_h * latest[3] / share, 2),
+            } if latest is not None else None,
         }
 
     def mode(self, device_id: str) -> str:

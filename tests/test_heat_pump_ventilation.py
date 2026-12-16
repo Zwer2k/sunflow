@@ -283,17 +283,23 @@ class House:
 
 
 async def test_correction_not_driven_by_airing(tmp_path: Path) -> None:
-    """Room temperature 0.2 K below the setpoint (deadband): airing one room must not raise the correction."""
-    house = House(tmp_path)
+    """Airing one room does not step the room temperature the correction works with: while the room is left
+    out it stays, afterwards the slow rest of the recovery counts."""
+    house = House(tmp_path / "aired")
+    calm = House(tmp_path / "calm")
 
     flows = await house.run(_airing, 4 * 60)
+    steady = await calm.run(lambda _: 21.0, 4 * 60)
 
-    # Not frozen: the correction goes on with the other room
-    assert all("ventilation" not in f["frozen"] for f in flows)
-    # P part: airing would have raised it by ~0.5 K; the aired room leaves and comes back without a jump,
-    # the slow rest of the recovery counts (the integral moves a little)
-    corrections = [f["correction_k"] for f in flows]
-    assert max(abs(c) for c in corrections) < 0.15
+    # Not held: the correction goes on with the other room
+    assert all(f["frozen"] == [] for f in flows)
+    # Aired from minute 30, a fast change until about minute 70: the airing itself (−1 K in one of two rooms)
+    # would have lowered the room temperature by 0.5 K
+    assert max(abs(a["room_c"] - s["room_c"]) for a, s in zip(flows[:75], steady[:75], strict=True)) <= 0.07
+    # The room came back 0.25 K colder: that counts, without a step
+    assert flows[-1]["room_c"] == pytest.approx(20.68, abs=0.05)
+    assert max(abs(a["room_c"] - b["room_c"]) for a, b in zip(flows, flows[1:], strict=False)) <= 0.02
+    assert flows[-1]["integral_k"] - steady[-1]["integral_k"] < 0.1
     status = house.shadow.house_status()
     assert status["rooms_ventilated"] == []
     assert [e["entity_id"] for e in status["ventilation_recent"]] == [ROOM]
@@ -347,9 +353,9 @@ async def test_room_leaving_and_coming_back_causes_no_jump(tmp_path: Path) -> No
     states = {ROOM: house.sensors[ROOM].at(now, 20), OTHER: {"state": "unavailable"}}
     await house.shadow.tick(house.config, states, {"hp": (house.device, _minute(now))}, now)
 
-    # The room temperature falls by 1 K only because a room left: without the new reference the
-    # P part would raise the correction by 1 K
+    # The room temperature falls by 1 K only because a room left: the correction does not see a step
     assert house.shadow.house_status()["room_c"] == 20.0
+    assert house.shadow.flow_status("hp")["room_c"] == 21.0
     assert house.shadow.flow_status("hp")["correction_k"] == 0.0
 
 
@@ -376,7 +382,7 @@ async def test_ventilation_flag_in_the_samples(tmp_path: Path, library: Any) -> 
     assert flags[NOW.isoformat()] == []
     assert flags[(NOW + 35 * MIN).isoformat()] == [ROOM]
     assert flags[(NOW + 50 * MIN).isoformat()] == [ROOM]
-    # Not counted as invalid heating: the heating curve leaves the interval out by this flag
+    # Not counted as invalid heating: the hold curve leaves the room out of the row by this flag
     assert all(row["flags"]["valid"] for row in rows)
 
 

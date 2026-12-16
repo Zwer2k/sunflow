@@ -21,12 +21,14 @@ Rules (11): Sunflow does not predict when the compressor switches; it reacts to 
   where it stops; every stop is recorded (heat_pump_samples) and classified when learning (learned.py).
 - While the shutdown bound applies and Tv rises above it, the set value follows it with a swing of headroom
   (protection step "track").
-- Wanted off only by the block: the room well above its target; each state of the block lasts at least
-  its minimum duration. A block Sunflow did not set is never released (11).
+- While the shutdown bound keeps the set value above the flow target, the correction does not move further down.
+- Wanted off only by the block: the room well above its target although the flow target is at the lowest set
+  value and nothing is left to lower (compressor off, or the set value as low as the shutdown bound allows);
+  each state of the block lasts at least its minimum duration. A block Sunflow did not set is never released (11).
 - Foreign writers (foreign.py): a change of the real Max T-Vorlauf Sunflow did not write is noted and the
   written value follows it.
-Limits (10): the set value stays within [min, max]; at a limit (set value range, heat output range) the
-correction does not move further beyond it (the direction is reported).
+Limits (10): the set value stays within [min, max]; at a limit (set value range, the heat pump at its highest
+output) the correction does not move further beyond it (the direction is reported).
 """
 
 from collections import deque
@@ -159,7 +161,8 @@ class GuardResult:
     # The lowest set value the rules allow now (shutdown bound) or the value of a restart
     floor_c: float | None = None
     limits: tuple[float, float] | None = None
-    # Limits the flow target or the heat pump reached (limit_max, limit_min, power_max, power_min)
+    # Limits the flow target or the heat pump reached (limit_max, limit_min, power_max) and the shutdown bound
+    # holding the set value above the flow target (protect)
     limited: tuple[str, ...] = ()
     freeze_up: bool = False
     freeze_down: bool = False
@@ -365,9 +368,6 @@ class Guard:
             if data.heat_w >= data.values.power_max_w * (1 - POWER_AT_LIMIT_SHARE):
                 limited.append("power_max")
                 result.freeze_up = True
-            if data.heat_w <= data.values.power_min_w * (1 + POWER_AT_LIMIT_SHARE):
-                limited.append("power_min")
-                result.freeze_down = True
         result.limited = tuple(limited)
 
     @staticmethod
@@ -415,7 +415,7 @@ class Guard:
     def _decide(self, data: GuardInput, result: GuardResult, tv: float | None, running: bool, low: float, high: float) -> None:
         now, step = data.at, data.settings.step
         assert tv is not None and self.written_c is not None
-        self._block(data, result)
+        self._release(data, result)
         if self.block:
             result.phase = PHASE_BLOCKED
             result.wait = _wait(WAIT_BLOCKED, causes=[self.block_reason] if self.block_reason else [])
@@ -427,6 +427,8 @@ class Guard:
             result.wait = _wait(WAIT_BUSY, causes=[activity])
             return
         if not running:
+            if self._block_warm(data, result, low):
+                return
             if not self.heat_wanted(data) or self.off_since is None:
                 result.phase = PHASE_IDLE
                 result.wait = _wait(WAIT_OFF)
@@ -446,6 +448,10 @@ class Guard:
         result.floor_c = bound
         settling = self.run_since is not None and now - self.run_since < LOWER_AFTER
         result.phase = PHASE_STARTING if settling else PHASE_RUNNING
+        if bound is not None and result.desired_c is not None and bound > result.desired_c + _EPS:
+            # The shutdown bound keeps the set value above the flow target: the correction does not move further down
+            result.limited = (*result.limited, "protect")
+            result.freeze_down = True
         if bound is not None and bound > self.written_c + _EPS:
             # Tv rises towards the shutdown: the set value follows, a swing above the bound so a slowly rising
             # Tv does not cause a write every few minutes
@@ -461,8 +467,15 @@ class Guard:
                     result.wait = _wait(WAIT_NOT_VALID, until=max(ends) if ends else None, causes=list(evaluation.frozen))
                 else:
                     result.wait = _wait(WAIT_STARTING, until=max(ends) if ends else None)
+            elif result.desired_c is None and not settling and data.evaluation.valid:
+                # No flow target (no outside temperature): the room alone decides about the block
+                self._block_warm(data, result, low)
             return
-        self._request(result, max(result.desired_c, bound) if bound is not None else result.desired_c, NORMAL_WRITE)
+        wanted = max(result.desired_c, bound) if bound is not None else result.desired_c
+        if wanted >= self.written_c - data.settings.deadband - _EPS and self._block_warm(data, result, low):
+            # The set value is as low as it gets and the room is still too warm
+            return
+        self._request(result, wanted, NORMAL_WRITE)
 
     # Writing for real
 
@@ -560,20 +573,35 @@ class Guard:
         result.notes.append((message, False))
         result.write_notes.append((event, (message, False)))
 
-    def _block(self, data: GuardInput, result: GuardResult) -> None:
-        """Wanted off: the room well above its target sets the block; released after the minimum duration."""
+    def _may_switch(self, data: GuardInput) -> bool:
+        """Sunflow may switch the block: the heat pump has one, it is not someone else's, and its state lasted
+        its minimum duration."""
         if not data.settings.has_block or self.block_reason == FOREIGN:
+            return False
+        return self.block_at is None or data.at - self.block_at >= timedelta(seconds=data.settings.block_min_s)
+
+    def _release(self, data: GuardInput, result: GuardResult) -> None:
+        """Sunflow's block is released once the room is back near its target (or unknown), after the minimum duration."""
+        room, plan = data.room_c, data.plan_c
+        if not self.block or not self._may_switch(data):
             return
-        now, room, plan = data.at, data.room_c, data.plan_c
-        may_switch = self.block_at is None or now - self.block_at >= timedelta(seconds=data.settings.block_min_s)
-        if not may_switch:
-            return
-        if self.block:
-            if room is None or plan is None or room <= plan + ROOM_DEADBAND_K + _EPS:
-                why = t("Raum {room} °C, Ziel {plan} °C", room=number(room), plan=number(plan)) if room is not None and plan is not None else t("keine Raumtemperatur")
-                self._switch_block(result, now, False, None, why)
-        elif room is not None and plan is not None and room >= plan + BLOCK_ROOM_ABOVE_K - _EPS:
-            self._switch_block(result, now, True, ROOM_WARM, t("Raum {room} °C, {k} K über dem Ziel {plan} °C", room=number(room), k=number(room - plan), plan=number(plan)))
+        if room is None or plan is None or room <= plan + ROOM_DEADBAND_K + _EPS:
+            why = t("Raum {room} °C, Ziel {plan} °C", room=number(room), plan=number(plan)) if room is not None and plan is not None else t("keine Raumtemperatur")
+            self._switch_block(result, data.at, False, None, why)
+
+    def _block_warm(self, data: GuardInput, result: GuardResult, low: float) -> bool:
+        """Wanted off (11): the room well above its target although the flow target is at the lowest set value
+        (or there is none); called where nothing is left to lower. True when the block was set."""
+        room, plan = data.room_c, data.plan_c
+        if self.block or not self._may_switch(data) or room is None or plan is None or room < plan + BLOCK_ROOM_ABOVE_K - _EPS:
+            return False
+        if result.desired_c is not None and result.desired_c > low + _EPS:
+            return False
+        self._switch_block(result, data.at, True, ROOM_WARM, t("Raum {room} °C, {k} K über dem Ziel {plan} °C", room=number(room), k=number(room - plan), plan=number(plan)))
+        result.phase = PHASE_BLOCKED
+        result.wait = _wait(WAIT_BLOCKED, causes=[ROOM_WARM])
+        self.off_since = None
+        return True
 
     def budget_unprotected(self, data: GuardInput) -> bool:
         """True the first time in an episode that a protection step is held back by the budget."""

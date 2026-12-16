@@ -1,10 +1,11 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 import uuid
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -15,6 +16,7 @@ from pydantic import (
 )
 
 from sunflow.heat_pump.defaults import (
+    CURVE_POINT_RANGE_K,
     CURVE_SHIFT_RANGE_K,
     CURVE_SLOPE_LIMIT,
     FAST_MAX_H,
@@ -44,7 +46,7 @@ from sunflow.i18n import t
 from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
-CONFIG_VERSION = 7
+CONFIG_VERSION = 8
 
 
 class RoleOverride(BaseModel):
@@ -367,6 +369,17 @@ class ChargerSettings(BaseModel):
     test_seconds: int = Field(default=60, ge=20, le=600)
 
 
+class CurvePoint(BaseModel):
+    """A point of a heat pump's hold curve the user set (design/heat_pump.md, 8): at room − outside x_k the
+    flow excess over the room (mean over time) excess_k holds the room."""
+
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    at: AwareDatetime
+    x_k: float = Field(gt=0, le=60)
+    excess_k: float = Field(ge=CURVE_POINT_RANGE_K[0], le=CURVE_POINT_RANGE_K[1])
+
+
 class DeviceConfig(BaseModel):
     """A device managed by Sunflow: what it is and how its entities are read.
 
@@ -409,7 +422,7 @@ class DeviceConfig(BaseModel):
     flow_active: bool = False
     # Heat pumps: learning phase of the stop margin (design/heat_pump.md, 11): Sunflow lowers straight to the
     # flow target, so the heat pump shows where it switches the compressor off; ended by the user.
-    flow_learn_stops: bool = True
+    flow_learn_stops: bool = False
     # Heat pumps: start values of the heating curve (design/heat_pump.md, 8): slope and shift the learning
     # pulls to, and where they came from (heat_pump: read once from the heat pump, user: set, learned: taken
     # over from the learned curve). None: not set yet - the heat pump's slope while it reports one (then
@@ -417,6 +430,12 @@ class DeviceConfig(BaseModel):
     curve_slope_start: float | None = None
     curve_shift_start: float | None = None
     curve_start_source: Literal["heat_pump", "user", "learned"] | None = None
+    # Heat pumps: when learning the hold curve began (design/heat_pump.md, 8): what was recorded before does
+    # not count. None: not begun yet - set with the first sample of the heat pump.
+    curve_learn_since: datetime | None = None
+    # Heat pumps: points of the hold curve the user set (design/heat_pump.md, 8), at most one per range of
+    # room − outside; an entry that cannot be read is left out
+    curve_points: list[CurvePoint] = Field(default_factory=list)
 
     @field_validator("flow_active", mode="before")
     @classmethod
@@ -435,6 +454,27 @@ class DeviceConfig(BaseModel):
     def _curve_shift(cls, value: object) -> object:
         ok = isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) <= CURVE_SHIFT_RANGE_K
         return value if ok else None
+
+    @field_validator("curve_learn_since", mode="before")
+    @classmethod
+    def _curve_since(cls, value: object) -> object:
+        # Unreadable: not begun, learning then begins with the next sample
+        try:
+            since = value if isinstance(value, datetime) else datetime.fromisoformat(value) if isinstance(value, str) else None
+        except ValueError:
+            return None
+        return since.replace(tzinfo=UTC) if since is not None and since.tzinfo is None else since
+
+    @field_validator("curve_points", mode="before")
+    @classmethod
+    def _curve_points(cls, value: object) -> object:
+        points = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                points.append(item if isinstance(item, CurvePoint) else CurvePoint.model_validate(item))
+            except ValueError:
+                continue
+        return points
 
     @field_validator("curve_start_source", mode="before")
     @classmethod

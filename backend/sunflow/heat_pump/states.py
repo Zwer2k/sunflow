@@ -3,7 +3,8 @@
 Two axes through the language-neutral state keys of the entities, mapped by the profile's `states`: the
 program the user chose (operating mode) and what the heat pump is doing (activity). Besides them
 the strategy (`hk_function`), the room thermostat block and faults. "Valid heating" is the
-condition for control (tracking, correction) and learning; outside it everything is frozen.
+condition for writing normal values of the set value and for learning the swing and the output of the heat
+pump; its reasons also tell the correction when heating is not wanted or not possible.
 Reads only; nothing here writes to a device.
 """
 
@@ -170,7 +171,7 @@ class Evaluation:
     """Whether the heat pump heats validly, and why not."""
 
     valid: bool
-    # Why control and learning are frozen, sorted
+    # Why heating is not valid, sorted
     frozen: tuple[str, ...] = ()
     # After-runs going on (hot_water, defrost; unknown after a restart of Sunflow)
     after_run: tuple[str, ...] = ()

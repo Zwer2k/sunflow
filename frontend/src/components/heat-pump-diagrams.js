@@ -3,7 +3,7 @@ import { decimal, locale, t, tc } from "../lib/i18n.js";
 
 /**
  * Diagrams of the heat pump view: the control chain (how the set value comes about), the plant (where the
- * heat flows), the history of the last hours and the heating curve. Plain SVG; colours through CSS
+ * heat flows), the history of the last hours and the hold curve. Plain SVG; colours through CSS
  * variables in style attributes (SVG presentation attributes do not resolve var()).
  */
 
@@ -326,51 +326,88 @@ export function historyChart(history, { names = {} } = {}) {
   </svg>`;
 }
 
-// ---------- Heating curve ----------
+// ---------- Hold curve ----------
 
 /**
- * The heating curve: flow over the outside temperature at the room setpoint, the start curve dashed, the one in
- * use solid, the band of the set value's limits, the hours that were enough as dots and a mark at "now".
- * curve: { slope, shift_k, start_slope }.
+ * The hold curve (design 8): the flow that holds the room at its setpoint over the outside temperature. chart:
+ * the answer of /heat_pump/<id>/curve. Dashed the start curve, solid the curve in use, small dots what held the
+ * room in the observed hours, and per range of the outside temperature a handle to drag up or down (also with
+ * the arrow keys). pending: { [outside_c]: flow_c } moved but not saved yet; onMove(outside_c, flow_c) while
+ * dragging.
  */
-export function curveChart(curve, { roomC, minC, maxC, points = [], outsideC = null }) {
-  if (!curve || roomC == null) return nothing;
-  const W = 480;
-  const H = 230;
-  const L = 36;
-  const B = 30;
-  const top = 12;
-  const flow = (slope, shift, a) => roomC + slope * (roomC - a) + shift;
-  const xs = points.map((p) => p.outside);
-  const low = Math.floor(Math.min(-10, ...xs) / 5) * 5;
-  const high = Math.ceil(Math.max(15, ...xs) / 5) * 5;
-  const line = (slope, shift) => [low, high].map((a) => [a, flow(slope, shift, a)]);
-  const used = line(curve.slope, curve.shift_k);
-  const start = line(curve.start_slope, 0);
-  const yRange = range([...used, ...start].map(([, v]) => v).concat(points.map((p) => p.flow), minC, maxC), 1, 10) ?? [20, 45];
-  const x = (a) => L + ((a - low) / (high - low)) * (W - L - 10);
-  const y = (v) => top + (H - B - top) - ((v - yRange[0]) / (yRange[1] - yRange[0])) * (H - B - top);
-  const pts = (items) => items.map(([a, v]) => `${x(a).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+export function holdCurveChart(chart, { pending = {}, onMove = null } = {}) {
+  if (!chart?.curve?.length) return nothing;
+  const W = 960;
+  const H = 340;
+  const L = 40;
+  const R = 12;
+  const B = 34;
+  const top = 14;
+  const plotH = H - B - top;
+  const low = chart.curve[0].outside_c;
+  const high = chart.curve[chart.curve.length - 1].outside_c;
+  const minC = chart.limits?.min_c;
+  const maxC = chart.limits?.max_c;
+  const handles = chart.handles ?? [];
+  const moved = (h) => pending[h.outside_c] ?? h.flow_c;
+  const shown = [
+    ...handles.map(moved), ...(chart.observations ?? []).map((o) => o.flow_c), ...(chart.start ?? []).map((p) => p.flow_c),
+    minC, maxC, chart.setpoint_c,
+  ];
+  const yRange = range(shown, 1, 10) ?? [20, 45];
+  const x = (a) => L + ((a - low) / (high - low)) * (W - L - R);
+  const y = (v) => top + plotH - ((v - yRange[0]) / (yRange[1] - yRange[0])) * plotH;
+  const pts = (items) => items.map((p) => `${x(p.outside_c).toFixed(1)},${y(p.flow_c).toFixed(1)}`).join(" ");
+  const snap = (v) => Math.round(Math.min(Math.max(v, yRange[0]), yRange[1]) * 2) / 2;
+  const flowAt = (e) => {
+    const rect = e.currentTarget.ownerSVGElement.getBoundingClientRect();
+    const py = ((e.clientY - rect.top) / rect.height) * H;
+    return snap(yRange[0] + ((top + plotH - py) / plotH) * (yRange[1] - yRange[0]));
+  };
+  const key = (e, h) => {
+    const step = { ArrowUp: 0.5, ArrowDown: -0.5, PageUp: 2, PageDown: -2 }[e.key];
+    if (!step || !onMove) return;
+    e.preventDefault();
+    onMove(h.outside_c, snap(moved(h) + step));
+  };
   const xTicks = [];
-  for (let a = low; a <= high; a += 5) xTicks.push(a);
-  const now = outsideC != null ? flow(curve.slope, curve.shift_k, outsideC) : null;
-  return svg`<svg class="diagram-svg curve" viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${t("Heizkurve")}>
+  for (let a = Math.ceil(low / 5) * 5; a <= high; a += 5) xTicks.push(a);
+  const anyPending = Object.keys(pending).length > 0;
+  const now = chart.now;
+  return svg`<svg class="diagram-svg curve" viewBox=${`0 0 ${W} ${H}`} role="group" aria-label=${t("Heizkurve")}>
+    <defs><clipPath id="hp-curve-plot"><rect x=${L} y=${top} width=${W - L - R} height=${plotH}></rect></clipPath></defs>
     ${minC != null && maxC != null
-      ? svg`<rect class="limits" x=${L} y=${y(Math.min(maxC, yRange[1]))} width=${W - L - 10}
+      ? svg`<rect class="limits" x=${L} y=${y(Math.min(maxC, yRange[1]))} width=${W - L - R}
           height=${Math.max(0, y(Math.max(minC, yRange[0])) - y(Math.min(maxC, yRange[1])))}></rect>
-        <text class="axis" x=${W - 14} y=${y(Math.min(maxC, yRange[1])) + 13} text-anchor="end">${t("Grenzen {min}–{max} °C", { min: one(minC), max: one(maxC) })}</text>`
+        <text class="axis" x=${W - R - 4} y=${y(Math.min(maxC, yRange[1])) + 13} text-anchor="end">${t("Grenzen {min}–{max} °C", { min: one(minC), max: one(maxC) })}</text>`
       : nothing}
-    ${ticks(yRange).map((v) => svg`<line class="grid dotted" x1=${L} x2=${W - 10} y1=${y(v)} y2=${y(v)}></line>
+    ${ticks(yRange).map((v) => svg`<line class="grid dotted" x1=${L} x2=${W - R} y1=${y(v)} y2=${y(v)}></line>
       <text class="axis" x="4" y=${y(v) + 4}>${v}°</text>`)}
-    ${xTicks.map((a) => svg`<text class="axis" x=${x(a)} y=${H - 17} text-anchor="middle">${a}°</text>`)}
+    ${xTicks.map((a) => svg`<text class="axis" x=${x(a)} y=${H - 19} text-anchor="middle">${a}°</text>`)}
     <text class="axis" x=${(W + L) / 2} y=${H - 4} text-anchor="middle">${t("Außentemperatur")}</text>
-    ${points.map((p) => svg`<circle class="dot point" cx=${x(p.outside)} cy=${y(p.flow)} r="2.5"></circle>`)}
-    <polyline class="ln curve unsure" points=${pts(start)}></polyline>
-    <polyline class="ln curve" points=${pts(used)}></polyline>
-    ${now != null
-      ? svg`<circle class="dot typical" cx=${x(outsideC)} cy=${y(now)} r="5"></circle>
-        <text class="axis" x=${x(outsideC) + 9} y=${y(now) - 7}>${t("jetzt: außen {outside} °C → {flow} °C", { outside: one(outsideC), flow: one(now) })}</text>`
+    <g clip-path="url(#hp-curve-plot)">
+      ${(chart.observations ?? []).map((o) => svg`<circle class="dot point" cx=${x(o.outside_c)} cy=${y(o.flow_c)} r="2"></circle>`)}
+      <polyline class="ln curve unsure" points=${pts(chart.start ?? [])}></polyline>
+      <polyline class="ln curve" points=${pts(chart.curve)}></polyline>
+      ${anyPending
+        ? svg`<polyline class="ln curve pending" points=${pts(handles.map((h) => ({ outside_c: h.outside_c, flow_c: moved(h) })))}></polyline>`
+        : nothing}
+    </g>
+    ${now
+      ? svg`<line class="now" x1=${x(now.outside_c)} x2=${x(now.outside_c)} y1=${top} y2=${top + plotH}></line>
+        <text class="axis strong" x=${x(now.outside_c) + (now.outside_c > (low + high) / 2 ? -6 : 6)} y=${top + 12}
+          text-anchor=${now.outside_c > (low + high) / 2 ? "end" : "start"}>${t("jetzt: außen {outside} °C → {flow} °C", { outside: one(now.outside_c), flow: one(now.flow_c) })}</text>`
       : nothing}
+    ${handles.map((h) => {
+      const value = moved(h);
+      const cls = `handle ${h.user ? "user" : h.hours > 0 ? "learned" : ""} ${pending[h.outside_c] != null ? "pending" : ""}`;
+      return svg`<circle class=${cls} cx=${x(h.outside_c)} cy=${y(value)} r="7" tabindex=${onMove ? 0 : -1} role="slider"
+        aria-orientation="vertical" aria-valuemin=${yRange[0]} aria-valuemax=${yRange[1]} aria-valuenow=${value}
+        aria-label=${t("Vorlauf bei außen {outside} °C: {flow} °C", { outside: one(h.outside_c), flow: one(value) })}
+        @pointerdown=${(e) => { if (!onMove) return; e.currentTarget.setPointerCapture(e.pointerId); onMove(h.outside_c, flowAt(e)); }}
+        @pointermove=${(e) => { if (onMove && e.currentTarget.hasPointerCapture(e.pointerId)) onMove(h.outside_c, flowAt(e)); }}
+        @keydown=${(e) => key(e, h)}><title>${t("außen {outside} °C: {flow} °C", { outside: one(h.outside_c), flow: one(value) })}</title></circle>`;
+    })}
   </svg>`;
 }
 
@@ -532,6 +569,14 @@ export const diagramStyles = css`
   .dot.point { fill: var(--sf-series-1); opacity: .45; }
   .dot.typical { fill: var(--sf-series-2); }
   .limits { fill: var(--sf-ok); opacity: .07; }
+  .ln.curve.pending { stroke: var(--sf-primary); stroke-dasharray: 3 3; stroke-width: 2; }
+  .handle { fill: var(--sf-surface); stroke: var(--sf-series-2); stroke-width: 2; cursor: ns-resize; touch-action: none; outline: none; }
+  .handle.learned { fill: var(--sf-series-2); }
+  .handle.user { fill: var(--sf-series-4); stroke: var(--sf-series-4); }
+  .handle.pending { fill: var(--sf-primary); stroke: var(--sf-primary); }
+  .handle:hover, .handle:focus-visible { stroke: var(--sf-text); stroke-width: 3; }
+  .legend i.knob { width: 10px; height: 10px; border-radius: 50%; }
+  .legend i.knob.hollow { background: var(--sf-surface); border: 2px solid var(--sf-series-2); box-sizing: border-box; }
   .now { stroke: var(--sf-primary); stroke-width: 1.5; }
   .hit { fill: transparent; }
   .hit:hover { fill: var(--sf-text); fill-opacity: .06; }

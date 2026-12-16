@@ -525,12 +525,12 @@ class ShadowStore:
             )
             self._db.commit()
 
-    def heat_pump_samples(self, device_id: str, since: datetime) -> list[dict[str, Any]]:
-        """The 5 minute rows of a heat pump from since on, oldest first; JSON columns decoded."""
+    def heat_pump_samples(self, device_id: str, since: datetime, until: datetime | None = None) -> list[dict[str, Any]]:
+        """The 5 minute rows of a heat pump from since on (before until, if given), oldest first; JSON columns decoded."""
         with self._lock:
             cursor = self._db.execute(
-                "SELECT * FROM heat_pump_samples WHERE device_id = ? AND start >= ? ORDER BY start",
-                (device_id, since.astimezone(UTC).isoformat()),
+                "SELECT * FROM heat_pump_samples WHERE device_id = ? AND start >= ? AND (? IS NULL OR start < ?) ORDER BY start",
+                (device_id, since.astimezone(UTC).isoformat(), *([until.astimezone(UTC).isoformat()] * 2 if until else [None, None])),
             )
             names = [c[0] for c in cursor.description]
             rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]

@@ -178,6 +178,15 @@ def _room_setpoint_from_comfort(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
+def _stop_learning_phase_off(raw: dict[str, Any]) -> dict[str, Any]:
+    """The learning phase of the stop margin is off unless the user switches it on: with the hold curve Sunflow
+    lowers the set value in steps above the shutdown bound instead of letting the compressor stop."""
+    for device in [*(raw.get("devices") or []), *(raw.get("disabled_devices") or [])]:
+        if isinstance(device, dict) and "flow_learn_stops" in device:
+            device["flow_learn_stops"] = False
+    return raw
+
+
 # Version n -> n + 1 on the raw JSON, before validation. Steps only ever get added:
 # a step that renames or restructures a field goes here instead of a silent default
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -187,6 +196,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     4: _old_heat_pumps_removed,
     5: _room_setpoint_from_comfort,
     6: _esphome_heat_pumps_removed,
+    7: _stop_learning_phase_off,
 }
 # A configuration of a newer Sunflow can hold values this one does not know
 MAX_REPAIRS = 20

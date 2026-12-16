@@ -9,10 +9,12 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from sunflow.config.models import ClimateSettings, SunflowConfig
+from sunflow.config.models import ClimateSettings, CurvePoint, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.heat_pump.budget import BudgetLimits
+from sunflow.heat_pump.curve import range_of
 from sunflow.heat_pump.defaults import (
+    CURVE_POINT_RANGE_K,
     CURVE_SHIFT_RANGE_K,
     CURVE_SLOPE_LIMIT,
     FLOW_LIMIT_HIGH_C,
@@ -347,9 +349,8 @@ async def adopt_samples(request: Request, device_id: str, body: AdoptSamples) ->
     now = datetime.now(UTC)
     flow = getattr(_recorder(request), "flow", None)
     if moved and flow is not None:
-        # Due with the next tick: the cached curve and learned values no longer cover the table
-        if (curve := flow.curves.get(device_id)) is not None:
-            flow.curves[device_id] = replace(curve, key="")
+        # Due with the next tick: the observations and learned values no longer cover the table
+        flow.knowledge.pop(device_id, None)
         if (learned := flow.learned.get(device_id)) is not None:
             flow.learned[device_id] = replace(learned, computed_at=now - timedelta(days=1))
     if moved and hasattr(runner, "relearn_house"):
@@ -437,6 +438,81 @@ async def take_curve_start(request: Request, device_id: str, origin: Literal["he
     if curve is None or curve.hours == 0:
         raise HTTPException(status_code=409, detail={"reason": "nothing_learned"})
     return _set_start(request, store, config, device, curve.slope, curve.shift_k, "learned")
+
+
+class CurvePointBody(BaseModel):
+    """A point of the hold curve the user sets: at this outside temperature this flow (while the heating circuit
+    is served) holds the room at its setpoint."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    outside_c: float = Field(ge=-40, le=30)
+    flow_c: float = Field(ge=FLOW_LIMIT_LOW_C, le=FLOW_LIMIT_HIGH_C)
+
+
+def _curve_chart(request: Request, config: SunflowConfig, device: Any) -> dict[str, Any]:
+    flow = getattr(_recorder(request), "flow", None)
+    if flow is None or not hasattr(flow, "curve_chart"):
+        raise HTTPException(status_code=409, detail={"reason": "no_sample"})
+    return flow.curve_chart(device.id, config, datetime.now(UTC))
+
+
+@router.get("/heat_pump/{device_id}/curve")
+async def hold_curve(request: Request, device_id: str) -> dict[str, Any]:
+    """The hold curve (8) for the chart: the flow that holds the room over the outside temperature at the room
+    setpoint, the start curve, a handle per range of the outside temperature, the observations behind and the
+    user's points."""
+    _, config, device = _heat_pump(request, device_id)
+    return _curve_chart(request, config, device)
+
+
+def _curve_changed(request: Request, store: ConfigStore, config: SunflowConfig, device: Any) -> dict[str, Any]:
+    store.save(config)
+    flow = getattr(_recorder(request), "flow", None)
+    if flow is not None and hasattr(flow, "refresh_curve"):
+        # The curve and the flow target at once, not only with the next tick
+        flow.refresh_curve(device.id, config, datetime.now(UTC))
+    return _curve_chart(request, config, device)
+
+
+@router.put("/heat_pump/{device_id}/curve/point")
+async def set_curve_point(request: Request, device_id: str, body: CurvePointBody) -> dict[str, Any]:
+    """Set a point of the hold curve (8): it replaces what its range of the outside temperature knew and counts
+    until newer observations of that range displace it. Applies at once. 422 when the outside temperature is
+    not below the room setpoint or the flow is outside what a point may name."""
+    store, config, device = _heat_pump(request, device_id)
+    flow = getattr(_recorder(request), "flow", None)
+    setpoint = config.house.climate.setpoint_c
+    share = flow.curve(device_id, config, datetime.now(UTC)).share if flow is not None and hasattr(flow, "curve") else 1.0
+    x_k = setpoint - body.outside_c
+    excess_k = (body.flow_c - setpoint) * share
+    if x_k <= 0 or not CURVE_POINT_RANGE_K[0] <= excess_k <= CURVE_POINT_RANGE_K[1]:
+        raise HTTPException(status_code=422, detail={"reason": "point_range"})
+    point = CurvePoint(at=datetime.now(UTC).replace(microsecond=0), x_k=round(x_k, 2), excess_k=round(excess_k, 2))
+    device.curve_points = [*(p for p in device.curve_points if range_of(p.x_k) != range_of(point.x_k)), point]
+    return _curve_changed(request, store, config, device)
+
+
+@router.delete("/heat_pump/{device_id}/curve/points")
+async def clear_curve_points(request: Request, device_id: str) -> dict[str, Any]:
+    """Remove the user's points of the hold curve (8): the observations count again as if none had been set."""
+    store, config, device = _heat_pump(request, device_id)
+    device.curve_points = []
+    return _curve_changed(request, store, config, device)
+
+
+@router.post("/heat_pump/{device_id}/curve/restart")
+async def restart_curve(request: Request, device_id: str) -> dict[str, Any]:
+    """Begin learning the hold curve anew (8): what was observed until now and the user's points no longer
+    count, the curve is the start curve again and the integral part of the correction starts at 0."""
+    store, config, device = _heat_pump(request, device_id)
+    now = datetime.now(UTC).replace(microsecond=0)
+    device.curve_learn_since = now
+    device.curve_points = []
+    store.save(config)
+    if (controller := getattr(getattr(request.app.state, "runner", None), "controller", None)) is not None:
+        controller.journal.note(device_id, device.name, "heat_pump", t("Lernen der Kennlinie neu begonnen: Es zählen nur Messwerte ab jetzt."), now)
+    return {"since": now.isoformat()}
 
 
 # Days the preview predicts at most

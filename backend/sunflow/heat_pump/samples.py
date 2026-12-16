@@ -3,12 +3,12 @@
 Design/heat_pump.md, sections 4, 13 and 15: one row per heat pump and 5 minutes in the table
 heat_pump_samples of shadow.db. The peak of the flow temperature (tv_max, published every 30 s)
 and compressor starts and stops come from state_changed events, so none is lost between two
-samples. Rooms with a fast change (6) are taken from the shadow control each minute and noted per row
-in flags.ventilation. The heating curve of each heat pump is learned from the table every hour (8), with
-the swing, stop margin and output range of the protection layer (10, 11); the writes are noted in events. Unknown states, faults, the room thermostat block and the heat pump limiting the flow
-itself are noted once per change in the journal. The recorder itself only reads; writing to the heat pump
-is the shadow control's (shadow.py, only when the user switched it on), whose set value in
-force is noted per row (written_c).
+samples. Rooms with a fast change (6) are taken from the flow control each minute and noted per row
+in flags.ventilation. The hold curve of each heat pump is learned from the table every hour (8), with
+the swing, stop margin and output range of the protection layer (10, 11); the writes are noted in events.
+Unknown states, faults, the room thermostat block and the heat pump limiting the flow itself are noted once
+per change in the journal. The recorder itself only reads; writing to the heat pump is the flow control's
+(shadow.py, only when the user switched it on), whose set value in force is noted per row (written_c).
 """
 
 import asyncio
@@ -28,8 +28,8 @@ from sunflow.shadow.store import HEAT_PUMP_KEEP, ShadowStore
 
 from .active import WriteTargets, write_targets
 from .budget import KEEP as BUDGET_KEEP
-from .curve import Curve, learn as learn_curve
-from .defaults import CURVE_HISTORY_DAYS, CURVE_REFRESH_S, POWER_LEARN_DAYS, STOP_LEARN_DAYS
+from .curve import Knowledge
+from .defaults import CURVE_READ_DAYS, CURVE_REFRESH_S, POWER_LEARN_DAYS, STOP_LEARN_DAYS
 from .learned import Learned, learn as learn_guard
 from .limits import ControlSettings
 from .shadow import FlowShadow
@@ -330,49 +330,71 @@ class HeatPumpRecorder:
             if removed:
                 _LOGGER.info("Removed %s heat pump samples older than a year", removed)
 
-    # Heating curve (8)
+    # Hold curve (8)
 
     @staticmethod
     def curve_key(config: SunflowConfig) -> str:
-        """What a curve depends on besides the table: the heating surface type and the room weights."""
-        rooms = ",".join(f"{r.entity_id}={r.weight}" for r in sorted(config.house.rooms, key=lambda r: r.entity_id))
-        return f"{config.house.heating_surface}|{rooms}"
+        """What the observations of a hold curve depend on besides the table: the rooms with their weights."""
+        return ",".join(f"{r.entity_id}={r.weight}" for r in sorted(config.house.rooms, key=lambda r: r.entity_id))
 
     async def learn_curves(self, config: SunflowConfig, now: datetime) -> None:
-        """Learn the curve of every heat pump from the table, every CURVE_REFRESH or when the type or rooms changed."""
+        """Learn what rests on the table: per heat pump the hold curve (its observations hour by hour, from
+        when learning began; anew when the rooms changed) and, every CURVE_REFRESH, the values of the
+        protection layer."""
         if self.flow is None:
             return
-        weights = {room.entity_id: room.weight for room in config.house.rooms}
-        days = max(CURVE_HISTORY_DAYS, STOP_LEARN_DAYS, POWER_LEARN_DAYS)
         for device_id in list(self._recordings):
-            start = self.flow.start(device_id, config)
-            key = f"{self.curve_key(config)}|{start.slope:.3f}|{start.shift_k:.2f}"
-            current: Curve | None = self.flow.curves.get(device_id)
-            curve_due = not (current is not None and current.key == key and timedelta(0) <= now - current.computed_at < CURVE_REFRESH)
-            learned: Learned | None = self.flow.learned.get(device_id)
-            guard_due = learned is None or not timedelta(0) <= now - learned.computed_at < CURVE_REFRESH
-            if not curve_due and not guard_due:
-                continue
             try:
-                rows = await asyncio.to_thread(self._store.heat_pump_samples, device_id, now - timedelta(days=days))
-                since = now - timedelta(days=CURVE_HISTORY_DAYS)
-                curve_rows = [r for r in rows if isinstance(r.get("start"), str) and r["start"] >= since.astimezone(UTC).isoformat()]
-                curve = await asyncio.to_thread(
-                    learn_curve, curve_rows, weights, start, now, self.flow.slope_range(device_id), key,
-                ) if curve_due else None
-                stop_start = (self.flow.settings.get(device_id) or ControlSettings()).stop_margin
-                guard = await asyncio.to_thread(learn_guard, rows, now, stop_start) if guard_due else None
+                await self._learn_curve(config, device_id, now)
+                learned: Learned | None = self.flow.learned.get(device_id)
+                if learned is None or not timedelta(0) <= now - learned.computed_at < CURVE_REFRESH:
+                    rows = await asyncio.to_thread(
+                        self._store.heat_pump_samples, device_id, now - timedelta(days=max(STOP_LEARN_DAYS, POWER_LEARN_DAYS)),
+                    )
+                    stop_start = (self.flow.settings.get(device_id) or ControlSettings()).stop_margin
+                    self.flow.set_learned(device_id, await asyncio.to_thread(learn_guard, rows, now, stop_start))
             except Exception:
                 # Tried again with the next tick
-                _LOGGER.exception("Learning the heating curve failed")
+                _LOGGER.exception("Learning from the heat pump samples failed")
                 return
+
+    async def _learn_curve(self, config: SunflowConfig, device_id: str, now: datetime) -> None:
+        """Take in the hours that ended since the last time and fit the hold curve anew; also fitted anew when
+        the start values, the user's points or the heating surface type changed."""
+        flow = self.flow
+        device = next((d for d in config.devices if d.id == device_id), None)
+        if flow is None or device is None or device.curve_learn_since is None:
+            return
+        since = device.curve_learn_since
+        weights = {room.entity_id: room.weight for room in config.house.rooms}
+        key = f"{self.curve_key(config)}|{since.isoformat()}"
+        knowledge = flow.knowledge.get(device_id)
+        if knowledge is None or knowledge.key != key:
+            knowledge = Knowledge(key=key, since=since)
+        advanced = knowledge.due(now)
+        if advanced:
+            # Hours end an interval before now: the last row of an hour is stored when its interval is over
+            upto = now - INTERVAL
+            start = knowledge.read_from
+            while start < upto:
+                end = min(start + timedelta(days=CURVE_READ_DAYS), upto)
+                rows = await asyncio.to_thread(self._store.heat_pump_samples, device_id, start, end)
+                knowledge.take(rows, weights, end)
+                start = end
+        known = flow.knowledge.get(device_id) is knowledge
+        flow.knowledge[device_id] = knowledge
+        current = flow.curves.get(device_id)
+        if advanced or not known or current is None or current.key != flow.curve_key(device_id, config):
+            curve = flow.fitted(device_id, config, now)
             recording = self._recordings.get(device_id)
-            if curve is not None:
-                if recording and (current is None or abs(current.slope - curve.slope) > 0.05 or abs(current.shift_k - curve.shift_k) > 0.5):
-                    _LOGGER.info("%s: heating curve slope %.2f, shift %.1f K (%s hours)", recording.name, curve.slope, curve.shift_k, curve.hours)
-                self.flow.set_curve(device_id, curve)
-            if guard is not None:
-                self.flow.set_learned(device_id, guard)
+            if recording and (current is None or abs(current.slope - curve.slope) > 0.05 or abs(current.shift_k - curve.shift_k) > 0.5
+                              or abs(current.inertia_h - curve.inertia_h) > 0.2 * current.inertia_h):
+                _LOGGER.info(
+                    "%s: hold curve slope %.2f, shift %.1f K, inertia %.0f h (%.0f hours of observations)",
+                    recording.name, curve.slope, curve.shift_k, curve.inertia_h, curve.hours,
+                )
+            # What the hours taken in taught moves from the integral part into the curve; a change by the user acts at once
+            flow.set_curve(device_id, curve, learned=advanced and known)
 
     def _sample(
         self,
@@ -472,7 +494,7 @@ class HeatPumpRecorder:
                 "blocked": any(m.reading.blocked for m in minutes),
                 "fault": any(m.reading.fault for m in minutes),
                 "self_limited": any(m.evaluation.self_limited for m in minutes),
-                # Rooms changing fast in any minute (6); such intervals are left out of learning the heating curve
+                # Rooms changing fast in any minute (6); they do not count for the room temperature of the row
                 "ventilation": sorted({r for m in minutes for r in m.ventilation}),
             },
         }
@@ -548,7 +570,7 @@ class HeatPumpRecorder:
                     role: reading.values.get(role)
                     for role in ("flow_temperature", "flow_temperature_max", "return_temperature", "flow_setpoint", "max_flow_setpoint")
                 },
-                # Base, correction and flow target (shadow, section 8)
+                # Hold curve, correction and flow target (8, 9)
                 "flow": self.flow.flow_status(device_id) if self.flow is not None else None,
             }
         return result

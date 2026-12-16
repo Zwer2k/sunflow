@@ -16,7 +16,6 @@ import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
-from sunflow.heat_pump.correction import Correction
 from sunflow.heat_pump.defaults import STOP_MIN_EVENTS, STOP_MIN_EVENTS_ABOVE, SWING_MIN_ROWS
 from sunflow.heat_pump.guard import Guard, GuardInput, GuardResult, daily_counts
 from sunflow.heat_pump.learned import Learned, classify_stops, learn, values
@@ -279,21 +278,71 @@ def test_wait_for_the_spacing_and_within_the_deadband() -> None:
 
 
 def test_block_on_and_off_with_minimum_duration() -> None:
-    sim = Sim(written=30.0)
+    """The room 0.6 K too warm although the flow target and the set value are at their lowest: the block."""
+    sim = Sim(written=25.0)
+    sim.target = 25.0
     sim.room = 21.6
-    blocked = sim.minute(30.0)
+    blocked = sim.minute(26.0)
     sim.room = 21.1
-    during = sim.run([30.0] * 19)
-    released = sim.minute(30.0)
-    after = sim.minute(27.0, compressor=False, activity="idle")
+    during = sim.run([26.0] * 19)
+    released = sim.minute(26.0)
+    after = sim.minute(25.0, compressor=False, activity="idle")
 
     assert blocked.phase == "blocked" and all(r.phase == "blocked" and not r.writes for r in during)
+    assert blocked.wait == {"reason": "blocked", "until": None, "causes": ["room_warm"]}
     assert released.writes[0]["reason"] == "block_off"
     assert sim.writes() == [("block_on", True), ("block_off", False)]
     assert after.phase == "off"
     notes = sim.notes()
     assert notes[0].startswith("Nur Lernen: Sunflow würde die Raumthermostat-Sperre setzen (Raum 21,6 °C, 0,6 K über dem Ziel")
     assert notes[1].startswith("Nur Lernen: Sunflow würde die Raumthermostat-Sperre aufheben")
+
+
+@pytest.mark.parametrize(
+    ("written", "target", "minute", "writes"),
+    [
+        pytest.param(30.0, 25.0, {"tv": 28.0}, [("normal", 25.5)], id="still something to lower: lowered first"),
+        pytest.param(25.5, 25.0, {"tv": 28.0}, [("block_on", True)], id="as low as the shutdown bound allows"),
+        pytest.param(25.0, 25.0, {"tv": 26.0}, [("block_on", True)], id="at the lowest set value"),
+        pytest.param(30.0, 27.0, {"tv": 28.0}, [("normal", 27.0)], id="flow target above the lowest set value"),
+        pytest.param(30.0, 25.0, {"tv": 27.0, "compressor": False, "activity": "idle"}, [("block_on", True)], id="compressor off"),
+        pytest.param(30.0, None, {"tv": 28.0}, [("block_on", True)], id="no flow target: the room alone decides"),
+        pytest.param(30.0, 25.0, {"tv": 28.0, "activity": "hot_water"}, [], id="hot water: nothing written"),
+    ],
+)
+def test_block_only_once_nothing_is_left_to_lower(
+    written: float, target: float | None, minute: dict[str, Any], writes: list[tuple[str, float | bool]],
+) -> None:
+    """The room is 0.6 K too warm (11)."""
+    sim = Sim(written=written)
+    sim.target = target
+    sim.room = 21.6
+    sim.minute(**minute)
+
+    assert sim.writes() == writes
+
+
+def test_room_warm_but_not_by_enough_sets_no_block() -> None:
+    sim = Sim(written=25.0)
+    sim.target = 25.0
+    sim.room = 21.4
+    sim.minute(26.0)
+
+    assert sim.writes() == []
+
+
+@pytest.mark.parametrize(
+    ("learn_stops", "limited", "freeze_down"),
+    [pytest.param(False, ("protect",), True, id="held above the flow target"), pytest.param(True, (), False, id="learning phase: no bound")],
+)
+def test_shutdown_bound_above_the_flow_target_holds_the_correction_down(learn_stops: bool, limited: tuple[str, ...], freeze_down: bool) -> None:
+    """Tv 30 °C: the set value may not go below 27.5 °C, the flow target asks for 26 °C."""
+    sim = Sim(written=30.0)
+    sim.learn_stops = learn_stops
+    sim.target = 26.0
+    result = sim.minute(30.0)
+
+    assert (result.limited, result.freeze_down, result.freeze_up) == (limited, freeze_down, False)
 
 
 def test_block_found_on_is_kept_and_shown() -> None:
@@ -312,6 +361,7 @@ def test_block_found_on_is_kept_and_shown() -> None:
 def test_block_set_by_someone_else_later_is_not_released() -> None:
     """Set by hand while Sunflow controls (also over its own virtual block): kept until released outside."""
     sim = Sim(written=28.0)
+    sim.target = 25.0
     sim.room = 21.6
     sim.minute(30.0)
     assert sim.guard.block_reason == "room_warm"
@@ -330,7 +380,8 @@ def test_block_set_by_someone_else_later_is_not_released() -> None:
 
 def test_released_foreign_block_counts_for_the_minimum_duration() -> None:
     """After someone else released it, Sunflow sets its own block only after the minimum duration."""
-    sim = Sim(written=30.0)
+    sim = Sim(written=27.5)
+    sim.target = 25.0
     sim.minute(30.0, blocked=True)
     sim.room = 21.6
     # Released in the first of these minutes; 20 minutes from there
@@ -393,26 +444,15 @@ def test_user_limits_within_the_entity_range() -> None:
     assert setpoint_range("radiator", ControlSettings(user_max=28.0)) == (28.0, 28.0)
 
 
-def test_power_limits_freeze_the_correction_in_their_direction() -> None:
+def test_highest_output_holds_the_correction_up_a_low_output_does_not_hold_it() -> None:
     sim = Sim(written=30.0)
     sim.heat = 5900.0
     top = sim.minute(30.0)
     sim.heat = 600.0
     bottom = sim.minute(30.0)
 
-    assert ("power_max" in top.limited, top.freeze_up, top.freeze_down) == (True, True, False)
-    assert ("power_min" in bottom.limited, bottom.freeze_up, bottom.freeze_down) == (True, False, True)
-
-
-def test_correction_does_not_move_beyond_a_limit() -> None:
-    correction = Correction()
-    correction.step(20.0, 21.0, NOW)
-
-    assert not correction.step(20.0, 21.0, NOW + timedelta(minutes=30), block_up=True)
-    assert correction.value_k == 0.0
-    # Away from the limit it counts
-    assert correction.step(19.5, 21.0, NOW + timedelta(minutes=31), block_down=True)
-    assert correction.value_k == pytest.approx(0.5, abs=0.01)
+    assert (top.limited, top.freeze_up, top.freeze_down) == (("power_max",), True, False)
+    assert (bottom.limited, bottom.freeze_up, bottom.freeze_down) == ((), False, False)
 
 
 @pytest.mark.parametrize(
@@ -549,7 +589,7 @@ async def test_recorder_notes_planned_writes(tmp_path: Path, library: Any, monke
     class Clock(datetime):
         @classmethod
         def now(cls, tz: Any = None) -> datetime:
-            return (NOW + 20 * MIN).astimezone(tz)
+            return (NOW + 30 * MIN).astimezone(tz)
 
     # The counts per day run up to "today": the API's clock at the time of the run, not the real one
     monkeypatch.setattr("sunflow.api.heat_pump.datetime", Clock)
@@ -566,9 +606,10 @@ async def test_recorder_notes_planned_writes(tmp_path: Path, library: Any, monke
         pump.states["mode_of_operating"] = ("standby", None)
         pump.states["tv"] = ("28.0", "°C")
         await pump.minutes(NOW + 3 * MIN, 7)
-        # The room well above the setpoint: the block
+        # The room well above the setpoint (its mean over 15 minutes follows): the flow target falls to the lowest
+        # set value, then the block
         pump.extra["sensor.wohnzimmer"] = pump._state("21.6", "°C")
-        await pump.minutes(NOW + 10 * MIN, 6)
+        await pump.minutes(NOW + 10 * MIN, 16)
         rows = pump.rows()
         status = pump.recorder.status()["hp"]["flow"]["guard"]
         app = FastAPI()
@@ -596,7 +637,7 @@ async def test_recorder_notes_planned_writes(tmp_path: Path, library: Any, monke
     [stop] = [e for e in events if e["kind"] == "stop"]
     assert (stop["activity"], stop["blocked"], stop["tvbh_c"], stop["tv_uart_c"]) == ("heating", False, 30.2, None)
     assert (status["shadow"], status["block"], status["block_reason"], status["setpoint_c"]) == (True, True, "room_warm", 31.0)
-    assert status["values"]["stop_margin"] == 3.0 and status["learn_stops"] is True
+    assert status["values"]["stop_margin"] == 3.0 and status["learn_stops"] is False
     assert any(n.startswith("Nur Lernen: Sunflow würde die Raumthermostat-Sperre setzen") for n in pump.notes())
     today = answer["days"][0]
     assert (today["start"], today["block_on"], today["setpoint"], today["stops"]) == (1, 1, 1, 1)
@@ -650,7 +691,7 @@ async def test_flow_limits_setting(tmp_path: Path, library: Any) -> None:
 
 
 async def test_learn_stops_switch(tmp_path: Path, library: Any) -> None:
-    """PUT /heat_pump/<id>/learn_stops switches the learning phase; on by default, shown in the status."""
+    """PUT /heat_pump/<id>/learn_stops switches the learning phase; off by default, shown in the status."""
     from test_heat_pump_samples import Pump  # noqa: PLC0415
 
     pump = Pump(tmp_path, library)
@@ -662,16 +703,16 @@ async def test_learn_stops_switch(tmp_path: Path, library: Any) -> None:
         store.save(config)
 
         before = client.get("/api/v1/heat_pump/status").json()["devices"][0]["learn_stops"]
-        answer = client.put("/api/v1/heat_pump/hp/learn_stops", json={"active": False}).json()
+        answer = client.put("/api/v1/heat_pump/hp/learn_stops", json={"active": True}).json()
         after = client.get("/api/v1/heat_pump/status").json()["devices"][0]["learn_stops"]
         refused = client.put("/api/v1/heat_pump/hp/learn_stops", json={"active": "no"}).status_code
         missing = client.put("/api/v1/heat_pump/nope/learn_stops", json={"active": True}).status_code
     finally:
         pump.store.close()
 
-    assert (before, answer, after) == (True, {"active": False}, False)
+    assert (before, answer, after) == (False, {"active": True}, True)
     assert (refused, missing) == (422, 404)
-    assert ConfigStore(tmp_path / "config", lambda: library.profiles).load().devices[0].flow_learn_stops is False
+    assert ConfigStore(tmp_path / "config", lambda: library.profiles).load().devices[0].flow_learn_stops is True
 
 
 @pytest.mark.parametrize("stored", [300, "x", True, 10.0])
@@ -706,6 +747,7 @@ def test_state_survives_a_restart() -> None:
     """Written value, block and the latest writes are kept in heat_pump_state.json; old keys are dropped."""
     sim = Sim(written=28.0)
     sim.off(6)
+    sim.target = 25.0
     sim.room = 21.6
     sim.off(1)
 
