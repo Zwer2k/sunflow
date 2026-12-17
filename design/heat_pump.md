@@ -197,7 +197,8 @@ einzelnen Stellen verschieben.
   Bereich der Steilheits-Entity der WP (HPSU 0–2,55; ohne sie 0–3), P in ±10 K.
 - Je Bereich kommt dazu, was seine Beobachtungen über die Gerade hinaus wissen (gewichtetes Mittel, gedämpft
   wie 12 Stunden auf der Geraden). Zwischen den Bereichsmitten linear, außerhalb der Wert des nächsten.
-- **Anteil des Gelernten** = Gewicht der Beobachtungen ÷ (Gewicht + 24). Angezeigt mit Trägheit und Anteil.
+- **Anteil des Gelernten** = Gewicht der Beobachtungen ÷ (Gewicht + 24) (Status). Angezeigt wird, aus wie
+  vielen Stunden und bei welchen Außentemperaturen gelernt ist (16).
 - Lernt die Kurve dort, wo das Haus gerade ist, etwas in die Richtung, in die der langsame Anteil der
   Korrektur schon gegangen war, wandert so viel von dort in die Kurve (das Vorlauf-Ziel springt nicht); der
   Rest wirkt sofort.
@@ -440,22 +441,34 @@ Cs, Cb Wärmespeicher (kWh/K), G innere Gewinne (kW, konstant). Ohne Sonne (17).
 
 ## 16. Home Assistant und UI
 
-**Prinzip:** Was Sunflow rechnet, ist sichtbar: als Thermostat und Sensoren in Home Assistant und als
-Regelkette im UI, jeder Block mit seinen Zahlen und seinem Grund.
+**Prinzip:** Was Sunflow rechnet, ist sichtbar: als Thermostat und Sensoren in Home Assistant und im UI. Die
+Seite ist danach geordnet, wie oft man etwas braucht: oben, was gerade passiert und ob der Raum beim Soll ist;
+dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung nur auf Wunsch (Diagnose).
 
 - Thermostat „Haus“: Raum-Soll, Raum-Ist, Aus/Heizen; Attribute Vorlauf-Ziel, Stellwert, Planziel, Grund.
 - Sensoren je WP: Vorlauf-Ziel, Stellwert, Schreibvorgänge heute.
-- UI (Einstellungen → Wärmepumpe): Statuszeile, Modus, Raum-Soll; je WP Regelkette (Raum-Ist und Raum-Soll
-  → Korrektur, Raum-Soll und Außen → Heizkurve; ein Klick auf einen Block zeigt darunter Einzelheiten, bei
-  der Heizkurve die aktuellen Zahlen, den Anteil des Gelernten und die Startwerte zum Einstellen, bei Außen
-  gemessen und Prognose-Änderung, beim Schutz Stellwert → Vorlauf-Ziel mit Wartegrund), Verlauf, Anlage,
-  Schreiben und Schutz, Gelernt (Heizkurve als Diagramm, die gemessenen Abstände mit Grundlage, Stopps); Hausmodell;
-  Einstellungen. Erklärtexte über „?“.
+- UI (Einstellungen → Wärmepumpe), Erklärtexte über „?“:
+  - **Übersicht** (immer sichtbar): ein Satz, was gerade passiert, was geschrieben ist und worauf der
+    Stellwert wartet; Modus, Raum-Soll, Raum-Ist, Außen, Vorlauf. Als Hinweis nur, was Aufmerksamkeit braucht
+    (eine Grenze erreicht, „lernt noch“).
+  - **Verlauf** (je WP, offen): oben Raum-Ist, einzelne Räume und Raum-Soll (Skala nach Raum-Ist und Soll, ein
+    Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf, Vorlauf-Ziel, Max T-Vorlauf mit
+    Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
+    Warmwasser, Abtauen, Sperre, schnelle Änderung, Kompressor.
+  - **Gelernt** (je WP): Heizkurve als Diagramm (unten); das gemessene Verhalten der WP (11) als Tabelle mit
+    Grundlage; bei der ersten WP zugeklappt das Hausmodell (14) mit dem Schalter für die Planung.
+  - **Diagnose** (je WP, zu): Regelkette (Raum-Ist und Raum-Soll → Korrektur, Raum-Soll und Außen → Heizkurve;
+    ein Klick auf einen Block zeigt darunter Einzelheiten, bei Außen gemessen und Prognose-Änderung, beim
+    Schutz Stellwert → Vorlauf-Ziel mit Wartegrund), Anlage, Schreiben und Schutz, Abschaltungen des
+    Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam).
+  - **Einstellungen** (zu): Räume, schnelle Änderung, Haus, Grenzen des Stellwerts, Startwerte der Heizkurve
+    (darunter die Vorschau, sobald das Hausmodell nutzbar ist), Spielraum der Planung.
 - **Diagramm der Heizkurve** (Gelernt): Vorlauf im Heizbetrieb über der Außentemperatur beim Raum-Soll – die
   Kurve, die Startkurve, je Beobachtung der Vorlauf, der den Raum gehalten hätte, die Grenzen des Stellwerts,
   „jetzt“. Je Bereich der Außentemperatur ein Griff (mit Messungen, ohne, vom Nutzer gesetzt), nach oben oder
   unten zu ziehen (auch mit den Pfeiltasten, Schritt 0,5 K); gezogene Griffe gelten erst mit „Übernehmen“.
-  Dazu beobachtete Stunden seit Beginn, Trägheit, Anteil Heizbetrieb und „Raum zuletzt“ (Drift der letzten
+  Dazu der Satz, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist (Bereiche mit
+  Messungen; sonst gilt die Startkurve) und seit wann, Trägheit, Anteil Heizbetrieb und „Raum zuletzt“ (Drift der letzten
   Beobachtung über 12 h und wie weit der Vorlauf über oder unter dem lag, was den Raum hält), „Eigene Punkte
   entfernen“, „Lernen neu beginnen“ (mit Bestätigung).
 

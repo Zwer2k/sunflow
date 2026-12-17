@@ -227,9 +227,11 @@ function ticks([low, high], count = 4) {
 }
 
 /**
- * The last hours: above flow, return, flow target, the set value in the heat pump (steps, a dot per write)
- * and what Sunflow would have written (dashed); below room temperature, single rooms and room setpoint.
- * Bands: hot water, defrost, block (above), fast changes (below); a strip for the compressor.
+ * The last hours: above the room temperature, single rooms and the room setpoint (the question the page
+ * answers first: is the room where it should be); below flow, return, flow target, the set value in the heat
+ * pump (steps, a dot per write) and what Sunflow would have written (dashed). The flow's scale follows the
+ * heating circuit: hot water and defrost leave it (clipped), their bands say why.
+ * Bands: fast changes (above); hot water, defrost, block (below); a strip for the compressor.
  */
 export function historyChart(history, { names = {} } = {}) {
   const rows = history?.rows ?? [];
@@ -237,12 +239,13 @@ export function historyChart(history, { names = {} } = {}) {
   const W = 960;
   const L = 40;
   const R = 12;
-  const top1 = 24;
-  const h1 = 190;
+  // Panel 2 (rooms) above, panel 1 (flow) below it, the compressor strip under the flow
+  const top2 = 24;
+  const h2 = 150;
+  const top1 = top2 + h2 + 34;
+  const h1 = 170;
   const strip = top1 + h1 + 6;
-  const top2 = strip + 30;
-  const h2 = 120;
-  const H = top2 + h2 + 26;
+  const H = strip + 8 + 26;
   const since = Date.parse(history.since);
   const until = Date.parse(history.until);
   const x = (time) => L + ((time - since) / (until - since)) * (W - L - R);
@@ -253,11 +256,13 @@ export function historyChart(history, { names = {} } = {}) {
   const virtual = writes.filter((e) => e.shadow !== false);
   // Compressor stops in heating (a cross at Tv)
   const stops = events.filter((e) => e.kind === "stop" && (e.activity == null || e.activity === "heating") && (e.tv_c != null || e.tv_max_c != null));
+  // The scale of the flow: the heating circuit's own values (hot water and defrost go far beyond them)
+  const circuit = rows.filter((r) => r.activity !== "hot_water" && r.activity !== "defrost");
   const flowRange = range(
-    rows.flatMap((r) => [r.tv_c, r.tr_c, r.target_c, r.max_setpoint_c]).concat(writes.map((e) => e.value_c)), 1, 8,
+    (circuit.length ? circuit : rows).flatMap((r) => [r.tv_c, r.tr_c]).concat(rows.flatMap((r) => [r.target_c, r.max_setpoint_c]), writes.map((e) => e.value_c)), 1, 8,
   ) ?? [20, 40];
-  const roomValues = rows.flatMap((r) => [r.room_c, r.room_setpoint_c, ...Object.values(r.rooms ?? {})]);
-  const roomRange = range(roomValues, 0.3, 3) ?? [19, 23];
+  // The scale of the rooms: the room temperature and its setpoint (a single room far off, e.g. while airing, is clipped)
+  const roomRange = range(rows.flatMap((r) => [r.room_c, r.room_setpoint_c]), 0.5, 2) ?? [19, 23];
   const y1 = (v) => top1 + h1 - ((v - flowRange[0]) / (flowRange[1] - flowRange[0])) * h1;
   const y2 = (v) => top2 + h2 - ((v - roomRange[0]) / (roomRange[1] - roomRange[0])) * h2;
   const line = (items, y, cls) => segments(items, x, y).map((pts) => svg`<polyline class=${cls} points=${pts.join(" ")}></polyline>`);
@@ -285,23 +290,25 @@ export function historyChart(history, { names = {} } = {}) {
       ...roomIds.filter((e) => row.rooms?.[e] != null).map((e) => `${names[e] ?? e} ${one(row.rooms[e])} °C`),
     ].filter(Boolean);
     const start = Date.parse(row.start);
-    return svg`<rect class="hit" x=${x(start)} y=${top1} width=${Math.max(1, x(start + 5 * 60e3) - x(start))} height=${top2 + h2 - top1}><title>${parts.join("\n")}</title></rect>`;
+    return svg`<rect class="hit" x=${x(start)} y=${top2} width=${Math.max(1, x(start + 5 * 60e3) - x(start))} height=${top1 + h1 - top2}><title>${parts.join("\n")}</title></rect>`;
   });
   return svg`<svg class="diagram-svg history" viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${t("Verlauf der Wärmepumpe")}>
+    <defs><clipPath id="hp-history-flow"><rect x=${L} y=${top1} width=${W - L - R} height=${h1}></rect></clipPath>
+      <clipPath id="hp-history-rooms"><rect x=${L} y=${top2} width=${W - L - R} height=${h2}></rect></clipPath></defs>
     ${runs(rows, (r) => r.activity === "hot_water").map(([a, b]) => band(a, b, top1, h1, "band dhw"))}
     ${runs(rows, (r) => r.activity === "defrost").map(([a, b]) => band(a, b, top1, h1, "band defrost"))}
     ${runs(rows, (r) => r.blocked).map(([a, b]) => band(a, b, top1, h1, "band block"))}
     ${runs(rows, (r) => (r.ventilation ?? []).length > 0).map(([a, b]) => band(a, b, top2, h2, "band fast"))}
     ${runs(rows, (r) => (r.compressor ?? 0) >= 0.5).map(([a, b]) => band(a, b, strip, 8, "band compressor"))}
-    ${grid.map((time) => svg`<line class="grid" x1=${x(time)} x2=${x(time)} y1=${top1} y2=${top2 + h2}></line>
+    ${grid.map((time) => svg`<line class="grid" x1=${x(time)} x2=${x(time)} y1=${top2} y2=${top1 + h1}></line>
       <text class="axis" x=${x(time)} y=${H - 6} text-anchor="middle">${clock.format(new Date(time))}</text>`)}
     ${ticks(flowRange).map((v) => svg`<line class="grid dotted" x1=${L} x2=${W - R} y1=${y1(v)} y2=${y1(v)}></line>
       <text class="axis" x="4" y=${y1(v) + 4}>${v}°</text>`)}
-    ${ticks(roomRange, 3).map((v) => svg`<line class="grid dotted" x1=${L} x2=${W - R} y1=${y2(v)} y2=${y2(v)}></line>
+    ${ticks(roomRange, 4).map((v) => svg`<line class="grid dotted" x1=${L} x2=${W - R} y1=${y2(v)} y2=${y2(v)}></line>
       <text class="axis" x="4" y=${y2(v) + 4}>${v}°</text>`)}
+    <text class="axis strong" x=${L + 4} y=${top2 - 8}>${t("Räume")}</text>
     <text class="axis strong" x=${L + 4} y=${top1 - 8}>${t("Vorlauf")}</text>
-    <text class="axis" x=${W - R} y=${strip + 20} text-anchor="end">${t("Kompressor")}</text>
-    <text class="axis strong" x=${L + 4} y=${top2 - 6}>${t("Räume")}</text>
+    <g clip-path="url(#hp-history-flow)">
     ${line(rows.map((r) => [mid(r), r.tr_c]), y1, "ln ret")}
     ${line(rows.map((r) => [mid(r), r.tv_c]), y1, "ln flow")}
     ${line(rows.map((r) => [mid(r), r.target_c]), y1, "ln target")}
@@ -309,6 +316,7 @@ export function historyChart(history, { names = {} } = {}) {
       ? line(stepPoints(virtual.map((e) => [Date.parse(e.at), e.value_c]), until), y1, "ln virtual")
       : nothing}
     ${line(rows.map((r) => [mid(r), r.max_setpoint_c]), y1, "ln setpoint")}
+    </g>
     ${real.map((e) => svg`<circle class="dot" cx=${x(Date.parse(e.at))} cy=${y1(e.value_c)} r="3.5"><title>${clock.format(new Date(e.at))}: ${one(e.from_c)} → ${one(e.value_c)} °C</title></circle>`)}
     ${virtual.map((e) => svg`<circle class="dot hollow" cx=${x(Date.parse(e.at))} cy=${y1(e.value_c)} r="3.5"><title>${clock.format(new Date(e.at))}: ${t("würde schreiben")} ${one(e.value_c)} °C</title></circle>`)}
     ${stops.map((e) => {
@@ -318,10 +326,12 @@ export function historyChart(history, { names = {} } = {}) {
       const cy = y1(Math.min(flowRange[1], Math.max(flowRange[0], v)));
       return svg`<path class="stop-mark" d=${`M${cx - 4},${cy - 4} L${cx + 4},${cy + 4} M${cx - 4},${cy + 4} L${cx + 4},${cy - 4}`}><title>${clock.format(new Date(at))}: ${t("Kompressor aus bei {tv} °C (Soll {setpoint} °C)", { tv: one(v), setpoint: one(e.setpoint_c) })}</title></path>`;
     })}
+    <g clip-path="url(#hp-history-rooms)">
     ${roomIds.map((e) => line(rows.map((r) => [mid(r), r.rooms?.[e]]), y2, "ln single"))}
     ${line(rows.map((r) => [mid(r), r.room_setpoint_c]), y2, "ln room-set")}
     ${line(rows.map((r) => [mid(r), r.room_c]), y2, "ln room")}
-    <line class="now" x1=${x(until)} x2=${x(until)} y1=${top1} y2=${top2 + h2}></line>
+    </g>
+    <line class="now" x1=${x(until)} x2=${x(until)} y1=${top2} y2=${top1 + h1}></line>
     ${hits}
   </svg>`;
 }

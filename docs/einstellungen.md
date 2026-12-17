@@ -76,31 +76,37 @@ Je Wallbox:
 
 ## Wärmepumpe
 
-**Aufbau der Seite:** Oben steht in einem Satz, was gerade passiert (z. B. „Warmwasser läuft – die
-Raumregelung pausiert.“) und was Sunflow geschrieben hat oder schreiben würde, darunter Modus, Raum-Soll,
-Raum-Ist, Außentemperatur und Vorlauf. Danach je Wärmepumpe aufklappbare Abschnitte (offen oder zu merkt sich
-der Browser):
+**Aufbau der Seite:** Die Seite ist danach geordnet, wie oft man etwas braucht. Oben steht in einem Satz, was
+gerade passiert (z. B. „Warmwasser läuft – die Raumregelung pausiert.“), was Sunflow geschrieben hat oder
+schreiben würde und, falls der Stellwert noch nicht beim Vorlauf-Ziel ist, worauf es wartet; daneben Modus,
+Raum-Soll, Raum-Ist, Außentemperatur und Vorlauf. Danach je Wärmepumpe drei aufklappbare Abschnitte (offen
+oder zu merkt sich der Browser):
 
-- **Regelkette:** ein Schaubild, wie der Stellwert entsteht – Raum-Soll und Raum-Ist in die Korrektur,
-  Raum-Soll und Außentemperatur in die Heizkurve, beides zum Vorlauf-Ziel, dann Grenzen, Schutz, Schreiben und
-  die Wärmepumpe. Jeder Block zeigt seinen Wert; angehaltene Blöcke sind gestrichelt, eingreifende gelb. Ein Klick
-  auf einen Block zeigt darunter seine Einzelheiten.
-- **Verlauf:** die letzten 6 Stunden, 24 Stunden oder 3 Tage als 5-Minuten-Mittel: Vorlauf, Rücklauf,
-  Vorlauf-Ziel, Max T-Vorlauf in der Wärmepumpe (ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
-  was Sunflow geschrieben hätte), darunter Raum-Ist, die einzelnen Räume und der Raum-Soll; Warmwasser,
-  Sperre, schnelle Änderungen und Kompressorlauf als Bänder. Vorlauf-Ziel und Raum-Soll gibt es erst ab dieser
-  Version in der Aufzeichnung.
-- **Anlage:** Außengerät, Innengerät, Speicher und Räume als Bild, wohin die Wärme gerade fließt, mit den
-  Zuständen der Wärmepumpe.
-- **Schreiben und Schutz:** Budget, ausstehender Wert, letzte Schreibvorgänge und die Zählung je Tag.
-- **Gelernt:** Heizkurve als Diagramm (Vorlauf über Außen, Startkurve gestrichelt, die beobachteten Stunden als
-  Punkte) mit Griffen zum Ziehen, Anteil des Gelernten, Trägheit des Hauses, „Lernen neu beginnen“, das gelernte
-  Verhalten der Wärmepumpe (Schwankung, überstandener und gestoppter Abstand, Einschaltabstand, Wartezeit,
-  Leistung) und die Abschaltungen des Kompressors.
+- **Verlauf** (offen): die letzten 6 Stunden, 24 Stunden oder 3 Tage als 5-Minuten-Mittel. Oben Raum-Ist, die
+  einzelnen Räume und der Raum-Soll – die Antwort auf „läuft es gut?“. Darunter Vorlauf, Rücklauf,
+  Vorlauf-Ziel und Max T-Vorlauf in der Wärmepumpe (ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
+  was Sunflow geschrieben hätte). Die Skala des Vorlaufs folgt dem Heizkreis; Warmwasser und Abtauen gehen
+  darüber hinaus und sind als Bänder markiert, ebenso Sperre, schnelle Änderungen und Kompressorlauf.
+- **Gelernt:** was Sunflow über Haus und Wärmepumpe weiß. Zuerst die Heizkurve als Diagramm (Vorlauf über
+  Außen, Startkurve gestrichelt, die beobachteten Stunden als Punkte) mit Griffen zum Ziehen und dem Satz,
+  aus wie vielen Stunden und bei welchem Wetter sie gelernt ist; dazu Trägheit des Hauses und „Lernen neu
+  beginnen“. Darunter als Tabelle das gemessene Verhalten der Wärmepumpe (Schwankung, überstandener und
+  gestoppter Abstand, Einschaltabstand, Wartezeit, Leistung). Zuletzt, zugeklappt, das **Hausmodell** für die
+  Planung.
+- **Diagnose:** jede Einzelheit der Regelung, zum Nachsehen, wenn etwas unklar ist.
+  - **Regelkette:** ein Schaubild, wie der Stellwert entsteht – Raum-Soll und Raum-Ist in die Korrektur,
+    Raum-Soll und Außentemperatur in die Heizkurve, beides zum Vorlauf-Ziel, dann Grenzen, Schutz, Schreiben
+    und die Wärmepumpe. Jeder Block zeigt seinen Wert; angehaltene Blöcke sind gestrichelt, eingreifende gelb.
+    Ein Klick auf einen Block zeigt darunter seine Einzelheiten.
+  - **Anlage:** Außengerät, Innengerät, Speicher und Räume als Bild, wohin die Wärme gerade fließt, mit den
+    Zuständen der Wärmepumpe.
+  - **Schreiben und Schutz:** Budget, ausstehender Wert, letzte Schreibvorgänge und die Zählung je Tag.
+  - **Abschaltungen des Kompressors:** in der Überschrift, wie viele es heute waren und ob unter den letzten
+    eine durch die Abschaltregel der Wärmepumpe kam; aufgeklappt die Tabelle der letzten Stopps.
 
-Am Ende **Hausmodell** und **Einstellungen** (Spielraum, Grenzen des Stellwerts, Räume, schnelle Änderung,
-Haus). Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle ein, das „?“ hinter einer
-Überschrift oder einem Feld nur diesen.
+Am Ende die **Einstellungen**: Räume, schnelle Änderung, Haus, Grenzen des Stellwerts, Startwerte der
+Heizkurve und der Spielraum der Planung. Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle
+ein, das „?“ hinter einer Überschrift oder einem Feld nur diesen.
 
 **Modus** (oben beim Raum-Soll), drei Stufen:
 
@@ -170,7 +176,7 @@ Raums ergibt sich, welcher Vorlauf ihn gehalten hätte. Dabei lernt Sunflow auch
 (3 K breit): Eine Messung verdrängt nur ältere aus ihrem eigenen Bereich. Was bei Frost gelernt wurde, bleibt
 über milde Wochen erhalten und umgekehrt. Bereiche ohne Messungen folgen den Nachbarn und den **Startwerten**
 – einer Geraden Vorlauf = Raum-Soll + Steilheit × (Raum-Soll − Außen) + Verschiebung, die wie 24 Stunden zählt;
-angezeigt wird der **Anteil des Gelernten**. Gelernt wird ab dem ersten Messwert mit dieser Regelung bzw. ab
+angezeigt wird, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist. Gelernt wird ab dem ersten Messwert mit dieser Regelung bzw. ab
 „Lernen neu beginnen“; was vorher aufgezeichnet wurde, zählt nicht. Die ersten Beobachtungen gibt es nach
 sechs Stunden.
 
@@ -182,8 +188,8 @@ gemessene Stunden). „Eigene Punkte entfernen“ nimmt sie zurück, „Lernen n
 samt Punkten; die Aufzeichnung bleibt. Die Kachel „Raum zuletzt“ sagt, wie der Raum in den letzten 12 Stunden
 gedriftet ist und wie weit der Vorlauf über oder unter dem lag, was ihn hält.
 
-Ein Klick auf den Block „Heizkurve“ der Regelkette zeigt die aktuellen Zahlen, den Anteil des Gelernten und
-die Startwerte zum Einstellen; die Steilheit im Bereich der Wärmepumpe (HPSU 0–2,55). Solange keine Startwerte
+Die **Startwerte der Heizkurve** stehen unter „Einstellungen“; die Steilheit im Bereich der Wärmepumpe
+(HPSU 0–2,55). Der Block „Heizkurve“ der Regelkette (Diagnose) zeigt die aktuellen Zahlen. Solange keine Startwerte
 gesetzt sind, liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU: „Heizkurve“) und merkt sie sich;
 die Verschiebung ist dann 0 (die HPSU kennt keine). Ohne Wert der Wärmepumpe gilt der Startwert des
 **Heizflächentyps** (Fußboden 0,6, gemischt 1,0, Heizkörper 1,4). „Aus der Wärmepumpe neu einlesen“ holt die
@@ -198,16 +204,16 @@ voraus (Fußboden, gemischt, Heizkörper), höchstens ±5 K. So heizt Sunflow vo
 und nimmt vor milder Luft früher zurück. Die Prognose wird alle 30 Minuten gelesen; ohne Prognose zählt nur der
 gemessene Wert. Der Block „Außen“ der Regelkette zeigt beides.
 
-**Vorschau:** Unter den Startwerten zeigt ein Diagramm, wie sich der Raum mit der Heizkurve entwickeln würde
+**Vorschau:** Sobald das Hausmodell nutzbar ist, zeigt unter den Startwerten ein Diagramm, wie sich der Raum mit der Heizkurve entwickeln würde
 – für 1 bis 7 Tage, mit der aktuellen Kurve und mit den gerade eingegebenen Startwerten (noch nicht
 gespeichert), dazu der Raum-Soll und wann der Raum ihn erreicht. Gerechnet wird mit dem **Hausmodell** (siehe
-unten); links stehen gemessenes Raum-Ist und Modell der letzten 48 Stunden zum Vergleich, dazu die Genauigkeit
+unten, in der Seite unter „Gelernt“); links stehen gemessenes Raum-Ist und Modell der letzten 48 Stunden zum Vergleich, dazu die Genauigkeit
 (auch als Test: die letzten 24 Stunden vorhergesagt). Die Wärme kommt dabei aus der Vorlauftemperatur (wie viel
 Wärme bei welcher Wassertemperatur in die Heizfläche geht, lernt das Hausmodell mit). Außen kommt aus der
 Wetterprognose. Gerechnet wird nur die Gerade der Heizkurve (Steilheit und Verschiebung), ohne Korrektur, Sonne und Lüften; Warmwasser und Abtauen wie
 im Mittel der letzten 7 Tage. „Kurve laut Modell“ ist die Heizkurve, die das Haus nach dem Modell auf dem Soll
 hält; „Werte des Modells eintragen“ übernimmt sie in die Eingabe. Die Vorschau ändert nichts; erst „Speichern“
-setzt die Startwerte. Ohne Hausmodell gibt es keine Vorschau.
+setzt die Startwerte. Ohne nutzbares Hausmodell gibt es keine Vorschau.
 
 **Hausmodell:** Aus der Wärme der Wärmepumpe, der Außen- und der Raumtemperatur lernt Sunflow, wie viel Wärme
 die Heizfläche (Estrich bzw. Heizkörper) und das Haus speichern, wie schnell die Heizfläche sie an den Raum
