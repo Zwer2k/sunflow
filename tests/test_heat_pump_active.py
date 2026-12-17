@@ -24,6 +24,7 @@ from sunflow.devices.executor import EepromGuard
 from sunflow.heat_pump.active import ADOPTED, LIMITED, MISSING, AdoptCheck, WriteTargets, write_targets
 from sunflow.heat_pump.budget import EepromLog, VirtualLog
 from sunflow.heat_pump.guard import FOREIGN
+from sunflow.heat_pump.learned import Learned
 from sunflow.heat_pump.limits import ControlSettings
 from sunflow.heat_pump.samples import Minute
 from sunflow.heat_pump.shadow import FlowShadow
@@ -31,6 +32,7 @@ from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.heat_pump.states import HeatingTracker, Reading, StateSettings
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
+LEARNED = Learned(computed_at=NOW, steady_swing=0.5, survived=2.0, stopped=3.0, start_margin=3.5)
 MIN = timedelta(minutes=1)
 PROFILE = "daikin_heat_pump_control/rocon"
 ROOM = "sensor.wohnzimmer"
@@ -136,6 +138,9 @@ class Plant:
         self.device = DeviceConfig(id="hp", ha_device_id="dev", profile=PROFILE, profile_version=3, name="HPSU CAN")
         self.config = SunflowConfig(devices=[self.device], house=HouseSettings(rooms=[Room(entity_id=ROOM)]))
         self.flow = FlowShadow(HeatPumpStateStore(tmp_path), self.ha, tmp_path)
+        # What the HPSU has shown: Tv swings 0.5 K, the compressor ran through 2 K above the setpoint and stopped
+        # at 3 K; it started with the set value 3.5 K above the colder of flow and return
+        self.flow.set_learned("hp", LEARNED)
         self.tracker = HeatingTracker(StateSettings(
             settle_after_bypass=timedelta(0), frozen_after={"hot_water": timedelta(minutes=10)}, deadband=0.5,
             self_limit_after=timedelta(minutes=5),
@@ -405,7 +410,8 @@ async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path
     writes = plant.writes()
     lowered = [v for _, v in writes[:-1]]
     assert writes[-1] == ("block_on", True) and [r for r, _ in writes[:-1]] == ["normal"] * len(lowered)
-    assert lowered == sorted(lowered, reverse=True) and len(lowered) >= 2 and 25.0 <= lowered[-1] <= 25.5
+    # Down to within the deadband of what the shutdown bound allows
+    assert lowered == sorted(lowered, reverse=True) and len(lowered) >= 2 and 25.0 <= lowered[-1] <= 26.5
     assert plant.hpsu.stops == []
     # The block does not count in the EEPROM budget
     assert len(plant.eeprom_times()) == len(writes) - 1
@@ -487,10 +493,10 @@ async def test_simulation_block_pause_start_without_self_caused_shutdown(tmp_pat
     writes = plant.writes()
     assert block_calls == ["turn_on", "turn_off"]
     reasons = [r for r, _ in writes if r in ("normal", "start", "track")]
-    # Lowered in three steps, one restart after the release
-    assert reasons == ["normal", "normal", "normal", "start"]
+    # Lowered in three steps, one restart after the release, lowered to the flow target once it runs steadily
+    assert reasons == ["normal", "normal", "normal", "start", "normal"]
     assert [v for _, v in writes[:3]] == [26.4, 25.6, 25.0]
-    assert writes[3:] == [("block_on", True), ("block_off", False), ("start", 27.1)]
+    assert writes[3:] == [("block_on", True), ("block_off", False), ("start", 27.6), ("normal", 26.6)]
     restart = next(f for f in plant.flows if f["guard"]["phase"] == "restart")
     assert restart["guard"]["restart_at"] is not None
     assert len(setpoint_calls) == len(reasons) == len(plant.eeprom_times())
@@ -502,27 +508,26 @@ async def test_simulation_block_pause_start_without_self_caused_shutdown(tmp_pat
     assert plant.flows[-1]["guard"]["budget"]["used_today"] == len(setpoint_calls)
 
 
-async def test_simulation_learning_phase_lets_it_stop_and_restarts(tmp_path: Path) -> None:
-    """Learning the stop margin: lowered straight to the flow target, the HPSU switches off (Tv ≥ setpoint + 3 K);
-    5 minutes later Sunflow restarts it, 10 minutes after the start it lowers again."""
+async def test_simulation_probing_finds_where_the_heat_pump_stops_and_restarts_at_once(tmp_path: Path) -> None:
+    """Nothing known yet about where the HPSU stops (Tv ≥ setpoint + 3 K), the room at its target: the set value
+    lands two swings beyond the 2.5 K the compressor ran through, the HPSU switches off; Sunflow lowered just
+    before, so it restarts at once."""
     plant = Plant(tmp_path, Hpsu(max_setpoint=35.0, tv=34.0, follow=0.1))
-    plant.device.flow_learn_stops = True
+    plant.flow.set_learned("hp", Learned(computed_at=NOW, steady_swing=0.5, survived=2.5, start_margin=3.5))
     plant.target(35.0)
     await plant.run(5)
     plant.device.flow_active = True
     await plant.minute()
     # Taken over at 35 °C; then the curve asks for 29 °C
     plant.target(29.0)
-    await plant.run(61)
+    await plant.run(12)
 
-    writes = [(r, v) for r, v in plant.writes() if r in ("normal", "start", "track")]
-    assert plant.hpsu.stops, "the learning phase lets the compressor stop"
-    assert writes[0] == ("normal", 29.0) and ("start", writes[1][1]) == writes[1]
-    # Each stop is followed by a restart 5 to 6 minutes later
-    starts = [datetime.fromisoformat(e["at"]) for e in plant.events if e["kind"] == "write" and e["reason"] == "start"]
-    for stop in plant.hpsu.stops[: len(starts)]:
-        assert any(timedelta(minutes=5) <= at - stop <= timedelta(minutes=6) for at in starts)
-    assert all(r != "track" for r, _ in writes)
+    writes = [e for e in plant.events if e["kind"] == "write"]
+    # 34.3 − (2.5 + 3 × 0.5) + 0.5; the restart from Tv (this HPSU shows no return) + start margin
+    assert [(w["reason"], w["value_c"]) for w in writes[:2]] == [("normal", 30.8), ("start", 37.4)]
+    [stop] = plant.hpsu.stops
+    lowered, restarted = (datetime.fromisoformat(w["at"]) for w in writes[:2])
+    assert lowered < stop <= lowered + 2 * MIN and stop <= restarted <= stop + 2 * MIN
 
 
 # API

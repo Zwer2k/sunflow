@@ -46,7 +46,7 @@ from sunflow.i18n import t
 from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
-CONFIG_VERSION = 8
+CONFIG_VERSION = 9
 
 
 class RoleOverride(BaseModel):
@@ -423,9 +423,6 @@ class DeviceConfig(BaseModel):
     # Heat pumps: Sunflow writes the set value and the room thermostat block to the heat pump for real
     # (design/heat_pump.md, 4); off: shadow operation. Switched on only by the user.
     flow_active: bool = False
-    # Heat pumps: learning phase of the stop margin (design/heat_pump.md, 11): Sunflow lowers straight to the
-    # flow target, so the heat pump shows where it switches the compressor off; ended by the user.
-    flow_learn_stops: bool = False
     # Heat pumps: start values of the heating curve (design/heat_pump.md, 8): slope and shift the learning
     # pulls to, and where they came from (heat_pump: read once from the heat pump, user: set, learned: taken
     # over from the learned curve). None: not set yet - the heat pump's slope while it reports one (then

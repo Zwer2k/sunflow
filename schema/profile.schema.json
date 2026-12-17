@@ -305,21 +305,6 @@
             }
           }
         },
-        "compressor_rules": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {"start_margin": {"type": "number", "minimum": 0}, "stop_margin": {"type": "number", "minimum": 0}}
-        },
-        "learned_defaults": {
-          "description": "Start values until Sunflow has learned its own.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "steady_swing": {"type": "number", "minimum": 0},
-            "start_jump": {"type": "number", "minimum": 0},
-            "start_settle": {"$ref": "#/$defs/duration"}
-          }
-        },
         "adopt_delay": {"$ref": "#/$defs/duration"},
         "limits": {
           "description": "Start values of the set value range in the role's unit; the written role's min/max must cover them.",

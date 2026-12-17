@@ -95,8 +95,8 @@ der Browser):
 - **Schreiben und Schutz:** Budget, ausstehender Wert, letzte Schreibvorgänge und die Zählung je Tag.
 - **Gelernt:** Heizkurve als Diagramm (Vorlauf über Außen, Startkurve gestrichelt, die beobachteten Stunden als
   Punkte) mit Griffen zum Ziehen, Anteil des Gelernten, Trägheit des Hauses, „Lernen neu beginnen“, das gelernte
-  Verhalten der Wärmepumpe (Abschaltgrenze, Einschaltabstand, Schwankung, Leistung), der Schalter der
-  Lernphase und die Abschaltungen des Kompressors.
+  Verhalten der Wärmepumpe (Schwankung, überstandener und gestoppter Abstand, Einschaltabstand, Wartezeit,
+  Leistung) und die Abschaltungen des Kompressors.
 
 Am Ende **Hausmodell** und **Einstellungen** (Spielraum, Grenzen des Stellwerts, Räume, schnelle Änderung,
 Haus). Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle ein, das „?“ hinter einer
@@ -105,7 +105,7 @@ Haus). Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle
 **Modus** (oben beim Raum-Soll), drei Stufen:
 
 - **Aus:** Sunflow regelt nicht, lernt nicht und zeichnet keine Messwerte der Wärmepumpe auf (spart Platz,
-  z. B. im Sommer). Das Gelernte (Heizkurve, Hausmodell, Abschaltgrenze, Korrektur) bleibt erhalten; danach
+  z. B. im Sommer). Das Gelernte (Heizkurve, Hausmodell, Verhalten der Wärmepumpe, Korrektur) bleibt erhalten; danach
   lernt Sunflow mit den älteren Daten weiter.
 - **Nur Lernen** (Standard): Sunflow zeichnet auf, lernt und zeigt an, was es schreiben würde, schreibt aber
   nichts an die Wärmepumpe.
@@ -119,7 +119,8 @@ Messwerte da sind und die HK-Funktion auf Fest steht; vorher andere Regler
 abschalten, die diese Werte schreiben. Beim Einschalten übernimmt Sunflow Stellwert und Sperre so, wie die
 Wärmepumpe sie gerade hat (eine fremde Sperre bleibt fremd). Der langsame Anteil der Korrektur beginnt bei 0:
 Das Vorlauf-Ziel ist von der ersten Minute an Heizkurve plus Raum-Abweichung, egal worauf Max T-Vorlauf vorher
-stand. Weicht es um mehr als 0,5 K vom Stellwert ab, schreibt Sunflow es, sobald die Regeln es erlauben; jeder
+stand. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs) vom Stellwert ab, schreibt
+Sunflow es, sobald die Regeln es erlauben; jeder
 Schreibvorgang steht mit Grund im Journal. Schlägt ein Schreibvorgang fehl, nimmt Sunflow ihn zurück
 (Journal) und versucht es wieder, wenn die Regeln es verlangen. Etwa eine Minute nach dem Schreiben prüft
 Sunflow, ob die Wärmepumpe den Wert übernommen hat: zeigt sie ihn nicht, geht Sunflow vom angezeigten Wert
@@ -251,45 +252,42 @@ Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein.
 Erreicht das Vorlauf-Ziel eine Grenze oder die Wärmepumpe ihre Höchstleistung, oder hält der Schutz den
 Stellwert über dem Vorlauf-Ziel, läuft der langsame Anteil der Korrektur nicht weiter in diese Richtung.
 
-**Schutz vor Abschaltungen:** Der Kompressor soll nicht durch einen zu tiefen Stellwert ausgehen. Sunflow
-senkt den Stellwert deshalb nur **in Stufen**: nie tiefer, als die **Abschaltgrenze** erlaubt (höchster Vorlauf
-der letzten 5 Minuten − Abschaltgrenze + Schwankung, bei der HPSU anfangs höchstens 1,5 K unter dem Vorlauf);
-fällt der Vorlauf, folgt nach dem Mindestabstand die nächste Stufe. Steigt der Vorlauf Richtung
-Abschaltgrenze, führt Sunflow den Stellwert nach. Nach einem Start wartet es 10 Minuten (auch wenn Sunflow
-selbst neu startet, während der Kompressor erst kurz läuft). Während Warmwasser
-und Abtauen schreibt Sunflow nichts; das Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im
-Nachlauf nach Warmwasser/Abtauen und nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist). Ist der
-Kompressor trotzdem **5 Minuten aus**, obwohl die Räume Wärme brauchen (Raum-Ist unter Raum-Soll + 0,5 K, keine
-Sperre, kein Warmwasser und kein Abtauen gerade) – egal warum –, hebt Sunflow den Stellwert in einem Schritt
-auf den kälteren Wert von Vorlauf und Rücklauf + Einschaltabstand (Profil, bei der HPSU 3,5 K):
-**Wiederanlauf**. Bei stehendem Kompressor zeigt der Vorlauffühler oft Restwärme im Innengerät, der Rücklauf
-die Temperatur des Heizkreises. Sunflow hebt einmal an; ist der Kompressor fünf Minuten später noch aus,
-bildet es den Wert neu. Weicht der Stellwert vom
-Vorlauf-Ziel ab, zeigt der Block **Schutz** in der Regelkette, warum er wartet und bis wann (z. B. „wartet bis
-09:05 (kein gültiger Heizbetrieb: Nachlauf nach Abtauen)“); ein Klick zeigt die Kachel „Stellwert →
-Vorlauf-Ziel“ mit allen Gründen.
+**Schutz vor Abschaltungen:** Eine Wärmepumpe schaltet den Kompressor ab, wenn der Vorlauf zu weit über dem
+Soll liegt. Senkt Sunflow den Stellwert zu weit, löst es das selbst aus. Wie weit „zu weit“ ist, steht nicht
+im Geräteprofil: Sunflow misst es an Ihrer Anlage.
 
-Die Abschaltgrenze (wie weit der Vorlauf über dem Soll liegen darf, bevor die Wärmepumpe den Kompressor
-stoppt) beginnt beim Wert des Profils (HPSU 2 K) und wird von zwei Seiten gelernt. **Überstanden:** Lag der
-Vorlauf im Dauerlauf mehrfach (dreimal in den letzten 28 Tagen) weiter über dem Soll, ohne dass der Kompressor
-ausging, wächst die Grenze bis dorthin – die Stufen beim Absenken werden größer. **Gestoppt:** Jeder Stopp des
-Kompressors wird mit Vorlauf (auch dem des UART-Geräts, falls vorhanden), Soll und Umfeld aufgezeichnet und
-eingeordnet – Abtauen oder Warmwasser folgt, Sperre, andere Aktivität, sonst „Abschaltregel“. Ein
-Abschaltregel-Stopp kurz nach einem Absenken des Stellwerts senkt die Grenze sofort auf seinen Abstand
-Vorlauf − Soll; die übrigen zählen ab 5 Stopps (aus den letzten 14 Tagen). In der **Lernphase**
-(Schalter im Abschnitt „Gelernt“, zu Beginn aus) senkt Sunflow ohne diese Stufen bis aufs Vorlauf-Ziel und
-lässt den Kompressor abschalten, damit die Wärmepumpe zeigt, wann sie abschaltet; der Wiederanlauf holt ihn
-zurück. Nur zum Ausmessen der Abschaltgrenze einschalten. Die Tabelle **Abschaltungen des
-Kompressors** zeigt die letzten Stopps mit Art und Abstand.
+- Es merkt sich, welchen Abstand zwischen Vorlauf und Stellwert der Kompressor mehrfach **überstanden** hat,
+  und senkt den Stellwert nur **in Stufen** innerhalb dieses Abstands. Fällt der Vorlauf, folgt die nächste
+  Stufe.
+- Steigt der Vorlauf über den erlaubten Abstand, hebt Sunflow den Stellwert an (**Nachführen**). Zwischen
+  Absenken und Nachführen bleibt immer Platz für die normale Schwankung des Vorlaufs; der Stellwert pendelt
+  also nicht.
+- Ist der Raum nicht unter dem Raum-Soll – ein Stopp schadet dann nicht –, **tastet** Sunflow sich etwas
+  weiter vor. Schaltet die Wärmepumpe dabei einmal ab, kennt Sunflow die Grenze („Gestoppt bei“) und bleibt
+  künftig darunter.
+- Ist der Kompressor **aus**, obwohl die Räume Wärme brauchen – egal warum –, hebt Sunflow den Stellwert an,
+  bis er wieder läuft (**Wiederanlauf**): sofort, wenn es selbst kurz vorher gesenkt hat, sonst nach der Zeit,
+  die die Wärmepumpe für eigene Neustarts braucht (höchstens 5 Minuten).
+- Nach einem Start wartet Sunflow 10 Minuten. Während Warmwasser und Abtauen schreibt es nichts; das
+  Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im Nachlauf nach Warmwasser oder Abtauen und
+  nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist).
+
+Solange noch nichts gemessen ist (etwa eine Stunde Dauerlauf), schreibt Sunflow nichts („lernt noch“) – auch
+wenn „Lernen + Regeln“ schon eingeschaltet ist; danach beginnt es von selbst. Was gemessen ist, veraltet nicht
+nach dem Kalender; nur neue Beobachtungen ersetzen es. Der Abschnitt **Gelernt** zeigt die Werte (Schwankung,
+Überstanden, Gestoppt bei, erlaubter Abstand, Einschaltabstand, Wartezeit vor dem Wiederanlauf) und die Tabelle
+**Abschaltungen des Kompressors** mit Art und Abstand jedes Stopps. Weicht der Stellwert vom Vorlauf-Ziel ab,
+zeigt der Block **Schutz** in der Regelkette, warum er wartet und bis wann (z. B. „wartet bis 09:05 (kein
+gültiger Heizbetrieb: Nachlauf nach Abtauen)“); ein Klick zeigt die Kachel „Stellwert → Vorlauf-Ziel“ mit allen
+Gründen.
 
 Ist der Raum zu warm, senkt Sunflow zuerst (siehe Korrektur). Erst wenn der Raum 0,5 K über dem Raum-Soll
-liegt, das Vorlauf-Ziel an der Untergrenze ist und der Stellwert nicht weiter herunter kann (Untergrenze oder
-Abschaltgrenze erreicht, oder der Kompressor ist aus), setzt Sunflow die Raumthermostat-Sperre; aufgehoben
+liegt, das Vorlauf-Ziel an der Untergrenze ist und der Stellwert nicht weiter herunter kann (untere Grenze oder
+erlaubter Abstand erreicht, oder der Kompressor ist aus), setzt Sunflow die Raumthermostat-Sperre; aufgehoben
 wird sie bei 0,2 K über dem Raum-Soll – jeder Zustand mindestens 20 Minuten. Eine Raumthermostat-Sperre, die nicht
 Sunflow gesetzt hat (von Hand, eine Automation, ein anderer Regler), hebt Sunflow nicht auf: Sie wird im
 Bereich Wärmepumpe deutlich angezeigt und im Journal vermerkt, und Sunflow regelt erst wieder, wenn sie
-aufgehoben ist. Die Schwankung des Vorlaufs im Betrieb und der Leistungsbereich der Wärmepumpe werden
-ebenfalls aus der Aufzeichnung gelernt. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7
+aufgehoben ist. Der Leistungsbereich der Wärmepumpe wird ebenfalls aus der Aufzeichnung gelernt. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7
 Tage die Schreibvorgänge (normal, Wiederanlauf, Nachführen, Sperre an/aus) und die Kompressor-Stopps im
 Heizbetrieb – zum Vergleich mit dem Budget von 48 normalen und 24 Schreibvorgängen für Wiederanlauf und
 Nachführen je
@@ -297,7 +295,7 @@ Tag. Schon bei „Nur Lernen“ gilt dabei der **Mindestabstand** zwischen zwei 
 (aus dem Geräteprofil, bei der HPSU 5 Minuten, für Schutzschritte – Wiederanlauf und Nachführen – 2 Minuten): Die
 erste Änderung nach einer Ruhepause geht sofort hinaus, weitere Änderungen in dieser Zeit merkt Sunflow
 nur, und nach Ablauf schreibt es den letzten Wert, falls er noch abweicht (ein normaler Wert um mehr als
-0,5 K, ein Schutzschritt bei jeder Anhebung). Ein wartender Wert wird als „ausstehend … würde um …
+die Totzone, ein Schutzschritt bei jeder Anhebung). Ein wartender Wert wird als „ausstehend … würde um …
 geschrieben“ angezeigt. Ebenso gilt schon bei „Nur Lernen“ das **Budget** (aus dem Geräteprofil, bei der HPSU
 48 Schreibvorgänge je Tag, dazu 24 nur für Schutzschritte, höchstens 6 in jeder Stunde; der Tag folgt der
 Zeitzone von Home Assistant): Sunflow zählt dafür virtuell aus den aufgezeichneten Schreibvorgängen, der

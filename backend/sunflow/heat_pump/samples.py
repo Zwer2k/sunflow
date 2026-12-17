@@ -29,7 +29,7 @@ from sunflow.shadow.store import HEAT_PUMP_KEEP, ShadowStore
 from .active import WriteTargets, write_targets
 from .budget import KEEP as BUDGET_KEEP
 from .curve import Knowledge
-from .defaults import CURVE_READ_DAYS, CURVE_REFRESH_S, POWER_LEARN_DAYS, STOP_LEARN_DAYS
+from .defaults import CURVE_READ_DAYS, CURVE_REFRESH_S, GUARD_LEARN_DAYS
 from .learned import Learned, learn as learn_guard
 from .limits import ControlSettings
 from .shadow import FlowShadow
@@ -205,9 +205,10 @@ class HeatPumpRecorder:
                         "kind": "start" if after == "on" else "stop",
                         "tv_c": recording.current.get("flow_temperature"),
                         "tv_max_c": recording.current.get(PEAK_ROLE),
+                        "tr_c": recording.current.get("return_temperature"),
                         "setpoint_c": recording.current.get("flow_setpoint"),
                         "max_setpoint_c": recording.current.get("max_flow_setpoint"),
-                        # For learning the stop margin (learned.py): TVBH, Tv of the UART node, the activity and
+                        # For classifying the stop (learned.py): TVBH, Tv of the UART node, the activity and
                         # block of the minute before
                         "tvbh_c": recording.current.get("flow_temperature_bh"),
                         "tv_uart_c": recording.current.get(UART_ROLE),
@@ -349,10 +350,9 @@ class HeatPumpRecorder:
                 learned: Learned | None = self.flow.learned.get(device_id)
                 if learned is None or not timedelta(0) <= now - learned.computed_at < CURVE_REFRESH:
                     rows = await asyncio.to_thread(
-                        self._store.heat_pump_samples, device_id, now - timedelta(days=max(STOP_LEARN_DAYS, POWER_LEARN_DAYS)),
+                        self._store.heat_pump_samples, device_id, now - timedelta(days=GUARD_LEARN_DAYS),
                     )
-                    stop_start = (self.flow.settings.get(device_id) or ControlSettings()).stop_margin
-                    self.flow.set_learned(device_id, await asyncio.to_thread(learn_guard, rows, now, stop_start))
+                    self.flow.set_learned(device_id, await asyncio.to_thread(learn_guard, rows, now))
             except Exception:
                 # Tried again with the next tick
                 _LOGGER.exception("Learning from the heat pump samples failed")

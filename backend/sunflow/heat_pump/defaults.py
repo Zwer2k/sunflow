@@ -192,47 +192,56 @@ POWER_AT_LIMIT_SHARE = 0.05
 POWER_HEAT_MIN_W = 200.0
 POWER_HEAT_MAX_W = 30_000.0
 
-# Protection layer (11). Fallbacks when the profile leaves them out (compressor_rules,
-# learned_defaults, heating_block.min_duration).
-START_MARGIN_K = 3.0
-STOP_MARGIN_K = 3.0
-STEADY_SWING_K = 0.5
+# Protection layer (11). It holds no temperature of the plant: every distance is measured at the plant itself
+# (learned.py) and every caution is a multiple of the plant's own swing. What is fixed here are times that only
+# save writes, counts ("several times") and ratios without a unit - the same for every heat pump.
+# Fallback when the profile leaves out heating_block.min_duration.
 BLOCK_MIN_S = 20 * 60
-# Restart: the compressor off this long although heat is wanted (also after hot water or defrost) - Sunflow
-# raises the set value to the colder of flow and return + start margin (with the compressor off the flow sensor
-# may show heat left in the indoor unit, the return shows the heating circuit), once; still off another
-# RESTART_AFTER_S later, the value is taken anew. Heat is wanted while the room is below its target + RESTART_DEMAND_K.
+# Restart: the compressor off although heat is wanted (also after hot water or defrost) for longer than the heat
+# pump takes for its own restarts (learned: RESTART_WAIT_FACTOR times the RESTART_OWN_QUANTILE of the pauses the
+# heat pump ended itself, from RESTART_OWN_MIN of them on), at most and until then RESTART_AFTER_S; at once when
+# Sunflow lowered the set value within STOP_AFTER_WRITE_S before the stop. Then Sunflow raises the set value to
+# the colder of flow and return (with the compressor off the flow sensor may show heat left in the indoor unit,
+# the return shows the heating circuit) + start margin (learned; unknown: RESTART_UNKNOWN_SWINGS swings), once;
+# still off RESTART_AFTER_S later, the value is taken anew with RESTART_UNKNOWN_SWINGS swings more each time.
+# Heat is wanted while the room is below its target + RESTART_DEMAND_K.
 RESTART_AFTER_S = 5 * 60
+RESTART_WAIT_FACTOR = 2.0
+RESTART_OWN_QUANTILE = 0.95
+RESTART_OWN_MIN = 3
+RESTART_UNKNOWN_SWINGS = 2.0
 RESTART_DEMAND_K = 0.5
-# After a start the set value is left alone this long, then lowered to the flow target in one step
+# Steady running begins this long after a start: before, the set value is only tracked, not lowered
 LOWER_AFTER_S = 10 * 60
-# The shutdown bound counts the peak of Tv over the last PEAK_LOOKBACK_S of running
+# The distance to the setpoint counts the peak of Tv over the last PEAK_LOOKBACK_S of running
 PEAK_LOOKBACK_S = 5 * 60
 # Wanted off (block): the room is BLOCK_ROOM_ABOVE_K above its target although the flow target is at the lowest set
 # value and nothing is left to lower; released when back within ROOM_DEADBAND_K
 BLOCK_ROOM_ABOVE_K = 0.5
-# Steady swing learned from heat_pump_samples: rows of steady running (the row and SWING_STEADY_ROWS before
-# with the compressor on in at least STEADY_COMPRESSOR_SHARE of their minutes, no start), at least SWING_MIN_ROWS,
-# their SWING_QUANTILE of tv_max − tv.
-SWING_MIN_ROWS = 288
+# Swing learned from heat_pump_samples: rows of steady running (the row and SWING_STEADY_ROWS before with the
+# compressor on in at least STEADY_COMPRESSOR_SHARE of their minutes, no start), at least SWING_MIN_ROWS, their
+# SWING_QUANTILE of tv_max − tv.
+SWING_MIN_ROWS = 12
 SWING_QUANTILE = 0.95
 SWING_STEADY_ROWS = 3
 STEADY_COMPRESSOR_SHARE = 0.99
-# Stop margin (11): how far Tv may rise above the setpoint before the heat pump stops the compressor. It starts
-# at the profile's value and is learned from two sides. What the compressor ran through: the
-# STOP_SURVIVED_COUNT-th largest distance of the peak of Tv above the effective setpoint in rows of steady
-# running without events raises it. Where it stopped: the compressor stops of the last STOP_LEARN_DAYS are
-# classified by what follows within STOP_CLASSIFY_S (defrost, hot water) or the block (also Sunflow's own within
-# STOP_AFTER_WRITE_S before); of the unexplained ones with Tv above the set value in force within
-# STOP_MARGIN_RANGE_K, a stop within STOP_AFTER_WRITE_S after the set value was lowered counts at once (the
-# smallest of them), the others by their STOP_QUANTILE from STOP_MIN_EVENTS on; both only lower the margin.
-# The status shows the latest STOPS_SHOWN stops.
-STOP_LEARN_DAYS = 14
+# Distances to the setpoint (11), learned from the whole recording (GUARD_LEARN_DAYS: as far as it reaches) -
+# knowledge does not age by the calendar, only a newer observation replaces it. Ran through: the
+# SEVERAL_TIMES-th largest distance of the peak of Tv above the effective setpoint in rows of steady running
+# without events. Stopped: every compressor stop is classified by what follows within STOP_CLASSIFY_S (defrost,
+# hot water), the block (also Sunflow's own within STOP_AFTER_WRITE_S before), the heat pump following a
+# setpoint of its own - else it is the shutdown rule when Tv was more than a swing above the set value in
+# force. Such a stop counts at once when the set value was lowered within STOP_AFTER_WRITE_S before or its
+# distance is beyond what the compressor ran through; the others count from SEVERAL_TIMES on (the
+# SEVERAL_TIMES-th smallest). A stop is refuted once the compressor ran through its distance SEVERAL_TIMES
+# afterwards. Probing allows PROBE_SWINGS swings beyond what the compressor ran through (the set value lands a
+# swing short of that: a step larger than the deadband of writing, which is a swing). Start margin: the
+# SEVERAL_TIMES-th smallest distance of the set value above the colder of flow and return at a start in heating
+# after a pause. The status shows the latest STOPS_SHOWN stops.
+GUARD_LEARN_DAYS = 365
+SEVERAL_TIMES = 3
+PROBE_SWINGS = 3.0
 STOP_CLASSIFY_S = 10 * 60
-STOP_MARGIN_RANGE_K = (0.5, 8.0)
-STOP_QUANTILE = 0.1
-STOP_MIN_EVENTS = 5
-STOP_SURVIVED_COUNT = 3
 STOP_AFTER_WRITE_S = 120
 STOPS_SHOWN = 30
 # Shown in the status: the latest planned writes

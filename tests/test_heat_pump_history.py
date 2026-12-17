@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 import pytest
 from sunflow.api.heat_pump import history_rows, router
 from sunflow.config.store import ConfigStore
+from sunflow.heat_pump.learned import Learned
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 
@@ -49,15 +50,16 @@ async def test_rows_keep_flow_target_and_room_setpoint(tmp_path: Path, library: 
     monkeypatch.setattr("sunflow.api.heat_pump.datetime", Clock)
     pump = Pump(tmp_path, library)
     pump.recorder.flow = FlowShadow(HeatPumpStateStore(tmp_path))
+    pump.recorder.flow.set_learned("hp", Learned(computed_at=NOW, steady_swing=0.5, survived=2.0, start_margin=3.5))
     pump.states["max_target_flow_temp"] = pump.states["target_supply_temperature"] = ("29.0", "°C")
     pump.states["heating_curve"] = ("0.5", None)
     try:
         await pump.minutes(NOW, 3)
-        # Pause: after 5 minutes Sunflow would restart the compressor (a write event)
+        # Pause: Sunflow would restart the compressor (a write event)
         pump.states["status_kompressor"] = ("off", None)
         pump.states["mode_of_operating"] = ("standby", None)
         pump.states["tv"] = ("28.0", "°C")
-        await pump.minutes(NOW + 3 * MIN, 8)
+        await pump.minutes(NOW + 3 * MIN, 4)
         rows = pump.rows()
         app = FastAPI()
         app.include_router(router, prefix="/api/v1")

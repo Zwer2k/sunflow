@@ -23,9 +23,6 @@ from .defaults import (
     HEATING_SURFACES,
     POWER_MAX_KW_DEFAULT,
     POWER_MIN_KW_DEFAULT,
-    START_MARGIN_K,
-    STEADY_SWING_K,
-    STOP_MARGIN_K,
     WRITE_INTERVAL_FLOOR_S,
     WRITE_MIN_INTERVAL_S,
     WRITE_PROTECT_INTERVAL_S,
@@ -52,10 +49,6 @@ def _optional(value: Any) -> float | None:
 class ControlSettings:
     """What the protection layer takes from the profile and the entities of one heat pump."""
 
-    start_margin: float = START_MARGIN_K
-    stop_margin: float = STOP_MARGIN_K
-    # Start value of the learned swing (11)
-    steady_swing: float = STEADY_SWING_K
     # Heat output range (start values, W)
     power_min_w: float = POWER_MIN_KW_DEFAULT * 1000
     power_max_w: float = POWER_MAX_KW_DEFAULT * 1000
@@ -99,8 +92,6 @@ class ControlSettings:
         entity offers); defaults where missing."""
         infos = infos or {}
         flow = profile.get("flow_control") or {}
-        rules = flow.get("compressor_rules") or {}
-        learned = flow.get("learned_defaults") or {}
         power = flow.get("heat_power") or {}
         block = flow.get("heating_block") or {}
         role = ((flow.get("strategies") or {}).get(FIXED, {}).get("write") or {}).get("role")
@@ -113,9 +104,6 @@ class ControlSettings:
             slope_min, slope_max = CURVE_SLOPE_RANGE
         slope_step = _number(slope.step if slope else None, 0.0)
         return cls(
-            start_margin=_number(rules.get("start_margin"), START_MARGIN_K),
-            stop_margin=_number(rules.get("stop_margin"), STOP_MARGIN_K),
-            steady_swing=_number(learned.get("steady_swing"), STEADY_SWING_K),
             power_min_w=_number(power.get("min"), POWER_MIN_KW_DEFAULT) * 1000,
             power_max_w=_number(power.get("max"), POWER_MAX_KW_DEFAULT) * 1000,
             block_min_s=duration(block.get("min_duration"), BLOCK_MIN_S).total_seconds(),

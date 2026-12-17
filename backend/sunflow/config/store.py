@@ -187,6 +187,15 @@ def _stop_learning_phase_off(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
+def _learning_phase_removed(raw: dict[str, Any]) -> dict[str, Any]:
+    """The switch of the learning phase is gone: Sunflow probes the shutdown distance itself, a swing at a time,
+    while a compressor stop does no harm."""
+    for device in [*(raw.get("devices") or []), *(raw.get("disabled_devices") or [])]:
+        if isinstance(device, dict):
+            device.pop("flow_learn_stops", None)
+    return raw
+
+
 # Version n -> n + 1 on the raw JSON, before validation. Steps only ever get added:
 # a step that renames or restructures a field goes here instead of a silent default
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -197,6 +206,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     5: _room_setpoint_from_comfort,
     6: _esphome_heat_pumps_removed,
     7: _stop_learning_phase_off,
+    8: _learning_phase_removed,
 }
 # A configuration of a newer Sunflow can hold values this one does not know
 MAX_REPAIRS = 20

@@ -179,8 +179,9 @@ def test_tracking_after_a_normal_write_waits_for_the_protection_spacing() -> Non
     sim = Sim(written=30.0)
     sim.target = 31.0
     normal_at = next(sim.results[-1][0] for _ in range(10) if sim.minute(30.0).writes)
-    # Tv jumps right after: tracking wants 32.0 (34 − 3 + 0.5, a swing above), the protection spacing holds it back
-    tracking = sim.run([34.0] * 3)
+    # Tv jumps right after, beyond the 3 K the compressor ran through: tracking wants 32.0 (34.5 − 3 + 0.5), the
+    # protection spacing holds it back
+    tracking = sim.run([34.5] * 3)
 
     assert sim.writes() == [("normal", 31.0), ("track", 32.0)]
     track_at = next(at for at, _, r in sim.results if r.writes and r.writes[0]["reason"] == "track")

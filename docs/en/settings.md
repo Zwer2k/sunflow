@@ -92,8 +92,8 @@ outside temperature and flow. Then per heat pump collapsible sections (the brows
 - **Writing and protection:** budget, pending value, latest writes and the counts per day.
 - **Learned:** the heating curve as a chart (flow over outside, start curve dashed, the observed hours as
   dots) with handles to drag, the learned share, the inertia of the house, "Begin learning anew", the learned
-  behaviour of the heat pump (stop margin, start margin, swing, output), the switch of the learning phase
-  and the compressor stops.
+  behaviour of the heat pump (swing, the distances the compressor ran through and stopped at, start margin,
+  wait, output) and the compressor stops.
 
 At the end **House model** and **Settings** (margin, limits of the set value, rooms, fast change, house).
 Explanations are help texts: the "?" in the menu bar shows all of them, the "?" after a heading or a field
@@ -102,7 +102,7 @@ only that one.
 **Mode** (at the top with the room setpoint), three levels:
 
 - **Off:** Sunflow does not control, does not learn and records no measurements of the heat pump (saves
-  space, e.g. in summer). What it learned (heating curve, house model, stop margin, correction) is kept; afterwards
+  space, e.g. in summer). What it learned (heating curve, house model, behaviour of the heat pump, correction) is kept; afterwards
   Sunflow goes on learning with the older data.
 - **Learning only** (default): Sunflow records, learns and shows what it would write, but writes nothing to
   the heat pump.
@@ -116,7 +116,8 @@ heating circuit function is fixed; switch off other controllers writing these
 values first. When switched on, Sunflow takes over set value and block as the heat pump has them (a block
 set by someone else stays someone else's). The slow part of the correction starts at 0: the flow target is
 heating curve plus room difference from the first minute, whatever Max T-Vorlauf was set to before. When it
-differs from the set value by more than 0.5 K, Sunflow writes it as soon as the rules allow; every write is in
+differs from the set value by more than the deadband (the measured swing of the flow), Sunflow writes it as soon
+as the rules allow; every write is in
 the journal with its reason. A write that fails is taken back (journal) and tried again when the rules ask for it. About a minute
 after a write Sunflow checks that the heat pump took the value over: if it does not show it, Sunflow goes on
 from the value shown; if the effective flow setpoint stays below it while heating, the heat pump limits it
@@ -239,49 +240,47 @@ start value of the heating surface type applies (underfloor 25–40 °C, mixed 2
 target reaches a limit or the heat pump its maximum output, or the protection keeps the set value above the
 flow target, the slow part of the correction does not move further in that direction.
 
-**Protection against shutdowns:** a set value that is too low must not make the compressor stop. So Sunflow
-lowers the set value only **in steps**: never lower than the **stop margin** allows (highest flow of the last 5
-minutes − stop margin + swing, for the HPSU at first at most 1.5 K below the flow); when the flow falls, the next step
-follows after the minimum spacing. When the flow rises towards the stop margin, Sunflow raises the set value
-with it. After a start it waits 10 minutes (also when Sunflow itself starts anew while the compressor has only
-run for a short time). During hot water and defrosting Sunflow writes nothing; it writes
-the flow target only in valid heating (not in the after-run of hot water or defrosting and not before the
-bypass valve has been closed for 10 minutes). When the compressor has been **off for 5 minutes** anyway
-although the rooms need heat (room temperature below setpoint + 0.5 K, no block, no hot water and no
-defrosting right now) – whatever the reason –, Sunflow raises the set value in one step to the colder of flow
-and return + start margin (profile, 3.5 K for the HPSU): **restart**. With the compressor off the flow sensor
-often shows heat left in the indoor unit, the return shows the temperature of the heating circuit. Sunflow
-raises once; when the compressor is still off five minutes later, it takes the value anew. When the set value
-differs from the flow target, the block
+**Protection against shutdowns:** a heat pump stops the compressor when the flow lies too far above the
+setpoint. When Sunflow lowers the set value too far, it causes that itself. How far "too far" is, is not in the
+device profile: Sunflow measures it at your plant.
+
+- It remembers the distance between flow and set value the compressor **ran through** several times, and
+  lowers the set value only **in steps** within that distance. When the flow falls, the next step follows.
+- When the flow rises beyond the allowed distance, Sunflow raises the set value (**tracking**). Between
+  lowering and tracking there is always room for the normal swing of the flow, so the set value does not
+  oscillate.
+- While the room is not below its setpoint – a stop does no harm then – Sunflow **probes** a little further.
+  When the heat pump stops once while it does, Sunflow knows the limit ("Stopped at") and stays below it from
+  then on.
+- When the compressor is **off** although the rooms need heat – whatever the reason –, Sunflow raises the set
+  value until it runs again (**restart**): at once when it lowered the set value itself shortly before, else
+  after the time the heat pump takes for its own restarts (at most 5 minutes).
+- After a start Sunflow waits 10 minutes. During hot water and defrosting it writes nothing; it writes the
+  flow target only in valid heating (not in the after-run of hot water or defrosting and not before the bypass
+  valve has been closed for 10 minutes).
+
+While nothing is measured yet (about an hour of steady running), Sunflow writes nothing ("still learning") –
+even when "Lernen + Regeln" is already switched on; afterwards it starts by itself. What is measured does not
+age by the calendar; only new observations replace it. The section **Learned** shows the values (swing, ran
+through, stopped at, allowed distance, start margin, wait before the restart) and the table **Compressor
+stops** with the kind and distance of each stop. When the set value differs from the flow target, the block
 **Protection** of the control chain shows why it waits and until when (e.g. "waits until 09:05 (no valid
 heating: after-run of defrosting)"); a click shows the tile "Set value → flow target" with all reasons.
 
-The stop margin (how far the flow may lie above the setpoint before the heat pump stops the compressor)
-starts at the profile's value (HPSU 2 K) and is learned from two sides. **Ran through:** when the flow lay
-further above the setpoint several times in steady running (three times in the last 28 days) without the
-compressor stopping, the margin grows up to there – the steps when lowering get larger. **Stopped:** each
-compressor stop is recorded with the flow (also the UART device's, if there is one), the setpoint and the
-context, and classified – defrosting or hot water follows, block, other activity, else "shutdown rule". A
-shutdown-rule stop shortly after the set value was lowered lowers the margin at once to its flow − setpoint
-distance; the others count from 5 stops (of the last 14 days). In the **learning phase** (switch in the section
-"Learned", off at first) Sunflow lowers without these steps to the flow target and lets the compressor stop,
-so the heat pump shows when it switches off; the restart brings it back. Switch it on only to measure the stop margin.
-The table **Compressor stops** shows the latest stops with their kind and distance.
-
 When the room is too warm, Sunflow lowers first (see Correction). Only when the room is 0.5 K above the
-setpoint, the flow target is at the lower limit and the set value cannot go lower (lower limit or stop margin
+setpoint, the flow target is at the lower limit and the set value cannot go lower (lower limit or allowed distance
 reached, or the compressor is off) does Sunflow set the room thermostat block; it is released at 0.2 K above
 the setpoint – each state for at least 20 minutes. A room thermostat block Sunflow did not set (by hand, an automation,
 another controller) is not released by Sunflow: it is shown prominently in the heat pump section and noted
-in the journal, and Sunflow controls again only once it is released. The swing of the flow while running
-and the heat pump's output range are learned from the recording as well. The table **Writes per day**
+in the journal, and Sunflow controls again only once it is released. The heat pump's output range is learned
+from the recording as well. The table **Writes per day**
 counts for the last 7 days the writes (normal, restart, tracking, block on/off) and the compressor stops in
 heating – to
 compare with the budget of 48 normal writes and 24 for restart and tracking per day. The **minimum
 spacing** between two writes of the set value already applies with "learning only" (from the device profile, for the
 HPSU 5 minutes, for protection steps – restart and tracking – 2 minutes): the first change after a calm
 spell goes out at once, further changes within that time are only kept, and once it has passed Sunflow
-writes the latest value if it still differs (a normal value by more than 0.5 K, a protection step with any
+writes the latest value if it still differs (a normal value by more than the deadband, a protection step with any
 raise). A waiting value is shown as "pending … would be written at …". The **budget** applies with "learning only"
 as well (from the device profile, for the HPSU 48 writes per day, plus 24 only for protection steps, at
 most 6 in any hour; the day follows Home Assistant's time zone): Sunflow counts virtually from the

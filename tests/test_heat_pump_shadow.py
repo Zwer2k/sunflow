@@ -691,7 +691,7 @@ def test_setpoint_from_comfort_minimum(tmp_path: Path, comfort: Any, expected: f
 
     assert config.house.climate.setpoint_c == expected
     saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved["version"] == 8
+    assert saved["version"] == 9
     # The former fields stay for older versions
     assert {k: saved["house"][k] for k in house if k != "rooms"} == {k: v for k, v in house.items() if k != "rooms"}
     assert saved["house"]["rooms"][0]["reference"] is True

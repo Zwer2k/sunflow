@@ -68,7 +68,8 @@ const GUARD_PHASES = () => ({
 });
 // Classes of a compressor stop (learned.py)
 const STOP_KINDS = () => ({
-  unexplained: t("Abschaltregel"),
+  unexplained: t("ungeklärt"),
+  own_setpoint: t("eigener Soll der Wärmepumpe"),
   defrost: t("Abtauen"),
   hot_water: t("Warmwasser"),
   block: t("Sperre"),
@@ -118,6 +119,7 @@ function inactiveText(reason) {
     fault: t("Störung"),
     tv_missing: t("Vorlauf unbekannt"),
     setpoint_missing: t("Max T-Vorlauf unbekannt"),
+    not_learned: t("lernt noch: Schwankung des Vorlaufs und überstandener Abstand sind noch nicht gemessen (etwa eine Stunde Dauerlauf)"),
   }[reason];
   if (fixed) return fixed;
   if (reason.startsWith("strategy_")) return t("Strategie: {state}", { state: STRATEGIES()[reason.slice(9)] ?? reason.slice(9) });
@@ -482,7 +484,7 @@ class SunflowHeatPump extends LitElement {
       (flow?.limited ?? []).length ? [flow.limited.map((l) => LIMITS()[l] ?? l).join(", "), "warn"] : null,
       curve ? [t("Heizkurve: Steilheit {slope}, Verschiebung {shift} K", { slope: two(curve.slope), shift: signedNumber(curve.shift_k) }), ""] : null,
       budget ? [t("{used} von {per_day} Schreibvorgängen heute", { used: budget.used_today, per_day: budget.per_day }), ""] : null,
-      device.learn_stops ? [t("Lernphase Abschaltgrenze"), "warn"] : null,
+      (flow?.guard?.inactive ?? []).includes("not_learned") ? [t("lernt noch die Anlage kennen"), "warn"] : null,
     ].filter(Boolean);
     return html`
       <div class="status ${tone}" role="status">
@@ -700,7 +702,7 @@ class SunflowHeatPump extends LitElement {
         value: guard.block ? t("Sperre") : restarting && guard.floor_c != null ? `↑ ${one(guard.floor_c)} °C` : `${one(guard.setpoint_c)} °C`,
         sub: guard.wait && guard.desired_c != null && Math.abs(guard.desired_c - guard.setpoint_c) > 1e-6
           ? waitText(guard.wait, time)
-          : [GUARD_PHASES()[guard.phase] ?? guard.phase, device.learn_stops ? t("Lernphase an") : guard.floor_c != null && !restarting ? t("≥ {value} °C", { value: one(guard.floor_c) }) : null]
+          : [GUARD_PHASES()[guard.phase] ?? guard.phase, guard.floor_c != null && !restarting ? t("≥ {value} °C", { value: one(guard.floor_c) }) : null]
             .filter(Boolean).join(" · "),
         state: guard.block || restarting || (guard.wait && guard.desired_c != null && Math.abs(guard.desired_c - guard.setpoint_c) > 1e-6) ? "acting" : null,
       },
@@ -853,7 +855,7 @@ class SunflowHeatPump extends LitElement {
         };
       case "guard":
         return {
-          help: t("Der Kompressor soll nicht durch Sunflow ausgehen: Der Stellwert sinkt nur in Stufen, nie tiefer als die Abschaltgrenze erlaubt (höchster Vorlauf − Abschaltgrenze + Schwankung); fällt der Vorlauf, folgt die nächste Stufe. Nach einem Start, nach Warmwasser und Abtauen wartet Sunflow 10 Minuten; steigt der Vorlauf Richtung Abschaltgrenze, zieht es den Stellwert nach. Ist der Kompressor trotzdem 5 Minuten aus, obwohl die Räume Wärme brauchen, hebt Sunflow den Stellwert einmal auf den kälteren Wert von Vorlauf und Rücklauf + Einschaltabstand (Wiederanlauf). Bewusst aus geht die Wärmepumpe nur über die Raumthermostat-Sperre: wenn der Raum deutlich zu warm ist und der Stellwert nicht weiter herunter kann."),
+          help: t("Der Kompressor soll nicht durch Sunflow ausgehen. Sunflow misst an der Anlage, wie weit der Vorlauf über dem Stellwert liegen darf (überstandener Abstand), und senkt den Stellwert nur in Stufen: Er landet eine Schwankung vor dem erlaubten Abstand; fällt der Vorlauf, folgt die nächste Stufe. Wird der Abstand größer als erlaubt, hebt Sunflow den Stellwert an. Ist der Raum nicht zu kalt, tastet Sunflow sich zwei Schwankungen weiter vor, bis die Wärmepumpe einmal zeigt, wo sie abschaltet. Nach einem Start wartet Sunflow 10 Minuten; im Nachlauf von Warmwasser und Abtauen zählt der Vorlauf nicht. Ist der Kompressor aus, obwohl die Räume Wärme brauchen, hebt Sunflow den Stellwert einmal auf den kälteren Wert von Vorlauf und Rücklauf + Einschaltabstand (Wiederanlauf) – sofort, wenn es selbst kurz vorher gesenkt hat, sonst nach der Zeit, die die Wärmepumpe für eigene Neustarts braucht. Bewusst aus geht die Wärmepumpe nur über die Raumthermostat-Sperre: wenn der Raum deutlich zu warm ist und der Stellwert nicht weiter herunter kann."),
           tiles: [
             tile(t("Stellwert → Vorlauf-Ziel"),
               `${one(guard.setpoint_c)} → ${guard.desired_c == null ? "–" : one(guard.desired_c)} °C`,
@@ -863,8 +865,9 @@ class SunflowHeatPump extends LitElement {
               guard.phase === "off" && guard.restart_at ? t("Wiederanlauf um {time}", { time: time(guard.restart_at) }) : null),
             tile(guard.phase === "off" || guard.phase === "restart" ? t("Wiederanlauf auf") : t("Untergrenze"),
               guard.floor_c == null ? "–" : `${one(guard.floor_c)} °C`,
-              guard.floor_c == null && device.learn_stops ? t("Lernphase: keine Untergrenze") : null),
-            tile(t("Abschaltgrenze"), `${one(guard.values?.stop_margin)} K`, VALUE_SOURCES()[guard.values?.sources?.stop_margin] ?? ""),
+              null),
+            tile(t("Erlaubter Abstand"), guard.values?.allowed == null ? "–" : `${one(guard.values.allowed)} K`,
+              guard.values?.allowed == null ? t("noch nicht gemessen") : t("Vorlauf über dem Stellwert; beim Tasten {k} K", { k: one(guard.values.allowed_probing) })),
             tile(t("Sperre"), guard.block ? (guard.block_reason === "foreign" ? t("an (nicht von Sunflow)") : t("an")) : t("aus"),
               guard.block ? (BLOCK_REASONS()[guard.block_reason] ?? guard.block_reason ?? "") + (guard.block_since ? ` · ${t("seit {time}", { time: time(guard.block_since) })}` : "") : null),
           ],
@@ -1131,6 +1134,7 @@ class SunflowHeatPump extends LitElement {
     const values = guard.values ?? {};
     const sources = values.sources ?? {};
     const source = (key) => VALUE_SOURCES()[sources[key]] ?? sources[key] ?? "";
+    const learnedK = (value) => (value == null ? t("noch nicht gemessen") : `${two(value)} K`);
     return html`
         <div>
           <div class="title-row"><h3>${t("Heizkurve")}</h3></div>
@@ -1139,18 +1143,18 @@ class SunflowHeatPump extends LitElement {
         </div>
         <div>
           <div class="title-row"><h3>${t("Verhalten der Wärmepumpe")}</h3></div>
-          <p class="help small">${t("Werte, mit denen Sunflow Abschaltungen vermeidet. Solange zu wenig gelernt ist, gelten die Startwerte des Geräteprofils. Die Abschaltgrenze wächst mit dem, was der Kompressor mehrfach überstanden hat, und sinkt sofort, wenn er kurz nach einem Absenken abschaltet.")}</p>
+          <p class="help small">${t("Was Sunflow an dieser Anlage gemessen hat – es gibt keine Startwerte. Schwankung: wie weit der Vorlauf im Dauerlauf über seinem Mittel liegt. Überstanden: wie weit der Vorlauf mehrfach über dem Soll lag, ohne dass der Kompressor ausging. Gestoppt bei: der kleinste Abstand, bei dem die Wärmepumpe selbst abgeschaltet hat. Daraus folgt der erlaubte Abstand: das Überstandene, höchstens eine Schwankung unter dem Gestoppten. Nichts davon veraltet; nur neue Beobachtungen ersetzen es.")}</p>
           ${guard.values
             ? html`<div class="tiles">
-                ${tile(t("Abschaltgrenze"), `${two(values.stop_margin)} K`, guard.learned?.stop_survived != null
-                  ? t("{source}; {count} Abschaltungen, mehrfach überstanden: {k} K", { source: source("stop_margin"), count: guard.learned?.stop_samples ?? 0, k: two(guard.learned.stop_survived) })
-                  : t("{source}; aus {count} Abschaltungen", { source: source("stop_margin"), count: guard.learned?.stop_samples ?? 0 }))}
-                ${tile(t("Einschaltabstand"), `${two(values.start_margin)} K`, t("Wiederanlauf auf den kälteren Wert von Vorlauf und Rücklauf + diesen Wert"))}
-                ${tile(t("Schwankung im Betrieb"), `${two(values.steady_swing)} K`, source("steady_swing"))}
+                ${tile(t("Schwankung im Betrieb"), learnedK(values.steady_swing), t("aus {count} Zeilen im Dauerlauf", { count: guard.learned?.swing_rows ?? 0 }))}
+                ${tile(t("Überstanden"), learnedK(values.survived), t("Vorlauf über dem Soll, mehrfach"))}
+                ${tile(t("Gestoppt bei"), values.stopped == null ? t("noch nie") : `${two(values.stopped)} K`, t("{count} Abschaltungen nach der Abschaltregel", { count: guard.learned?.stop_samples ?? 0 }))}
+                ${tile(t("Erlaubter Abstand"), learnedK(values.allowed), values.allowed == null ? "" : t("beim Tasten {k} K", { k: two(values.allowed_probing) }))}
+                ${tile(t("Einschaltabstand"), learnedK(values.start_margin), t("aus {count} Starts; Wiederanlauf auf den kälteren Wert von Vorlauf und Rücklauf + diesen Wert", { count: guard.learned?.start_samples ?? 0 }))}
+                ${tile(t("Wartezeit vor dem Wiederanlauf"), `${decimal(((values.restart_wait_s ?? 0) / 60).toFixed(1))} min`, t("aus {count} eigenen Neustarts der Wärmepumpe", { count: guard.learned?.own_restarts ?? 0 }))}
                 ${tile(t("Leistungsbereich"), `${decimal((values.power_min_w / 1000).toFixed(1))}–${decimal((values.power_max_w / 1000).toFixed(1))} kW`, source("power"))}
               </div>`
             : html`<p class="small muted">${t("Noch nichts gelernt.")}</p>`}
-          ${this._renderLearnStops(device)}
         </div>
       ${this._renderStops(guard.learned)}
     `;
@@ -1426,34 +1430,6 @@ class SunflowHeatPump extends LitElement {
     }
   }
 
-  /** The learning phase of the stop margin: a switch the user ends when enough stops are recorded. */
-  _renderLearnStops(device) {
-    const on = Boolean(device.learn_stops);
-    return html`
-      <div class="field">
-        <span class="field-label">${t("Lernphase Abschaltgrenze")}</span>
-        <div class="seg" role="group" aria-label=${t("Lernphase Abschaltgrenze")}>
-          <button class=${on ? "on" : ""} aria-pressed=${on} ?disabled=${this._busy} @click=${() => this._setLearnStops(device.id, true)}>${t("an")}</button>
-          <button class=${on ? "" : "on"} aria-pressed=${!on} ?disabled=${this._busy} @click=${() => this._setLearnStops(device.id, false)}>${t("aus")}</button>
-        </div>
-        <span class="help small">${t("Aus (Standard): Sunflow senkt den Stellwert nur in Stufen über der Abschaltgrenze, damit der Kompressor nicht ausgeht. An: Sunflow senkt ohne diese Grenze bis aufs Vorlauf-Ziel und lässt den Kompressor abschalten, wenn er will – nach 5 Minuten startet es ihn wieder. So zeigt die Wärmepumpe, ab wann sie abschaltet; nur zum Ausmessen der Abschaltgrenze einschalten.")}</span>
-      </div>
-    `;
-  }
-
-  async _setLearnStops(deviceId, active) {
-    this._busy = true;
-    try {
-      await api.setHeatPumpLearnStops(deviceId, active);
-      this._error = null;
-    } catch (err) {
-      this._error = t("Lernphase nicht umgeschaltet: {error}", { error: err.message });
-    } finally {
-      this._busy = false;
-      await this._loadStatus();
-    }
-  }
-
   /** Compressor stops of the last days with their class and how far Tv was above the effective setpoint. */
   _renderStops(learned) {
     const stops = learned?.stops ?? [];
@@ -1463,13 +1439,13 @@ class SunflowHeatPump extends LitElement {
     return html`
       <div class="title-row"><h3>${t("Abschaltungen des Kompressors")}</h3>
         <span class="small muted">${Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => `${STOP_KINDS()[kind] ?? kind} ${n}`).join(" · ")}</span></div>
-      <p class="help small">${t("Jeder Stopp des Kompressors im Heizbetrieb, eingeordnet nach dem, was folgte: Abtauen, Warmwasser, Sperre – sonst „Abschaltregel“. Nur diese zählen für die Abschaltgrenze. „über Soll“: Vorlauf (Spitze) − wirksamer Vorlauf-Soll; UART: derselbe Abstand mit dem Vorlauf des UART-Geräts. Stündlich neu ausgewertet.")}</p>
+      <p class="help small">${t("Jeder Stopp des Kompressors im Heizbetrieb, eingeordnet nach dem, was folgte oder galt: Abtauen, Warmwasser, Sperre, eigener Soll der Wärmepumpe – sonst ungeklärt. Ein ungeklärter Stopp mit dem Vorlauf mehr als eine Schwankung über dem Soll ist die „Abschaltregel“ der Wärmepumpe; nur diese zählen für „Gestoppt bei“. Widerlegt ist ein Stopp, wenn der Kompressor denselben Abstand danach mehrfach überstanden hat. „über Soll“: Vorlauf (Spitze) − geltender Soll; UART: derselbe Abstand mit dem Vorlauf des UART-Geräts. Stündlich neu ausgewertet.")}</p>
       ${stops.length
         ? html`<table>
             <thead><tr><th>${t("Zeit")}</th><th>${t("Art")}</th><th>${t("Vorlauf")}</th><th>${t("Soll")}</th><th>${t("über Soll")}</th><th>UART</th></tr></thead>
             <tbody>${stops.map((s) => html`<tr>
               <td>${time(s.at)}</td>
-              <td class=${s.kind === "unexplained" ? "warn-text" : ""}>${STOP_KINDS()[s.kind] ?? s.kind}</td>
+              <td class=${s.rule && !s.refuted ? "warn-text" : ""}>${s.rule ? (s.refuted ? t("Abschaltregel (widerlegt)") : t("Abschaltregel")) : STOP_KINDS()[s.kind] ?? s.kind}</td>
               <td>${one(s.peak_c)} °C</td>
               <td>${one(s.setpoint_c)} °C</td>
               <td>${k(s.margin_k)} K</td>

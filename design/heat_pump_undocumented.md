@@ -1,6 +1,6 @@
 # Wärmepumpe: umgesetzt, aber nicht (genau) im Design
 
-Stand: 16.12.2026. Arbeitsliste zum Durchgehen: Was der Code tut, ohne dass `heat_pump.md` oder
+Stand: 17.12.2026. Arbeitsliste zum Durchgehen: Was der Code tut, ohne dass `heat_pump.md` oder
 `heat_pump_device.md` es beschreiben (oder nur ungenau). Je Punkt entscheidet der Nutzer:
 **ins Design** (bleibt, wird beschrieben), **ändern** oder **ausbauen**. Erledigte Punkte werden hier
 gestrichen; danach gilt wieder: Code = Design.
@@ -16,9 +16,10 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
   die auf die untere Wärme reagiert, erbt diesen Messfehler (D1). Einschätzung des Nutzers: vor allem
   Einschwingen nach einem Wechsel der Betriebsart (Heizen ↔ Abtauen ↔ Warmwasser, Ventile schalten), kein
   Messfehler; das Hausmodell (14.1) verbucht die Wärme dieser Zeilen wie gemessen.
-- Mehrere Werte springen von „Startwert“ auf „gelernt“, sobald eine Mindestmenge erreicht ist (E1, E7, D1).
-  Die Heizkurve macht es anders: Startwert als Prior, Daten gewichtet, kein Sprung. Später vereinheitlichen
-  (eigener Punkt nach dieser Liste).
+- Der Leistungsbereich springt von „Startwert“ auf „gelernt“, sobald eine Mindestmenge erreicht ist (D1). Die
+  Heizkurve macht es anders: Startwert als Prior, Daten gewichtet, kein Sprung. Die Werte des Schutzes haben
+  keine Startwerte (`heat_pump.md` 11): unbekannt, bis sie gemessen sind. Später vereinheitlichen (eigener
+  Punkt nach dieser Liste).
 
 ## B. Heizkurve (8)
 
@@ -41,13 +42,14 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 
 | # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
 |---|---|---|---|---|---|
-| E1 | Schwankung gelernt: 95-%-Quantil von `tv_max` − Tv in Dauerlauf-Zeilen (Kompressor in der Zeile und den 3 davor ≥ 99 %, kein Start), ab 288 Zeilen. | `learned.py` | ins Design | Gelernt 0,48 K aus 385 Zeilen, plausibel nahe am Profil (0,5). Der Dauerlauf-Filter ist hier nötig (Startspitzen sind keine Schwankung). Sprung Start → gelernt siehe übergreifender Befund. | Untergrenze des Schutzes (11), G2 (`tv_max`), D1 |
+| E1 | „Dauerlauf-Zeile“ heißt im Code: Kompressor in der Zeile und den 3 davor in mindestens 99 % der Minuten an, kein Start. Das Design (11) sagt „durchgehend an“. | `learned.py` | ins Design | Bei 5 Minuten je Zeile ist beides dasselbe; die 99 % fangen nur Rundung ab. Der Filter ist nötig (Startspitzen sind keine Schwankung). | Schutz (11), G2 (`tv_max`), D1 |
 | E2 | Wiederanlauf: Raum unbekannt zählt als „Wärme gewollt“. | `guard.py` | ins Design | Sichere Seite: lieber anlaufen als auskühlen. Eine Regel, eindeutig. | H1 |
 | E3 | In den 10 min nach einem Start wird nichts Normales geschrieben, nur Nachführen. | `guard.py` | ins Design | Steht als „10 min nach Start einmal absenken“ schon sinngemäß im Design; nur ausdrücklich machen. | E4 |
 | E4 | Normale Werte nur bei gültigem Heizbetrieb; Wiederanlauf auch außerhalb (z. B. Bypass-Beruhigung). | `guard.py` | ins Design | Nutzt die eine Definition „gültiger Heizbetrieb“ (4) – passt zum Grundsatz. | E3, Abschnitt 4 |
 | E5 | Kein Schreiben, wenn Tv oder Max T-Vorlauf fehlen (`tv_missing`, `setpoint_missing`). | `guard.py` | ins Design | Ohne Messwert ist jede Rechnung falsch. Entspricht „unbekannte Werte: nichts schreiben“ (4). | G1 |
 | E6 | Sperre nur, wenn das Profil eine Sperr-Rolle hat; Mindestdauer aus dem Profil (Start 20 min). | `guard.py`, Profil | ins Design | Geräteeigenschaft, gehört ins Profil. | F8, L1 |
-| E7 | Stopp-Einordnung kennt zusätzlich „pending“ (Folge noch offen, < 10 min alt). Die Tabelle zeigt die letzten 30. | `learned.py` | ins Design | Ohne „pending“ würde ein Stopp vor einem Abtauen kurz als ungeklärt gezählt. 53 Stopps: 39 Abtauen, 3 Warmwasser, 8 ungeklärt – Abschaltgrenze noch nicht gelernt (braucht 5 passende). | E1, K1 |
+| E7 | Stopp-Einordnung kennt zusätzlich „pending“ (Folge noch offen, < 10 min alt). Die Tabelle zeigt die letzten 30. | `learned.py` | ins Design | Ohne „pending“ würde ein Stopp vor einem Abtauen kurz als ungeklärt gezählt. | E1, K1 |
+| E8 | Einzelheiten der gemessenen Abstände, die 11 nicht nennt: Ein Start zählt für den Einschaltabstand nur, wenn der Stellwert über dem kälteren Wert von Tv und Tr lag. Solange „Überstanden“ unbekannt ist, zählt jeder Abschaltregel-Stopp sofort. Der sofortige Wiederanlauf nach eigenem Absenken gilt nur bei „Lernen + Regeln“ (bei „Nur Lernen“ hat Sunflow nichts gesenkt). | `learned.py`, `guard.py` | ins Design (kurz) | Folgen aus den Regeln in 11, keine eigenen Schwellen. | Schutz (11) |
 
 ## F. Schreiben (12)
 
@@ -93,7 +95,7 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 | J2 | Thermostat „Haus“: viele weitere Attribute (Korrektur, eingefroren mit Gründen, Heizkurve, Außen, ausstehender Wert, Räume, je WP unter `heat_pumps`). | `climate.py` | **ändern** (Nutzer wählt) | Keine Rechenregel, aber jedes Attribut ist Schnittstelle, die gepflegt werden muss. Nur behalten, was in HA genutzt wird. | J1 |
 | J3 | Raum-Soll im Thermostat in 0,5-K-Schritten, gespeichert auf 0,1 K. HA „Heizen“ kehrt zur zuletzt gültigen Stufe zurück. | `climate.py`, `defaults.py` | ins Design | Bedienung, keine Rechenregel. | — |
 | J4 | Sensoren am Gerät „Sunflow“, Symbol Geist bei „Nur Lernen“; „Schreibvorgänge heute“ `unknown`, bis Budget und Zeitzone bekannt. | `sensor.py` | ins Design | `unknown` statt falscher Zahl – korrekt. | F4 |
-| J5 | API zusätzlich: `GET …/shadow_writes`, `GET …/history?hours=1–168`, `PUT …/flow_limits`, `PUT …/learn_stops`, `GET …/house_model`. | `api/heat_pump.py` | ins Design (kurz) | Schnittstellen, keine Regeln. | K1 |
+| J5 | API zusätzlich: `GET …/shadow_writes`, `GET …/history?hours=1–168`, `PUT …/flow_limits`, `GET …/house_model`. | `api/heat_pump.py` | ins Design (kurz) | Schnittstellen, keine Regeln. | K1 |
 | J6 | Verlauf-Ereignisse enthalten noch `flow_source` (Quellenwechsel gibt es nicht mehr). | `api/heat_pump.py` | **ausbauen** | Rest entfernter Logik. | — |
 
 ## K. UI (16)

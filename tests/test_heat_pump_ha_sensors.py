@@ -94,7 +94,7 @@ def test_held_by_the_budget_with_the_limit(tmp_path: Path) -> None:
 
 
 def test_held_by_the_block(tmp_path: Path) -> None:
-    blocked = Sim(written=27.5)
+    blocked = Sim(written=26.0)
     blocked.target = 25.0
     blocked.room = 21.6
     blocked.minute(30.0)

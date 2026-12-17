@@ -182,9 +182,6 @@ flow_control:
       when: {strategy_select: weather_dependent}
       setpoint_kind: curve
       enabled: false
-  compressor_rules: {start_margin: 3.5, stop_margin: 2.0}
-  # Start values until Sunflow learned its own (stop margin from the compressor stops, heat_pump.md 11)
-  learned_defaults: {steady_swing: 0.5}
   adopt_delay: 60s
   # Start values for underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 40}
@@ -202,13 +199,14 @@ flow_control:
   `setpoint_kind` (`direct`/`curve`), optional `enabled` und `write: {role, storage}`. Geschrieben wird
   über eine **Rolle**, nicht über einen Schlüssel: Die Rolle (`max_flow_setpoint`) muss in `roles`
   stehen und wird in der Kompatibilitätsprüfung als beschreibbar geprüft (1.3).
-- `limits` (Stellwertbereich, Startwerte), `heat_power`, `compressor_rules`, `learned_defaults`,
+- `limits` (Stellwertbereich, Startwerte), `heat_power`,
   `adopt_delay`, `settle_after_bypass`, `frozen_after`: Parameter für Zustände, Grenzen und Schutz
   (heat_pump.md, 4, 10, 11).
 - `heating_block`: Zustände für gesperrt/frei der Rolle `heating_block` (bei einem `select` die Option,
   bei einem `switch` on/off), Mindestdauer.
-- `writes`: Mindestabstände und Budget (heat_pump.md, 12); `deadband` nur, wenn ein Profil von `DEADBAND_K`
-  abweicht.
+- `writes`: Mindestabstände und Budget (heat_pump.md, 12). Die Totzone des Schreibens steht nicht im Profil:
+  Sie ist die gemessene Schwankung der Anlage (heat_pump.md, 11, 12). `deadband` (ohne Angabe `DEADBAND_K`,
+  0,5 K) ist nur noch die Schwelle für „die WP begrenzt den Vorlauf selbst“ (heat_pump.md, 4).
 Beim Laden prüft Sunflow, dass `states` und `flow_control` nur Rollen des Profils nennen.
 
 Fehler (`heat_pump/states.py`): eine Störung ist ein Fehlercode-Schlüssel eines E-Codes (`e9001`),

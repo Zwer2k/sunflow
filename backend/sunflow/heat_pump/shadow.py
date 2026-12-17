@@ -11,7 +11,7 @@ active.py) the set value and the block go to the heat pump. Taking over starts t
 protection layer from the real Max T-Vorlauf and block; switching off resets nothing.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 import logging
 import math
@@ -163,8 +163,6 @@ class FlowShadow:
         self.guards: dict[str, Guard] = {}
         self.learned: dict[str, Learned] = {}
         self.settings: dict[str, ControlSettings] = {}
-        # Per heat pump: the learning phase of the stop margin is on (DeviceConfig.flow_learn_stops)
-        self._learn_stops: dict[str, bool] = {}
         # Write layer per heat pump (12) and the heat pumps Sunflow writes to for real: the user's switch
         # (DeviceConfig.flow_active, 4), set every tick; off: shadow
         self.writers: dict[str, Writer] = {}
@@ -573,8 +571,11 @@ class FlowShadow:
         """The protection layer for this minute: set value and writes Sunflow causes (in the shadow virtually)."""
         guard = self.guard(device_id)
         settings = minute.control or ControlSettings()
+        values = guard_values(settings, self.learned.get(device_id))
+        if values.steady_swing is not None:
+            # A change of the set value below the plant's own swing does not show in its flow (12)
+            settings = replace(settings, deadband=max(values.steady_swing, settings.step))
         self.settings[device_id] = settings
-        self._learn_stops[device_id] = device.flow_learn_stops
         active = self.writing_active(device_id)
         targets = minute.targets or WriteTargets()
         budget = self.budget(device_id)
@@ -586,9 +587,9 @@ class FlowShadow:
         try:
             result = write_step(guard, self.writer(device_id), GuardInput(
                 at=now, reading=minute.reading, evaluation=minute.evaluation, settings=settings,
-                values=guard_values(settings, self.learned.get(device_id)),
+                values=values,
                 tv_peak_c=minute.tv_peak_c, heat_w=minute.heat_w, target_c=target,
-                learn_stops=device.flow_learn_stops, room_c=room_c, plan_c=config.house.climate.setpoint_c, mode=config.house.climate.mode,
+                room_c=room_c, plan_c=config.house.climate.setpoint_c, mode=config.house.climate.mode,
                 surface=config.house.heating_surface,
             ), active=active, budget=budget)
         except Exception:
@@ -875,11 +876,8 @@ class FlowShadow:
             "adopt": self.adopt_checks[device_id].status() if device_id in self.adopt_checks else None,
             "writes": list(reversed(guard.recent_writes)),
             "values": guard_values(settings, learned).as_dict(),
-            # Learning phase of the stop margin (the user's switch, DeviceConfig.flow_learn_stops)
-            "learn_stops": self._learn_stops.get(device_id, False),
             "learned": learned.as_dict() if learned else None,
             "parameters": {
-                "start_margin_k": settings.start_margin, "stop_margin_k": settings.stop_margin,
                 "deadband_k": settings.deadband, "step_k": settings.step, "block_min_s": settings.block_min_s,
                 "min_interval_s": settings.min_interval_s, "protect_interval_s": settings.protect_interval_s,
             },

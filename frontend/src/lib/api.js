@@ -173,7 +173,6 @@ export const api = {
   setHeatPumpFlowLimits: (deviceId, body) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/flow_limits`, body),
   heatPumpWriteNow: (deviceId) => request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/write_now`),
   setHeatPumpWriting: (deviceId, active) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/writing`, { active }),
-  setHeatPumpLearnStops: (deviceId, active) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/learn_stops`, { active }),
   setHeatPumpCurveStart: (deviceId, slope, shiftK) =>
     request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/curve_start`, { slope, shift_k: shiftK }),
   takeHeatPumpCurveStart: (deviceId, origin) =>
