@@ -740,6 +740,9 @@ class OptimizerConfig(BaseModel):
     grid_friendly: bool = False
     export_limit_w: float | None = Field(default=None, gt=0)
     import_limit_w: float | None = Field(default=None, gt=0)
+    # A fixed feed-in limit at the grid connection (e.g. 60 % of the modules' power by the solar peak law),
+    # kept by the inverter: PV above it that nothing takes is lost. Planning keeps room for it
+    export_cap_w: float | None = Field(default=None, gt=0)
     # Grid friendly by the exchange price, also with a fixed tariff: each kWh imported or exported
     # counts this share of the exchange price's deviation from its mean as extra cost or gain
     grid_signal: bool = False

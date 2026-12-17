@@ -214,14 +214,40 @@ def check_balance(
     )
 
 
+# A composite PV power whose parts nearly cancel (DC side of a hybrid minus what its battery
+# takes) is conversion loss, not PV: e.g. charging from the grid at night leaves about 2 %
+CANCEL_SHARE = 0.03
+# Below this the sun gives no PV (HA's sun.sun; sunrise is at -0.833 degrees)
+NIGHT_ELEVATION = -1.0
+
+
+def _night(snapshot: Snapshot) -> bool:
+    """Whether the sun is down, by Home Assistant's sun entity; False where it is missing."""
+    sun = snapshot.states.get("sun.sun")
+    if sun is None:
+        return False
+    elevation = sun.get("attributes", {}).get("elevation")
+    if isinstance(elevation, int | float):
+        return elevation < NIGHT_ELEVATION
+    return sun.get("state") == "below_horizon"
+
+
+def _no_pv(parts: list[float], snapshot: Snapshot) -> bool:
+    """Whether a positive composite PV power is none: at night, or parts of opposite sign that nearly cancel."""
+    if _night(snapshot):
+        return True
+    opposite = any(part > 0 for part in parts) and any(part < 0 for part in parts)
+    return opposite and sum(parts) < CANCEL_SHARE * max(abs(part) for part in parts)
+
+
 def _fine_value(
     spec: dict[str, Any],
     entities: list[dict[str, Any]],
     snapshot: Snapshot,
     sign: str | None,
     unit: str | None,
-) -> tuple[float | None, str | None]:
-    """Sum of the finer entities that can be read (None if none can) and one of them."""
+) -> tuple[list[float], str | None]:
+    """The finer entities' values that can be read (empty if none can) and one of them."""
     parts = []
     first = None
     for key in spec["fine_keys"]:
@@ -234,7 +260,7 @@ def _fine_value(
         if part is not None and part_unit == unit:
             parts.append(part)
             first = first or entity["entity_id"]
-    return (sum(parts), first) if parts else (None, None)
+    return parts, first
 
 
 def display_precision(entry: dict[str, Any] | None) -> int | None:
@@ -279,10 +305,12 @@ def preview(
         value, unit = normalize(raw_state, raw_unit, sign)
         precision = display_precision(registry.get(entity_id) if entity_id else None)
         if "entity_id" not in override and spec.get("fine_keys"):
-            fine, fine_entity = _fine_value(spec, entities, snapshot, sign, unit)
-            if fine is not None:
+            parts, fine_entity = _fine_value(spec, entities, snapshot, sign, unit)
+            if parts:
                 # The finer entities also set how precisely the value can be shown
-                value, precision = fine, display_precision(registry.get(fine_entity))
+                value, precision = sum(parts), display_precision(registry.get(fine_entity))
+                if role.startswith("pv") and value > 0 and _no_pv(parts, snapshot):
+                    value = 0.0
         result.append(
             RoleValue(
                 role=role,

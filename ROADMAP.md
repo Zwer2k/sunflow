@@ -102,6 +102,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Kapazität und Alterung (SoH)** aus Ladestandsänderung und geladener Energie über Monate; die
    Planung nutzt die tatsächliche Kapazität.
+   *Erster Schritt umgesetzt im Schattenbetrieb: nutzbare Kapazität je Monat aus Lade- und
+   Entladeläufen über mindestens 30 % Ladestand (geometrisches Mittel, unabhängig vom Wirkungsgrad),
+   unter Analyse und per MCP. Offen: in die Planung übernehmen, sobald sie über Monate stabil ist.*
 2. **Wirkungsgrad je Leistung**: Bei kleinen Leistungen sind die Verluste anteilig hoch (z. B.
    DC/DC-Wandler je Modul). Sunflow meidet dann sehr kleine Lade- und Entladeleistungen, wo sie sich
    nicht lohnen.
@@ -117,6 +120,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    festem Preis wie bei dynamischen Tarifen.*
 2. **Solarspitzengesetz**: Bei negativen Preisen keine Vergütung, bei Neuanlagen ohne
    Smart-Meter-Gateway 60 % Einspeisegrenze; beides in der Planung berücksichtigen.
+   *Umgesetzt: das Vergütungsmodell „Solarspitzengesetz“ (keine Vergütung bei negativem
+   Börsenpreis) und die „Feste Einspeisegrenze“ unter Planung: mehr als sie speist der Plan nicht
+   ein, PV darüber gilt als verloren, und der Speicher hält dafür Platz frei.*
 3. **Preisprognose verbessern**: Statt Mittel der letzten zwei Wochen ein Modell aus Wochentag,
    Uhrzeit sowie Wind- und PV-Prognose (Energy-Charts), für die Stunden nach den veröffentlichten
    Preisen.
@@ -134,7 +140,8 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 4. **Entscheidungen erklären**: „Warum lädt Sunflow jetzt aus dem Netz?“ mit den Gründen aus dem
    Plan (Preisunterschied, erwarteter Bedarf, fehlende PV).
    *Umgesetzt für Netzladung (0.80.58): in der Planung je geplanter Ladung, aufgezeichnet beim Start
-   der Ladung für den Rückblick. Offen: Halten und begrenztes Entladen erklären.*
+   der Ladung für den Rückblick. Halten und begrenztes Entladen: in der Planung je Zeitraum, mit dem,
+   wofür die Energie bleibt (Verbraucher, teurere Stunden, Puffer, Planende).*
 
 ## 7. Betrieb und Pflege
 

@@ -16,6 +16,7 @@ from sunflow.planning.optimizer import (
     SlotInput,
     choose_action,
     optimize,
+    simulate_self_consumption,
     smooth_actions,
 )
 from sunflow.planning.plan import PlanResult, build_inputs, daily_needs
@@ -1434,3 +1435,88 @@ def test_grid_signal_never_costs_money(wear: float, charges: bool) -> None:
 
     # Wh from the grid at night (a few hundred Wh may shift at equal cost)
     assert (sum(s.charge_w for s in plan.slots[4:24]) / 4 > 1000) == charges
+
+
+CAP_BATTERY = BatterySpec(
+    capacity_wh=10000, soc_wh=1000, min_soc_wh=1000, max_charge_w=5000, max_discharge_w=5000
+)
+CAP_DAY = [
+    SlotInput(
+        start=START + i * SLOT,
+        pv_w=max(8000 - abs(i - 32) * 320, 0),
+        load_w=500,
+        price=0.30,
+        feed_in=0.08,
+    )
+    for i in range(64)
+]
+CAP_FULL_BATTERY = replace(CAP_BATTERY, soc_wh=10000)
+
+
+def _capped_kwh(plan: Plan) -> float:
+    return sum(s.capped_w for s in plan.slots) / 4000
+
+
+@pytest.mark.parametrize(
+    "cap", [pytest.param(3000, id="3kw"), pytest.param(4800, id="4_8kw")]
+)
+def test_a_feed_in_cap_is_never_exceeded(cap: int) -> None:
+    """No slot exports more than the fixed feed-in limit."""
+    plan = optimize(CAP_DAY, CAP_BATTERY, Settings(export_cap_w=cap))
+
+    assert all(s.export_w <= cap + 1 for s in plan.slots)
+
+
+def test_the_battery_keeps_room_for_the_peak_above_the_cap() -> None:
+    """The battery takes the PV peak above the cap, so nothing is cut and the cost stays the same."""
+    free = optimize(CAP_DAY, CAP_BATTERY, Settings())
+    plan = optimize(CAP_DAY, CAP_BATTERY, Settings(export_cap_w=4800))
+
+    peak = [s for s in plan.slots if s.pv_w - s.load_w > 4800]
+    assert _capped_kwh(plan) == pytest.approx(0, abs=0.01)
+    assert any(s.charge_w > 1000 for s in peak)
+    assert plan.cost == pytest.approx(free.cost, abs=0.01)
+
+
+def test_what_nothing_takes_above_the_cap_is_lost() -> None:
+    """With a full battery the PV above the cap is cut and the power still adds up."""
+    plan = optimize(CAP_DAY, CAP_FULL_BATTERY, Settings(export_cap_w=4800))
+
+    assert _capped_kwh(plan) == pytest.approx(4.56, abs=0.1)
+    assert all(
+        s.pv_w - s.capped_w + s.import_w + s.discharge_w
+        == pytest.approx(s.load_w + s.charge_w + s.export_w, abs=1)
+        for s in plan.slots
+    )
+
+
+def test_a_cap_never_reached_changes_nothing() -> None:
+    """A cap far above any export leaves the plan exactly as without a cap."""
+    free = optimize(CAP_DAY, CAP_BATTERY, Settings())
+    plan = optimize(CAP_DAY, CAP_BATTERY, Settings(export_cap_w=20000))
+
+    assert [round(s.export_w) for s in plan.slots] == [round(s.export_w) for s in free.slots]
+    assert [round(s.soc_wh) for s in plan.slots] == [round(s.soc_wh) for s in free.slots]
+    assert all(s.capped_w == 0 for s in plan.slots)
+
+
+def test_savings_count_what_the_cap_would_have_cost() -> None:
+    """The baseline without Sunflow also suffers the cap, so the savings include it."""
+    plan = optimize(CAP_DAY, CAP_BATTERY, Settings(export_cap_w=4800))
+
+    capped_cost, _ = simulate_self_consumption(CAP_DAY, CAP_BATTERY, export_cap_w=4800)
+    free_cost, _ = simulate_self_consumption(CAP_DAY, CAP_BATTERY)
+    assert plan.baseline_cost > plan.cost + 0.3
+    assert capped_cost > free_cost
+
+
+def test_nothing_is_cut_while_importing_pays() -> None:
+    """The inverter only cuts PV while it feeds in, never in a slot that imports."""
+    inputs = [replace(slot, price=-0.05, feed_in=0.0) for slot in CAP_DAY]
+    # Room and power enough to take the grid's paid energy on top of all PV: cutting PV would let it import even more
+    hungry = BatterySpec(capacity_wh=200000, soc_wh=1000, min_soc_wh=1000, max_charge_w=12000, max_discharge_w=5000)
+
+    plan = optimize(inputs, hungry, Settings(export_cap_w=4800))
+
+    assert not any(s.import_w > 1 and s.capped_w > 1 for s in plan.slots)
+    assert sum(s.import_w for s in plan.slots) > 0

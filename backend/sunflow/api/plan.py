@@ -20,7 +20,7 @@ from sunflow.control.controller import PlanController
 from sunflow.devices.profiles import controls_battery, planned_battery, volatile_action
 from sunflow.ha import HAError
 from sunflow.i18n import t
-from sunflow.planning.explain import plan_charge_reasons
+from sunflow.planning.explain import plan_charge_reasons, plan_hold_reasons
 from sunflow.planning.plan import Timeline, expected_levels, past_exchange
 from sunflow.shadow.runner import ShadowRunner, current_plan
 
@@ -110,6 +110,8 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         ],
         # Why each planned grid charge: its price against later, what it covers, what stays at the end
         "charges": [reason.as_dict() for reason in plan_charge_reasons(result, config)],
+        # Why the battery covers less than it could (hold, limited discharge): what the energy is kept for
+        "holds": [reason.as_dict() for reason in plan_hold_reasons(result)],
         # Measured / planned PV of the recent days: what buffer and room for more sun are sized by
         "pv_spread": result.pv_spread.as_dict() if result.pv_spread else None,
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile

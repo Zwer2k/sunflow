@@ -76,6 +76,9 @@ class Settings:
     export_soft_limit_w: float | None = None
     import_soft_limit_w: float | None = None
     peak_penalty_ct_per_kwh: float = 20.0
+    # More cannot be fed into the grid (a fixed limit at the grid connection, e.g. 60 % of the modules' power);
+    # PV above it that nothing takes is cut by the inverter and lost
+    export_cap_w: float | None = None
     # Energy that must stay in the battery for backup power
     reserve_wh: float = 0.0
     # Per slot how far the battery may be below the reserve at the slot's end, because a safe
@@ -329,6 +332,8 @@ class PlanSlot:
     room_c: dict[str, float] = field(default_factory=dict)
     # PV the plan limits away (negative feed-in, above the grid friendly export limit)
     curtail_w: float = 0.0
+    # PV the inverter cuts at the fixed feed-in limit, as nothing takes it; not Sunflow's doing
+    capped_w: float = 0.0
     price_estimated: bool = False
     batteries: dict[str, BatterySlot] = field(default_factory=dict)
     # Grid friendly by the exchange price: what the plan added to the price (€/kWh, see SlotInput)
@@ -424,12 +429,14 @@ def simulate_self_consumption(
     per_slot: list[float] | None = None,
     dts: list[float] | None = None,
     flows: list[tuple[float, float, float]] | None = None,
+    export_cap_w: float | None = None,
 ) -> tuple[float, list[float]]:
     """Cost in € and final SoC per battery in Wh without Sunflow: batteries only follow surplus or deficit.
 
     Several batteries take the surplus and cover the deficit one after the other.
     per_slot, if given, receives the cost of every slot; flows its import, export and discharge (W).
     dts: hours per slot (the running slot counts for what is left of it, as in the plan it is compared with).
+    export_cap_w: a fixed feed-in limit; the surplus above it is lost.
     """
     batteries = [battery] if isinstance(battery, BatterySpec) else battery
     socs = [b.soc_wh for b in batteries]
@@ -453,6 +460,8 @@ def simulate_self_consumption(
                 rest += discharge
                 discharged += discharge
         export, imported = max(rest, 0.0), max(-rest, 0.0)
+        if export_cap_w is not None:
+            export = min(export, export_cap_w)
         slot_cost = (slot.price * imported - slot.feed_in * export) * dt / 1000
         cost += slot_cost
         if per_slot is not None:
@@ -642,6 +651,11 @@ def optimize(
     cu = count + np.arange(n) if any(i.curtailable_w > 0 for i in inputs) else None
     if cu is not None:
         count += n
+    # PV the inverter cuts at the fixed feed-in limit: only where the surplus can exceed it
+    feed_cap = settings.export_cap_w
+    capped = count + np.arange(n) if feed_cap is not None and any(pv_rest[t] > feed_cap for t in range(n)) else None
+    if capped is not None:
+        count += n
     wear = [(b.wear_ct_per_kwh if b.wear_ct_per_kwh is not None else settings.wear_ct_per_kwh) / 100 for b in batteries]
     mean_price = float(np.mean([i.price for i in inputs]))
     # Energy left at the end is worth what it saves later, after losses and wear
@@ -671,6 +685,10 @@ def optimize(
         tie += 0.0001 * t / n
         for k in range(m):
             cost[d[k][t]] = (wear[k] + tie) * dts[t] / 1000
+    if capped is not None:
+        # Always dearer than feeding in, so nothing is cut while the grid still takes it; cut energy costs nothing itself
+        for t in range(n):
+            cost[capped[t]] = max(cost[ge[t]], 0.0) + CURTAIL_COST * DT_H / 1000
     for k in range(m):
         cost[s[k][-1]] -= terminal[k] / 1000
     if full_short is not None:
@@ -735,6 +753,8 @@ def optimize(
         b_eq[t] = slot.load_w - slot.pv_w
         if cu is not None:
             a_eq[t, cu[t]] = -1
+        if capped is not None:
+            a_eq[t, capped[t]] = -1
         # State of charge of every battery
         for k, b in enumerate(batteries):
             row = n + k * n + t
@@ -821,6 +841,11 @@ def optimize(
         )
         if cu is not None:
             upper[cu[t]] = min(max(slot.curtailable_w, 0.0), max(slot.pv_w, 0.0))
+        if feed_cap is not None:
+            upper[ge[t]] = min(upper[ge[t]], feed_cap)
+        if capped is not None:
+            # At most what is left of the surplus above the limit when nothing else takes it
+            upper[capped[t]] = max(surplus - feed_cap, 0.0)
         for k, load in enumerate(flex):
             limit = load.max_power_w if load.available[t] else 0.0
             if load.pv_only:
@@ -866,6 +891,11 @@ def optimize(
 
     # Rows as ({variable: coefficient}, upper bound), added to every solve
     gate_rows: list[tuple[dict[int, float], float]] = []
+    if capped is not None:
+        # The inverter only cuts while it feeds in: where importing can pay (a negative price), not both at once
+        for k, t in enumerate(grid_binary):
+            if upper[capped[t]] > 0:
+                gate_rows.append(({capped[t]: 1, z[k]: upper[capped[t]]}, upper[capped[t]]))
 
     def add_gate(slots: list[tuple[int, int]], flows: list[Any], flow_max: float, soc_wh: float | None,
                  after: list[tuple[int, float, int]]) -> None:
@@ -1182,6 +1212,7 @@ def optimize(
     for t, slot in enumerate(inputs):
         flex_now = sum(x[f[k][t]] for k in range(len(flex))) + sum(x[hp[k][t]] for k in range(len(thermal)))
         curtail = float(x[cu[t]]) if cu is not None else 0.0
+        cut = float(x[capped[t]]) if capped is not None else 0.0
         net = [float(x[d[k][t]] - x[c[k][t]]) for k in range(m)]
         shares: dict[str, BatterySlot] = {}
         for k, b in enumerate(batteries):
@@ -1232,6 +1263,7 @@ def optimize(
                 heat_base_w={heat.name: heat.baseline_w[t] for heat in thermal},
                 room_c={heat.name: float(x[room[k][t]]) + heat.offset for k, heat in enumerate(thermal)},
                 curtail_w=curtail,
+                capped_w=cut,
                 grid_signal=slot.grid_signal,
                 price_estimated=slot.price_estimated,
                 batteries=shares,
@@ -1264,7 +1296,7 @@ def optimize(
     baseline_inputs = [
         replace(slot, load_w=slot.load_w + sum(heat.baseline_w[t] for heat in thermal)) for t, slot in enumerate(baseline_inputs)
     ]
-    plan.baseline_cost, baseline_socs = simulate_self_consumption(baseline_inputs, batteries, plan.baseline_slot_costs, dts)
+    plan.baseline_cost, baseline_socs = simulate_self_consumption(baseline_inputs, batteries, plan.baseline_slot_costs, dts, export_cap_w=feed_cap)
     plan.baseline_cost += plan.baseline_alternative_cost
     plan.baseline_terminal_value = sum(terminal[k] * baseline_socs[k] for k in range(m)) / 1000
     return plan

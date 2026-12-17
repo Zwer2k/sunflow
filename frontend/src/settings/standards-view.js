@@ -22,6 +22,7 @@ class SunflowStandards extends LitElement {
     _gridAfter: { state: true },
     _exportLimit: { state: true },
     _importLimit: { state: true },
+    _exportCap: { state: true },
     _daily: { state: true },
     _largeLoad: { state: true },
     _agingThreshold: { state: true },
@@ -79,6 +80,7 @@ class SunflowStandards extends LitElement {
       if ("full_charge_grid_after_days" in changes) this._gridAfter = undefined;
       if ("export_limit_w" in changes) this._exportLimit = undefined;
       if ("import_limit_w" in changes) this._importLimit = undefined;
+      if ("export_cap_w" in changes) this._exportCap = undefined;
       if ("daily_consumption_kwh" in changes) this._daily = undefined;
       if ("large_load_threshold_w" in changes) this._largeLoad = undefined;
       if ("high_soc_threshold_pct" in changes) this._agingThreshold = undefined;
@@ -101,7 +103,7 @@ class SunflowStandards extends LitElement {
 
   /** Save edited numbers before the wizard moves on; false when they are invalid. */
   async saveIfChanged() {
-    const changed = [this._reserve, this._maxSoc, this._fullEvery, this._gridAfter, this._exportLimit, this._importLimit, this._daily, this._largeLoad, this._agingThreshold, this._agingCost].some(
+    const changed = [this._reserve, this._maxSoc, this._fullEvery, this._gridAfter, this._exportLimit, this._importLimit, this._exportCap, this._daily, this._largeLoad, this._agingThreshold, this._agingCost].some(
       (v) => v !== undefined,
     );
     return !changed || this._saveNumbers(this._settings);
@@ -150,7 +152,7 @@ class SunflowStandards extends LitElement {
       }
       changes.full_charge_grid_after_days = days;
     }
-    for (const [edit, key] of [[this._exportLimit, "export_limit_w"], [this._importLimit, "import_limit_w"]]) {
+    for (const [edit, key] of [[this._exportLimit, "export_limit_w"], [this._importLimit, "import_limit_w"], [this._exportCap, "export_cap_w"]]) {
       if (edit === undefined) continue;
       const kw = fromDisplay(edit, "kW");
       if (kw === undefined || (kw !== null && kw <= 0)) {
@@ -420,6 +422,14 @@ class SunflowStandards extends LitElement {
                 </div>`
               : nothing}
           </div>
+          <label class="field wide">
+            <span class="field-label">${t("Feste Einspeisegrenze")}</span>
+            <span class="input-unit"><input inputmode="decimal" placeholder=${t("keine")}
+              .value=${this._exportCap ?? toDisplay(settings.export_cap_w == null ? null : settings.export_cap_w / 1000, "kW")}
+              @input=${(e) => (this._exportCap = e.target.value)}
+              @change=${() => this._saveNumbers(this._settings)}><span class="muted">kW</span></span>
+            <span class="small muted help">${t("Mehr lässt deine Anlage nicht ins Netz, zum Beispiel 60 % der Modulleistung nach dem Solarspitzengesetz (neue Anlagen ohne Steuerbox). Die Grenze selbst hält der Wechselrichter ein, Sunflow regelt hier nichts. PV darüber geht verloren, wenn sie niemand verbraucht oder speichert: Sunflow hält dafür Platz im Speicher frei, legt Verbraucher in diese Stunden und rechnet nur mit der Einspeisung bis zur Grenze. Leer: keine feste Grenze.")}</span>
+          </label>
           <div class="field">
             <span class="field-label">${t("Unsichere PV-Prognose")}</span>
             <select aria-label=${t("Unsichere PV-Prognose")} ?disabled=${this._saving}

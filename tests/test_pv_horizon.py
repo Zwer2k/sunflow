@@ -86,6 +86,32 @@ def test_a_plane_that_only_knows_shade_has_no_say() -> None:
     assert learned_horizon([always]) == []
 
 
+def _scene(shaded: Callable[[float, float], bool]) -> dict[tuple[int, int], tuple[float, float]]:
+    """What a property scene gives a plane per sun cell (with leaves, without): nothing where it shades the plane itself."""
+    return {
+        (row, column): ((0.1, 0.1) if shaded((row + 0.5) * 5, (column + 0.5) * 10) else (1.0, 1.0))
+        for row in range(18) for column in range(36)
+    }
+
+
+@pytest.mark.parametrize(
+    ("in_scene", "expected"),
+    [
+        # The hill stands in the scene as a building: nothing is left to propose
+        pytest.param(_hill, 0.0, id="all-explained"),
+        # The scene's building reaches 10 degrees, the plane stays dark to 15: something stands behind it
+        pytest.param(lambda elevation, azimuth: elevation < 10 and 120 <= azimuth < 160, 15.0, id="higher-than-the-scene"),
+        # The scene shades another part of the sky
+        pytest.param(lambda elevation, azimuth: elevation < 20 and 200 <= azimuth < 240, 15.0, id="scene-shades-elsewhere"),
+    ],
+)
+def test_what_the_scene_shades_itself_is_left_out(in_scene: Callable[[float, float], bool], expected: float) -> None:
+    """The proposal holds only the darkness the property scene does not explain."""
+    horizon = learned_horizon([_plane("a", _hill)], {"a": _scene(in_scene)})
+
+    assert (_height(horizon, 145), _height(horizon, 225)) == (expected, 0.0)
+
+
 def test_no_horizon_where_the_sun_is_free() -> None:
     """Planes that deliver at every height of the sun propose nothing."""
     assert learned_horizon([_plane("a", lambda elevation, azimuth: False)]) == []

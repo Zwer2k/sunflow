@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.82.7
+
+### Fixed
+
+Plan: the reasons for holding the battery no longer say "now" for a time later in the plan; they compare the price of that time with the price of the hours the energy is kept for.
+
+## 0.82.6
+
+### Fixed
+
+Plan: a hold of the battery over a change of the import price is explained per price instead of with a mean of both, which was no price of the tariff (e.g. 27.1 ct between 32.6 and 22.6 ct).
+
+## 0.82.5
+
+### New
+
+Analysis: "Capacity of the batteries (test)" shows, for batteries with charge and discharge counters, the usable capacity month by month, measured from charge and discharge runs over at least 30 % state of charge, with its share of the capacity set (ageing) and the efficiency each way. Shadow mode: planning keeps the capacity set. MCP: `get_battery_capacity`.
+
+Plan: "Why does the battery give less than it could?" explains every time the plan holds the battery or limits its discharge: what comes from the grid instead and at what price, and what the energy is kept for – a consumer that shall not charge from the home battery, dearer hours afterwards, the buffer for a poor day, or the time after the plan. MCP: `holds` in `get_plan`.
+
+**Fixed feed-in limit** (Settings → Planning), for example 60 % of the modules' power by the German solar peak law: the plan feeds in no more than this, counts PV above it as lost when nothing takes it, keeps room in the battery for the midday peak and puts consumers into those hours. The plan view shows what is lost all the same, and the savings compare with a battery that is full before noon. The inverter keeps the limit itself; Sunflow limits nothing. Nothing changes until a limit is entered.
+
+### Fixed
+
+The horizon proposed from the measurements leaves out what the property scene already shades itself (by its computed shading): it holds only what the scene does not explain, such as hills or buildings beyond it. Before, a neighbouring building that stands in the scene was proposed once more as horizon.
+
+## 0.82.4
+
+### Fixed
+
+PV power summed from an inverter's DC side and its battery's power (SolarEdge StorEdge) no longer shows phantom PV while the battery charges from the grid: it counts as zero while the sun is down, and when the parts nearly cancel (issue #4).
+
 ## 0.82.3
 
 ### New
