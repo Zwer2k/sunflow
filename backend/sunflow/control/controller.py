@@ -57,6 +57,7 @@ from sunflow.control.wake import (
     WAKE_ATTEMPTS,
     WALLBOX,
     WakeState,
+    refresh_due,
     wake_step,
 )
 from sunflow.devices.discovery import Snapshot, fetch_snapshot, part_ids
@@ -904,6 +905,8 @@ class PlanController:
         self.vehicles = vehicles
         # Waking the car per wallbox
         self._wake: dict[str, WakeState] = {}
+        # Wallboxes whose car was woken for fresh values since it was plugged in
+        self._refreshed: set[str] = set()
         self.journal = journal
         # Phase switch mode of chargers before Sunflow switched them, restored on hand back
         self._phase_marker = TakeoverMarker(marker.data_dir, "phase_modes.json")
@@ -1299,8 +1302,16 @@ class PlanController:
         roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
         if "connected" not in roles or roles["connected"].raw_state != "on":
             self._wake.pop(device.id, None)
+            self._refreshed.discard(device.id)
             return
         commander = self.vehicles
+        if vehicle.refresh_on_plug and commander is not None and commander.can(vehicle, "wake", snapshot):
+            plugged = snapshot.states.get(roles["connected"].entity_id or "", {}).get("last_changed")
+            soc = snapshot.states.get(vehicle.soc_entity or "", {}).get("last_updated")
+            if refresh_due(device.id in self._refreshed, plugged, soc, aux_voltage(vehicle, snapshot.states), vehicle.aux_battery.min_voltage_v):
+                self._refreshed.add(device.id)
+                _LOGGER.info("%s: %s plugged in with an older SoC, waking it for fresh values", device.name, vehicle.name)
+                await commander.send(vehicle, "wake", snapshot, now)
         if commander is not None and syncs_limit(vehicle) and info.target is not None and not info.min_soc_charge:
             # Not the minimum SoC: that is reached soon and would cost a second command back
             wanted = limit_value(info.target, commander.limits(vehicle))

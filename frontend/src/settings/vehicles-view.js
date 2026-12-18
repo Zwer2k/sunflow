@@ -18,7 +18,7 @@ const AUX_DEFAULTS = { min_voltage_v: 12.2, charge_min: 5, pause_min: 60 };
 const EMPTY = {
   name: "", capacity_kwh: "", efficiency: "", max_1p_kw: "", max_3p_kw: "", soc_entity: "", estimate_soc: true, plugged_entity: "",
   ha_device_id: "", profile: "", entities: {}, aux: auxForm({}),
-  min_soc: "", phases: "", min_current: "", restart: "2", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true,
+  min_soc: "", phases: "", min_current: "", restart: "2", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true, refresh_on_plug: false,
 };
 // Further values of a car from an integration, shown as tiles (soc, plugged and 12 V have their own)
 const EXTRA_VALUES = [
@@ -132,7 +132,17 @@ class SunflowVehicles extends LitElement {
         hint: voltage !== null && voltage < vehicle.aux_battery.min_voltage_v ? t("unter der Grenze") : since(live.aux_updated),
       });
     }
-    if (vehicle.plugged_entity) {
+    if (live.wallbox) {
+      // The wallbox knows at once; a car's cloud may report much later
+      const own = live.values?.plugged;
+      values.push({
+        label: t("Angesteckt / zuhause"),
+        value: t("ja, an {wallbox}", { wallbox: live.wallbox.name }),
+        hint: live.plugged === false
+          ? t("das Auto meldet noch „nein“ ({since})", { since: since(own?.updated) })
+          : since(live.wallbox.since),
+      });
+    } else if (vehicle.plugged_entity) {
       values.push({
         label: t("Angesteckt / zuhause"),
         value: live.plugged === null ? (live.plugged_state ?? "–") : live.plugged ? t("ja") : t("nein"),
@@ -310,6 +320,13 @@ class SunflowVehicles extends LitElement {
               <span>${t("Befehle an das Auto erlauben")}</span>
             </label>
             <p class="small muted help">${t("Über die Integration des Autos ({commands}). Jeder Befehl kann das Auto wecken und Kontingent der Hersteller-Cloud kosten; Sunflow sendet ihn höchstens so oft, wie das Profil erlaubt.", { commands: commands.map((c) => t(COMMANDS[c] ?? c)).join(", ") })}</p>
+            ${commands.includes("wake")
+              ? html`<label class="check">
+                  <input type="checkbox" .checked=${form.refresh_on_plug} ?disabled=${!form.commands} @change=${(e) => set("refresh_on_plug", e.target.checked)}>
+                  <span>${t("Beim Anstecken frische Werte holen")}</span>
+                </label>
+                <p class="small muted help">${t("Für Autos, deren Cloud selten meldet: Ist der Ladestand älter als das Anstecken, weckt Sunflow das Auto einmal, damit es neue Werte schickt. Nicht, wenn die 12-V-Batterie unter ihrer Grenze ist.")}</p>`
+              : nothing}
             ${commands.includes("set_charge_limit")
               ? html`<label class="check">
                   <input type="checkbox" .checked=${form.sync_charge_limit} ?disabled=${!form.commands} @change=${(e) => set("sync_charge_limit", e.target.checked)}>
@@ -446,6 +463,7 @@ class SunflowVehicles extends LitElement {
           commands: vehicle.commands ?? false,
           sync_charge_limit: vehicle.sync_charge_limit ?? false,
           wake: vehicle.wake ?? true,
+          refresh_on_plug: vehicle.refresh_on_plug ?? false,
         }
       : { ...EMPTY };
   }
@@ -510,6 +528,7 @@ class SunflowVehicles extends LitElement {
       commands: Boolean(form.profile) && form.commands,
       sync_charge_limit: Boolean(form.profile) && form.commands && form.sync_charge_limit,
       wake: form.wake,
+      refresh_on_plug: form.refresh_on_plug,
     };
     const vehicles = previous
       ? this._data.vehicles.map((v) => (v.id === previous.id ? vehicle : v))

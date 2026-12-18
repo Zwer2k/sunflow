@@ -204,6 +204,10 @@ Per car you can also set (Settings → Vehicles → Charging):
   the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
 - **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
   (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
+- **Fetch fresh values when plugged in** (off, with commands allowed): for cars whose cloud rarely
+  reports. When the SoC is older than the plug-in at the wallbox, Sunflow wakes the car once per
+  plug-in, but not with the 12 V battery below its limit. The vehicle view shows a car as plugged in
+  by the wallbox, even while the car itself still reports "no".
 
 | Car | Integration | Profile | Values | Commands | Verified |
 |---|---|---|---|---|---|
