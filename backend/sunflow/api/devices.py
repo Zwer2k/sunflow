@@ -294,6 +294,7 @@ MANUAL_PROFILE = MANUAL_PROFILES["switch"]
 SWITCH_DOMAINS = ("switch.", "input_boolean.")
 SELECT_DOMAINS = ("select.", "input_select.")
 NUMBER_DOMAINS = ("number.", "input_number.")
+COUNT_DOMAINS = ("input_number.", "counter.", "number.")
 TRIGGER_DOMAINS = (
     "lock.", "binary_sensor.", "input_boolean.", "switch.", "cover.", "person.", "device_tracker.", "input_select.", "select.",
 )
@@ -417,10 +418,12 @@ def _control_override(body: ManualDevice) -> dict[str, RoleOverride]:
 
 @router.get("/entities/candidates")
 async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]:
-    """Entities that can switch a consumer, power sensors to measure it and % sensors (vehicle SoC)."""
+    """Entities that can switch a consumer, power sensors to measure it and % sensors (vehicle SoC); persons and
+    entities with a count of guests (house, design/heat_pump.md 6.1)."""
     snapshot = await _snapshot(request)
     switches, power, percent, presence, voltage = [], [], [], [], []
     selects, numbers, temperature, energy, triggers = [], [], [], [], []
+    persons, counts = [], []
     # The device's name is the natural name of a consumer or car (the entity's adds "Switch" etc.)
     devices = {d["id"]: d.get("name_by_user") or d.get("name") for d in snapshot.devices}
     device_of = {e["entity_id"]: devices.get(e.get("device_id")) for e in snapshot.entities}
@@ -445,6 +448,11 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
         if entity_id.startswith(("binary_sensor.", "device_tracker.")):
             # "Plugged in" or "at home" of a car
             presence.append(item)
+        if entity_id.startswith("person."):
+            persons.append(item)
+        if entity_id.startswith(COUNT_DOMAINS):
+            # A number of guests (e.g. a number helper or a counter)
+            counts.append(item)
         if entity_id.startswith(TRIGGER_DOMAINS):
             # Starts a test charge of a load with a battery of its own (e.g. the shed door locked)
             triggers.append(item)
@@ -469,6 +477,8 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
         "temperature": temperature,
         "energy": energy,
         "triggers": triggers,
+        "persons": persons,
+        "counts": counts,
     }
 
 

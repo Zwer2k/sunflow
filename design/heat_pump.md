@@ -186,6 +186,22 @@ der Nutzer ein.
 - **Spielraum**: „Vorheizen bis +x K“ (Start 1,0) und „Absenken bis −y K“ (Start 0), je 0–3 K, für die
   Planung (14).
 
+### 6.1 Wärme, die nicht von der Heizung kommt (nur aufgezeichnet)
+
+**Prinzip:** Personen, Kochen, Baden und Sonne durch die Fenster wärmen das Haus mit; an einem Tag mit Besuch
+leicht ein Viertel der Heizwärme. Die Regelung sieht das nur als Abweichung im Raum, und die Heizkurve lernt
+es als „das Haus braucht weniger“. Sunflow zeichnet deshalb auf, was davon messbar ist; ob und wie es in Lernen
+oder Regeln eingeht, wird nach einigen Wochen Daten entschieden (17).
+
+- **Personen:** die gewählten `person.*`-Entities, die `home` zeigen (welche Geräte eine Person anwesend
+  machen, legt Home Assistant je Person fest); ohne Auswahl alle. Dazu optional eine Entity mit der Zahl der
+  Gäste (z. B. ein Zahl-Helfer), die Home Assistant nicht kennt. Je Zeile die mittlere Zahl der Anwesenden und
+  der Gäste.
+- **Sonne:** die DC-Leistung jedes PV-Strings aller Anlagen (`<Gerät>:<String>`, wie die PV-Aufzeichnung
+  sie zählt), je Zeile gemittelt. Je String, nicht je Prognosefläche: Die Zuordnung der Strings zu den Flächen
+  kann sich noch ändern, die Messung nicht. Wie viel davon als Wärme durch die Fenster kommt, wird später
+  gelernt (Faktor je Richtung); Fenster und Flächen der Grundstücks-Szene können es später stützen.
+
 ## 7. Außentemperatur für die Regelung
 
 **Prinzip:** Ein geänderter Vorlauf kommt erst nach Stunden im Raum an. Die Regelung rechnet deshalb nicht mit
@@ -490,10 +506,11 @@ Cs, Cb Wärmespeicher (kWh/K), G innere Gewinne (kW, konstant). Ohne Sonne (17).
   Max T-Vorlauf, geschriebener Wert, Vorlauf-Ziel, Raum-Soll, Wärme, außen, BPV, Kompressoranteil),
   Zustände, Räume, Ereignisse (Schreibvorgänge, bei „Witterungsgeführt“ mit Steilheit, Raumsoll und
   Außentemperatur der WP; Kompressor-Start/-Stopp, fremde Änderungen), Flags
-  (gültig, Gründe, Sperre, schnelle Änderung). Ein Jahr.
+  (gültig, Gründe, Sperre, schnelle Änderung), Anwesende und Gäste, PV-Leistung je String (6.1). Ein Jahr.
 - `heat_pump_state.json`: langsamer Anteil der Korrektur, Beginn des Lernens, auf den er sich bezieht,
   geschriebener Wert, Sperre, fremde Schreiber, Caches des Gelernten.
-- `config.json`: Raum-Soll, Modus, Spielraum, Räume, Heizflächentyp, Außentemperatur-Quelle, je WP
+- `config.json`: Raum-Soll, Modus, Spielraum, Räume, Heizflächentyp, Außentemperatur-Quelle, Personen und
+  Gäste-Entity (6.1), je WP
   Grenzen, „Lernen + Regeln“, Startwerte der Heizkurve mit Herkunft, Beginn des Lernens, Punkte
   des Nutzers, Hausmodell in der Planung (Aus/Automatisch/Immer).
 - `eeprom_writes.json`: echte Schreibvorgänge (Budget).
@@ -522,7 +539,8 @@ dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung 
     Raumsoll 1, ihre Außentemperatur, den Vorlauf-Soll ihrer Kurve und Max T-Vorlauf als Obergrenze), Anlage,
     Schreiben und Schutz, Abschaltungen des
     Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam).
-  - **Einstellungen** (zu): Räume, schnelle Änderung, Haus, Grenzen des Stellwerts, Startwerte der Heizkurve
+  - **Einstellungen** (zu): Räume, schnelle Änderung, Haus (mit Personen und Gästen, 6.1), Grenzen des
+    Stellwerts, Startwerte der Heizkurve
     (darunter die Vorschau, sobald das Hausmodell nutzbar ist), Spielraum der Planung.
 - **Diagramm der Heizkurve** (Gelernt): Vorlauf im Heizbetrieb über der Außentemperatur beim Raum-Soll – die
   Kurve, die Startkurve, je Beobachtung der Vorlauf, der den Raum gehalten hätte, die Grenzen des Stellwerts,
@@ -590,5 +608,7 @@ Offen, in dieser Reihenfolge:
     nach einer Änderung – und die erwartete Zeit vorab (braucht den Ausblick, Punkt 1).
 12. Regelt Sunflow nicht mehr (ausgeschaltet, App steht), bleibt der letzte Stellwert stehen, auch ein gerade
     abgesenkter: Regel dafür festlegen. Bei „Witterungsgeführt“ (Punkt 5) folgt die WP dann ihrer eigenen Kurve.
-13. Später: Sonne im Hausmodell (Einstrahlung und deren Prognose), COP der WP lernen (Strom aufzeichnen)
-   statt Carnot-Schätzung (14).
+13. Wärme, die nicht von der Heizung kommt (6.1): nach einigen Wochen Aufzeichnung prüfen, ob Personen und
+   PV-Leistung je String Heizkurve und Hausmodell genauer machen (Hausmodell auch mit der Prognose der Sonne);
+   erst dann ins Lernen oder Regeln.
+14. Später: COP der WP lernen (Strom aufzeichnen) statt Carnot-Schätzung (14).

@@ -23,6 +23,7 @@ from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import UNAVAILABLE_STATES, normalize, preview
+from sunflow.devices.site import string_powers
 from sunflow.i18n import t
 from sunflow.shadow.store import HEAT_PUMP_KEEP, ShadowStore
 
@@ -35,6 +36,7 @@ from .limits import ControlSettings
 from .shadow import FlowShadow
 from .entities import EntityInfo, role_infos
 from .link import HeatPumpLinks, links_heat_pump
+from .presence import guests, persons_home
 from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, read
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,6 +123,10 @@ class Minute:
     control: ControlSettings | None = None
     # Entities Sunflow writes to once writing for real is switched on (4)
     targets: WriteTargets | None = None
+    # Heat that does not come from the heating, only recorded (6.1): persons at home, guests, PV power per string
+    persons: int | None = None
+    guests: float | None = None
+    pv: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -443,9 +449,20 @@ class HeatPumpRecorder:
             tv_peak_c=recording.minute_peak,
             control=ControlSettings.from_profile(profile, recording.infos, device.flow_min_c, device.flow_max_c),
             targets=write_targets(profile, entities),
+            persons=persons_home(snapshot.states, config.house.presence),
+            guests=guests(snapshot.states, config.house.presence),
+            pv=self._pv_strings(config, snapshot),
         )
         recording.minute_peak = None
         return minute, entities
+
+    def _pv_strings(self, config: SunflowConfig, snapshot: Snapshot) -> dict[str, float]:
+        """DC power per PV string (6.1); empty when it cannot be read (the recording goes on without it)."""
+        try:
+            return string_powers(config, self._profiles(), snapshot)
+        except Exception:  # noqa: BLE001 - only recorded
+            _LOGGER.debug("PV strings not read", exc_info=True)
+            return {}
 
     def _row(self, recording: Recording) -> dict[str, Any] | None:
         """The 5 minute row of the interval that ended; None without samples."""
@@ -487,6 +504,10 @@ class HeatPumpRecorder:
             "strategy": common([m.reading.strategy for m in minutes]),
             "error": next((m.reading.error for m in reversed(minutes) if m.reading.error is not None), None),
             "rooms": rooms,
+            # Heat that does not come from the heating (6.1): means of the minutes
+            "persons": mean([m.persons for m in minutes]),
+            "guests": mean([m.guests for m in minutes]),
+            "pv": {key: mean([m.pv.get(key) for m in minutes]) for key in sorted({k for m in minutes for k in m.pv})} or None,
             "events": sorted(recording.events.get(interval, []), key=lambda e: e["at"]),
             "flags": {
                 # Valid only when every minute was

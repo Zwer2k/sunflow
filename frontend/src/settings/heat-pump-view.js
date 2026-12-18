@@ -1873,12 +1873,49 @@ class SunflowHeatPump extends LitElement {
           </label>
         </div>
       </fieldset>
+      ${this._renderPresence(house, set, candidates, options)}
       ${this._houseEdit
         ? html`<div class="actions">
             <button class="primary" ?disabled=${this._busy || house.rooms.some((r) => !r.entity_id)} @click=${() => this._saveHouse()}>${t("Speichern")}</button>
             <button class="secondary" @click=${() => (this._houseEdit = null)}>${t("Abbrechen")}</button>
           </div>`
         : nothing}
+    `;
+  }
+
+  /** Setting house.presence: who counts as at home, and guests (design 6.1; only recorded). */
+  _renderPresence(house, set, candidates, options) {
+    const presence = house.presence ?? {};
+    const all = presence.persons == null;
+    const people = candidates.persons ?? [];
+    const chosen = new Set(all ? people.map((p) => p.entity_id) : presence.persons);
+    const setPresence = (changes) => set({ presence: { ...presence, ...changes } });
+    return html`
+      <fieldset class="group">
+        <legend>${t("Anwesenheit (nur aufgezeichnet)")}</legend>
+        <p class="help small">${t("Personen, Kochen und Baden wärmen das Haus mit. Sunflow zeichnet auf, wer zuhause ist, und die Leistung der PV-Strings als Maß für die Sonne; ob das ins Lernen eingeht, wird später anhand der Daten entschieden. Welche Geräte eine Person anwesend machen, legst du in Home Assistant unter Einstellungen → Personen fest.")}</p>
+        <label class="inline">
+          <input type="checkbox" .checked=${all}
+            @change=${(e) => setPresence({ persons: e.target.checked ? null : [...chosen] })}>
+          ${t("Alle Personen aus Home Assistant")}
+        </label>
+        ${people.length
+          ? html`<ul class="persons">${people.map((p) => html`<li><label class="inline">
+              <input type="checkbox" .checked=${chosen.has(p.entity_id)} ?disabled=${all}
+                @change=${(e) => setPresence({ persons: people.map((o) => o.entity_id)
+                  .filter((id) => (id === p.entity_id ? e.target.checked : chosen.has(id))) })}>
+              ${p.name} <span class="small muted">${p.state === "home" ? t("zuhause") : t("weg")}</span></label></li>`)}</ul>`
+          : html`<p class="small muted">${t("Keine Personen in Home Assistant.")}</p>`}
+        <div class="fields">
+          <div class="field">
+            <span class="field-label">${t("Gäste (optional)")}</span>
+            <sf-picker label=${t("Gäste (optional)")} empty-label=${t("keine")} placeholder=${t("Name oder Entität suchen …")}
+              .value=${presence.guests_entity ?? ""} .options=${options(candidates.counts)}
+              @change=${(e) => setPresence({ guests_entity: e.detail.value || null })}></sf-picker>
+            <span class="help small">${t("Eine Entität mit der Zahl der Gäste, z. B. ein Zahl-Helfer, den du von Hand oder per Automation setzt. Gäste kennt Home Assistant sonst nicht.")}</span>
+          </div>
+        </div>
+      </fieldset>
     `;
   }
 
@@ -2001,6 +2038,7 @@ class SunflowHeatPump extends LitElement {
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .warn-text { color: var(--sf-warn-text); }
     .room { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    ul.persons { list-style: none; margin: 4px 0 8px; padding: 0 0 0 24px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
     .room .grow { flex: 1 1 260px; }
     .room .narrow { flex: 0 0 90px; }
     .input-unit input.short { width: 4.5em; flex: none; }

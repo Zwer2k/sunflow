@@ -104,7 +104,7 @@ oder zu merkt sich der Browser):
   - **Abschaltungen des Kompressors:** in der Überschrift, wie viele es heute waren und ob unter den letzten
     eine durch die Abschaltregel der Wärmepumpe kam; aufgeklappt die Tabelle der letzten Stopps.
 
-Am Ende die **Einstellungen**: Räume, schnelle Änderung, Haus, Grenzen des Stellwerts, Startwerte der
+Am Ende die **Einstellungen**: Räume, schnelle Änderung, Haus, Anwesenheit, Grenzen des Stellwerts, Startwerte der
 Heizkurve und der Spielraum der Planung. Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle
 ein, das „?“ hinter einer Überschrift oder einem Feld nur diesen.
 
@@ -174,6 +174,15 @@ der Erholung ist vorbei), spätestens nach 2 Stunden. Danach zählt der Raum wie
 oder Überschuss: Nach dem Lüften fehlt Wänden und Möbeln oft noch über Stunden Wärme, die die Heizung
 ersetzen soll. Alle fünf Werte sind bei den Räumen einstellbar. Angezeigt werden Räume mit einer
 schnellen Änderung und die Änderungen der letzten 24 Stunden.
+
+**Anwesenheit (nur aufgezeichnet):** Personen, Kochen, Baden und Sonne durch die Fenster wärmen das Haus mit;
+an einem Tag mit Besuch leicht ein Viertel der Heizwärme. Sunflow zeichnet deshalb je 5 Minuten auf, wie viele
+Personen zuhause sind, wie viele Gäste und wie viel jeder PV-String gerade leistet (als Maß für die Sonne).
+Bei den Einstellungen unter „Anwesenheit“ wählst du die Personen aus Home Assistant, die zählen (ohne Auswahl
+alle); welche Geräte eine Person anwesend machen, legst du in Home Assistant unter Einstellungen → Personen
+fest. Gäste kennt Home Assistant nicht: Dafür lässt sich eine Entität mit ihrer Zahl wählen, z. B. ein
+Zahl-Helfer. Geregelt wird damit noch nicht; ob es ins Lernen eingeht, wird nach einigen Wochen Daten
+entschieden.
 
 **Wärmepumpe:** je Gerät Verbindung und Kompatibilität, Programm, Aktivität, Strategie (HK-Funktion),
 Bypass-Ventil, Vorlauf, Rücklauf, wirksamer Vorlauf-Soll und Max T-Vorlauf, eine aktive

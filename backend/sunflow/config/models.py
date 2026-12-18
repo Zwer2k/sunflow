@@ -318,6 +318,26 @@ def _fast_change(value: object) -> object:
     return fixed
 
 
+class PresenceSettings(BaseModel):
+    """Who counts as being at home (design/heat_pump.md, 6.1; only recorded): Home Assistant's persons, and a
+    count of guests Home Assistant does not know."""
+
+    model_config = ConfigDict(extra="allow")
+
+    # person.* entities that count; None: every person
+    persons: list[str] | None = Field(default=None, max_length=50)
+    # An entity whose state is the number of guests (e.g. a number helper); None: no guests counted
+    guests_entity: str | None = None
+
+    @field_validator("persons", mode="before")
+    @classmethod
+    def _persons(cls, value: object) -> object:
+        # Anything but a list of person entities (edited by hand, newer version) keeps only the person entities
+        if value is None or not isinstance(value, list):
+            return None
+        return [e for e in value if isinstance(e, str) and e.startswith("person.")]
+
+
 class HouseSettings(BaseModel):
     """The rooms Sunflow learns the house from, and the room setpoint."""
 
@@ -335,6 +355,14 @@ class HouseSettings(BaseModel):
     heating_surface: Literal["underfloor", "radiator", "mixed"] = HEATING_SURFACE_DEFAULT
     # Fast change of a room (airing, cooking ...): when a room does not count for a while (6)
     fast_change: FastChangeSettings = Field(default_factory=FastChangeSettings)
+    # Persons and guests at home, recorded with the heat pump (6.1)
+    presence: PresenceSettings = Field(default_factory=PresenceSettings)
+
+    @field_validator("presence", mode="before")
+    @classmethod
+    def _presence(cls, value: object) -> object:
+        # Missing or broken (older or newer version, edited by hand): every person, no guests, without an error
+        return value if isinstance(value, dict) else {}
 
     @field_validator("fast_change", mode="before")
     @classmethod

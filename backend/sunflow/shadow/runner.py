@@ -30,7 +30,7 @@ from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
 from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
 from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
-from sunflow.devices.site import device_parameters, pv_strings, site_status
+from sunflow.devices.site import device_parameters, site_status, string_powers
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import FIT_DAYS as HOUSE_FIT_DAYS, Learning, learn as learn_house_model
@@ -324,22 +324,6 @@ async def take_sample(
         battery_socs=socs,
         battery_powers=powers,
     )
-
-
-def string_powers(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any) -> dict[str, float]:
-    """DC power per PV string of all plants, keyed "<device id>:<string>"."""
-    result = {}
-    for device in config.devices:
-        profile = profiles[device.profile]
-        if "pv" not in profile["capabilities"]:
-            continue
-        roles = {
-            r.role: r
-            for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
-        }
-        for string in pv_strings(roles, whole=True):
-            result[f"{device.id}:{string['index']}"] = string["power_w"]
-    return result
 
 
 def vehicle_charging(

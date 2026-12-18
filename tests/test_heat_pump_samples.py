@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from heat_pump_node import Node, snapshot
 import pytest
-from sunflow.config.models import DeviceConfig, HouseSettings, Room, SunflowConfig
+from sunflow.config.models import DeviceConfig, HouseSettings, PresenceSettings, Room, SunflowConfig
 from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
@@ -131,6 +131,39 @@ async def test_five_minute_row(pump: Pump) -> None:
     assert (event["kind"], event["tv_c"], event["tv_max_c"], event["setpoint_c"]) == ("stop", 30.0, 31.7, 31.0)
     assert row["flags"] == {"valid": True, "frozen": [], "after_run": [], "blocked": False, "fault": False, "self_limited": False, "ventilation": []}
     assert pump.recorder.status()["hp"]["valid"]
+
+
+async def test_row_records_persons_guests_and_pv(pump: Pump, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Heat that does not come from the heating (6.1): persons at home, guests, PV power per string as means."""
+    pump.config.house.presence = PresenceSettings(persons=["person.a", "person.b"], guests_entity="input_number.gaeste")
+    pump.extra |= {
+        "person.a": pump._state("home"), "person.b": pump._state("not_home"), "person.c": pump._state("home"),
+        "input_number.gaeste": pump._state("2.0"),
+    }
+    powers = iter([{"pv:1": 100.0, "pv:2": 0.0}, {"pv:1": 300.0, "pv:2": 0.0}])
+    monkeypatch.setattr("sunflow.heat_pump.samples.string_powers", lambda *_: next(powers, {"pv:1": 200.0}))
+    await pump.tick(NOW)
+    pump.extra["person.b"] = pump._state("home")
+    await pump.minutes(NOW + MIN, 5)
+
+    [row] = pump.rows()
+
+    # person.c does not count; person.b came home after the first of five minutes
+    assert (row["persons"], row["guests"]) == (pytest.approx(1.8), 2.0)
+    assert row["pv"] == {"pv:1": 200.0, "pv:2": 0.0}
+
+
+async def test_pv_that_cannot_be_read_leaves_the_row(pump: Pump, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: Any) -> dict[str, float]:
+        raise KeyError("profile")
+
+    monkeypatch.setattr("sunflow.heat_pump.samples.string_powers", broken)
+    await pump.minutes(NOW, 6)
+
+    [row] = pump.rows()
+
+    # Without a choice every person counts; none in Home Assistant: unknown
+    assert (row["persons"], row["guests"], row["pv"], row["samples"]) == (None, None, None, 5)
 
 
 async def test_row_is_valid_only_when_every_minute_was(pump: Pump) -> None:

@@ -262,7 +262,7 @@ def test_migration_adds_heat_pump_samples(tmp_path: Path) -> None:
     schema = _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name")
     ShadowStore(tmp_path).close()
 
-    assert _version(path) == SCHEMA_VERSION == 13
+    assert _version(path) == SCHEMA_VERSION == 14
     assert ("table", "heat_pump_samples") in schema
     assert ("index", "heat_pump_samples_start") in schema
     assert _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name") == schema
@@ -309,6 +309,36 @@ def test_migration_adds_flow_target_columns(tmp_path: Path) -> None:
 
     assert _version(path) == SCHEMA_VERSION
     assert [(r["tv_c"], r["target_c"], r["room_setpoint_c"]) for r in rows] == [(30.5, None, None), (30.5, 29.4, 21.5)]
+
+
+def test_migration_adds_presence_and_pv_columns(tmp_path: Path) -> None:
+    """A database of version 13 gets persons, guests and pv (6.1); its rows stay, new rows keep the values."""
+    path = _filled(tmp_path)
+    columns = "device_id, start, samples, tv_c, program, flags, target_c, room_setpoint_c"
+    _sql(
+        path,
+        f"CREATE TABLE old AS SELECT {columns} FROM heat_pump_samples",
+        "DROP TABLE heat_pump_samples",
+        "CREATE TABLE heat_pump_samples (device_id TEXT, start TEXT, samples INTEGER,"
+        " tv_c REAL, tr_c REAL, tvbh_c REAL, tv_max_c REAL, heat_w REAL, heat_source TEXT, outside_c REAL,"
+        " bypass_pct REAL, setpoint_c REAL, max_setpoint_c REAL, written_c REAL, compressor REAL,"
+        " program TEXT, activity TEXT, strategy TEXT, error TEXT, rooms TEXT, events TEXT, flags TEXT,"
+        " target_c REAL, room_setpoint_c REAL, PRIMARY KEY (device_id, start))",
+        f"INSERT INTO heat_pump_samples ({columns}) SELECT {columns} FROM old",
+        "DROP TABLE old",
+        "PRAGMA user_version = 13",
+    )
+
+    ShadowStore(tmp_path).close()
+    store = ShadowStore(tmp_path)
+    try:
+        store.store_heat_pump_samples([HEAT_PUMP | {"start": START + timedelta(minutes=5), "persons": 3.0, "guests": 1.0, "pv": {"a:1": 420.0}}])
+        rows = store.heat_pump_samples("hp", START)
+    finally:
+        store.close()
+
+    assert _version(path) == SCHEMA_VERSION
+    assert [(r["tv_c"], r["persons"], r["guests"], r["pv"]) for r in rows] == [(30.5, None, None, None), (30.5, 3.0, 1.0, {"a:1": 420.0})]
 
 
 @pytest.mark.parametrize("version", [10, 11])

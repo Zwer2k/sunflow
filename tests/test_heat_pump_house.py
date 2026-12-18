@@ -408,6 +408,7 @@ def test_old_house_fields_survive(tmp_path: Path) -> None:
         "climate": {"setpoint_c": 21.0, "mode": "heat", "preheat_k": 1.0, "lower_k": 0.0, "plan_model": "auto"},
         "heating_surface": "underfloor",
         "fast_change": {"start_k": 0.8, "start_min": 20, "settle_k": 0.5, "settle_min": 30, "max_h": 2.0},
+        "presence": {"persons": None, "guests_entity": None},
     }
 
 

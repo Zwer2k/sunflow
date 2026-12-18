@@ -102,7 +102,7 @@ remembers open or closed):
   - **Compressor stops:** in the heading how many there were today and whether one of the latest came from
     the heat pump's shutdown rule; opened, the table of the latest stops.
 
-At the end the **Settings**: rooms, fast change, house, limits of the set value, start values of the heating
+At the end the **Settings**: rooms, fast change, house, presence, limits of the set value, start values of the heating
 curve and the margin of the planning. Explanations are help texts: the "?" in the menu bar shows all of them,
 the "?" after a heading or a field only that one.
 
@@ -170,6 +170,14 @@ or slow cooling triggers nothing. The change is over once the room moves by at m
 it is still below or above: after airing, walls and furniture often lack heat for hours, which the heating
 is to replace. All five values can be set with the rooms. Rooms with a fast change and the changes of the
 last 24 hours are shown.
+
+**Presence (recorded only):** people, cooking, bathing and sun through the windows warm the house as well; on
+a day with visitors easily a quarter of the heating. Sunflow therefore records every 5 minutes how many persons
+are at home, how many guests and how much each PV string delivers (as a measure of the sun). In the settings
+under "Presence" you choose the persons from Home Assistant that count (without a choice all of them); which
+devices make a person present is set in Home Assistant under Settings → People. Home Assistant does not know
+guests: an entity with their number can be chosen for that, e.g. a number helper. Nothing is controlled with
+it yet; whether it goes into the learning is decided after some weeks of data.
 
 **Heat pump:** per device connection and compatibility, program, activity, strategy (HK function),
 bypass valve, flow, return, effective flow setpoint and Max T-Vorlauf, an active room thermostat block or
