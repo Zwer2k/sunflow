@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.82.9
+
+### New
+
+Vehicles: "Fetch fresh values when plugged in" wakes a car whose cloud rarely reports once after plugging in, while its SoC is older than the plug-in; the vehicle view shows a car as plugged in by the wallbox, even while the car still reports "no".
+
 ## 0.82.8
 
 ### Fixed
