@@ -212,6 +212,9 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   - Zeitraum 24 h, 48 h oder 7 Tage; mit ‹ › blättern, **Jetzt** springt zurück.
   - Mit der Maus oder dem Finger seitlich ziehen verschiebt alle Diagramme gemeinsam.
   - Ein Klick auf eine Zahl der Leistungsachse skaliert bis dorthin; erneuter Klick zeigt alles.
+  - Im Diagramm PV-Erzeugung und Hausverbrauch hebt ein Klick auf einen Eintrag der Legende seine
+    Linien hervor, ein zweiter blendet sie aus, damit sich die Skalierung an die übrigen anpasst; ein
+    dritter zeigt sie wieder.
   - Ein Klick auf einen Eintrag der Legende im Ladestand-Diagramm zeigt nur diesen in seiner
     Einheit (kWh oder °C) mit seinem Ziel.
   - Gestrichelt ist Prognose oder Plan, durchgezogen ist gemessen. Geschätzte Preise jenseits der
