@@ -412,6 +412,25 @@ def test_urgency_runs_early() -> None:
     assert sum(s.flex_w["Last"] for s in plan.slots[:8]) / 4 == pytest.approx(4000, abs=5)
 
 
+@pytest.mark.parametrize(
+    ("now_price", "later_price"),
+    [
+        pytest.param(0.326, 0.226, id="fixed-day-and-night"),
+        pytest.param(0.45, -0.10, id="dynamic-negative-later"),
+    ],
+)
+def test_fast_starts_at_once_whatever_the_tariff_later(now_price: float, later_price: float) -> None:
+    """"Sofort" charges from the first slot at full power, even when the tariff drops 12 h later."""
+    from sunflow.planning.optimizer import FlexLoad
+    from sunflow.planning.plan import FAST_URGENCY
+
+    car = FlexLoad(name="Last", energy_wh=5800, max_power_w=11000, available=[True] * 96, urgency=FAST_URGENCY)
+    plan = optimize(_slots(24, price=lambda i: now_price if i < 49 else later_price), BATTERY, Settings(), [car])
+
+    assert [round(s.flex_w["Last"]) for s in plan.slots[:3]] == [11000, 11000, 1200]
+    assert plan.flex[0].unmet_wh == pytest.approx(0, abs=1)
+
+
 def test_alternative_heat_is_used_when_cheaper() -> None:
     """With district heating at 12 ct/kWh, grid power at 30 ct is not used for heating."""
     full = BatterySpec(capacity_wh=10000, soc_wh=10000, min_soc_wh=10000, max_charge_w=5000, max_discharge_w=5000)
