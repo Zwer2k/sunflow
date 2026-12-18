@@ -1,26 +1,37 @@
 # Sunflow
 
-Predictive energy management for Home Assistant. Sunflow plans the home battery,
-EV charging, hot water and other loads around the PV forecast and the electricity
-price, and can carry out the plan itself – using the integrations you already have.
+**Your house, planned four days ahead.** Sunflow looks at tomorrow's sun, today's electricity
+prices and how your household really uses energy – and decides, quarter hour by quarter hour,
+when the battery charges, when the car charges, when the water heats up and when the heat pump
+runs. On request it carries the plan out itself, with the integrations you already have in
+Home Assistant.
 
 *Vorausschauendes Energiemanagement für Home Assistant: Sunflow plant Speicher,
 Wallbox, Warmwasser und weitere Verbraucher nach PV-Prognose und Strompreis und setzt
 den Plan auf Wunsch selbst um.* → [Dokumentation auf Deutsch](docs/README.md)
 
-> [!WARNING]
-> **Private project, use at your own risk.** Sunflow is developed privately in spare time
-> and is not affiliated with Home Assistant or the device manufacturers. It writes to
-> inverters, batteries and wallboxes; errors in Sunflow or in its settings can damage
-> devices. Warranty and liability are excluded as set out in the [license](LICENSE).
->
-> **Privat entwickelt, Nutzung auf eigenes Risiko.** Sunflow wird privat in der Freizeit
-> entwickelt und steht in keiner Verbindung zu Home Assistant oder den Geräteherstellern.
-> Es schreibt an Wechselrichter, Speicher und Wallboxen; Fehler in Sunflow oder in den
-> Einstellungen können Geräte beschädigen. Gewährleistung und Haftung sind nach der
-> [Lizenz](LICENSE) ausgeschlossen.
+![Your property in 3D with live values](docs/images/en/property.png)
 
-![Live view](docs/images/en/live.png)
+## What it does for you
+
+- ☀️ **Sunny day tomorrow?** The battery leaves room for the PV instead of filling up from the
+  grid at night – and still keeps a reserve if the forecast was too optimistic.
+- 🌧️ **A grey week ahead?** It charges in the cheap night hours, but only as much as the
+  house will need, and within your charge limit.
+- 🚗 **Car plugged in?** Sunflow recognizes it by its RFID card, knows when you usually leave
+  and charges from PV surplus first, switching between one and three phases.
+- 💶 **Dynamic tariff?** Loads move to the cheapest quarter hours; without one, Sunflow can still
+  follow the exchange price where it costs you nothing.
+- 🔥 **Hot water and heat pump** run when power is free or cheap; the heat pump can preheat the house
+  ahead of dear hours (test).
+- 📈 **It learns:** the yield of every roof plane, shading by sun position, a soiled module,
+  your consumption, your car and your hot water.
+- 🛡️ **Shadow mode first:** for as long as you like, Sunflow only records what it would do,
+  so you can compare its plan with reality before handing over control.
+
+| Live | Planning | Control | Analysis |
+|---|---|---|---|
+| ![Live](docs/images/en/live.png) | ![Planning](docs/images/en/plan.png) | ![Control](docs/images/en/control.png) | ![Analysis](docs/images/en/analysis.png) |
 
 ## Features
 
@@ -43,22 +54,31 @@ den Plan auf Wunsch selbst um.* → [Dokumentation auf Deutsch](docs/README.md)
 - **Hot water and own loads**: heating rods, switches, power levels and target
   currents; learned hot water demand; one-off loads such as a washing machine at the
   cheapest time.
+- **Property in 3D**: house, roofs, PV arrays, trees and devices with their live values;
+  shading of every module over the year, and a yield estimate for PV you are only planning.
 - **Learns** the PV forecast per roof plane, cloud cover and sun position (shading), spots a
   soiled plane (snow, leaves) against the others, house consumption, car and hot water usage,
   and estimates a car's state of charge between its reports.
-- **Dynamic tariffs**: Tibber, Nord Pool, EPEX Spot (aWATTar, smartENERGY,
-  Energy-Charts …), ENTSO-E, Octopus; price estimate beyond the published prices.
-- **Shadow mode first**: Sunflow records what it would do before you hand over
-  control; afterwards it controls inverters, wallboxes and loads with safeguards
-  (watchdog, fallback to self-consumption, control log).
+- **Electricity prices**: Tibber, Nord Pool, EPEX Spot (aWATTar, smartENERGY …), ENTSO-E,
+  Octopus, or the built-in exchange price from Energy-Charts without any account; price
+  estimate beyond the published prices.
+- **Control with safeguards**: inverters, wallboxes and loads, with watchdog, fallback to
+  self-consumption and a control log.
 - **Home Assistant integration**: learned PV forecast for the Energy dashboard,
   entities, actions and events for your automations.
 - **Read-only MCP server** so AI assistants such as Claude Code can explain plan,
   history and errors.
 
-| Planning | Control | Analysis |
-|---|---|---|
-| ![Planning](docs/images/en/plan.png) | ![Control](docs/images/en/control.png) | ![Analysis](docs/images/en/analysis.png) |
+## Supported devices (overview)
+
+Inverters and batteries: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SUN2000
+(with and without LUNA2000), SolarEdge StorEdge, Fronius GEN24 Plus, GoodWe ET/EH/BT, Kostal
+Plenticore, Victron ESS (Modbus TCP), Deye micro inverters. Plug-in and home storage: Indevolt,
+Homevolt, Marstek Venus, Zendure. Meters: Tibber Pulse, IR reading heads (EDL21/SML),
+HomeWizard P1, powerfox, inexogy, or any sensors. Wallboxes: evcc loadpoints, go-e Charger
+(API v1 and v2). Heat pumps through SG-Ready relays or their integration. Optimizers: Huawei,
+Tigo. Plus generic switches, power levels and target currents. Test status per device in
+[Supported devices](docs/en/devices.md).
 
 ## Documentation
 
@@ -73,22 +93,26 @@ den Plan auf Wunsch selbst um.* → [Dokumentation auf Deutsch](docs/README.md)
 | Supported devices | [Unterstützte Geräte](docs/geraete.md) | [Supported devices](docs/en/devices.md) |
 | Electricity prices | [Strompreise](docs/strompreise.md) | [Electricity prices](docs/en/prices.md) |
 | Optimizers | [Optimierer](docs/optimierer.md) | [Optimizers](docs/en/optimizers.md) |
+| Property | [Grundstück](docs/grundstueck.md) | [Property](docs/en/property.md) |
 | Home Assistant integration | [Sunflow-Integration](docs/integration.md) | [Sunflow integration](docs/en/integration.md) |
 | MCP server | [MCP-Server](docs/mcp.md) | [MCP server](docs/en/mcp.md) |
 | Troubleshooting | [Fehlersuche](docs/fehlersuche.md) | [Troubleshooting](docs/en/troubleshooting.md) |
 
 The user interface is available in German and English and follows the language of Home Assistant.
 
-## Supported devices (overview)
+## Before you install
 
-Inverters and batteries: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SUN2000
-(with and without LUNA2000), SolarEdge StorEdge, Fronius GEN24 Plus, GoodWe ET/EH/BT, Kostal
-Plenticore, Victron ESS (Modbus TCP), Deye micro inverters. Plug-in and home storage: Indevolt,
-Homevolt, Marstek Venus, Zendure. Meters: Tibber Pulse, IR reading heads (EDL21/SML),
-HomeWizard P1, powerfox, inexogy, or any sensors. Wallboxes: evcc loadpoints, go-e Charger
-(API v1 and v2). Heat pumps through SG-Ready relays or their integration. Optimizers: Huawei,
-Tigo. Plus generic switches, power levels and target currents. Test status per device in
-[Supported devices](docs/en/devices.md).
+> [!WARNING]
+> **Private project, use at your own risk.** Sunflow is developed privately in spare time
+> and is not affiliated with Home Assistant or the device manufacturers. It writes to
+> inverters, batteries and wallboxes; errors in Sunflow or in its settings can damage
+> devices. Warranty and liability are excluded as set out in the [license](LICENSE).
+>
+> **Privat entwickelt, Nutzung auf eigenes Risiko.** Sunflow wird privat in der Freizeit
+> entwickelt und steht in keiner Verbindung zu Home Assistant oder den Geräteherstellern.
+> Es schreibt an Wechselrichter, Speicher und Wallboxen; Fehler in Sunflow oder in den
+> Einstellungen können Geräte beschädigen. Gewährleistung und Haftung sind nach der
+> [Lizenz](LICENSE) ausgeschlossen.
 
 ## Installation as Home Assistant App
 
