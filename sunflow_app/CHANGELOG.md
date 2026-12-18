@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.82.10
+
+### New
+
+Plan: a second click on a legend entry of the PV and consumption chart hides its lines, so the scale fits the remaining ones; a third shows them again.
+
+Plan: the reasons for grid charging and holding, and the planning assumptions below them, are folded; each shows its heading and opens with a click.
+
 ## 0.82.9
 
 ### New
