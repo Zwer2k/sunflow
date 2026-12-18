@@ -607,7 +607,7 @@ def test_integration_state_has_the_house(tmp_path: Path, library: Any) -> None:
     house = client.get("/api/v1/integration/state").json()["house"]
 
     assert {k: house[k] for k in ("setpoint_c", "mode", "min_c", "max_c", "step_c", "shadow")} == {
-        "setpoint_c": 21.0, "mode": "heat", "min_c": 18.0, "max_c": 27.0, "step_c": 0.5, "shadow": True,
+        "setpoint_c": 21.0, "mode": "heat", "min_c": 18.0, "max_c": 27.0, "step_c": 0.1, "shadow": True,
     }
 
 

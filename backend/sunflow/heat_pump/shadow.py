@@ -39,7 +39,7 @@ from .defaults import (
     ROOM_MEAN_S,
     ROOM_SETPOINT_MAX_C,
     ROOM_SETPOINT_MIN_C,
-    ROOM_SETPOINT_STEP_C,
+    ROOM_SETPOINT_RESOLUTION_C,
     outside_ahead_h,
 )
 from .guard import BLOCK_OFF, BLOCK_ON, CURVE_LIMIT, CURVE_ROOM, WRITE_EVENT, Guard, GuardInput, GuardResult
@@ -1018,7 +1018,7 @@ def climate_status(
         "mode": climate.mode if climate else None,
         "min_c": ROOM_SETPOINT_MIN_C,
         "max_c": ROOM_SETPOINT_MAX_C,
-        "step_c": ROOM_SETPOINT_STEP_C,
+        "step_c": ROOM_SETPOINT_RESOLUTION_C,
         # Margin of the planning around the setpoint (6; used by the planning, 14)
         "preheat_k": climate.preheat_k if climate else None,
         "lower_k": climate.lower_k if climate else None,

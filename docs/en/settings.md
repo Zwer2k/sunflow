@@ -147,7 +147,7 @@ pump switches the heating circuit off; Sunflow shows that and does not change th
 heating curve adaptation is on, the heat pump may change the curve itself (a hint; Sunflow reports such a
 change as a foreign writer). All three values count in the same budget.
 
-**Room setpoint:** the room temperature Sunflow is to keep (18–27 °C) and the mode; the same as
+**Room setpoint:** the room temperature Sunflow is to keep (18–27 °C, step 0.1 K) and the mode; the same as
 the thermostat "Haus" in Home Assistant. Next to it the room temperature (weighted mean of the rooms; a
 room does not count while its sensor is unavailable or its device has not reported for more than 2 hours –
 another reading of the same device counts as well, e.g. the humidity, as some integrations do not report an

@@ -201,7 +201,7 @@ async def test_plug_in_suggestion_fires_once(hass: HomeAssistant, aioclient_mock
 
 
 HOUSE = {
-    "setpoint_c": 21.0, "mode": "heat", "min_c": 18.0, "max_c": 27.0, "step_c": 0.5, "room_c": 20.6,
+    "setpoint_c": 21.0, "mode": "heat", "min_c": 18.0, "max_c": 27.0, "step_c": 0.1, "room_c": 20.6,
     "rooms_used": ["sensor.wohnzimmer"], "rooms_missing": [], "rooms_stale": [], "plan_target_c": 21.0,
     "shadow": True,
     "heat_pumps": [{"id": "hp", "name": "HPSU", "activity": "heating", "compressor": True,
@@ -225,7 +225,7 @@ async def test_climate_house(hass: HomeAssistant, aioclient_mock: AiohttpClientM
     assert state.state == "heat"
     assert state.attributes["current_temperature"] == 20.6
     assert state.attributes["temperature"] == 21.0
-    assert (state.attributes["min_temp"], state.attributes["max_temp"], state.attributes["target_temp_step"]) == (18.0, 27.0, 0.5)
+    assert (state.attributes["min_temp"], state.attributes["max_temp"], state.attributes["target_temp_step"]) == (18.0, 27.0, 0.1)
     assert state.attributes["hvac_action"] == "heating"
     assert (state.attributes["flow_target_temperature"], state.attributes["flow_correction"], state.attributes["shadow"]) == (31.4, 0.4, True)
 

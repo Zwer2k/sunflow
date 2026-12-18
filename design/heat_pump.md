@@ -181,7 +181,7 @@ der Nutzer ein.
 - **Raum-Ist der Regelung:** das Mittel des Raum-Ist über 15 min. Wechselt seine Zusammensetzung (ein Raum
   fällt heraus oder kommt zurück), springt es nicht: was allein der Wechsel ändert, klingt mit der
   Zeitkonstante 1 h ab.
-- **Raum-Soll**: 18–27 °C, über das Thermostat „Haus“ oder das UI. Eine Änderung wirkt sofort über Heizkurve
+- **Raum-Soll**: 18–27 °C in Schritten von 0,1 K, über das Thermostat „Haus“ oder das UI. Eine Änderung wirkt sofort über Heizkurve
   (8) und Korrektur (9).
 - **Spielraum**: „Vorheizen bis +x K“ (Start 1,0) und „Absenken bis −y K“ (Start 0), je 0–3 K, für die
   Planung (14).

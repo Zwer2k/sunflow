@@ -552,7 +552,7 @@ class SunflowHeatPump extends LitElement {
     const mode = (value, label) => html`<button class=${current === value ? "on" : ""} aria-pressed=${current === value}
       ?disabled=${this._climateBusy || this._busy || (value === "control" && refused != null && current !== "control")}
       @click=${() => this._setOperation(value, current, pumps)}>${label}</button>`;
-    const step = Number(house.step_c ?? 0.5);
+    const step = Number(house.step_c ?? 0.1);
     const setTo = (value) => {
       const clamped = Math.min(Number(house.max_c), Math.max(Number(house.min_c), Math.round(value / step) * step));
       if (clamped !== Number(house.setpoint_c)) this._setClimate({ setpoint_c: clamped });

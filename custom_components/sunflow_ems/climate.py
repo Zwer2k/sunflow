@@ -149,7 +149,7 @@ class SunflowHouseClimate(SunflowEntity, ClimateEntity):
     @property
     def target_temperature_step(self) -> float:
         """Step of the setpoint in the thermostat card."""
-        return self._house.get("step_c", 0.5)
+        return self._house.get("step_c", 0.1)
 
     @property
     def hvac_mode(self) -> HVACMode:

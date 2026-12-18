@@ -149,7 +149,7 @@ Außentemperatur über der Heizgrenze der Wärmepumpe, schaltet sie den Heizkrei
 die Heizgrenze nicht. Ist die Heizkurvenadaption an, kann die Wärmepumpe die Heizkurve selbst ändern (Hinweis;
 eine solche Änderung meldet Sunflow als fremden Schreiber). Alle drei Werte zählen ins selbe Budget.
 
-**Raum-Soll:** die Raumtemperatur, die Sunflow halten soll (18–27 °C), und der Modus; dasselbe
+**Raum-Soll:** die Raumtemperatur, die Sunflow halten soll (18–27 °C, Schritt 0,1 K), und der Modus; dasselbe
 wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
 zählt nicht, wenn sein Sensor nicht verfügbar ist oder sein Gerät seit über 2 Stunden nichts gemeldet hat – es
 zählt auch eine andere Messung desselben Geräts, z. B. die Luftfeuchte, weil manche Integrationen eine

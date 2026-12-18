@@ -29,12 +29,11 @@ SELF_LIMIT_AFTER_S = 5 * 60
 SETTLE_AFTER_BYPASS_S = 10 * 60
 FROZEN_AFTER_S = 10 * 60
 
-# Room setpoint of the climate entity "Haus" (6): range, default, step of the entity and the
-# resolution Sunflow stores. Not heating is mode off, not a low setpoint; values outside are refused.
+# Room setpoint of the climate entity "Haus" (6): range, default and the resolution Sunflow stores, which is
+# also the step of the entity. Not heating is mode off, not a low setpoint; values outside are refused.
 ROOM_SETPOINT_MIN_C = 18.0
 ROOM_SETPOINT_MAX_C = 27.0
 ROOM_SETPOINT_DEFAULT_C = 21.0
-ROOM_SETPOINT_STEP_C = 0.5
 ROOM_SETPOINT_RESOLUTION_C = 0.1
 # Margin of the planning around the room setpoint (6, 14): preheat up to +PREHEAT, lower down to
 # -LOWER; each in 0..ROOM_MARGIN_MAX_K, stored to ROOM_SETPOINT_RESOLUTION_C. A missing or broken value
