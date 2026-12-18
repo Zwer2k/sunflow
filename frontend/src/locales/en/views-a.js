@@ -20,6 +20,7 @@ export default {
   "Am Ende sollen noch {end} übrig sein: {floor} Entladegrenze bzw. Notstromreserve, darüber {kept}.": "At the end {end} should be left: {floor} discharge limit or backup reserve, {kept} above it.",
   "Amortisation": "Payback",
   "Angezeigte Werte": "Values shown",
+  "Annahmen der Planung ({count})": "Planning assumptions ({count})",
   "Ansicht": "View",
   "Ansicht Energiefluss": "Energy flow view",
   "Anteil": "Share",

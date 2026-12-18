@@ -6,7 +6,7 @@ import { poll } from "../lib/poll.js";
 import { lineChart, priceChart, SERIES_COLORS, UNASSIGNED_COLOR } from "../components/charts.js";
 import { formatValue, toDisplay } from "../lib/format.js";
 import { plugInHints } from "../lib/plug-in.js";
-import { chargeReason, holdReason } from "../lib/charge-reason.js";
+import { chargeReason, holdReason, reasonStyles } from "../lib/charge-reason.js";
 import { snowNote } from "../lib/snow.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
@@ -1038,42 +1038,48 @@ class SunflowPlan extends LitElement {
             ${plan.holds.slice(0, 2).map((reason) => holdReason(reason))}
           </div>`
         : nothing}
-      ${plan.pv_spread
-        ? html`<p class="small muted">${t(
+      ${this._planNotes(plan, flex)}
+    </section>`;
+  }
+
+  /** What the plan assumes (learned spread, buffers, room for sun, learned use): closed, its title stays visible. */
+  _planNotes(plan, flex) {
+    const when = (iso) => `${new Date(iso).toLocaleDateString(locale(), { weekday: "short" })} ${time.format(new Date(iso))}`;
+    const notes = [
+      ...(plan.pv_spread
+        ? [t(
             "Gelernt aus {days} Tagen: Die PV lag meist zwischen {low} und {high} der Planung vom Vorabend. Danach richten sich Puffer und Platz für mehr Sonne.",
             { days: plan.pv_spread.days, low: formatValue(plan.pv_spread.p10 * 100, "%"), high: formatValue(plan.pv_spread.p90 * 100, "%") },
-          )}</p>`
-        : nothing}
-      ${(plan.buffers ?? []).slice(0, 2).map((b) => html`<p class="small muted">${t(
+          )]
+        : []),
+      ...(plan.buffers ?? []).slice(0, 2).map((b) => t(
         "Puffer: Um {time} sollen noch {energy} über der Entladegrenze übrig sein – für einen Tag mit mehr Verbrauch oder weniger Sonne als erwartet (Tagesverbrauch schwankt um etwa {spread}).",
-        {
-          time: `${new Date(b.at).toLocaleDateString(locale(), { weekday: "short" })} ${time.format(new Date(b.at))}`,
-          energy: formatValue(b.wh, "Wh"),
-          spread: formatValue((plan.load_spread ?? 0.15) * 100, "%"),
-        },
-      )}</p>`)}
-      ${(plan.headrooms ?? []).slice(0, 2).map((h) => html`<p class="small muted">${t(
+        { time: when(b.at), energy: formatValue(b.wh, "Wh"), spread: formatValue((plan.load_spread ?? 0.15) * 100, "%") },
+      )),
+      ...(plan.headrooms ?? []).slice(0, 2).map((h) => t(
         "Platz für mehr Sonne: Um {time} soll der Speicher höchstens {max} halten, damit {energy} mehr PV als geplant noch hineinpasst statt ins Netz zu gehen.",
-        {
-          time: `${new Date(h.at).toLocaleDateString(locale(), { weekday: "short" })} ${time.format(new Date(h.at))}`,
-          max: formatValue(h.max_wh, "Wh"),
-          energy: formatValue(h.wh, "Wh"),
-        },
-      )}</p>`)}
-      ${(plan.vehicles ?? []).map((v) => {
-        const at = flex.find((f) => f.vehicle_id === v.id && f.expected_arrival);
-        return html`<p class="small muted">${v.name}: ${v.usage_days
-          ? `${t("Verbrauch aus {days} Tagen gelernt (Ø {pct} am Tag)", { days: v.usage_days, pct: formatValue(v.daily_pct, "%") })}${at
-            ? ` – ${t("unterwegs, zurück erwartet gegen {time} mit etwa {soc}; ab dann eingeplant.", { time: time.format(new Date(at.expected_arrival)), soc: formatValue(at.arrival_soc, "%") })}`
+        { time: when(h.at), max: formatValue(h.max_wh, "Wh"), energy: formatValue(h.wh, "Wh") },
+      )),
+      ...(plan.vehicles ?? []).map((v) => {
+        const back = flex.find((f) => f.vehicle_id === v.id && f.expected_arrival);
+        return `${v.name}: ${v.usage_days
+          ? `${t("Verbrauch aus {days} Tagen gelernt (Ø {pct} am Tag)", { days: v.usage_days, pct: formatValue(v.daily_pct, "%") })}${back
+            ? ` – ${t("unterwegs, zurück erwartet gegen {time} mit etwa {soc}; ab dann eingeplant.", { time: time.format(new Date(back.expected_arrival)), soc: formatValue(back.arrival_soc, "%") })}`
             : "."}`
-          : t("Verbrauch noch nicht gelernt (braucht 14 Tage, an denen der Ladestand mindestens 20 Stunden aufgezeichnet ist) – geplant wird erst, wenn es angesteckt ist; bis dahin bleibt der erwartete Ladestand gleich.")}</p>`;
-      })}
-      ${flex.filter((f) => f.kind === "heater" && f.level_range).map((f) => html`<p class="small muted">${f.name}: ${f.usage_days
+          : t("Verbrauch noch nicht gelernt (braucht 14 Tage, an denen der Ladestand mindestens 20 Stunden aufgezeichnet ist) – geplant wird erst, wenn es angesteckt ist; bis dahin bleibt der erwartete Ladestand gleich.")}`;
+      }),
+      ...flex.filter((f) => f.kind === "heater" && f.level_range).map((f) => `${f.name}: ${f.usage_days
         ? t("Verbrauch je Stunde aus {days} Tagen gelernt – geheizt wird vor der gewohnten Hauptzeit.", { days: f.usage_days })
         : t("Verbrauch noch nicht gelernt (braucht eine Woche Temperatur und Heizleistung) – gleichmäßig über den Tag angenommen.")}${f.level_floor != null
         ? ` ${t("Eine andere Wärmequelle (z. B. Fernwärme) hält ihn bei etwa {temperature} – die Prognose fällt nicht darunter.", { temperature: formatValue(f.level_floor, "°C") })}`
-        : ""}</p>`)}
-    </section>`;
+        : ""}`),
+    ];
+    return notes.length
+      ? html`<details class="notes small">
+          <summary>${t("Annahmen der Planung ({count})", { count: notes.length })}</summary>
+          ${notes.map((note) => html`<p class="small muted">${note}</p>`)}
+        </details>`
+      : nothing;
   }
 
   /** Legend entry that highlights its lines in the chart; a second click shows all again. */
@@ -1192,10 +1198,9 @@ class SunflowPlan extends LitElement {
     }
   }
 
-  static styles = [uiSheet, toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, reasonStyles, css`
     .charge-reasons { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
     .charge-reasons h3 { margin: 0; font-size: 15px; }
-    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border, #ccc); }
     .band-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; opacity: 0.25; margin: 0 4px 0 8px; vertical-align: middle; }
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
