@@ -171,7 +171,8 @@ Speicher. Je Verbraucher gilt eine Betriebsart:
 
 - **Kostenoptimal**: PV-Überschuss oder günstige Zeiten, sodass das Ziel rechtzeitig erreicht wird.
 - **Nur PV-Überschuss**: nie aus dem Netz oder dem Hausspeicher.
-- **Schnellstmöglich** (in der Steuerung „Sofort“): sofort mit voller Leistung.
+- **Schnellstmöglich** (in der Steuerung „Sofort“): sofort mit voller Leistung, bis das Ziel erreicht
+  ist, auch wenn später ein günstigerer Tarif kommt. Nur Grenzen wie die Netzleistung bremsen.
 - **Pause** (nur in der Steuerung): gar nicht.
 
 Die **Priorität** (Steuerung → Priorität) regelt, wer bei knappem Überschuss zuerst bekommt.

@@ -199,11 +199,17 @@ Left of "now" are measured values, right of it forecast and plan.
   - or that it makes no difference: the battery does not last anyway and the price stays the same.
 
   An empty battery that has nothing to give is not listed there, nor short pauses at the same price.
+
+  The reasons are folded, each entry shows its heading; a click shows the explanation. Folded as
+  well below them are the **planning assumptions**: what was learned from PV, buffer, room for more
+  sun and the learned use of car and hot water.
 - **History and forecast**: charts for state of charge, PV production and
   house consumption, grid import and export, cost over time and import price.
   - Period 24 h, 48 h or 7 days; page with ‹ ›, **Now** jumps back.
   - Dragging sideways with mouse or finger moves all charts together.
   - Clicking a number on the power axis zooms to it; clicking again shows everything.
+  - In the chart of PV production and house consumption, clicking a legend entry highlights its
+    lines, a second click hides them so the scale fits the rest, a third shows them again.
   - Clicking an entry in the legend of the state-of-charge chart shows only that one in its unit
     (kWh or °C) with its target.
   - Dashed lines are forecast or plan, solid lines are measured. Estimated prices beyond the

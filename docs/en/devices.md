@@ -204,6 +204,10 @@ Per car you can also set (Settings → Vehicles → Charging):
   the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
 - **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
   (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
+- **Fetch fresh values when plugged in** (off, with commands allowed): for cars whose cloud rarely
+  reports. When the SoC is older than the plug-in at the wallbox, Sunflow wakes the car once per
+  plug-in, but not with the 12 V battery below its limit. The vehicle view shows a car as plugged in
+  by the wallbox, even while the car itself still reports "no".
 
 | Car | Integration | Profile | Values | Commands | Verified |
 |---|---|---|---|---|---|
@@ -232,7 +236,7 @@ Per car you can also set (Settings → Vehicles → Charging):
 
 | Device | Connection | Profile | Measures | Control | Requirements | Measuring tested |
 |---|---|---|---|---|---|---|
-| Rotex HPSU, Daikin Altherma, ECH₂O (RoCon controller) | Daikin Heat Pump Control (HACS), device "Daikin CAN", plus "Daikin UART" | `daikin_heat_pump_control/rocon` | Flow, flow peak, return, effective flow setpoint, heat output, outside temperature, operating mode, mode of operation, bypass valve, compressor, error code; with UART also the indoor unit's flow, compressor current and speed | "learning only": flow target computed; "learning + control": Max T-Vorlauf and room thermostat block | Integration with the CAN bus; bridge firmware on the ESPs | 🧪 |
+| Rotex HPSU, Daikin Altherma, ECH₂O (RoCon controller) | Daikin Heat Pump Control (HACS), device "Daikin CAN", plus "Daikin UART" | `daikin_heat_pump_control/rocon` | Flow, flow peak, return, effective flow setpoint, heat output, outside temperature, operating mode, mode of operation, bypass valve, compressor, error code; with UART also the indoor unit's flow, compressor current and speed | "learning only": flow target computed; "learning + control": with heating circuit function "fixed" Max T-Vorlauf, with "weather dependent" heating curve, Raumsoll 1 and Max T-Vorlauf; room thermostat block | Integration with the CAN bus; bridge firmware on the ESPs | 🧪 |
 
 The integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control) creates one
 device per bus: "Daikin CAN" (RoCon, read and write) and "Daikin UART" (indoor unit, read only), both
@@ -258,15 +262,19 @@ return (CAN/UART)". The entities' keys (end of the
   heating**: mode heating/setback/automatic, mode of operation heating, bypass valve at 0 % for
   10 minutes, no after-run (10 minutes after hot water or defrosting), no room thermostat block, no
   fault (error code starting with E; warnings with W do not count), the HPSU does not limit the flow
-  itself (with "fixed": flow setpoint more than 0.5 K below Max T-Vorlauf for longer than 5 minutes,
-  e.g. T-Vorlauf Nacht) and the device is reachable and compatible. Only then does Sunflow control and
+  itself (flow setpoint more than 0.5 K below Max T-Vorlauf for longer than 5 minutes, with "weather
+  dependent" below the value of its heating curve; e.g. T-Vorlauf Nacht), with "weather dependent" the
+  outside temperature is not above the heating limit, and the device is reachable and compatible. Only then does Sunflow control and
   learn. The log names unknown states, the start and end of a fault, the block on and off and the start
   of the HPSU limiting the flow; `GET /api/v1/heat_pump/status` and Settings → Heat pump show the
   current state.
 - **Mode off / learning only / learning + control:** From the room setpoint (thermostat "Haus") and the
   room temperature Sunflow computes a flow target and shows it (Settings → Heat pump, attributes of the
   thermostat). With "learning only" (default) nothing is written to the heat pump; "learning + control"
-  switches writing on (Settings → Heat pump); with "off" Sunflow neither learns nor records.
+  switches writing on (Settings → Heat pump); with "off" Sunflow neither learns nor records. With heating
+  circuit function "weather dependent" Sunflow sets the HPSU's heating curve (Raumsoll 1 = room setpoint,
+  slope so that its flow setpoint is the set value, Max T-Vorlauf = upper limit), only in operating mode
+  "heating" (details: [Settings](settings.md)).
 - **Writing:** The integration writes only while it is master at the bridge and reports an error
   otherwise; Sunflow then takes the value back and tries again later.
 

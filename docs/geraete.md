@@ -210,6 +210,10 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 - **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
   (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
   Warnung.
+- **Beim Anstecken frische Werte holen** (aus, mit erlaubten Befehlen): für Autos, deren Cloud
+  selten meldet. Ist der Ladestand älter als das Anstecken an der Wallbox, weckt Sunflow das Auto
+  einmal je Steckvorgang, nicht aber bei 12-V-Batterie unter ihrer Grenze. Ob ein Auto angesteckt
+  ist, zeigt die Fahrzeugansicht nach der Wallbox, auch wenn das Auto selbst noch „nein“ meldet.
 
 | Auto | Integration | Profil | Werte | Befehle | geprüft |
 |---|---|---|---|---|---|
@@ -238,7 +242,7 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 
 | Gerät | Anbindung | Profil | Messen | Steuern | Voraussetzungen | Messen geprüft |
 |---|---|---|---|---|---|---|
-| Rotex HPSU, Daikin Altherma, ECH₂O (RoCon-Regler) | Daikin Heat Pump Control (HACS), Gerät „Daikin CAN“, dazu „Daikin UART“ | `daikin_heat_pump_control/rocon` | Vorlauf, Vorlauf-Spitze, Rücklauf, wirksamer Vorlauf-Soll, Wärmeleistung, Außentemperatur, Betriebsmodus, Betriebsart, Bypass-Ventil, Kompressor, Fehlercode; mit UART zusätzlich Vorlauf des Innengeräts, Kompressorstrom und -drehzahl | „Nur Lernen“: Vorlauf-Ziel berechnet; „Lernen + Regeln“: Max T-Vorlauf und Raumthermostat-Sperre | Integration mit CAN-Bus; Bridge-Firmware auf den ESPs | 🧪 |
+| Rotex HPSU, Daikin Altherma, ECH₂O (RoCon-Regler) | Daikin Heat Pump Control (HACS), Gerät „Daikin CAN“, dazu „Daikin UART“ | `daikin_heat_pump_control/rocon` | Vorlauf, Vorlauf-Spitze, Rücklauf, wirksamer Vorlauf-Soll, Wärmeleistung, Außentemperatur, Betriebsmodus, Betriebsart, Bypass-Ventil, Kompressor, Fehlercode; mit UART zusätzlich Vorlauf des Innengeräts, Kompressorstrom und -drehzahl | „Nur Lernen“: Vorlauf-Ziel berechnet; „Lernen + Regeln“: bei HK-Funktion „Fest“ Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf; Raumthermostat-Sperre | Integration mit CAN-Bus; Bridge-Firmware auf den ESPs | 🧪 |
 
 Die Integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control) legt je
 Bus ein Gerät an: „Daikin CAN“ (RoCon, lesen und schreiben) und „Daikin UART“ (Innengerät, nur lesen),
@@ -265,15 +269,20 @@ du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. D
   Heizbetrieb** zählt nur: Modus Heizen/Absenken/Automatik, Betriebsart Heizen, Bypass-Ventil seit
   10 Minuten auf 0 %, kein Nachlauf (10 Minuten nach Warmwasser oder Abtauen), keine
   Raumthermostat-Sperre, keine Störung (Fehlercode mit E; Warnungen mit W zählen nicht), die HPSU
-  begrenzt den Vorlauf nicht selbst (bei „Fest“: Vorlauf-Soll mehr als 0,5 K unter Max T-Vorlauf,
-  länger als 5 Minuten, z. B. T-Vorlauf Nacht) und das Gerät ist erreichbar und kompatibel. Nur dann
+  begrenzt den Vorlauf nicht selbst (Vorlauf-Soll länger als 5 Minuten mehr als 0,5 K unter Max
+  T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Heizkurve; z. B. T-Vorlauf Nacht), bei
+  „Witterungsgeführt“ liegt die Außentemperatur nicht über der Heizgrenze, und das Gerät ist erreichbar
+  und kompatibel. Nur dann
   wird geregelt und gelernt. Das Protokoll nennt unbekannte Zustände, Beginn und Ende einer
   Störung, die Sperre an und aus und den Beginn einer Begrenzung durch die HPSU; den aktuellen Stand
   zeigt `GET /api/v1/heat_pump/status` und Einstellungen → Wärmepumpe.
 - **Modus Aus / Nur Lernen / Lernen + Regeln:** Aus Raum-Soll (Thermostat „Haus“) und Raum-Ist berechnet
   Sunflow ein Vorlauf-Ziel und zeigt es an (Einstellungen → Wärmepumpe, Attribute des Thermostats). Bei
   „Nur Lernen“ (Standard) wird nichts an die Wärmepumpe geschrieben; „Lernen + Regeln“ schaltet das
-  Schreiben ein (Einstellungen → Wärmepumpe); bei „Aus“ lernt und zeichnet Sunflow nichts auf.
+  Schreiben ein (Einstellungen → Wärmepumpe); bei „Aus“ lernt und zeichnet Sunflow nichts auf. Bei
+  HK-Funktion „Witterungsgeführt“ stellt Sunflow die Heizkurve der HPSU (Raumsoll 1 = Raum-Soll, Steilheit
+  so, dass ihr Vorlauf-Soll dem Stellwert entspricht, Max T-Vorlauf = Obergrenze), nur in der
+  Betriebsart „Heizen“ (Einzelheiten: [Einstellungen](einstellungen.md)).
 - **Schreiben:** Die Integration schreibt nur, solange sie Master an der Bridge ist, und meldet
   sonst einen Fehler; Sunflow nimmt den Wert dann zurück und versucht es später erneut.
 

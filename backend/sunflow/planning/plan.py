@@ -136,9 +136,10 @@ NOMINAL_PRICE = 0.30
 
 
 PRIORITY_STEP = 0.001
-# €/kWh for needs that must be met (above any price) and for "as fast as possible"
+# €/kWh for needs that must be met (above any price)
 MUST_HAVE_COST = 2.0
-FAST_URGENCY = 1.0
+# €/kWh per quarter hour of delay for "Sofort": more than any tariff step, so it starts at once
+FAST_URGENCY = 0.5
 CHARGE_RESERVE = 1.25
 # € per start of a battery charger: well above the solver's tolerance and small price steps
 CHARGER_START_COST = 0.05

@@ -57,3 +57,19 @@ def wake_step(
     way = ways[state.attempts % len(ways)]
     state.attempts, state.last = state.attempts + 1, now
     return way
+
+
+def refresh_due(
+    done: bool, plugged_at: str | None, soc_updated: str | None, voltage: float | None, min_voltage: float
+) -> bool:
+    """Whether to wake a car once after plugging in, so that its cloud reports a fresh SoC.
+
+    Only while its SoC is older than the plug-in, and not with its 12 V battery below its limit.
+    """
+    if done or plugged_at is None or (voltage is not None and voltage < min_voltage):
+        return False
+    try:
+        plugged = datetime.fromisoformat(plugged_at)
+        return soc_updated is None or datetime.fromisoformat(soc_updated) < plugged
+    except ValueError:
+        return False

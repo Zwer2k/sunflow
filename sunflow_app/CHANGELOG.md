@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.82.10
+
+### New
+
+Plan: a second click on a legend entry of the PV and consumption chart hides its lines, so the scale fits the remaining ones; a third shows them again.
+
+Plan: the reasons for grid charging and holding, and the planning assumptions below them, are folded; each shows its heading and opens with a click.
+
+## 0.82.9
+
+### New
+
+Vehicles: "Fetch fresh values when plugged in" wakes a car whose cloud rarely reports once after plugging in, while its SoC is older than the plug-in; the vehicle view shows a car as plugged in by the wallbox, even while the car still reports "no".
+
+## 0.82.8
+
+### Fixed
+
+"Now" (as fast as possible) charges at once at full power again; before, a cheaper night tariff some hours later could put the charging off until then.
+
 ## 0.82.7
 
 ### Fixed

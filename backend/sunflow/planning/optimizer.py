@@ -159,7 +159,8 @@ class FlexLoad:
     unmet_cost: float = 2.0
     # Only PV surplus, never grid or battery
     pv_only: bool = False
-    # €/kWh added from the first to the last slot: makes the load run as early as possible
+    # €/kWh added per slot of delay: makes the load run as early as possible ("Sofort"); above any
+    # price step, so a cheaper tariff later never puts it off
     urgency: float = 0.0
     # Whether the home battery may discharge into this load
     uses_battery: bool = True
@@ -718,13 +719,16 @@ def optimize(
     for k, load in enumerate(flex):
         unmet = load.unmet_cost
         optional = load.pv_only or unmet < 1.0
+        if load.urgency and not optional:
+            # Charging late must still beat not charging at all
+            unmet += load.urgency * n
         if load.below_battery and optional:
             # Between feed-in and storage value: beats export, loses against charging
             unmet = min(unmet, max((stored_value + mean_feed_in) / 2, mean_feed_in + 0.001))
         for index in u[k]:
             cost[index] = unmet / 1000
         for t in range(n):
-            cost[f[k][t]] += (load.urgency * t / n - load.priority_bonus) * DT_H / 1000
+            cost[f[k][t]] += (load.urgency * t - load.priority_bonus) * DT_H / 1000
     for k, heat in enumerate(thermal):
         for t in range(n):
             cost[cold[k][t]] = heat.cold_cost * dts[t]
