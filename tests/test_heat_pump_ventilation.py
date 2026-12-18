@@ -257,7 +257,7 @@ def test_aired_room_not_in_the_room_temperature() -> None:
 
 
 def _minute(at: datetime) -> Minute:
-    reading = Reading(program="heating", activity="heating", strategy="fixed", values={"flow_setpoint": 31.0})
+    reading = Reading(program="heating", activity="heating", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", values={"flow_setpoint": 31.0})
     return Minute(at=at, reading=reading, evaluation=Evaluation(valid=True), heat_w=None, heat_source=None, outside_c=None, rooms={})
 
 

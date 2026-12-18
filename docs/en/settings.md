@@ -83,7 +83,7 @@ remembers open or closed):
 
 - **History** (open): the last 6 hours, 24 hours or 3 days as 5 minute means. Above the room temperature, the
   single rooms and the room setpoint – the answer to "does it run well?". Below flow, return, flow target and
-  Max T-Vorlauf in the heat pump (a dot per write; with "Nur Lernen" dashed what Sunflow would have written).
+  the set value in the heat pump (Max T-Vorlauf; with "weather dependent" its flow setpoint; a dot per write; with "Nur Lernen" dashed what Sunflow would have written).
   The flow's scale follows the heating circuit; hot water and defrosting go beyond it and are marked as bands,
   as are block, fast changes and compressor runs.
 - **Learned:** what Sunflow knows about house and heat pump. First the heating curve as a chart (flow over
@@ -113,16 +113,18 @@ the "?" after a heading or a field only that one.
   Sunflow goes on learning with the older data.
 - **Learning only** (default): Sunflow records, learns and shows what it would write, but writes nothing to
   the heat pump.
-- **Learning + control:** Sunflow writes the set value (Max T-Vorlauf, stored in the heat pump's EEPROM,
-  within the budget) and the room thermostat block to the heat pump.
+- **Learning + control:** Sunflow writes the set value (stored in the heat pump's EEPROM, within the budget)
+  and the room thermostat block to the heat pump – with heating circuit function "fixed" as Max T-Vorlauf, with
+  "weather dependent" through the heat pump's heating curve (see below).
 
 The thermostat "Haus" in Home Assistant knows only heat/off: off there is **Off**, heat there returns to the
 level that applied last (learning only or learning + control). **Learning + control** is switched on only in
 Sunflow, with a confirmation, and only when the heat pump is compatible and reachable, values are there, the
-heating circuit function is fixed; switch off other controllers writing these
+heating circuit function is "fixed" or "weather dependent"; switch off other controllers writing these
 values first. When switched on, Sunflow takes over set value and block as the heat pump has them (a block
 set by someone else stays someone else's). The slow part of the correction starts at 0: the flow target is
-heating curve plus room difference from the first minute, whatever Max T-Vorlauf was set to before. When it
+heating curve plus room difference from the first minute, whatever the heat pump was set to before; when the
+heating circuit function changes, Sunflow takes the heat pump over anew. When it
 differs from the set value by more than the deadband (the measured swing of the flow), Sunflow writes it as soon
 as the rules allow; every write is in
 the journal with its reason. A write that fails is taken back (journal) and tried again when the rules ask for it. About a minute
@@ -130,8 +132,20 @@ after a write Sunflow checks that the heat pump took the value over: if it does 
 from the value shown; if the effective flow setpoint stays below it while heating, the heat pump limits it
 itself (e.g. flow temperature day) – then set the upper limit of the set value to that value at most (both a
 warning in the journal). After **Off** Sunflow takes over again as when switched on. **Switching back**
-resets nothing: Max T-Vorlauf stays as last written, a block Sunflow set stays set (the heat pump then does
+resets nothing: what was written last stays, a block Sunflow set stays set (the heat pump then does
 not heat until it is released).
+
+**Heating circuit function "weather dependent":** the heat pump works out its flow setpoint itself from its
+heating curve and its outside temperature. Sunflow sets that curve so that its flow setpoint is the set value:
+Raumsoll 1 = room setpoint (written when taking over and when the room setpoint changes), the slope ("Heizkurve")
+so that the set value comes out at its outside temperature (written where Max T-Vorlauf would be written with
+"fixed"), Max T-Vorlauf at the upper limit of the set value (when taking over and when the upper limit changes).
+Between two writes the heat pump follows the weather itself, even if Sunflow stops. Sunflow regulates only in
+operating mode **heating**: in automatic 1/2 the heat pump switches between Raumsoll 1–3 and setback, in setback
+and absent/holiday other room setpoints apply – there Sunflow writes nothing. Above its heating limit the heat
+pump switches the heating circuit off; Sunflow shows that and does not change the heating limit. While the
+heating curve adaptation is on, the heat pump may change the curve itself (a hint; Sunflow reports such a
+change as a foreign writer). All three values count in the same budget.
 
 **Room setpoint:** the room temperature Sunflow is to keep (18–27 °C) and the mode; the same as
 the thermostat "Haus" in Home Assistant. Next to it the room temperature (weighted mean of the rooms; a
@@ -236,10 +250,11 @@ first from the heating surface type: the room is to approach its setpoint within
 24 hours). When the room is too warm, the flow target falls from 0.2 K above the setpoint down to the lower
 limit of the set value at 0.5 K. The slow part rests while Sunflow cannot or shall not heat (block, fault,
 program not heating, mode off, device not reachable, no room counts) – not during hot water, defrost or pauses
-of the compressor. In mode "learning only" the correction has no effect back and may run to its limit.
+of the compressor. It is the same for both heating circuit functions. In mode "learning only" the correction
+has no effect back and may run to its limit.
 
 **Set value and protection (with "learning only": would write):** From the flow target Sunflow computes the set value (Max
-T-Vorlauf) it would write and the room thermostat block – shown as "would write", none of it goes to the
+T-Vorlauf, or the flow setpoint of the heat pump's heating curve) it would write and the room thermostat block – shown as "would write", none of it goes to the
 heat pump. The set value stays within the **limits of the set value**, which can be set per heat pump
 (at least/at most; at most is also the highest flow for the screed or heating surfaces). Empty, the
 start value of the heating surface type applies (underfloor 25–40 °C, mixed 25–50 °C, radiators
@@ -302,7 +317,7 @@ offered with "learning only". The room thermostat block counts neither against t
 budget nor for the spacing: the HPSU does not store this input in its EEPROM; its minimum duration
 prevents cycling.
 
-**Foreign writers:** When Max T-Vorlauf changes at the heat pump without Sunflow having written it
+**Foreign writers:** When Max T-Vorlauf (with "weather dependent" also the heating curve or Raumsoll 1) changes at the heat pump without Sunflow having written it
 (automation, script, the integration's dashboard, by hand), Sunflow reports it as a warning in the journal – once while
 such changes follow each other; further ones it only counts. It counts as over only 24 hours after the
 last change (journal entry); until then the setup summary names the heat pump as well. Sunflow assumes the

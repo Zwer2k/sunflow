@@ -84,7 +84,7 @@ oder zu merkt sich der Browser):
 
 - **Verlauf** (offen): die letzten 6 Stunden, 24 Stunden oder 3 Tage als 5-Minuten-Mittel. Oben Raum-Ist, die
   einzelnen Räume und der Raum-Soll – die Antwort auf „läuft es gut?“. Darunter Vorlauf, Rücklauf,
-  Vorlauf-Ziel und Max T-Vorlauf in der Wärmepumpe (ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
+  Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll; ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
   was Sunflow geschrieben hätte). Die Skala des Vorlaufs folgt dem Heizkreis; Warmwasser und Abtauen gehen
   darüber hinaus und sind als Bänder markiert, ebenso Sperre, schnelle Änderungen und Kompressorlauf.
 - **Gelernt:** was Sunflow über Haus und Wärmepumpe weiß. Zuerst die Heizkurve als Diagramm (Vorlauf über
@@ -115,17 +115,18 @@ ein, das „?“ hinter einer Überschrift oder einem Feld nur diesen.
   lernt Sunflow mit den älteren Daten weiter.
 - **Nur Lernen** (Standard): Sunflow zeichnet auf, lernt und zeigt an, was es schreiben würde, schreibt aber
   nichts an die Wärmepumpe.
-- **Lernen + Regeln:** Sunflow schreibt den Stellwert (Max T-Vorlauf, im EEPROM der Wärmepumpe, im Budget)
-  und die Raumthermostat-Sperre an die Wärmepumpe.
+- **Lernen + Regeln:** Sunflow schreibt den Stellwert (im EEPROM der Wärmepumpe, im Budget) und die
+  Raumthermostat-Sperre an die Wärmepumpe – bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“
+  über die Heizkurve der Wärmepumpe (siehe unten).
 
 Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
 zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in
 Sunflow eingeschaltet, mit Bestätigung, und geht nur, wenn die Wärmepumpe kompatibel und erreichbar ist,
-Messwerte da sind und die HK-Funktion auf Fest steht; vorher andere Regler
+Messwerte da sind und die HK-Funktion „Fest“ oder „Witterungsgeführt“ ist; vorher andere Regler
 abschalten, die diese Werte schreiben. Beim Einschalten übernimmt Sunflow Stellwert und Sperre so, wie die
 Wärmepumpe sie gerade hat (eine fremde Sperre bleibt fremd). Der langsame Anteil der Korrektur beginnt bei 0:
-Das Vorlauf-Ziel ist von der ersten Minute an Heizkurve plus Raum-Abweichung, egal worauf Max T-Vorlauf vorher
-stand. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs) vom Stellwert ab, schreibt
+Das Vorlauf-Ziel ist von der ersten Minute an Heizkurve plus Raum-Abweichung, egal worauf die Wärmepumpe vorher
+stand. Wechselt die HK-Funktion, übernimmt Sunflow die Wärmepumpe neu. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs) vom Stellwert ab, schreibt
 Sunflow es, sobald die Regeln es erlauben; jeder
 Schreibvorgang steht mit Grund im Journal. Schlägt ein Schreibvorgang fehl, nimmt Sunflow ihn zurück
 (Journal) und versucht es wieder, wenn die Regeln es verlangen. Etwa eine Minute nach dem Schreiben prüft
@@ -133,8 +134,20 @@ Sunflow, ob die Wärmepumpe den Wert übernommen hat: zeigt sie ihn nicht, geht 
 aus; bleibt der wirksame Vorlauf-Soll im Heizbetrieb darunter, begrenzt die Wärmepumpe selbst (z. B.
 T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert stellen (beides Warnung im
 Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
-zurück: Max T-Vorlauf bleibt, wie zuletzt geschrieben, eine von Sunflow gesetzte Sperre bleibt gesetzt (die
+zurück: Was zuletzt geschrieben wurde, bleibt, eine von Sunflow gesetzte Sperre bleibt gesetzt (die
 Wärmepumpe heizt dann nicht, bis sie aufgehoben wird).
+
+**HK-Funktion „Witterungsgeführt“:** Die Wärmepumpe rechnet ihren Vorlauf-Soll selbst aus ihrer Heizkurve und
+ihrer Außentemperatur. Sunflow stellt diese Kurve so, dass ihr Vorlauf-Soll dem Stellwert entspricht: Raumsoll 1
+= Raum-Soll (geschrieben bei der Übernahme und wenn sich der Raum-Soll ändert), die Steilheit („Heizkurve“) so,
+dass bei ihrer Außentemperatur der Stellwert herauskommt (geschrieben, wo bei „Fest“ Max T-Vorlauf geschrieben
+würde), Max T-Vorlauf auf die Obergrenze des Stellwerts (bei der Übernahme und wenn sich die Obergrenze ändert).
+Zwischen zwei Schreibvorgängen folgt die Wärmepumpe dem Wetter selbst, auch wenn Sunflow ausfällt. Geregelt wird
+nur in der Betriebsart **Heizen**: In Automatik 1/2 wechselt die Wärmepumpe zwischen Raumsoll 1–3 und
+Absenkung, in Absenken und Abwesend/Urlaub gelten andere Raumsolls – dort schreibt Sunflow nichts. Liegt die
+Außentemperatur über der Heizgrenze der Wärmepumpe, schaltet sie den Heizkreis ab; Sunflow zeigt das und ändert
+die Heizgrenze nicht. Ist die Heizkurvenadaption an, kann die Wärmepumpe die Heizkurve selbst ändern (Hinweis;
+eine solche Änderung meldet Sunflow als fremden Schreiber). Alle drei Werte zählen ins selbe Budget.
 
 **Raum-Soll:** die Raumtemperatur, die Sunflow halten soll (18–27 °C), und der Modus; dasselbe
 wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
@@ -246,10 +259,10 @@ Trägheit des Hauses, anfangs aus dem Heizflächentyp: Das Raum-Ist soll sich de
 Trägheit nähern (6 bis 24 Stunden). Ist der Raum zu warm, fällt das Vorlauf-Ziel ab 0,2 K über dem Raum-Soll
 bis zur Untergrenze des Stellwerts bei 0,5 K. Der langsame Anteil ruht, wenn Sunflow nicht heizen kann oder
 soll (Sperre, Störung, Programm nicht Heizen, Modus Aus, Gerät nicht erreichbar, kein Raum zählt) – nicht
-während Warmwasser, Abtauen oder Pausen des Kompressors. Im Modus „Nur Lernen“ wirkt die Korrektur nicht
-zurück und kann bis an ihre Grenze laufen.
+während Warmwasser, Abtauen oder Pausen des Kompressors. Er gilt für beide HK-Funktionen gemeinsam. Im Modus
+„Nur Lernen“ wirkt die Korrektur nicht zurück und kann bis an ihre Grenze laufen.
 
-**Stellwert und Schutz (bei „Nur Lernen“: würde schreiben):** Aus dem Vorlauf-Ziel rechnet Sunflow den Stellwert (Max T-Vorlauf),
+**Stellwert und Schutz (bei „Nur Lernen“: würde schreiben):** Aus dem Vorlauf-Ziel rechnet Sunflow den Stellwert (Max T-Vorlauf bzw. den Vorlauf-Soll der Heizkurve der Wärmepumpe),
 den es schreiben würde, und die Raumthermostat-Sperre – angezeigt mit „würde schreiben“, nichts davon
 geht an die Wärmepumpe. Der Stellwert bleibt in den **Grenzen des Stellwerts**, die je Wärmepumpe
 einstellbar sind (Mindestens/Höchstens; Höchstens ist zugleich der höchste Vorlauf für Estrich bzw.
@@ -316,7 +329,7 @@ für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nich
 Raumthermostat-Sperre zählt nicht ins Budget und nicht zum Mindestabstand: Die HPSU legt diesen Eingang
 nicht im EEPROM ab; gegen Takten gilt ihre Mindestdauer.
 
-**Fremde Schreiber:** Ändert sich Max T-Vorlauf an der Wärmepumpe, ohne dass Sunflow geschrieben hat
+**Fremde Schreiber:** Ändert sich Max T-Vorlauf (bei „Witterungsgeführt“ auch Heizkurve oder Raumsoll 1) an der Wärmepumpe, ohne dass Sunflow geschrieben hat
 (Automation, Skript, Dashboard der Integration, von Hand), meldet Sunflow das als Warnung im Journal – einmal, solange
 solche Änderungen aufeinander folgen; weitere zählt es nur. Erst 24 Stunden nach der letzten Änderung gilt
 das als beendet (Eintrag im Journal); bis dahin nennt auch die Zusammenfassung der Einrichtung die

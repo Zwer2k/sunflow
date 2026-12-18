@@ -119,19 +119,20 @@ class VirtualLog:
 
 
 class EepromLog:
-    """Writing for real: the writes EepromGuard recorded for the written entity.
+    """Writing for real: the writes EepromGuard recorded for the written entities (the set value; with the heat
+    pump's own curve also its room setpoint and Max T-Vorlauf, 5.1).
 
     execute() records each EEPROM write itself, so add() records nothing more."""
 
-    def __init__(self, guard: "EepromGuard", entity_id: str) -> None:
-        """The guard of the data directory and the entity of the set value."""
+    def __init__(self, guard: "EepromGuard", entity_ids: tuple[str, ...]) -> None:
+        """The guard of the data directory and the entities counted."""
         self._guard = guard
-        self.entity_id = entity_id
+        self.entity_ids = entity_ids
         self.seeded = True
 
     def times(self) -> list[datetime]:
         """Recorded writes, oldest first."""
-        return self._guard.times(self.entity_id)
+        return sorted(at for entity_id in self.entity_ids for at in self._guard.times(entity_id))
 
     def add(self, at: datetime) -> None:
         """Recorded by execute() already."""

@@ -214,6 +214,8 @@ class HeatPumpRecorder:
                         "tv_uart_c": recording.current.get(UART_ROLE),
                         "activity": last.reading.activity if last is not None else None,
                         "blocked": last.reading.blocked if last is not None else None,
+                        # With the heat pump's own curve: the flow setpoint that curve gave the minute before (5.1)
+                        "curve_c": last.reading.curve_flow_c if last is not None else None,
                     }
                 )
             return

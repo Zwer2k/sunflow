@@ -38,6 +38,22 @@ def test_room_mean_leaves_out_rooms_with_a_fast_change() -> None:
     assert third["room_c"] is None
 
 
+@pytest.mark.parametrize(
+    ("strategy", "activity", "expected"),
+    [
+        pytest.param("fixed", "heating", 31.0, id="fixed: Max T-Vorlauf"),
+        pytest.param("weather", "heating", 29.4, id="weather dependent: the flow setpoint of its curve"),
+        pytest.param("weather", "hot_water", None, id="weather dependent during hot water: not the curve's"),
+    ],
+)
+def test_set_value_in_the_heat_pump(strategy: str, activity: str, expected: float | None) -> None:
+    row = {"start": "a", "strategy": strategy, "activity": activity, "setpoint_c": 29.4 if activity == "heating" else 48.0, "max_setpoint_c": 31.0}
+
+    [shown] = history_rows([row], {}, frozenset({"weather"}))
+
+    assert (shown["set_value_c"], shown["curve"]) == (expected, strategy == "weather")
+
+
 async def test_rows_keep_flow_target_and_room_setpoint(tmp_path: Path, library: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Each stored row notes the flow target and the room setpoint; the endpoint returns them with the events."""
     from test_heat_pump_samples import Pump  # noqa: PLC0415

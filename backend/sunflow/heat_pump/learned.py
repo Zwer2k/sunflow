@@ -181,7 +181,7 @@ def classify_stops(rows: list[dict[str, Any]], now: datetime | None = None, swin
         after = {activity for _, activity in activities[bisect_right(starts, at - INTERVAL):bisect_right(starts, at + window)]}
         was_lowered = any(timedelta(0) <= at - w <= just for w in lowered)
         tv, peak = _float(event.get("tv_c")), _float(event.get("tv_max_c"))
-        effective, written = _float(event.get("setpoint_c")), _float(event.get("max_setpoint_c"))
+        effective, written = _float(event.get("setpoint_c")), _set_value(event)
         own = effective is not None and written is not None and effective - written > (swing_k or 0.0) and not was_lowered
         if event.get("blocked") or any(timedelta(0) <= at - b <= just for b in blocked):
             kind = BLOCK
@@ -251,12 +251,19 @@ def start_margins(rows: list[dict[str, Any]], stops: list[dict[str, Any]], swing
         before = by_start.get(start - INTERVAL) if (start := _start(row)) is not None else None
         if before is None or (_float(before.get("compressor")) or 0.0) > 1 - STEADY_COMPRESSOR_SHARE:
             continue
-        effective, written = _float(event.get("setpoint_c")), _float(event.get("max_setpoint_c"))
+        effective, written = _float(event.get("setpoint_c")), _set_value(event)
         cold = min((v for v in (_float(event.get("tv_c")), _float(event.get("tr_c"))) if v is not None), default=None)
         if effective is None or written is None or cold is None or abs(effective - written) > (swing_k or 0.0) or written <= cold:
             continue
         found.append(round(written - cold, 2))
     return found
+
+
+def _set_value(event: dict[str, Any]) -> float | None:
+    """The set value in force at a start or stop: Max T-Vorlauf, with the heat pump's own curve the flow
+    setpoint of that curve (5.1)."""
+    curve = _float(event.get("curve_c"))
+    return curve if curve is not None else _float(event.get("max_setpoint_c"))
 
 
 def start_margin(margins: list[float]) -> float | None:

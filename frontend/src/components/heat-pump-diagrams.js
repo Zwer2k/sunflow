@@ -251,7 +251,9 @@ export function historyChart(history, { names = {} } = {}) {
   const x = (time) => L + ((time - since) / (until - since)) * (W - L - R);
   const mid = (row) => Date.parse(row.start) + 2.5 * 60e3;
   const events = history.events ?? [];
-  const writes = events.filter((e) => e.kind === "write" && e.value_c != null);
+  // The set value (as Max T-Vorlauf or as the slope of the heat pump's own curve); not its room setpoint and
+  // upper limit written with that curve
+  const writes = events.filter((e) => e.kind === "write" && e.value_c != null && e.reason !== "curve_room" && e.reason !== "curve_limit");
   const real = writes.filter((e) => e.shadow === false);
   const virtual = writes.filter((e) => e.shadow !== false);
   // Compressor stops in heating (a cross at Tv)
@@ -259,7 +261,7 @@ export function historyChart(history, { names = {} } = {}) {
   // The scale of the flow: the heating circuit's own values (hot water and defrost go far beyond them)
   const circuit = rows.filter((r) => r.activity !== "hot_water" && r.activity !== "defrost");
   const flowRange = range(
-    (circuit.length ? circuit : rows).flatMap((r) => [r.tv_c, r.tr_c]).concat(rows.flatMap((r) => [r.target_c, r.max_setpoint_c]), writes.map((e) => e.value_c)), 1, 8,
+    (circuit.length ? circuit : rows).flatMap((r) => [r.tv_c, r.tr_c]).concat(rows.flatMap((r) => [r.target_c, r.set_value_c]), writes.map((e) => e.value_c)), 1, 8,
   ) ?? [20, 40];
   // The scale of the rooms: the room temperature and its setpoint (a single room far off, e.g. while airing, is clipped)
   const roomRange = range(rows.flatMap((r) => [r.room_c, r.room_setpoint_c]), 0.5, 2) ?? [19, 23];
@@ -284,7 +286,7 @@ export function historyChart(history, { names = {} } = {}) {
       row.tv_c != null ? `${t("Vorlauf")} ${one(row.tv_c)} °C` : null,
       row.tr_c != null ? `${t("Rücklauf")} ${one(row.tr_c)} °C` : null,
       row.target_c != null ? `${t("Vorlauf-Ziel")} ${one(row.target_c)} °C` : null,
-      row.max_setpoint_c != null ? `${t("Max T-Vorlauf")} ${one(row.max_setpoint_c)} °C` : null,
+      row.set_value_c != null ? `${row.curve ? t("Vorlauf-Soll der WP") : t("Max T-Vorlauf")} ${one(row.set_value_c)} °C` : null,
       row.room_c != null ? `${t("Raum-Ist")} ${one(row.room_c)} °C` : null,
       row.room_setpoint_c != null ? `${t("Raum-Soll")} ${one(row.room_setpoint_c)} °C` : null,
       ...roomIds.filter((e) => row.rooms?.[e] != null).map((e) => `${names[e] ?? e} ${one(row.rooms[e])} °C`),
@@ -315,7 +317,7 @@ export function historyChart(history, { names = {} } = {}) {
     ${virtual.length
       ? line(stepPoints(virtual.map((e) => [Date.parse(e.at), e.value_c]), until), y1, "ln virtual")
       : nothing}
-    ${line(rows.map((r) => [mid(r), r.max_setpoint_c]), y1, "ln setpoint")}
+    ${line(rows.map((r) => [mid(r), r.set_value_c]), y1, "ln setpoint")}
     </g>
     ${real.map((e) => svg`<circle class="dot" cx=${x(Date.parse(e.at))} cy=${y1(e.value_c)} r="3.5"><title>${clock.format(new Date(e.at))}: ${one(e.from_c)} → ${one(e.value_c)} °C</title></circle>`)}
     ${virtual.map((e) => svg`<circle class="dot hollow" cx=${x(Date.parse(e.at))} cy=${y1(e.value_c)} r="3.5"><title>${clock.format(new Date(e.at))}: ${t("würde schreiben")} ${one(e.value_c)} °C</title></circle>`)}

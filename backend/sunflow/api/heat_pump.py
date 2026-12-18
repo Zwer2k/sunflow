@@ -117,7 +117,7 @@ async def heat_pump_status(request: Request) -> dict[str, Any]:
                 "profile": device.profile,
                 "profile_version": {"configured": device.profile_version, "current": profile["version"]},
                 # The user's switch: Sunflow writes to the heat pump for real (4)
-                "writing": {"active": device.flow_active, "refused": writing_refused(request, device.id) if not device.flow_active else None},
+                "writing": {"active": device.flow_active, "refused": writing_refused(request, device.id, profile) if not device.flow_active else None},
                 # Start values of the heating curve as stored (8); None: not set yet
                 "curve_start": curve_start(request, device),
             }
@@ -179,16 +179,23 @@ def _room_mean(rooms: dict[str, Any] | None, weights: dict[str, float], left_out
     return sum(v * w for v, w in known) / total if total > 0 else None
 
 
-def history_rows(rows: list[dict[str, Any]], weights: dict[str, float]) -> list[dict[str, Any]]:
-    """The 5 minute rows reduced to what the history view draws, with the room temperature per row."""
+def history_rows(rows: list[dict[str, Any]], weights: dict[str, float], curves: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    """The 5 minute rows reduced to what the history view draws, with the room temperature per row and the set
+    value in the heat pump (set_value_c): Max T-Vorlauf, in a strategy of the heat pump's own curve (curves) its
+    flow setpoint (5.1)."""
     result = []
     for row in rows:
         flags = row.get("flags") or {}
         ventilation = list(flags.get("ventilation") or [])
+        curve = row.get("strategy") in curves
         result.append(
             {"start": row["start"]}
             | {column: row.get(column) for column in HISTORY_COLUMNS}
             | {
+                "curve": curve,
+                # The flow setpoint is the curve's only while the heating circuit is served (hot water and
+                # defrost have their own)
+                "set_value_c": (row.get("setpoint_c") if row.get("activity") in ("heating", "idle") else None) if curve else row.get("max_setpoint_c"),
                 "room_c": _room_mean(row.get("rooms"), weights, ventilation),
                 "rooms": {e: v for e, v in (row.get("rooms") or {}).items() if e in weights},
                 "valid": bool(flags.get("valid")),
@@ -221,7 +228,9 @@ async def history(request: Request, device_id: str, hours: int = Query(default=2
     return {
         "since": since.isoformat(),
         "until": now.isoformat(),
-        "rows": history_rows(rows, weights),
+        "rows": history_rows(rows, weights, frozenset(
+            name for name, spec in ((profile.get("flow_control") or {}).get("strategies") or {}).items() if "curve" in spec
+        )),
         "events": sorted((e for e in events if e.get("kind") in HISTORY_EVENTS and isinstance(e.get("at"), str)), key=lambda e: e["at"]),
         "rooms": [{"entity_id": room.entity_id, "weight": room.weight} for room in config.house.rooms],
     }
@@ -254,9 +263,9 @@ class Writing(BaseModel):
     active: StrictBool
 
 
-def writing_refused(request: Request, device_id: str) -> str | None:
-    """Why writing for real cannot be switched on now (4), None when it can: the heat pump
-    must be compatible and reachable, sampled and in the strategy fixed."""
+def writing_refused(request: Request, device_id: str, profile: dict[str, Any]) -> str | None:
+    """Why writing for real cannot be switched on now (4), None when it can: the heat pump must be compatible
+    and reachable, sampled and in a heating circuit function Sunflow can write (5: a flow or its own curve)."""
     recorder = _recorder(request)
     links = getattr(recorder, "links", None)
     if links is None or not links.usable(device_id):
@@ -264,7 +273,8 @@ def writing_refused(request: Request, device_id: str) -> str | None:
     state = (recorder.status() if recorder is not None else {}).get(device_id)
     if state is None:
         return "no_sample"
-    if state.get("strategy") != "fixed":
+    spec = ((profile.get("flow_control") or {}).get("strategies") or {}).get(state.get("strategy")) or {}
+    if not spec.get("enabled", True) or not ("write" in spec or "curve" in spec):
         return "strategy"
     return None
 
@@ -273,16 +283,16 @@ def writing_refused(request: Request, device_id: str) -> str | None:
 async def set_writing(request: Request, device_id: str, body: Writing) -> dict[str, Any]:
     """Switch writing to the heat pump for real on or off (4; default off).
 
-    On: 409 with the reason when the heat pump is not compatible, not sampled yet, not in the strategy fixed;
-    Sunflow takes over with the next tick (correction so that the flow target is the real Max T-Vorlauf) and writes only
-    when the rules ask for it. Off: always; nothing at the heat pump is reset (4)."""
+    On: 409 with the reason when the heat pump is not compatible, not sampled yet, not in a heating circuit function
+    Sunflow can write; Sunflow takes over with the next tick and writes only when the rules ask for it. Off: always;
+    nothing at the heat pump is reset (4)."""
     store: ConfigStore = request.app.state.store
     config = store.load()
     device = next((d for d in config.devices if d.id == device_id), None)
     profile = _library(request).profiles.get(device.profile) if device else None
     if device is None or profile is None or not links_heat_pump(profile):
         raise HTTPException(status_code=404, detail="No heat pump with this id")
-    if body.active and not device.flow_active and (reason := writing_refused(request, device_id)) is not None:
+    if body.active and not device.flow_active and (reason := writing_refused(request, device_id, profile)) is not None:
         raise HTTPException(status_code=409, detail={"reason": reason})
     if device.flow_active != body.active:
         device.flow_active = body.active

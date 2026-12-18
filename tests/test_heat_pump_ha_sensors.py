@@ -183,7 +183,7 @@ async def test_recorder_status_carries_the_set_value(tmp_path: Path, library: An
     assert setpoint["mode"] == "shadow" and flow["shadow"] is True
     assert set(setpoint) == {
         "mode", "written_c", "written_at", "written_reason", "pending_c", "pending_at", "pending_reason", "held",
-        "held_budget", "writes_today",
+        "held_budget", "writes_today", "kind", "curve",
     }
     # Home Assistant's time zone not read (no client): writes today unknown, not 0
     assert setpoint["writes_today"] is None

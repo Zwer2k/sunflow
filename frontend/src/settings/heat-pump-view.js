@@ -118,7 +118,8 @@ function inactiveText(reason) {
     unusable: t("Gerät nicht erreichbar oder passt nicht"),
     fault: t("Störung"),
     tv_missing: t("Vorlauf unbekannt"),
-    setpoint_missing: t("Max T-Vorlauf unbekannt"),
+    setpoint_missing: t("Stellwert in der Wärmepumpe unbekannt"),
+    heating_limit: t("über der Heizgrenze der Wärmepumpe"),
     not_learned: t("lernt noch: Schwankung des Vorlaufs und überstandener Abstand sind noch nicht gemessen (etwa eine Stunde Dauerlauf)"),
   }[reason];
   if (fixed) return fixed;
@@ -128,6 +129,10 @@ function inactiveText(reason) {
 // Canonical states (design/heat_pump.md, section 4)
 const PROGRAMS = () => ({
   heating: t("Heizen"), summer: t("Sommer"), standby: t("Bereitschaft"), cooling: t("Kühlen"), unknown: t("unbekannt"),
+});
+// Operating modes of the heat pump as its entity names them (witterungsgeführt only "Heizen" is regulated, 5.1)
+const PROGRAM_KEYS = () => ({
+  lowering: t("Absenken"), automatic_1: t("Automatik 1"), automatic_2: t("Automatik 2"),
 });
 const ACTIVITIES = () => ({
   heating: t("Heizen"), hot_water: t("Warmwasser"), defrost: t("Abtauen"), idle: t("Bereitschaft"), cooling: t("Kühlen"), unknown: t("unbekannt"),
@@ -158,9 +163,13 @@ function frozenText(reason) {
     strategy_unknown: t("Strategie unbekannt"),
     no_sample: t("keine Messwerte"),
     mode_off: t("Modus Aus"),
+    heating_limit: t("über der Heizgrenze der Wärmepumpe"),
   }[reason];
   if (fixed) return fixed;
-  if (reason.startsWith("program_")) return t("Programm: {state}", { state: PROGRAMS()[reason.slice(8)] ?? reason.slice(8) });
+  if (reason.startsWith("program_")) {
+    const key = reason.slice(8);
+    return t("Programm: {state}", { state: PROGRAMS()[key] ?? PROGRAM_KEYS()[key] ?? key });
+  }
   if (reason.startsWith("activity_")) return t("Aktivität: {state}", { state: ACTIVITIES()[reason.slice(9)] ?? reason.slice(9) });
   return reason;
 }
@@ -482,15 +491,23 @@ class SunflowHeatPump extends LitElement {
     const setpoint = flow?.setpoint;
     let sub = null;
     if (house?.mode !== "off" && guard) {
+      const curve = setpoint?.curve;
       if (shadow) {
-        sub = guard.setpoint_c != null
-          ? t("Nur Lernen: Sunflow würde Max T-Vorlauf {value} °C schreiben; in der Wärmepumpe stehen {real} °C.", { value: one(guard.setpoint_c), real: one(values.max_flow_setpoint) })
-          : t("Nur Lernen: Sunflow schreibt nichts an die Wärmepumpe.");
+        sub = guard.setpoint_c == null
+          ? t("Nur Lernen: Sunflow schreibt nichts an die Wärmepumpe.")
+          : curve
+            ? t("Nur Lernen: Sunflow würde die Heizkurve so stellen, dass die Wärmepumpe {value} °C Vorlauf rechnet; ihre Kurve gibt jetzt {real} °C.", { value: one(guard.setpoint_c), real: one(curve.flow_c) })
+            : t("Nur Lernen: Sunflow würde Max T-Vorlauf {value} °C schreiben; in der Wärmepumpe stehen {real} °C.", { value: one(guard.setpoint_c), real: one(values.max_flow_setpoint) });
       } else if (setpoint?.written_c != null) {
-        sub = t("Max T-Vorlauf {value} °C, geschrieben {time} ({reason}).", {
+        const args = {
           value: one(setpoint.written_c), time: setpoint.written_at ? time(setpoint.written_at) : "–",
           reason: WRITE_REASONS()[setpoint.written_reason] ?? setpoint.written_reason ?? "–",
-        });
+        };
+        sub = curve
+          ? t("Vorlauf-Soll der Wärmepumpe {value} °C (Heizkurve {slope}, Raumsoll {room} °C, außen {outside} °C), geschrieben {time} ({reason}).", {
+            ...args, slope: two(curve.slope), room: one(curve.room_c), outside: one(curve.outside_c),
+          })
+          : t("Max T-Vorlauf {value} °C, geschrieben {time} ({reason}).", args);
       }
       if (guard.phase === "off" && guard.restart_at) {
         sub = `${sub ?? ""} ${t("Kompressor aus: Wiederanlauf um {time}, falls er nicht selbst startet.", { time: time(guard.restart_at) })}`;
@@ -530,7 +547,7 @@ class SunflowHeatPump extends LitElement {
     const modeHelp = {
       off: t("Sunflow regelt nicht, lernt nicht und zeichnet keine Messwerte der Wärmepumpe auf; das Gelernte bleibt erhalten."),
       learn: t("Sunflow zeichnet auf und lernt, zeigt an, was es schreiben würde, schreibt aber nichts an die Wärmepumpe."),
-      control: t("Sunflow schreibt Max T-Vorlauf (EEPROM, im Budget) und die Raumthermostat-Sperre, wenn die Regeln es verlangen. Zurückschalten stellt nichts zurück: Max T-Vorlauf und eine gesetzte Sperre bleiben stehen."),
+      control: t("Sunflow schreibt den Stellwert (EEPROM, im Budget) und die Raumthermostat-Sperre, wenn die Regeln es verlangen: bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“ als Heizkurve der Wärmepumpe (dazu Raumsoll 1 = Raum-Soll und Max T-Vorlauf = Obergrenze; geregelt nur in der Betriebsart „Heizen“). Zurückschalten stellt nichts zurück: Was zuletzt geschrieben wurde und eine gesetzte Sperre bleiben stehen."),
     }[current];
     const mode = (value, label) => html`<button class=${current === value ? "on" : ""} aria-pressed=${current === value}
       ?disabled=${this._climateBusy || this._busy || (value === "control" && refused != null && current !== "control")}
@@ -612,7 +629,7 @@ class SunflowHeatPump extends LitElement {
     if (value === current) return;
     if (value === "control" && !(await confirmDialog({
       title: t("„Lernen + Regeln“ einschalten?"),
-      text: t("Sunflow schreibt dann Max T-Vorlauf und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück."),
+      text: t("Sunflow schreibt dann den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf) und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück."),
       confirm: t("Einschalten"),
     }))) {
       return;
@@ -664,7 +681,7 @@ class SunflowHeatPump extends LitElement {
         ? html`<p class="small muted">${t("Noch keine Messwerte.")}</p>`
         : html`
           ${this._section(`history:${id}`, t("Verlauf"), t("letzte {hours} h", { hours: this._hours }),
-            t("Oben die Räume mit dem Raum-Soll, unten Vorlauf, Vorlauf-Ziel und Max T-Vorlauf, als 5-Minuten-Mittel. Bei Warmwasser und Abtauen springt der Vorlauf über den gezeigten Bereich hinaus; das zählt nicht für die Regelung. Ein Punkt ist ein Schreibvorgang; bei „Nur Lernen“ zeigt die gestrichelte Linie, was Sunflow schreiben würde."),
+            t("Oben die Räume mit dem Raum-Soll, unten Vorlauf, Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll), als 5-Minuten-Mittel. Bei Warmwasser und Abtauen springt der Vorlauf über den gezeigten Bereich hinaus; das zählt nicht für die Regelung. Ein Punkt ist ein Schreibvorgang; bei „Nur Lernen“ zeigt die gestrichelte Linie, was Sunflow schreiben würde."),
             () => this._renderHistory(device))}
           ${flow ? this._section(`learned:${id}`, t("Gelernt"), this._learnedSummary(device),
             null, () => this._renderLearned(device, first), false) : nothing}
@@ -712,7 +729,9 @@ class SunflowHeatPump extends LitElement {
     return [
       flow?.target_c == null ? null : shadow
         ? t("Ziel {target} °C → würde {value} °C schreiben", { target: one(flow.target_c), value: one(guard?.setpoint_c) })
-        : t("Ziel {target} °C → Max T-Vorlauf {value} °C", { target: one(flow.target_c), value: one(values.max_flow_setpoint) }),
+        : flow.setpoint?.curve
+          ? t("Ziel {target} °C → Vorlauf-Soll der Wärmepumpe {value} °C", { target: one(flow.target_c), value: one(flow.setpoint.curve.flow_c) })
+          : t("Ziel {target} °C → Max T-Vorlauf {value} °C", { target: one(flow.target_c), value: one(values.max_flow_setpoint) }),
       budget ? t("{used}/{per_day} Schreibvorgänge heute", { used: budget.used_today, per_day: budget.per_day }) : null,
     ].filter(Boolean).join(" · ");
   }
@@ -725,7 +744,7 @@ class SunflowHeatPump extends LitElement {
     const id = device.id;
     return html`
       ${this._sub(`chain:${id}`, t("Regelkette"), "",
-        t("So entsteht der Wert, den Sunflow an die Wärmepumpe schreibt (Max T-Vorlauf), von links nach rechts. Jeder Block zeigt seinen aktuellen Wert; ein Klick zeigt darunter die Einzelheiten."),
+        t("So entsteht der Wert, den Sunflow an die Wärmepumpe schreibt (Max T-Vorlauf, bei „Witterungsgeführt“ über ihre Heizkurve), von links nach rechts. Jeder Block zeigt seinen aktuellen Wert; ein Klick zeigt darunter die Einzelheiten."),
         () => this._renderChain(device), true)}
       ${this._sub(`plant:${id}`, t("Anlage"),
         [ACTIVITIES()[state.activity] ?? state.activity, state.compressor == null ? null : state.compressor ? t("Kompressor an") : t("Kompressor aus"),
@@ -785,10 +804,12 @@ class SunflowHeatPump extends LitElement {
       writer: { title: t("Schreiben"), value: budget ? `${budget.used_today} / ${budget.per_day}` : "–",
         sub: guard.pending ? t("ausstehend {value} °C", { value: one(guard.pending.value_c) }) : t("Budget heute"),
         state: guard.pending?.held ? "acting" : null },
-      hp: { title: t("Wärmepumpe"), value: `${one(values.max_flow_setpoint)} °C`,
-        sub: shadow
-          ? t("Max T-Vorlauf · Nur Lernen")
-          : setpoint.written_at ? t("Max T-Vorlauf · {time}", { time: time(setpoint.written_at) }) : t("Max T-Vorlauf"),
+      hp: { title: t("Wärmepumpe"), value: `${one(setpoint.curve ? setpoint.curve.flow_c : values.max_flow_setpoint)} °C`,
+        sub: (() => {
+          const what = setpoint.curve ? t("Heizkurve {slope}", { slope: two(setpoint.curve.slope) }) : t("Max T-Vorlauf");
+          if (shadow) return t("{what} · Nur Lernen", { what });
+          return setpoint.written_at ? t("{what} · {time}", { what, time: time(setpoint.written_at) }) : what;
+        })(),
         state: state.fault ? "warn" : null },
     };
   }
@@ -968,9 +989,10 @@ class SunflowHeatPump extends LitElement {
       case "hp":
       default:
         return {
-          help: t("Sunflow stellt nur Max T-Vorlauf (und bei Bedarf die Raumthermostat-Sperre); den Kompressor regelt die Wärmepumpe selbst. Zurückschalten auf „Nur Lernen“ stellt nichts zurück."),
+          help: t("Sunflow stellt nur den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve und Raumsoll 1) und bei Bedarf die Raumthermostat-Sperre; den Kompressor regelt die Wärmepumpe selbst. Zurückschalten auf „Nur Lernen“ stellt nichts zurück."),
           tiles: [
-            tile(t("Max T-Vorlauf"), `${one(values.max_flow_setpoint)} °C`, shadow
+            ...(flow.setpoint?.curve ? this._curveTiles(flow.setpoint.curve) : []),
+            tile(t("Max T-Vorlauf"), `${one(values.max_flow_setpoint)} °C`, flow.setpoint?.curve ? t("Obergrenze") : shadow
               ? t("Nur Lernen: Sunflow würde {value} °C schreiben", { value: one(guard.setpoint_c) })
               : flow.setpoint?.written_at ? t("geschrieben {time}", { time: time(flow.setpoint.written_at) }) : null),
             tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`),
@@ -1004,7 +1026,7 @@ class SunflowHeatPump extends LitElement {
         ${item("", t("Vorlauf"), "background: var(--hp-hot)")}
         ${item("", t("Rücklauf"), "background: var(--hp-cold); opacity: .6")}
         ${item("", t("Vorlauf-Ziel"), "background: var(--sf-series-3)")}
-        ${item("", t("Max T-Vorlauf in der Wärmepumpe (● geschrieben)"), "background: var(--sf-text)")}
+        ${item("", t("Stellwert in der Wärmepumpe (● geschrieben)"), "background: var(--sf-text)")}
         ${(history.events ?? []).some((e) => e.kind === "write" && e.shadow !== false && e.value_c != null)
           ? item("dash", t("würde schreiben (Nur Lernen)"), "color: var(--sf-series-6)") : nothing}
         <span><i class="cross"></i>${t("Kompressor aus")}</span>
@@ -1059,6 +1081,20 @@ class SunflowHeatPump extends LitElement {
   }
 
   /** Budget of today as tiles with bars. */
+  /** Weather dependent (design 5.1): the heat pump's own curve as it shows it, and what Sunflow wrote. */
+  _curveTiles(curve) {
+    const notes = [
+      curve.program_allowed === false ? t("nur in der Betriebsart „Heizen“ geregelt") : null,
+      curve.adaptation ? t("Heizkurvenadaption an: die Wärmepumpe kann die Heizkurve selbst ändern") : null,
+    ].filter(Boolean);
+    return [
+      this._tile(t("Heizkurve"), two(curve.slope), curve.written_slope != null ? t("zuletzt geschrieben {value}", { value: two(curve.written_slope) }) : null),
+      this._tile(t("Raumsoll 1"), `${one(curve.room_c)} °C`, t("= Raum-Soll")),
+      this._tile(t("Außen der Wärmepumpe"), `${one(curve.outside_c)} °C`, curve.heating_limit_c != null ? t("Heizgrenze {value} °C", { value: one(curve.heating_limit_c) }) : null),
+      this._tile(t("Vorlauf-Soll ihrer Kurve"), `${one(curve.flow_c)} °C`, notes.join("; ") || null),
+    ];
+  }
+
   _budgetTiles(guard) {
     const budget = guard.budget;
     if (!budget) return [];

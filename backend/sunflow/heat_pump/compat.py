@@ -82,7 +82,10 @@ def role_requirements(profile: dict[str, Any]) -> dict[str, RoleRequirement]:
             values.setdefault(role, set()).add(value)
     if block := flow.get("heating_block"):
         values.setdefault("heating_block", set()).update((block["on"], block["off"]))
-    written = {s["write"]["role"] for s in strategies.values() if "write" in s and s.get("enabled", True)}
+    enabled = [s for s in strategies.values() if s.get("enabled", True)]
+    written = {s["write"]["role"] for s in enabled if "write" in s}
+    # Parameters of the heat pump's own curve: written as numbers, in their own range and step (5.1)
+    curve_written = {s["curve"][part]["role"] for s in enabled if "curve" in s for part in ("slope", "room")}
     limits = flow.get("limits")
 
     result: dict[str, RoleRequirement] = {}
@@ -93,14 +96,14 @@ def role_requirements(profile: dict[str, Any]) -> dict[str, RoleRequirement]:
             role=role,
             key=spec["key"],
             # A written role is a number, whatever else the profile allows
-            domains=(WRITABLE_DOMAIN,) if is_written else _domains(spec),
+            domains=(WRITABLE_DOMAIN,) if is_written or role in curve_written else _domains(spec),
             unit=spec.get("unit"),
             values=frozenset(values.get(role, set())),
             cover=(limits["min"], limits["max"]) if is_written and limits else None,
             max_step=MAX_SETPOINT_STEP_K if is_written else None,
             optional=spec.get("optional", False),
             optional_device=bool(spec.get("device") and devices.get(spec["device"], {}).get("optional")),
-            written=is_written,
+            written=is_written or role in curve_written,
         )
     return result
 

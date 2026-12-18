@@ -25,6 +25,8 @@ from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.heat_pump.states import Evaluation, Reading
 from sunflow.heat_pump.writer import Writer, write_step
 
+# A strategy that writes the flow as Max T-Vorlauf
+DIRECT = {"setpoint_kind": "direct", "setpoint_role": "max_flow_setpoint"}
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 # What a heat pump has shown: Tv swings 0.5 K, the compressor ran through 3 K above the setpoint and started
 # with the set value 3 K above the colder of flow and return
@@ -70,6 +72,7 @@ class Sim:
         self._shown = (compressor, activity)
         reading = Reading(
             program="heating", activity=activity, strategy=strategy, blocked=blocked, error="err_0", compressor=compressor,
+            **(DIRECT if strategy == "fixed" else {}),
             values={"flow_temperature": tv, "flow_setpoint": self.effective, "max_flow_setpoint": self.real_setpoint, "bypass_valve": bypass} | self.extra,
             compressor_since=self.since, activity_since=self.since,
         )
@@ -331,7 +334,7 @@ def test_no_tracking_on_the_heat_of_hot_water_or_defrost() -> None:
     sim.run([30.0] * 12)
     evaluation = Evaluation(valid=False, frozen=("after_hot_water",), after_run=("hot_water",))
     reading = Reading(
-        program="heating", activity="heating", strategy="fixed", blocked=False, error="err_0", compressor=True,
+        program="heating", activity="heating", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", blocked=False, error="err_0", compressor=True,
         values={"flow_temperature": 45.0, "flow_setpoint": 30.0, "max_flow_setpoint": 30.0, "bypass_valve": 0.0},
         compressor_since=NOW - timedelta(hours=1), activity_since=sim.now,
     )
@@ -373,7 +376,7 @@ def test_wait_for_valid_heating_with_its_end() -> None:
     sim.target = 31.0
     sim.run([29.0] * 12)
     reading = Reading(
-        program="heating", activity="heating", strategy="fixed", blocked=False, error="err_0", compressor=True,
+        program="heating", activity="heating", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", blocked=False, error="err_0", compressor=True,
         values={"flow_temperature": 29.0, "flow_setpoint": 29.0, "max_flow_setpoint": 29.0, "bypass_valve": 0.0},
     )
     sim.guard.written_c = 29.0
@@ -584,7 +587,7 @@ def test_highest_output_holds_the_correction_up_a_low_output_does_not_hold_it() 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
-    [({"mode": "off"}, "mode_off"), ({"strategy": "weather"}, "strategy_weather")],
+    [({"mode": "off"}, "mode_off"), ({"strategy": "unknown"}, "strategy_unknown")],
 )
 def test_inactive_writes_nothing(change: dict[str, str], reason: str) -> None:
     sim = Sim(written=28.0)

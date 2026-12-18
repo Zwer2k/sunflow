@@ -345,7 +345,7 @@ def test_cache_round_trip() -> None:
 
 
 def _minute(at: datetime, outside: float | None = 2.0, slope: float | None = 0.5) -> Minute:
-    reading = Reading(program="heating", activity="heating", strategy="fixed", values={"flow_setpoint": 30.0, "heating_curve_slope": slope})
+    reading = Reading(program="heating", activity="heating", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", values={"flow_setpoint": 30.0, "heating_curve_slope": slope})
     return Minute(at=at, reading=reading, evaluation=Evaluation(valid=True, frozen=()), heat_w=None, heat_source=None, outside_c=outside, rooms={})
 
 
@@ -410,7 +410,7 @@ async def test_what_the_curve_learned_moves_out_of_the_integral_part(
     tmp_path: Path, integral: float, shift: float, left: float, target: float,
 ) -> None:
     house = House(tmp_path)
-    house.shadow._store.devices["hp"] = {"corrections": {"fixed": integral}, "learn_since": None}
+    house.shadow._store.devices["hp"] = {"correction": integral, "learn_since": None}
     before = await house.tick(NOW)
     house.shadow.set_curve("hp", _curve(0.5, 0.0), learned=True)
     house.shadow.set_curve("hp", _curve(0.5, shift), learned=True)
@@ -422,7 +422,7 @@ async def test_what_the_curve_learned_moves_out_of_the_integral_part(
 
 async def test_a_curve_changed_by_the_user_acts_at_once(tmp_path: Path) -> None:
     house = House(tmp_path)
-    house.shadow._store.devices["hp"] = {"corrections": {"fixed": 1.0}, "learn_since": None}
+    house.shadow._store.devices["hp"] = {"correction": 1.0, "learn_since": None}
     before = await house.tick(NOW)
     house.shadow.set_curve("hp", _curve(0.5, 0.0))
     house.shadow.set_curve("hp", _curve(0.5, 0.6))
@@ -460,7 +460,7 @@ async def test_stored_start_values_apply_at_once(tmp_path: Path) -> None:
 async def test_learning_begun_anew_drops_the_curve_and_the_integral_part(tmp_path: Path) -> None:
     house = House(tmp_path)
     house.device.curve_learn_since = NOW - timedelta(days=2)
-    house.shadow._store.devices["hp"] = {"corrections": {"fixed": 1.5}, "learn_since": house.device.curve_learn_since.isoformat()}
+    house.shadow._store.devices["hp"] = {"correction": 1.5, "learn_since": house.device.curve_learn_since.isoformat()}
     house.shadow.set_curve("hp", _curve(0.9, 1.0))
     house.shadow.knowledge["hp"] = Knowledge(key="k", since=house.device.curve_learn_since)
     kept = await house.tick(NOW)
@@ -476,7 +476,7 @@ async def test_a_state_of_before_starts_without_its_correction_and_curve(tmp_pat
     """A state that names no beginning of learning yet: its correction and the curve it used belong to no
     learning of the hold curve."""
     house = House(tmp_path)
-    house.shadow._store.devices["hp"] = {"corrections": {"fixed": 1.1}, "curve_used": {"slope": 0.46}, "curve": {"format": 4}}
+    house.shadow._store.devices["hp"] = {"correction": 1.1, "curve_used": {"slope": 0.46}, "curve": {"format": 4}}
     flow = await house.tick(NOW)
 
     assert (flow["integral_k"], flow["target_c"]) == (0.0, 33.5)

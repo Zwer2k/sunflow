@@ -8,7 +8,7 @@ and stops by the 3 K rules, jumps after a start and follows the room thermostat 
 a real heat pump.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, HouseSettings, Room, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.executor import EepromGuard
-from sunflow.heat_pump.active import ADOPTED, LIMITED, MISSING, AdoptCheck, WriteTargets, write_targets
+from sunflow.heat_pump.active import ADOPTED, LIMITED, MISSING, AdoptCheck, WriteTargets, Written, write_targets
 from sunflow.heat_pump.budget import EepromLog, VirtualLog
 from sunflow.heat_pump.guard import FOREIGN
 from sunflow.heat_pump.learned import Learned
@@ -93,7 +93,7 @@ class Hpsu:
 
     def reading(self) -> Reading:
         return Reading(
-            program="heating", activity="heating" if self.compressor else "idle", strategy="fixed", blocked=self.blocked,
+            program="heating", activity="heating" if self.compressor else "idle", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", blocked=self.blocked,
             error="err_0", compressor=self.compressor, compressor_since=NOW - timedelta(hours=1), activity_since=NOW - timedelta(hours=1),
             values={
                 "flow_temperature": round(self.tv, 1), "flow_setpoint": self.effective,
@@ -239,7 +239,7 @@ async def test_switching_on_starts_the_integral_part_at_zero(tmp_path: Path) -> 
     plant.target(30.6)
     await plant.run(5)
     # An integral part run up in the shadow, a virtual write in the guard
-    plant.flow._correction("hp", "fixed").value_k = 2.0
+    plant.flow._correction("hp").value_k = 2.0
     plant.flow.guard("hp").written_c = 35.0
     plant.device.flow_active = True
     taken = await plant.minute()
@@ -254,7 +254,7 @@ async def test_switching_on_starts_the_integral_part_at_zero(tmp_path: Path) -> 
     assert any("übernimmt die Wärmepumpe: Max T-Vorlauf 31" in n for n in plant.notes)
     # The flags survive a restart: no second takeover
     stored = HeatPumpStateStore(tmp_path).devices["hp"]
-    assert (stored["active"], stored["writing"], stored["corrections"]["fixed"]) == (True, True, 0.0)
+    assert (stored["active"], stored["writing"], stored["correction"]) == (True, True, 0.0)
     # The next minutes go on from there
     again = await plant.minute()
     assert again["integral_k"] == 0.0 and plant.ha.calls == []
@@ -371,19 +371,19 @@ async def test_not_taken_over_the_guard_follows_the_value_shown(tmp_path: Path) 
 
 def test_adopt_check_limited_while_heating() -> None:
     check = AdoptCheck()
-    check.wrote(45.0, NOW)
-    reading = Reading(program="heating", activity="heating", strategy="fixed", compressor=True,
+    check.wrote(45.0, NOW, Written(value=45.0, step=0.1))
+    reading = Reading(program="heating", activity="heating", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", compressor=True,
                       values={"max_flow_setpoint": 45.0, "flow_setpoint": 40.0, "bypass_valve": 0.0})
 
-    early = check.step(NOW + timedelta(seconds=30), reading, 60, 0.1, 0.5)
-    hot_water = check.step(NOW + MIN, Reading(program="heating", activity="hot_water", values={"max_flow_setpoint": 45.0, "flow_setpoint": 48.0, "bypass_valve": 100.0}), 60, 0.1, 0.5)
-    limited = check.step(NOW + 2 * MIN, reading, 60, 0.1, 0.5)
+    early = check.step(NOW + timedelta(seconds=30), reading, 60, 0.5)
+    hot_water = check.step(NOW + MIN, replace(reading, activity="hot_water", values={"max_flow_setpoint": 45.0, "flow_setpoint": 48.0, "bypass_valve": 100.0}), 60, 0.5)
+    limited = check.step(NOW + 2 * MIN, reading, 60, 0.5)
 
     assert early.notes == [] and hot_water.notes == [] and check.state == LIMITED
     [(message, warn)] = limited.notes or []
     assert warn and "bleibt bei 40,0 °C" in message
     assert check.status() == {"value_c": 45.0, "written_at": NOW.isoformat(), "state": LIMITED,
-                              "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0}
+                              "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0, "slope": None}
 
 
 async def _warm_until_blocked(plant: Plant) -> None:
@@ -458,7 +458,7 @@ async def test_mode_off_writes_nothing_and_takes_over_anew(tmp_path: Path) -> No
     await plant.run(2)
     plant.config.house.climate.mode = "off"
     plant.target(34.0)
-    plant.flow._correction("hp", "fixed").value_k = 1.0
+    plant.flow._correction("hp").value_k = 1.0
     status = await plant.run(10)
 
     assert plant.ha.calls == []
@@ -554,7 +554,7 @@ def _api(tmp_path: Path, library: Any, flow: Any, usable: bool = True, strategy:
     [
         (False, "fixed", True, "incompatible"),
         (True, "fixed", False, "no_sample"),
-        (True, "weather", True, "strategy"),
+        (True, "unknown", True, "strategy"),
     ],
 )
 def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, strategy: str, sampled: bool, reason: str) -> None:

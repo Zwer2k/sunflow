@@ -1,6 +1,7 @@
-"""Foreign writers of the set value (design/heat_pump.md, 12).
+"""Foreign writers of the set value (design/heat_pump.md, 5.1, 12).
 
-Sunflow follows the real Max T-Vorlauf of the heat pump every minute. A change it did not write itself
+Sunflow follows the real Max T-Vorlauf of the heat pump every minute, with its own curve also slope and room
+setpoint of that curve, one watch each. A change it did not write itself
 (an automation, a script, the integration's own dashboard, by hand) is a foreign write:
 - the value Sunflow takes as written (in the shadow the virtual one) follows the real value, and the
   minimum spacing runs from the change, so Sunflow does not answer it at once;
@@ -18,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sunflow.i18n import number, t
+from sunflow.i18n import N_, number, t
 
 from .defaults import FOREIGN_EPISODE_S, GUARD_RECENT_MAX, OWN_WRITE_CONFIRM_S
 
@@ -81,11 +82,19 @@ class ForeignStep:
     notes: list[tuple[str, bool]] = field(default_factory=list)
 
 
-class ForeignWatch:
-    """Foreign changes of the set value of one heat pump; kept in the guard's state."""
+# What a watch follows: Max T-Vorlauf, or slope and room setpoint of the heat pump's own curve (5.1)
+MAX_FLOW = "max_flow"
+SLOPE = "slope"
+ROOM = "room"
+_WHAT = {MAX_FLOW: (N_("Max T-Vorlauf"), 1, " °C"), SLOPE: (N_("Heizkurve"), 2, ""), ROOM: (N_("Raumsoll der Heizkurve"), 1, " °C")}
 
-    def __init__(self, state: Any = None) -> None:
+
+class ForeignWatch:
+    """Foreign changes of one value Sunflow writes to a heat pump; kept in the guard's state."""
+
+    def __init__(self, state: Any = None, what: str = MAX_FLOW) -> None:
         """From the stored state (unreadable parts are dropped)."""
+        self.what = what
         state = state if isinstance(state, dict) else {}
         self.seen_c = _float(state.get("seen_c"))
         self.expect_c = _float(state.get("expect_c"))
@@ -113,7 +122,7 @@ class ForeignWatch:
         if self.episode is not None and now - self.episode.last_at > EPISODE:
             hours = round(EPISODE.total_seconds() / 3600)
             result.notes.append((t(
-                "Seit {hours} h keine Änderung von Max T-Vorlauf von außen mehr (zuvor {n}× geändert).", hours=hours, n=self.episode.count,
+                "Seit {hours} h keine Änderung von {what} von außen mehr (zuvor {n}× geändert).", what=self.label(), hours=hours, n=self.episode.count,
             ), False))
             self.episode = None
         if self.expect_at is not None and now - self.expect_at > CONFIRM:
@@ -134,19 +143,29 @@ class ForeignWatch:
             return result
         self.expect_c = self.expect_at = None
         change = {"at": _iso(now), "kind": FOREIGN_EVENT, "from_c": before, "value_c": actual, "written_c": written_c}
+        if self.what != MAX_FLOW:
+            change["what"] = self.what
         result.change = change
         self.recent.append(change)
         del self.recent[:-GUARD_RECENT_MAX]
         if self.episode is None:
             self.episode = Episode(since=now, last_at=now, count=1, from_c=before, value_c=actual)
             message = t(
-                "Max T-Vorlauf von außen geändert: {before} → {value} °C, nicht von Sunflow (Automation, Skript, Dashboard der Integration oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.",
-                before=number(before), value=number(actual),
+                "{what} von außen geändert: {before} → {value}, nicht von Sunflow (Automation, Skript, Dashboard der Integration oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.",
+                what=self.label(), before=self._value(before), value=self._value(actual),
             )
             result.notes.append((message, True))
         else:
             self.episode.last_at, self.episode.count, self.episode.value_c = now, self.episode.count + 1, actual
         return result
+
+    def label(self) -> str:
+        """What the watch follows, translated."""
+        return t(_WHAT[self.what][0])
+
+    def _value(self, value: float) -> str:
+        _, digits, unit = _WHAT[self.what]
+        return f"{number(value, digits)}{unit}"
 
     def status(self, now: datetime) -> dict[str, Any]:
         """For the status: the running episode and the latest foreign changes."""

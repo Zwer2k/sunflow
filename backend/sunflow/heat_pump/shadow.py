@@ -7,8 +7,9 @@ with R the room setpoint, A the outside temperature, H the flow excess that hold
 of the time the heating circuit is served. Above the setpoint the flow target falls to the lowest set value
 before the block is set. Then limits, protection (guard.py) and writing (writer.py). With "Nur Lernen" (shadow)
 everything is computed and shown, nothing is written; with "Lernen + Regeln" (DeviceConfig.flow_active,
-active.py) the set value and the block go to the heat pump. Taking over starts the integral part at 0 and the
-protection layer from the real Max T-Vorlauf and block; switching off resets nothing.
+active.py) the set value and the block go to the heat pump: as Max T-Vorlauf, or with the heat pump's own curve
+as its slope, with its room setpoint and Max T-Vorlauf as upper limit (5.1). Taking over starts the integral part
+at 0 and the protection layer from the real set value and block; switching off resets nothing.
 """
 
 from dataclasses import dataclass, replace
@@ -23,7 +24,7 @@ from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.devices.executor import EepromGuard, execute
 from sunflow.i18n import number, t
 
-from .active import MISSING, AdoptCheck, WriteTargets
+from .active import MISSING, AdoptCheck, WriteTargets, Written
 from .budget import SETPOINT_REASONS, EepromLog, VirtualLog, WriteBudget
 from .correction import Correction, banded, gains
 from .curve import Curve, Knowledge, Start, UserPoint, fit, range_center, range_of, start_curve, start_values, usable_slope
@@ -41,13 +42,13 @@ from .defaults import (
     ROOM_SETPOINT_STEP_C,
     outside_ahead_h,
 )
-from .guard import BLOCK_OFF, BLOCK_ON, Guard, GuardInput, GuardResult
+from .guard import BLOCK_OFF, BLOCK_ON, CURVE_LIMIT, CURVE_ROOM, WRITE_EVENT, Guard, GuardInput, GuardResult
 from .learned import Learned, values as guard_values
 from .limits import ControlSettings, setpoint_range
 from .outside import OutsideForecast, weather_entity
 from .rooms import RoomTemperature, StateReader, device_sensors, reported_times, room_temperature
 from .state_store import HeatPumpStateStore
-from .states import UNKNOWN
+from .states import CURVE, HEATING, UNKNOWN
 from .ventilation import VentilationWatch
 from .writer import NOT_ACTIVE, NOTHING_PENDING, Writer, write_step
 
@@ -126,7 +127,7 @@ class FlowShadow:
         self._client = client
         self._data_dir = data_dir or store.data_dir
         house = store.house
-        self._corrections: dict[tuple[str, str], Correction] = {}
+        self._corrections: dict[str, Correction] = {}
         # Strategy each heat pump was computed in last (a change starts the new one without a jump)
         self._active: dict[str, str] = {}
         self._reported: dict[str, datetime | None] = {}
@@ -172,7 +173,8 @@ class FlowShadow:
         self.adopt_checks: dict[str, AdoptCheck] = {}
         self.real_written_at: dict[str, datetime] = {}
         # Real writes failing (device id, set value or block): noted once until one succeeds again
-        self._failing: set[tuple[str, bool]] = set()
+        # (device, block or what) whose write failed: noted once until it goes through
+        self._failing: set[tuple[str, Any]] = set()
         # Write budget per heat pump (12), counted virtually in the shadow; the local day needs Home
         # Assistant's time zone (None until read: then the last 24 hours count)
         self.budgets: dict[str, WriteBudget] = {}
@@ -193,7 +195,7 @@ class FlowShadow:
         old, flow = self.curves.get(device_id), self.flows.get(device_id)
         if learned and old is not None and flow is not None and flow.outside_c is not None and self._config is not None and flow.strategy != UNKNOWN:
             x = self._config.house.climate.setpoint_c - flow.outside_c
-            self._correction(device_id, flow.strategy).learned(curve.hold_k(x) - old.hold_k(x))
+            self._correction(device_id).learned(curve.hold_k(x) - old.hold_k(x))
         self.curves[device_id] = curve
         self._store.devices.setdefault(device_id, {})["curve"] = curve.as_dict()
 
@@ -320,21 +322,24 @@ class FlowShadow:
         self._outside[device_id] = values
         return sum(v for _, v in values) / len(values) if values else None
 
-    def _correction(self, device_id: str, strategy: str) -> Correction:
-        key = (device_id, strategy)
-        if key not in self._corrections:
-            stored = ((self._store.devices.get(device_id) or {}).get("corrections") or {}).get(strategy)
-            self._corrections[key] = Correction(_float(stored) or 0.0)
-        return self._corrections[key]
+    def _correction(self, device_id: str) -> Correction:
+        """The integral part of one heat pump, one for every heating circuit function (9)."""
+        if device_id not in self._corrections:
+            stored = self._store.devices.get(device_id) or {}
+            value = _float(stored.get("correction"))
+            if value is None and isinstance(old := stored.get("corrections"), dict):
+                # Kept per heating circuit function before: the one of the fixed flow, else any
+                value = _float(old.get("fixed")) if "fixed" in old else next((v for v in map(_float, old.values()) if v is not None), None)
+            self._corrections[device_id] = Correction(value or 0.0)
+        return self._corrections[device_id]
 
     def _reset_corrections(self, device_id: str, stored: dict[str, Any], now: datetime) -> None:
-        """The integral part of every strategy starts at 0 (taking over, learning begun anew)."""
-        strategies = set(stored.get("corrections") or {}) | {s for d, s in self._corrections if d == device_id}
-        for strategy in strategies:
-            correction = self._correction(device_id, strategy)
-            correction.value_k = 0.0
-            correction.hold(now)
-        stored["corrections"] = dict.fromkeys(sorted(strategies), 0.0)
+        """The integral part starts at 0 (taking over, learning begun anew)."""
+        correction = self._correction(device_id)
+        correction.value_k = 0.0
+        correction.hold(now)
+        stored.pop("corrections", None)
+        stored["correction"] = 0.0
 
     async def _reported_times(self, config: SunflowConfig, states: dict[str, dict[str, Any]], now: datetime) -> dict[str, datetime | None]:
         """last_reported per room sensor, read again when a room changed or REPORTED_EVERY passed."""
@@ -414,10 +419,10 @@ class FlowShadow:
             if minute is None:
                 # Nothing read (node away): the time meanwhile is dropped
                 if (active := self._active.get(device_id)) is not None:
-                    self._correction(device_id, active).hold(now)
+                    self._correction(device_id).hold(now)
                 flows[device_id] = FlowState(
                     strategy=active or UNKNOWN,
-                    correction_k=self._correction(device_id, active).value_k if active else None,
+                    correction_k=self._correction(device_id).value_k if active else None,
                     target_c=None, frozen=("no_sample",), reason="no_sample",
                 )
                 continue
@@ -441,7 +446,7 @@ class FlowShadow:
                 frozen.append("strategy_unknown")
                 integral = None
             else:
-                correction = self._correction(device_id, strategy)
+                correction = self._correction(device_id)
                 # Limits reached in the previous minute (10, 11): the integral part does not move beyond them
                 last = self.guard(device_id).last
                 if self._active.get(device_id) != strategy:
@@ -455,7 +460,8 @@ class FlowShadow:
                         block_up=last is not None and last.freeze_up, block_down=last is not None and last.freeze_down,
                     )
                 integral = correction.value_k
-                stored.setdefault("corrections", {})[strategy] = round(integral, 4)
+                stored.pop("corrections", None)
+                stored["correction"] = round(integral, 4)
             measured = self.outside(device_id, minute.outside_c, now)
             outside = measured + (change or 0.0) if measured is not None else None
             curve_c = target = proportional = None
@@ -486,6 +492,7 @@ class FlowShadow:
             self._slopes.pop(gone, None)
             self._outside.pop(gone, None)
             self.guards.pop(gone, None)
+            self._corrections.pop(gone, None)
             self.writers.pop(gone, None)
             self.budgets.pop(gone, None)
             self.active.pop(gone, None)
@@ -529,40 +536,118 @@ class FlowShadow:
             stored["active"] = on
             if on:
                 self.notes.append((device_id, t(
-                    "Lernen + Regeln eingeschaltet: Sunflow schreibt ab jetzt Max T-Vorlauf und die Raumthermostat-Sperre an die Wärmepumpe."
+                    "Lernen + Regeln eingeschaltet: Sunflow schreibt ab jetzt den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ die Heizkurve) und die Raumthermostat-Sperre an die Wärmepumpe."
                 ), True))
             else:
                 kept = self.guard(device_id).release()
                 self.adopt_check(device_id).reset()
                 self.writer(device_id).pending = None
-                message = t("Regeln ausgeschaltet: Sunflow lernt nur noch. Max T-Vorlauf bleibt, wie zuletzt geschrieben (nichts zurückgestellt).")
+                message = t("Regeln ausgeschaltet: Sunflow lernt nur noch. Was zuletzt geschrieben wurde, bleibt (nichts zurückgestellt).")
                 if kept:
                     message = t("{message} Die Raumthermostat-Sperre bleibt gesetzt: die Wärmepumpe heizt nicht, bis sie aufgehoben wird.", message=message)
                 self.notes.append((device_id, message, True))
         writing = on and config.house.climate.mode == "heat"
-        if writing and stored.get("writing") is not True:
+        strategy = minute.reading.strategy
+        # Another heating circuit function while writing: taken over anew (4); a state that does not name the
+        # strategy yet keeps the one it finds
+        changed = "writing_strategy" in stored and stored["writing_strategy"] != strategy and strategy != UNKNOWN
+        if writing and (stored.get("writing") is not True or changed):
             self._adopt(device_id, minute, stored, now)
         stored["writing"] = writing
+        if strategy != UNKNOWN or "writing_strategy" not in stored:
+            stored["writing_strategy"] = strategy
         return writing
 
     def _adopt(self, device_id: str, minute: "Minute", stored: dict[str, Any], now: datetime) -> None:
-        """Taking over (4, 9): the integral part of every strategy starts at 0 - the flow target is hold curve
-        plus room error from the first minute, whatever Max T-Vorlauf was set to before. The protection layer
-        starts from the real Max T-Vorlauf and block; written is only what the rules ask for."""
+        """Taking over (4, 9): the integral part starts at 0 - the flow target is hold curve plus room error from
+        the first minute, whatever the heat pump was set to before. The protection layer starts from the real set
+        value and block; written is only what the rules ask for. With the heat pump's own curve Sunflow then
+        writes its room setpoint and Max T-Vorlauf (5.1, _curve_writes)."""
         reading = minute.reading
-        actual = reading.values.get("max_flow_setpoint")
-        self.guard(device_id).adopt(actual, reading.blocked, now)
+        self.guard(device_id).adopt(reading, now)
+        stored.pop("curve_limit_for", None)
         self._reset_corrections(device_id, stored, now)
         writer = self.writer(device_id)
         writer.pending, writer.manual_at = None, None
         self.adopt_check(device_id).reset()
-        message = t(
-            "Sunflow übernimmt die Wärmepumpe: Max T-Vorlauf {value} °C wie vorgefunden. Das Vorlauf-Ziel folgt ab jetzt Kennlinie und Raum; geschrieben wird, wenn die Regeln es verlangen.",
-            value=number(actual) if actual is not None else "–",
-        )
+        actual = reading.set_value
+        if reading.setpoint_kind == CURVE:
+            message = t(
+                "Sunflow übernimmt die Wärmepumpe (witterungsgeführt): Vorlauf-Soll ihrer Kurve {value} °C wie vorgefunden. Sunflow setzt Max T-Vorlauf auf die Obergrenze und Raumsoll 1 auf den Raum-Soll; die Heizkurve schreibt es, wenn die Regeln es verlangen.",
+                value=number(actual) if actual is not None else "–",
+            )
+        else:
+            message = t(
+                "Sunflow übernimmt die Wärmepumpe: Max T-Vorlauf {value} °C wie vorgefunden. Das Vorlauf-Ziel folgt ab jetzt Kennlinie und Raum; geschrieben wird, wenn die Regeln es verlangen.",
+                value=number(actual) if actual is not None else "–",
+            )
         if reading.blocked:
             message = t("{message} Die Raumthermostat-Sperre ist gesetzt, nicht von Sunflow: Sunflow hebt sie nicht auf.", message=message)
+        if reading.adaptation:
+            message = t("{message} Die Heizkurvenadaption der Wärmepumpe ist an: sie kann die Heizkurve selbst ändern.", message=message)
         self.notes.append((device_id, message, False))
+
+    async def _curve_writes(
+        self, config: SunflowConfig, device_id: str, device: DeviceConfig, minute: "Minute", settings: ControlSettings,
+        targets: WriteTargets, now: datetime,
+    ) -> None:
+        """With the heat pump's own curve, writing for real (5.1): its room setpoint follows the room setpoint, Max
+        T-Vorlauf stands at the upper limit of the set value (after taking over and when that limit changes). Only
+        in the programs whose room setpoint Sunflow writes; a failed write is tried again next minute."""
+        reading, own = minute.reading, settings.own_curve
+        if reading.setpoint_kind != CURVE or own is None or reading.program != HEATING or not reading.program_allowed:
+            return
+        guard = self.guard(device_id)
+        stored = self._store.devices.setdefault(device_id, {})
+        room = own.room(config.house.climate.setpoint_c)
+        current = guard.curve_room_c if guard.curve_room_c is not None else reading.curve_room_c
+        if current is None or abs(current - room) > own.room_step / 2 + 1e-9:
+            before = guard.wrote_room(room, now)
+            if await self._write_value(device_id, device, targets.room_call(room), t("Raumsoll der Heizkurve"), settings, now):
+                self._curve_event(device_id, CURVE_ROOM, room, current, now)
+            else:
+                guard.undo_room(before)
+        _, high = setpoint_range(config.house.heating_surface, settings)
+        if stored.get("curve_limit_for") != high:
+            before = guard.wrote_limit(high, now)
+            if await self._write_value(device_id, device, targets.setpoint_call(high), t("Max T-Vorlauf"), settings, now):
+                stored["curve_limit_for"] = high
+                self._curve_event(device_id, CURVE_LIMIT, high, before[0], now)
+            else:
+                guard.undo_limit(before)
+
+    def _curve_event(self, device_id: str, reason: str, value: float, before: float | None, now: datetime) -> None:
+        event = {"at": now.astimezone(UTC).isoformat(), "kind": WRITE_EVENT, "reason": reason, "value_c": value, "from_c": before, "shadow": False}
+        self.source_events.append((device_id, event))
+
+    async def _write_value(
+        self, device_id: str, device: DeviceConfig, call: Any, what: str, settings: ControlSettings, now: datetime,
+    ) -> bool:
+        """Write one value to the heat pump for real (EepromGuard counts it); False, noted once, when it fails."""
+        error: str | None = None
+        if call is None:
+            error = t("keine Entität zum Schreiben")
+        elif self._client is None or not hasattr(self._client, "call_service"):
+            error = t("keine Verbindung zu Home Assistant")
+        else:
+            guard_eeprom = EepromGuard(self._data_dir, settings.budget.per_day + settings.budget.emergency_per_day)
+            try:
+                await execute(self._client, [call], {}, guard_eeprom, dry_run=False, at=now)  # type: ignore[arg-type]
+            except Exception as err:  # noqa: BLE001 - any failure takes the write back
+                _LOGGER.warning("%s: writing %s failed: %s", device.name, call.entity_id, err)
+                error = str(err) or type(err).__name__
+            else:
+                if call.status != "done":
+                    error = call.reason or call.status
+        key = (device_id, what)
+        if error is not None:
+            _LOGGER.info("%s: %s not written: %s", device.name, call.entity_id if call else what, error)
+            if key not in self._failing:
+                self._failing.add(key)
+                self.notes.append((device_id, t("{what} nicht geschrieben ({error}); Sunflow versucht es wieder, wenn die Regeln es verlangen.", what=what, error=error), True))
+            return False
+        self._failing.discard(key)
+        return True
 
     async def _guard_step(
         self, config: SunflowConfig, device_id: str, device: DeviceConfig, minute: "Minute",
@@ -583,6 +668,7 @@ class FlowShadow:
         self._budget_log(budget, active, targets, settings)
         if active:
             self._check_adopted(device_id, guard, minute, settings, now)
+            await self._curve_writes(config, device_id, device, minute, settings, targets, now)
         before = guard.snapshot()
         try:
             result = write_step(guard, self.writer(device_id), GuardInput(
@@ -607,19 +693,19 @@ class FlowShadow:
     def _budget_log(self, budget: WriteBudget, active: bool, targets: WriteTargets, settings: ControlSettings) -> None:
         """Writing for real the writes EepromGuard records count; in the shadow the virtual ones (seeded anew
         from the events by the recorder after switching back)."""
-        if active and targets.setpoint_entity is not None:
-            if not isinstance(budget.log, EepromLog) or budget.log.entity_id != targets.setpoint_entity:
+        if active and targets.counted:
+            if not isinstance(budget.log, EepromLog) or budget.log.entity_ids != targets.counted:
                 limit = settings.budget.per_day + settings.budget.emergency_per_day
-                budget.log = EepromLog(EepromGuard(self._data_dir, limit), targets.setpoint_entity)
+                budget.log = EepromLog(EepromGuard(self._data_dir, limit), targets.counted)
         elif not active and not isinstance(budget.log, VirtualLog):
             budget.log = VirtualLog()
 
     def _check_adopted(self, device_id: str, guard: Guard, minute: "Minute", settings: ControlSettings, now: datetime) -> None:
         """After adopt_delay: did the heat pump take the last real write over (journal when not)."""
         check = self.adopt_check(device_id)
-        outcome = check.step(now, minute.reading, settings.adopt_delay_s, settings.step, settings.deadband)
-        if check.state == MISSING and outcome.actual_c is not None:
-            guard.not_adopted(outcome.actual_c)
+        outcome = check.step(now, minute.reading, settings.adopt_delay_s, settings.deadband)
+        if check.state == MISSING and check.checked_at == now:
+            guard.not_adopted(minute.reading)
         for message, warn in outcome.notes or []:
             self.notes.append((device_id, message, warn))
 
@@ -636,6 +722,10 @@ class FlowShadow:
             if block:
                 call = targets.block_call(bool(event.get("block")))
                 what = t("Raumthermostat-Sperre")
+            elif event.get("reason") in SETPOINT_REASONS and event.get("slope") is not None:
+                # The heat pump's own curve: the set value as its slope (5.1)
+                call = targets.slope_call(float(event["slope"]))
+                what = t("Heizkurve")
             elif event.get("reason") in SETPOINT_REASONS:
                 call = targets.setpoint_call(float(event["value_c"]))
                 what = t("Max T-Vorlauf")
@@ -665,7 +755,13 @@ class FlowShadow:
                 continue
             self._failing.discard((device_id, block))
             if not block:
-                self.adopt_check(device_id).wrote(float(event["value_c"]), now)
+                own = settings.own_curve
+                written = (
+                    Written(value=float(event["slope"]), step=own.slope_step, curve=True)
+                    if event.get("slope") is not None and own is not None
+                    else Written(value=float(event["value_c"]), step=settings.step)
+                )
+                self.adopt_check(device_id).wrote(float(event["value_c"]), now, written)
                 self.real_written_at[device_id] = now
 
     # Status
@@ -677,14 +773,16 @@ class FlowShadow:
             name = names.get(device_id)
             if name is None:
                 continue
-            status = guard.foreign.status(now)
-            episode = guard.foreign.episode
-            if status["episode"] is not None and episode is not None:
+            for watch in (guard.foreign, guard.foreign_slope, guard.foreign_room):
+                status = watch.status(now)
+                episode = watch.episode
+                if status["episode"] is None or episode is None:
+                    continue
                 minutes = max(0, round((now - episode.last_at).total_seconds() / 60))
                 ago = t("{n} min", n=minutes) if minutes < 120 else t("{n} h", n=round(minutes / 60))
                 notes.append(t(
-                    "{name}: Max T-Vorlauf wird von außen geändert, nicht von Sunflow ({n}× geändert, zuletzt vor {ago}) – andere Regler abschalten, die ihn schreiben.",
-                    name=name, n=episode.count, ago=ago,
+                    "{name}: {what} wird von außen geändert, nicht von Sunflow ({n}× geändert, zuletzt vor {ago}) – andere Regler abschalten, die ihn schreiben.",
+                    name=name, what=watch.label(), n=episode.count, ago=ago,
                 ))
         return notes
 
@@ -797,7 +895,7 @@ class FlowShadow:
     def setpoint_status(self, device_id: str) -> dict[str, Any]:
         """The set value for the HA sensors "Stellwert" and "Schreibvorgänge heute" (16).
 
-        written: the last written Max T-Vorlauf (in the shadow the virtual one), a foreign change taken over
+        written: the last written set value (in the shadow the virtual one), a foreign change taken over
         with reason foreign; None until a value is known. pending: a value waiting, with when it is due and
         why it is wanted. held: why it waits (spacing, budget) or why nothing is written although Sunflow
         would (block). writes_today: writes of the set value on the local day, None until the
@@ -827,6 +925,26 @@ class FlowShadow:
             "held": held,
             "held_budget": pending.budget if pending is not None else None,
             "writes_today": writes_today,
+            # How the set value goes to the heat pump (5): "direct" (Max T-Vorlauf) or "curve" (its own curve)
+            "kind": minute.reading.setpoint_kind if (minute := self.last_minutes.get(device_id)) is not None else None,
+            "curve": self._curve_status(device_id),
+        }
+
+    def _curve_status(self, device_id: str) -> dict[str, Any] | None:
+        """With the heat pump's own curve (5.1): its parameters as it shows them, the flow setpoint they give at its
+        outside temperature, Max T-Vorlauf, and the parameters Sunflow writes (or would write)."""
+        minute = self.last_minutes.get(device_id)
+        if minute is None or minute.reading.setpoint_kind != CURVE:
+            return None
+        reading, guard = minute.reading, self.guards.get(device_id)
+        last = next((e for e in reversed(guard.recent_writes) if e.get("slope") is not None), None) if guard is not None else None
+        return {
+            "slope": reading.curve_slope, "room_c": reading.curve_room_c, "outside_c": reading.curve_outside_c,
+            "flow_c": reading.curve_flow_c, "max_c": reading.values.get("max_flow_setpoint"),
+            "program_allowed": reading.program_allowed, "heating_limit_c": reading.heating_limit_c, "adaptation": reading.adaptation,
+            "written_slope": last.get("slope") if last is not None else None,
+            "room_written_c": guard.curve_room_c if guard is not None else None,
+            "max_written_c": guard.limit_c if guard is not None else None,
         }
 
     def guard_status(self, device_id: str) -> dict[str, Any] | None:
@@ -870,8 +988,11 @@ class FlowShadow:
             } if writer is not None else None,
             # Budget (12): used today and in the last hour, left, what it holds back (virtual in the shadow)
             "budget": self.budget(device_id).status(now, virtual=not self.writing_active(device_id)),
-            # Foreign writers (12): the running episode and the latest foreign changes
+            # Foreign writers (12): the running episode and the latest foreign changes; with the heat pump's own
+            # curve also of its slope and room setpoint (5.1)
             "foreign": guard.foreign.status(now),
+            "foreign_slope": guard.foreign_slope.status(now),
+            "foreign_room": guard.foreign_room.status(now),
             # Writing for real (12): whether the heat pump took the last write over
             "adopt": self.adopt_checks[device_id].status() if device_id in self.adopt_checks else None,
             "writes": list(reversed(guard.recent_writes)),

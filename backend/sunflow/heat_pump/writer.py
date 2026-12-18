@@ -231,7 +231,15 @@ def write_step(guard: "Guard", writer: Writer, data: "GuardInput", *, active: bo
         settings=data.settings, limits=result.limits, active=active, inactive=bool(result.inactive), budget=budget,
     )
     if outcome.write is not None:
+        before = guard.written_c
         guard.record_write(result, data.at, outcome.write.value_c, outcome.write.reason, shadow=not active, manual=outcome.manual)
+        if active and outcome.notes and (slope := result.writes[-1].get("slope")) is not None:
+            # With the heat pump's own curve the set value goes to it as the slope of that curve (5.1)
+            outcome.notes[0] = (t(
+                "Heizkurve {slope} geschrieben: Vorlauf-Soll der Wärmepumpe {value} °C (vorher {before} °C), Grund: {reason}.",
+                slope=number(slope, 2), value=number(outcome.write.value_c), before=number(before or 0.0),
+                reason=reason_text(outcome.write.reason, outcome.manual),
+            ), False)
         if active and outcome.notes:
             # The journal entry of the write (the first note): taken back with it if writing for real fails
             result.write_notes.append((result.writes[-1], outcome.notes[0]))

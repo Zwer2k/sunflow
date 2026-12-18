@@ -31,7 +31,8 @@ from .entities import EntityInfo
 
 # Role of the heat pump's own heating curve slope (its entity's range is the slope's range, 8)
 SLOPE_ROLE = "heating_curve_slope"
-from .states import FIXED, duration
+from .own_curve import OwnCurve
+from .states import duration
 
 _EPS = 1e-9
 
@@ -75,6 +76,8 @@ class ControlSettings:
     slope_min: float = CURVE_SLOPE_RANGE[0]
     slope_max: float = CURVE_SLOPE_RANGE[1]
     slope_step: float = CURVE_SLOPE_STEP
+    # The heat pump's own heating curve with range and step of its parameters (5.1); None without
+    own_curve: OwnCurve | None = None
 
     @property
     def slope_range(self) -> tuple[float, float]:
@@ -88,14 +91,17 @@ class ControlSettings:
         user_min: float | None = None,
         user_max: float | None = None,
     ) -> "ControlSettings":
-        """The profile's flow_control and the written entity of the strategy fixed (infos: role -> what its
-        entity offers); defaults where missing."""
+        """The profile's flow_control, the written flow entity and the heat pump's own curve (infos: role -> what
+        its entity offers); defaults where missing."""
         infos = infos or {}
         flow = profile.get("flow_control") or {}
         power = flow.get("heat_power") or {}
         block = flow.get("heating_block") or {}
-        role = ((flow.get("strategies") or {}).get(FIXED, {}).get("write") or {}).get("role")
+        strategies = [s for s in (flow.get("strategies") or {}).values() if s.get("enabled", True)]
+        # The written flow temperature (Max T-Vorlauf): grid and range of the set value with any strategy
+        role = next((s["write"]["role"] for s in strategies if "write" in s), None)
         entity = infos.get(role) if role else None
+        curve = next((s["curve"] for s in strategies if "curve" in s), None)
         step = _number(entity.step if entity else None, 0.0)
         writes = flow.get("writes") or {}
         slope = infos.get(SLOPE_ROLE)
@@ -122,6 +128,7 @@ class ControlSettings:
             slope_min=slope_min,
             slope_max=slope_max,
             slope_step=slope_step if slope_step > 0 else CURVE_SLOPE_STEP,
+            own_curve=OwnCurve.from_profile(curve, infos.get(curve["slope"]["role"]), infos.get(curve["room"]["role"])) if curve else None,
         )
 
 

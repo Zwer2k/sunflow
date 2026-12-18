@@ -48,7 +48,7 @@ def test_foreign_change_is_noted_once_and_the_written_value_follows() -> None:
     assert result.pending is not None and (result.pending.held, result.pending.value_c) == ("spacing", 30.0)
     assert result.pending.due_at == changed_at + timedelta(minutes=5)
     [note] = sim.notes()
-    assert note.startswith("Max T-Vorlauf von außen geändert: 30,0 → 33,0 °C, nicht von Sunflow")
+    assert note.startswith("Max T-Vorlauf von außen geändert: 30,0 °C → 33,0 °C, nicht von Sunflow")
     # A foreign change is not Sunflow's write: neither a write event nor counted against the budget
     assert [w for w in sim.writes() if w[0] != "normal"] == []
     assert sim.budget.used(sim.now) == (0, 0)
@@ -83,7 +83,7 @@ def test_episode_ends_a_day_after_the_last_change() -> None:
     # The next foreign change starts a new episode with a new warning
     sim.real_setpoint = 34.0
     sim.minute(30.0)
-    assert sim.notes()[-1].startswith("Max T-Vorlauf von außen geändert: 33,0 → 34,0 °C")
+    assert sim.notes()[-1].startswith("Max T-Vorlauf von außen geändert: 33,0 °C → 34,0 °C")
 
 
 def test_first_value_small_changes_and_unknown_values_are_no_change() -> None:
@@ -210,5 +210,5 @@ async def test_recorder_notes_a_foreign_change(tmp_path: Path, library: Any) -> 
 
     assert status["foreign"]["episode"]["value_c"] == 32.5
     assert status["setpoint_c"] == 32.5
-    assert any(n.startswith("Max T-Vorlauf von außen geändert: 31,0 → 32,5 °C") for n in pump.notes())
+    assert any(n.startswith("Max T-Vorlauf von außen geändert: 31,0 °C → 32,5 °C") for n in pump.notes())
     assert [e["value_c"] for row in rows for e in row["events"] if e["kind"] == "foreign_write"] == [32.5]

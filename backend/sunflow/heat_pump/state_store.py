@@ -17,7 +17,8 @@ FORMAT = 1
 
 
 class HeatPumpStateStore:
-    """The house (last setpoint seen, setpoint change followed) and per device base and corrections."""
+    """The house (last setpoint seen, setpoint change followed) and per device the state of the control (integral
+    part, protection layer, curve cache)."""
 
     def __init__(self, data_dir: Path) -> None:
         """Read the file; anything unreadable is dropped."""

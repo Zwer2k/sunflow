@@ -415,7 +415,7 @@ async def test_integral_part_survives_a_restart_a_setpoint_change_holds_nothing(
     assert flow["integral_k"] == pytest.approx(before + KP / TI * 1.5 / 60, abs=1e-3)
     assert flow["frozen"] == ["blocked"]
     stored = json.loads((tmp_path / "heat_pump_state.json").read_text())
-    assert stored["devices"]["hp"]["corrections"]["fixed"] == pytest.approx(flow["integral_k"], abs=1e-3)
+    assert stored["devices"]["hp"]["correction"] == pytest.approx(flow["integral_k"], abs=1e-3)
 
 
 @pytest.mark.parametrize(
@@ -510,7 +510,8 @@ async def test_stale_rooms_read_by_last_reported_freeze(tmp_path: Path) -> None:
     assert reader.calls == 2
 
 
-async def test_strategy_change_starts_its_own_integral_part(tmp_path: Path) -> None:
+async def test_strategy_change_keeps_the_integral_part(tmp_path: Path) -> None:
+    """One integral part for every heating circuit function: it describes the house (9)."""
     house = House(tmp_path)
     house.room = "20.0"
     for minute in range(61):
@@ -519,7 +520,7 @@ async def test_strategy_change_starts_its_own_integral_part(tmp_path: Path) -> N
     await house.tick(NOW + 61 * MIN, _minute(NOW + 61 * MIN, strategy="weather"))
 
     assert fixed > 0.2
-    assert (house.flow()["integral_k"], house.flow()["strategy"]) == (0.0, "weather")
+    assert (house.flow()["integral_k"], house.flow()["strategy"]) == (pytest.approx(fixed), "weather")
 
 
 # Gains per heating surface type before anything is learned (9)

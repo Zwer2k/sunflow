@@ -301,6 +301,31 @@
                 "additionalProperties": false,
                 "properties": {"role": {"$ref": "#/$defs/identifier"}, "storage": {"$ref": "#/$defs/storage"}}
               },
+              "curve": {
+                "description": "setpoint_kind curve: the heat pump's own heating curve. Sunflow writes its slope so that its flow setpoint is the set value, and the room setpoint of the curve (design/heat_pump.md 5.1).",
+                "type": "object",
+                "required": ["slope", "room", "outside", "factor", "exponent"],
+                "additionalProperties": false,
+                "properties": {
+                  "slope": {"description": "Slope of the curve (number entity), written instead of a flow temperature.", "$ref": "#/$defs/written_role"},
+                  "room": {"description": "Room setpoint of the curve (number entity), written with the room setpoint.", "$ref": "#/$defs/written_role"},
+                  "outside": {"description": "Role of the outside temperature the heat pump reckons with.", "$ref": "#/$defs/identifier"},
+                  "factor": {"description": "flow = room + factor · slope · (room − outside)^exponent", "type": "number", "exclusiveMinimum": 0},
+                  "exponent": {"type": "number", "exclusiveMinimum": 0},
+                  "programs": {
+                    "description": "Value keys of the role program in which the curve uses the room setpoint Sunflow writes; in other programs Sunflow writes nothing. Left out: every heating program.",
+                    "type": "array", "minItems": 1, "items": {"type": "string"}
+                  },
+                  "heating_limit": {
+                    "description": "Optional: a select role with the heating limit (value keys in degrees or off); the heat pump switches the heating circuit off while its outside temperature is more than off_above_k above it, on again below it.",
+                    "type": "object",
+                    "required": ["role", "off_above_k"],
+                    "additionalProperties": false,
+                    "properties": {"role": {"$ref": "#/$defs/identifier"}, "off_above_k": {"type": "number", "minimum": 0}}
+                  },
+                  "adaptation": {"description": "Optional switch role: the heat pump adapts the slope itself while on (a hint, never switched).", "$ref": "#/$defs/identifier"}
+                }
+              },
               "enabled": {"type": "boolean", "default": true}
             }
           }
@@ -341,6 +366,12 @@
   },
   "$defs": {
     "identifier": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "written_role": {
+      "type": "object",
+      "required": ["role"],
+      "additionalProperties": false,
+      "properties": {"role": {"$ref": "#/$defs/identifier"}, "storage": {"$ref": "#/$defs/storage"}}
+    },
     "parameter": {
       "type": "object",
       "required": ["unit"],

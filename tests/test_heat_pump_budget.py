@@ -281,7 +281,7 @@ def test_eeprom_guard_keeps_the_times(tmp_path: Path) -> None:
     assert guard.times("missing") == []
     # Today's counters as before
     assert guard.allowed("number.max") is True
-    log = EepromLog(guard, "number.max")
+    log = EepromLog(guard, ("number.max",))
     log.add(NOW)
     assert WriteBudget(log).used(NOW) == (1, 1)
 

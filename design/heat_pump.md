@@ -45,7 +45,7 @@ Profil:
 - **Ziele** (Raum-Soll, Spielraum) stellt der Nutzer ein.
 - **Wissen veraltet nicht nach dem Kalender**: Eine Beobachtung gilt, bis eine neuere unter gleichen
   Bedingungen sie ersetzt oder widerlegt (Heizkurve: je Bereich der Außentemperatur, 8; Schutz: 11).
-Was davon noch abweicht, steht in 17 (Punkt 9).
+Was davon noch abweicht, steht in 17 (Punkt 10).
 
 Erstes Gerät: Rotex HPSU / Daikin Altherma mit RoCon-Regler über die Integration Daikin Heat Pump Control
 (Gerät „Daikin CAN“: lesen und schreiben; optional „Daikin UART“: nur lesen). Andere Wärmepumpen bekommen
@@ -57,7 +57,7 @@ ein Profil.
 |---|---|
 | Tv, Tr | Vorlauf, Rücklauf (gemessen); `tv_max` = Spitze von Tv zwischen zwei Meldungen |
 | Vorlauf-Soll (wirksam) | Soll, mit dem die WP gerade regelt |
-| Stellwert | was Sunflow schreibt: bei der HPSU „Fest“ Max T-Vorlauf |
+| Stellwert | der Vorlauf, den Sunflow der WP vorgibt: bei „Fest“ als Max T-Vorlauf geschrieben, bei „Witterungsgeführt“ über die Steilheit ihrer Kurve (5.1) |
 | Raum-Ist | gewichtetes Mittel der Raumsensoren ohne gerade gestörte Räume (6) |
 | Raum-Soll | eingestellt (Thermostat „Haus“), nicht gelernt |
 | Planziel | Raumtemperatur je Viertelstunde aus der Planung, im Spielraum um den Raum-Soll (14) |
@@ -94,11 +94,12 @@ Definition, der „gültige Heizbetrieb“; nur dann schreibt Sunflow normale We
 | Nur Lernen (Standard) | ja | ja | nein, zeigt „würde schreiben“ |
 | Lernen + Regeln | ja | ja | ja (nur in Sunflow einschaltbar, mit Bestätigung) |
 
-Einschalten von „Lernen + Regeln“ geht nur, wenn die WP kompatibel und erreichbar ist, Messwerte da sind,
-HK-Funktion „Fest“ gilt. Beim Einschalten übernimmt Sunflow Max T-Vorlauf und Sperre, wie sie sind; der
-langsame Anteil der Korrektur beginnt bei 0 (9), geschrieben wird nach den Regeln in 11 und 12 – von selbst
-erst, sobald die Anlage genug gezeigt hat (11: Schwankung und überstandener Abstand; bis dahin „lernt noch“).
-Ausschalten stellt nichts zurück.
+Einschalten von „Lernen + Regeln“ geht nur, wenn die WP kompatibel und erreichbar ist, Messwerte da sind und
+ihre HK-Funktion geregelt werden kann (5). Beim Einschalten und bei jedem Wechsel der HK-Funktion danach
+übernimmt Sunflow die WP: Stellwert in der WP und Sperre, wie sie sind (bei „Witterungsgeführt“ schreibt es
+dabei Max T-Vorlauf und den Raumsoll der Kurve, 5.1); der langsame Anteil der Korrektur beginnt bei 0 (9),
+geschrieben wird nach den Regeln in 11 und 12 – von selbst erst, sobald die Anlage genug gezeigt hat (11:
+Schwankung und überstandener Abstand; bis dahin „lernt noch“). Ausschalten stellt nichts zurück.
 
 **Zustände** (über das Profil auf kanonische Werte abgebildet):
 - Programm: `heating` (Heizen, Absenken, Automatik), `summer`, `standby`, `cooling`, `unknown`. Nur bei
@@ -108,13 +109,63 @@ Ausschalten stellt nichts zurück.
   und Leistung): Programm und Aktivität `heating`,
   Bypass-Ventil seit 10 min bei 0 %, kein Nachlauf (10 min nach Warmwasser/Abtauen), keine Sperre, keine
   Störung (Fehlercode `E…`), die WP begrenzt den Vorlauf nicht selbst (wirksamer Soll > 5 min mehr als
-  0,5 K unter Max T-Vorlauf), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12).
+  die Totzone unter Max T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Kurve, 5.1), keine Heizgrenze
+  (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12).
 - Unbekannte Werte: nichts schreiben, einmal ins Journal.
 
 ## 5. Strategie
 
-Sunflow liest die HK-Funktion der WP und ändert sie nie. Nur „Fest“ wird geregelt (Stellwert = Max
-T-Vorlauf). Bei „Witterungsgeführt“ lernt Sunflow, schreibt aber nichts.
+**Prinzip:** Eine Wärmepumpe regelt den Heizkreis auf eine von zwei Arten: auf einen festen Vorlauf („Fest“)
+oder nach ihrer eigenen Heizkurve aus der Außentemperatur („Witterungsgeführt“, bei der HPSU der
+Auslieferungszustand). Sunflow rechnet in beiden Fällen dasselbe Vorlauf-Ziel und denselben Stellwert (11, 12);
+verschieden ist nur, womit es der Wärmepumpe mitgeteilt wird: bei „Fest“ als Max T-Vorlauf, bei
+„Witterungsgeführt“ als Steilheit ihrer Heizkurve (5.1). Was die Anlage zeigt und was Sunflow lernt, gilt für
+beide.
+
+Sunflow liest die HK-Funktion der WP und ändert sie nie. Welche HK-Funktionen geregelt werden und womit,
+steht im Profil (Strategie mit `write` = ein Vorlauf, mit `curve` = die eigene Heizkurve).
+
+### 5.1 Witterungsgeführt: eigene Heizkurve der Wärmepumpe
+
+**Prinzip:** Die WP rechnet ihren Vorlauf-Soll selbst aus ihrer Außentemperatur. Sunflow stellt die Kurve so, dass
+dieser Vorlauf-Soll seinem Stellwert entspricht: Der Raumsoll der Kurve ist der Raum-Soll, die Steilheit ist die,
+die bei der Außentemperatur der WP den Stellwert ergibt. Zwischen zwei Schreibvorgängen folgt die WP dem Wetter
+selbst, auch wenn Sunflow ausfällt.
+
+**Vorlauf-Soll = Raumsoll + Faktor · Steilheit · (Raumsoll − Außen)^Exponent**, bei Außen über dem Raumsoll
+gleich dem Raumsoll; begrenzt durch Min. und Max. T-Vorlauf der WP.
+- Faktor und Exponent beschreiben den Regler, nicht die Anlage (Profil; RoCon: 1,8 und 0,8, aus den
+  Vorlauf-Sollwerten mehrerer Anlagen bestimmt, weil die Handbücher nur ein Diagramm zeigen; sd 0,25 K).
+- Außen ist die Außentemperatur, mit der die WP rechnet (Profil; bei der HPSU der Sensor „Außentemperatur“,
+  gemittelt, mit oder ohne eigenen Außenfühler; nicht TA2, der bis 3 K abweicht).
+- An einer HPSU geprüft: Steilheit 0,50 → 0,30 → 0,32 und Raumsoll 22,5 → 23,0 °C bei Außen 6,3 °C ergaben
+  Vorlauf-Soll 27,5 / 27,8 / 28,5 °C (Formel 27,5 / 27,85 / 28,48); die WP übernahm eine neue Steilheit nach
+  13–27 s, einen neuen Raumsoll nach 55 s.
+
+**Regeln:**
+- **Raumsoll der Kurve** = Raum-Soll (6), auf die Schrittweite der Entity gerundet. Geschrieben bei der Übernahme
+  (4) und wenn sich der Raum-Soll ändert, sonst nie.
+- **Steilheit** = (Stellwert − Raumsoll) ÷ (Faktor · (Raumsoll − Außen)^Exponent), auf ihre Schrittweite
+  gerundet, in ihrem Bereich; 0, wenn der Stellwert nicht über dem Raumsoll liegt oder Außen nicht darunter.
+  Geschrieben wird sie, wo bei „Fest“ Max T-Vorlauf geschrieben würde (11, 12).
+- **Max T-Vorlauf** steht auf der Obergrenze des Stellwerts (10): geschrieben bei der Übernahme und wenn sich die
+  Obergrenze ändert. Er bleibt die Grenze für den Estrich.
+- **Stellwert in der WP** ist der Vorlauf-Soll, den ihre Kurve mit Steilheit, Raumsoll und ihrer Außentemperatur
+  ergibt (zeigt sie weniger, begrenzt sie selbst). Er wandert mit ihrer Außentemperatur; schreibt Sunflow für
+  echt, folgt es ihm ohne Meldung, sobald die WP den letzten Schreibvorgang übernommen haben kann (Profil
+  `adopt_delay`), und schreibt eine neue Steilheit erst, wenn er sich um mehr als die Totzone vom Vorlauf-Ziel
+  entfernt (11, 12). Bei „Nur Lernen“ rechnet Sunflow mit dem Raumsoll, den es schreiben würde.
+- **Nur in der Betriebsart „Heizen“** (Profil `programs`): Nur dort gilt dauerhaft Raumsoll 1. In Automatik
+  (Zeitprogramm mit Raumsoll 1–3 und Absenkung), Absenken und den Programmen Party/Abwesend/Urlaub schreibt
+  Sunflow nichts (inaktiv mit Grund `program_<Betriebsart>`).
+- **WP begrenzt selbst:** Liegt ihr Vorlauf-Soll mehr als die Totzone unter dem Wert ihrer Kurve (z. B. Max
+  T-Vorlauf von außen gesenkt), gilt das wie bei „Fest“ (4).
+- **Heizgrenze** (Profil, optional): Liegt die Außentemperatur der WP mehr als den Abstand des Profils über ihrer
+  Heizgrenze (RoCon: 1 K), schaltet die WP den Heizkreis ab, bis sie wieder darunter liegt. Sunflow erkennt das (Grund `heating_limit`, kein gültiger
+  Heizbetrieb, nichts geschrieben) und ändert die Heizgrenze nicht.
+- **Heizkurvenadaption** (Profil, optional): Ist sie an, kann die WP die Steilheit selbst neu bestimmen (nur in
+  Automatik mit Raumstation). Sunflow zeigt einen Hinweis und schaltet sie nicht ab; eine Änderung der Steilheit
+  durch die WP ist ein fremder Schreiber (12).
 
 ## 6. Räume und Raum-Soll
 
@@ -237,8 +288,8 @@ Einstellungen.
 - **Über dem Soll** wird der ganze Bereich des Stellwerts genutzt, bevor die Sperre kommt: Ab 0,2 K über dem
   Soll liegt das Vorlauf-Ziel höchstens auf einer Geraden von dem Wert dort (H + I − Kp · 0,2) bis zur
   Untergrenze des Stellwerts bei 0,5 K über dem Soll.
-- Je HK-Funktion ein eigener langsamer Anteil. Bei „Nur Lernen“ wirkt die Korrektur nicht zurück. Beim
-  Einschalten von „Lernen + Regeln“ beginnt der langsame Anteil bei 0.
+- Ein langsamer Anteil für alle HK-Funktionen: Er beschreibt das Haus, nicht, wie der Stellwert übermittelt
+  wird (5). Bei „Nur Lernen“ wirkt die Korrektur nicht zurück. Bei der Übernahme (4) beginnt er bei 0.
 
 ## 10. Grenzen
 
@@ -271,7 +322,8 @@ steht kein Kelvin-Wert einer Anlage (1).
   die drei davor durchgehend an, ohne Start, gültiger Heizbetrieb (in der Aufzeichnung).
 
 **Gemessen** (aus `heat_pump_samples`, so weit die Aufzeichnung reicht, stündlich neu; nichts veraltet nach dem
-Kalender)
+Kalender). Stellwert heißt hier der in der WP zur Zeit des Starts oder Stopps: Max T-Vorlauf, bei
+„Witterungsgeführt“ der Vorlauf-Soll ihrer Kurve aus der Minute davor (5.1).
 - **Schwankung s:** 95-%-Quantil von `tv_max` − Tv in Dauerlauf-Zeilen, ab 12 Zeilen (1 h).
 - **Überstanden Ü:** der drittgrößte Abstand `tv_max` − wirksamer Soll in Dauerlauf-Zeilen ohne Ereignis
   (mehrfach überstanden), ab 12 Zeilen. Er kann negativ sein (Tv bleibt immer unter dem Soll).
@@ -344,12 +396,18 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   Start + 10 min, Mindestabstand).
 - Budget (Profil): 48 je Tag, dazu 24 nur für Wiederanlauf/Nachführen, höchstens 6 je Stunde; Tag in der
   Zeitzone von HA. Ist es erschöpft, wartet der Wert (Journal einmal). Die Sperre zählt nicht (kein EEPROM).
+  Bei „Witterungsgeführt“ zählen Steilheit, Raumsoll der Kurve und Max T-Vorlauf in dasselbe Budget; Raumsoll
+  und Max T-Vorlauf (selten, 5.1) hält es nicht zurück.
 - „Jetzt schreiben“ (UI) überspringt den Mindestabstand, nicht das Budget.
-- Nicht geschrieben bei Programm ≠ Heizen, Strategie ≠ Fest, Störung, unbekannten Werten, Gerät nicht
-  nutzbar.
-- **Fremde Schreiber:** Ändert sich Max T-Vorlauf, ohne dass Sunflow geschrieben hat, folgt Sunflow dem
-  neuen Wert, wartet den Mindestabstand ab und warnt einmal je Episode im Journal.
-- Nach dem Schreiben prüft Sunflow, ob die WP den Wert übernommen hat (Warnung sonst).
+- Nicht geschrieben bei Programm ≠ Heizen (bei „Witterungsgeführt“ Betriebsart ≠ „Heizen“, 5.1), einer
+  HK-Funktion, die nicht geregelt werden kann, Störung, unbekannten Werten, Gerät nicht nutzbar.
+- **Fremde Schreiber:** Ändert sich der geschriebene Wert (Max T-Vorlauf; bei „Witterungsgeführt“ Steilheit
+  oder Raumsoll der Kurve), ohne dass Sunflow geschrieben hat, folgt Sunflow dem neuen Stellwert, wartet den
+  Mindestabstand ab und warnt einmal je Episode im Journal. Bei „Witterungsgeführt“ folgt Sunflow auch einem
+  fremd geänderten Max T-Vorlauf und schreibt ihn erst wieder, wenn sich die Obergrenze ändert.
+- Nach dem Schreiben prüft Sunflow, ob die WP den Wert übernommen hat (Warnung sonst): den geschriebenen
+  Parameter und, im Heizbetrieb, ob ihr Vorlauf-Soll nicht unter dem geschriebenen Wert bzw. dem Wert ihrer
+  Kurve bleibt.
 - Ende der Steuerung oder Ausfall: nichts wird zurückgestellt.
 
 ## 13. Lernen – Übersicht
@@ -430,7 +488,8 @@ Cs, Cb Wärmespeicher (kWh/K), G innere Gewinne (kW, konstant). Ohne Sonne (17).
 
 - `heat_pump_samples` in `shadow.db`: je WP und 5 min Mittelwerte (Tv, Tr, TVBH, `tv_max`, wirksamer Soll,
   Max T-Vorlauf, geschriebener Wert, Vorlauf-Ziel, Raum-Soll, Wärme, außen, BPV, Kompressoranteil),
-  Zustände, Räume, Ereignisse (Schreibvorgänge, Kompressor-Start/-Stopp, fremde Änderungen), Flags
+  Zustände, Räume, Ereignisse (Schreibvorgänge, bei „Witterungsgeführt“ mit Steilheit, Raumsoll und
+  Außentemperatur der WP; Kompressor-Start/-Stopp, fremde Änderungen), Flags
   (gültig, Gründe, Sperre, schnelle Änderung). Ein Jahr.
 - `heat_pump_state.json`: langsamer Anteil der Korrektur, Beginn des Lernens, auf den er sich bezieht,
   geschriebener Wert, Sperre, fremde Schreiber, Caches des Gelernten.
@@ -452,14 +511,16 @@ dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung 
     Stellwert wartet; Modus, Raum-Soll, Raum-Ist, Außen, Vorlauf. Als Hinweis nur, was Aufmerksamkeit braucht
     (eine Grenze erreicht, „lernt noch“).
   - **Verlauf** (je WP, offen): oben Raum-Ist, einzelne Räume und Raum-Soll (Skala nach Raum-Ist und Soll, ein
-    Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf, Vorlauf-Ziel, Max T-Vorlauf mit
-    Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
+    Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf, Vorlauf-Ziel, Stellwert in der WP (Max
+    T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll, 5.1) mit Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
     Warmwasser, Abtauen, Sperre, schnelle Änderung, Kompressor.
   - **Gelernt** (je WP): Heizkurve als Diagramm (unten); das gemessene Verhalten der WP (11) als Tabelle mit
     Grundlage; bei der ersten WP zugeklappt das Hausmodell (14) mit dem Schalter für die Planung.
   - **Diagnose** (je WP, zu): Regelkette (Raum-Ist und Raum-Soll → Korrektur, Raum-Soll und Außen → Heizkurve;
     ein Klick auf einen Block zeigt darunter Einzelheiten, bei Außen gemessen und Prognose-Änderung, beim
-    Schutz Stellwert → Vorlauf-Ziel mit Wartegrund), Anlage, Schreiben und Schutz, Abschaltungen des
+    Schutz Stellwert → Vorlauf-Ziel mit Wartegrund, bei der Wärmepumpe „Witterungsgeführt“ ihre Heizkurve,
+    Raumsoll 1, ihre Außentemperatur, den Vorlauf-Soll ihrer Kurve und Max T-Vorlauf als Obergrenze), Anlage,
+    Schreiben und Schutz, Abschaltungen des
     Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam).
   - **Einstellungen** (zu): Räume, schnelle Änderung, Haus, Grenzen des Stellwerts, Startwerte der Heizkurve
     (darunter die Vorschau, sobald das Hausmodell nutzbar ist), Spielraum der Planung.
@@ -490,7 +551,7 @@ Wirkung auf Regelung und Lernen). Simuliert wird nur die Heizkurve, ohne Korrekt
 
 ## 17. Offene Punkte und Umsetzungsstand
 
-Umgesetzt: 4–13, 15, 16, Hausmodell (14.1, 14.2), Planung bis zur Anzeige (14.3).
+Umgesetzt: 4–13 (5.1 ohne Erprobung, Punkt 5), 15, 16, Hausmodell (14.1, 14.2), Planung bis zur Anzeige (14.3).
 
 Offen, in dieser Reihenfolge:
 1. **Ausblick:** der Raum der nächsten Stunden mit der Heizkurve, der Trägheit und der Prognose, im Diagramm
@@ -502,16 +563,20 @@ Offen, in dieser Reihenfolge:
 3. **Wärmepumpe zu klein:** erkennen, welchen Vorlauf sie bei welchem Wetter erreicht, und vor einem
    Kälteeinbruch laut Prognose im Spielraum vorheizen.
 4. **Planziel an den Regler** (14).
-5. Prognose (7): verwendete Änderung speichern, Vorausschau und Gewicht aus den Daten lernen, Sensoren in HA.
-6. Schutz (11) an weiteren Anlagen prüfen: Tasten und überstandener Abstand, ob der Einschaltabstand eine
+5. **„Witterungsgeführt“ (5.1) an Anlagen erproben:** Schutz und Drift des Stellwerts mit der gemittelten
+   Außentemperatur der WP. Noch nicht berücksichtigt: Automatik (Zeitprogramm mit Raumsoll 1–3 und Absenkung;
+   später über Sunflows eigenen Raum-Soll), der Raumeinfluss einer Raumstation (verschiebt die Kurve, von der
+   Integration nicht gelesen), ob die Heizgrenze auch bei „Fest“ gilt.
+6. Prognose (7): verwendete Änderung speichern, Vorausschau und Gewicht aus den Daten lernen, Sensoren in HA.
+7. Schutz (11) an weiteren Anlagen prüfen: Tasten und überstandener Abstand, ob der Einschaltabstand eine
    Schwelle oder eine Wartezeit der WP ist, welcher Tv-Fühler. Die HPSU-Einstellung „Vorlauftemperatur
    Überhöhung“ taugt nicht als Quelle (gleicher Wert bei Anlagen, die verschieden abschalten). Die Abstände
    gelten für die ganze Anlage; die Außentemperatur steht bei jedem Stopp in der Aufzeichnung – je Bereich
    getrennt wird erst, wenn die Daten es verlangen.
-7. Wechselt die Zusammensetzung des Raum-Ist, verfälscht das die Drift einzelner Beobachtungen (8); prüfen,
+8. Wechselt die Zusammensetzung des Raum-Ist, verfälscht das die Drift einzelner Beobachtungen (8); prüfen,
    ob die Drift je Raum gebildet werden soll.
-8. Startwerte Budget nach einigen Wochen prüfen.
-9. Abweichungen von den Grundsätzen „Feste Werte“ in 1, noch zu lernen oder abzuleiten:
+9. Startwerte Budget nach einigen Wochen prüfen.
+10. Abweichungen von den Grundsätzen „Feste Werte“ in 1, noch zu lernen oder abzuleiten:
    - Feste Kelvin-Schwellen: Sperre bei Soll + 0,5 K, Freigabe bei + 0,2 K und „Wärme gewollt“ unter
      Soll + 0,5 K (9, 11; künftig aus dem Rauschen des Raum-Ist), „die WP begrenzt selbst“ ab 0,5 K (4),
      schnelle Änderung 0,8 / 0,5 K (6, einstellbar), Unempfindlichkeit 0,05 K und Grenze ±6 K des langsamen
@@ -521,9 +586,9 @@ Offen, in dieser Reihenfolge:
    - Nach dem Kalender begrenzt: Hausmodell (28 Tage, Halbwertszeit 14 Tage, 14.1), Leistungsbereich
      (28 Tage, 10).
    - Die festen Zeiten des Schutzes (11).
-10. Kennzahlen im UI: Anteil der Zeit im Zielbereich, Takte und Schreibvorgänge je Tag, Zeit bis zum Soll
+11. Kennzahlen im UI: Anteil der Zeit im Zielbereich, Takte und Schreibvorgänge je Tag, Zeit bis zum Soll
     nach einer Änderung – und die erwartete Zeit vorab (braucht den Ausblick, Punkt 1).
-11. Regelt Sunflow nicht mehr (ausgeschaltet, App steht), bleibt der letzte Stellwert stehen, auch ein gerade
-    abgesenkter: Regel dafür festlegen.
-12. Später: Sonne im Hausmodell (Einstrahlung und deren Prognose), COP der WP lernen (Strom aufzeichnen)
+12. Regelt Sunflow nicht mehr (ausgeschaltet, App steht), bleibt der letzte Stellwert stehen, auch ein gerade
+    abgesenkter: Regel dafür festlegen. Bei „Witterungsgeführt“ (Punkt 5) folgt die WP dann ihrer eigenen Kurve.
+13. Später: Sonne im Hausmodell (Einstrahlung und deren Prognose), COP der WP lernen (Strom aufzeichnen)
    statt Carnot-Schätzung (14).

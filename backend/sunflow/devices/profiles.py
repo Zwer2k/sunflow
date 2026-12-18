@@ -117,6 +117,13 @@ def _reference_errors(data: dict[str, Any]) -> list[str]:
         named += [(f"flow_control/strategies/{name}/when", role) for role in strategy["when"]]
         if "write" in strategy:
             named.append((f"flow_control/strategies/{name}/write", strategy["write"]["role"]))
+        if curve := strategy.get("curve"):
+            named += [(f"flow_control/strategies/{name}/curve/{part}", curve[part]["role"]) for part in ("slope", "room")]
+            named += [
+                (f"flow_control/strategies/{name}/curve/{part}", curve[part]) for part in ("outside", "adaptation") if part in curve
+            ]
+            if "heating_limit" in curve:
+                named.append((f"flow_control/strategies/{name}/curve/heating_limit", curve["heating_limit"]["role"]))
     if "heating_block" in flow:
         named.append(("flow_control/heating_block", "heating_block"))
     devices = data.get("devices") or {}

@@ -17,10 +17,16 @@ from sunflow.devices.resolver import UNAVAILABLE_STATES
 
 from .defaults import DEADBAND_K, FROZEN_AFTER_S, SELF_LIMIT_AFTER_S, SETTLE_AFTER_BYPASS_S
 from .entities import EntityInfo
+from .own_curve import OwnCurve, Parameters
 
 UNKNOWN = "unknown"
 HEATING = "heating"
-FIXED = "fixed"
+# How a strategy takes the set value (profile setpoint_kind, 5)
+DIRECT = "direct"
+CURVE = "curve"
+# Role of the flow setpoint the heat pump regulates with
+FLOW_SETPOINT = "flow_setpoint"
+HEATING_LIMIT = "heating_limit"
 # Roles read as states (text or on/off) rather than numbers
 STATE_ROLES = ("program", "activity", "strategy_select", "heating_block", "error")
 # A fault: error keys of E codes (e9001); W codes (w8006) are warnings, no_error none
@@ -100,11 +106,34 @@ class Reading:
     compressor_since: datetime | None = None
     # Role -> shown text Sunflow does not know
     unknown: dict[str, str] = field(default_factory=dict)
+    # How the strategy takes the set value (5): DIRECT (a flow written), CURVE (the heat pump's own curve);
+    # None when Sunflow cannot write it
+    setpoint_kind: str | None = None
+    # Role of the written flow (DIRECT): its value is the set value in the heat pump
+    setpoint_role: str | None = None
+    # Own curve (5.1): the program lets Sunflow write; the flow its curve gives with its slope, room setpoint
+    # and outside temperature; its heating limit (None: off or unknown); its adaptation is on
+    program_allowed: bool = True
+    curve_slope: float | None = None
+    curve_room_c: float | None = None
+    curve_flow_c: float | None = None
+    curve_outside_c: float | None = None
+    heating_limit_c: float | None = None
+    heating_limit_k: float = 0.0
+    adaptation: bool | None = None
 
     @property
     def bypass(self) -> float | None:
         """Bypass valve in %: 0 = water into the heating circuit."""
         return self.values.get("bypass_valve")
+
+    @property
+    def set_value(self) -> float | None:
+        """The set value in the heat pump (5): Max T-Vorlauf, or with its own curve the flow setpoint that curve
+        gives (5.1; what it shows unless it limits itself)."""
+        if self.setpoint_kind == CURVE:
+            return self.curve_flow_c
+        return self.values.get(self.setpoint_role) if self.setpoint_role else None
 
 
 def read(
@@ -146,6 +175,7 @@ def read(
         ),
         UNKNOWN,
     )
+    spec = flow.get("strategies", {}).get(strategy) or {}
     block = flow.get("heating_block") or {}
     blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else None
     error_key, error_raw = keys.get("error"), raws.get("error")
@@ -166,7 +196,47 @@ def read(
         activity_since=_since(states.get("activity")),
         compressor_since=_since(states.get("compressor")),
         unknown=unknown,
+        **_setpoint(spec, keys.get("program"), states, values),
     )
+
+
+def _setpoint(
+    spec: dict[str, Any], program_key: str | None, states: dict[str, dict[str, Any] | None], values: dict[str, float | None],
+) -> dict[str, Any]:
+    """How the strategy takes the set value (5) and, with the heat pump's own curve, what it shows (5.1)."""
+    if not spec.get("enabled", True):
+        return {}
+    if "write" in spec:
+        return {"setpoint_kind": DIRECT, "setpoint_role": spec["write"]["role"]}
+    curve = spec.get("curve")
+    if not curve:
+        return {}
+    slope, room = values.get(curve["slope"]["role"]), values.get(curve["room"]["role"])
+    outside = values.get(curve["outside"])
+    flow = None
+    if slope is not None and room is not None and outside is not None:
+        flow = OwnCurve(factor=float(curve["factor"]), exponent=float(curve["exponent"])).flow(Parameters(slope=slope, room_c=room), outside)
+    programs = curve.get("programs")
+    adaptation = (states.get(curve["adaptation"]) or {}).get("state") if "adaptation" in curve else None
+    return {
+        "setpoint_kind": CURVE,
+        "program_allowed": programs is None or program_key in programs,
+        "curve_slope": slope,
+        "curve_room_c": room,
+        "curve_flow_c": flow,
+        "curve_outside_c": outside,
+        "heating_limit_c": _degrees((states.get(limit["role"]) or {}).get("state")) if (limit := curve.get("heating_limit")) else None,
+        "heating_limit_k": float(limit["off_above_k"]) if limit else 0.0,
+        "adaptation": {"on": True, "off": False}.get(adaptation or ""),
+    }
+
+
+def _degrees(raw: Any) -> float | None:
+    """A select key in degrees ("23"); None for off or anything else."""
+    try:
+        return float(raw) if isinstance(raw, str) and raw not in UNAVAILABLE_STATES else None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -202,6 +272,8 @@ class HeatingTracker:
         self._activity: str | None = None
         self._activity_at: datetime | None = None
         self._limited_since: datetime | None = None
+        # Above the heating limit of the heat pump's own curve
+        self._above_limit = False
         # Last write of Sunflow's set value (from step 3): the self-limit time counts from it
         self.written_at: datetime | None = None
 
@@ -247,11 +319,17 @@ class HeatingTracker:
         return None if now - since >= self.settings.settle_after_bypass else "bypass_settling"
 
     def _self_limited(self, reading: Reading, now: datetime) -> tuple[bool, str | None]:
-        """Only with the strategy fixed: the effective setpoint stays below Sunflow's set value."""
-        if reading.strategy != FIXED:
+        """The effective setpoint stays below what Sunflow set: Max T-Vorlauf, or with the heat pump's own curve
+        the value of that curve (5.1)."""
+        if reading.setpoint_kind is None:
             self._limited_since = None
             return False, None
-        effective, written = reading.values.get("flow_setpoint"), reading.values.get("max_flow_setpoint")
+        effective = reading.values.get(FLOW_SETPOINT)
+        written = reading.set_value
+        if reading.setpoint_kind == CURVE and written is None:
+            # Parameters of the curve unknown: nothing to tell
+            self._limited_since = None
+            return False, None
         if effective is None or written is None:
             self._limited_since = None
             return False, "setpoint_missing"
@@ -263,6 +341,18 @@ class HeatingTracker:
         since = max(self._limited_since, self.written_at) if self.written_at else self._limited_since
         limited = now - since > self.settings.self_limit_after
         return limited, "self_limited" if limited else None
+
+    def _heating_limit(self, reading: Reading) -> bool:
+        """With its own curve: the heat pump switched the heating circuit off above its heating limit (5.1) - off
+        more than the profile's off_above_k above it, on again below it."""
+        limit, outside = reading.heating_limit_c, reading.curve_outside_c
+        if reading.setpoint_kind != CURVE or limit is None or outside is None:
+            self._above_limit = False
+        elif outside > limit + reading.heating_limit_k:
+            self._above_limit = True
+        elif outside < limit:
+            self._above_limit = False
+        return self._above_limit
 
     def evaluate(self, reading: Reading, now: datetime, usable: bool) -> Evaluation:
         """Valid heating now: all conditions of section 4 at the same time."""
@@ -288,6 +378,8 @@ class HeatingTracker:
         limited, reason = self._self_limited(reading, now)
         if reason is not None:
             frozen.append(reason)
+        if self._heating_limit(reading):
+            frozen.append(HEATING_LIMIT)
         return Evaluation(
             valid=not frozen, frozen=tuple(sorted(frozen)), after_run=after_run, self_limited=limited,
             valid_at=self._valid_at(frozen, after_run),

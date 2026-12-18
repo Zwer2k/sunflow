@@ -33,6 +33,9 @@ CAN: dict[str, dict[str, Any]] = {
     "room_therm": {"domain": "switch"},
     "max_target_flow_temp": {"domain": "number", "unit_of_measurement": "°C", "min": 20, "max": 90, "step": 0.1},
     "heating_curve": {"domain": "number", "min": 0, "max": 2.55, "step": 0.01},
+    "target_room1_temperature": {"domain": "number", "unit_of_measurement": "°C", "min": 5, "max": 40, "step": 0.5},
+    "heating_limit_day": {"domain": "select", "options": [*(str(d) for d in range(10, 41)), "off"]},
+    "heating_curve_adaptation": {"domain": "switch"},
 }
 # Values of the water side (device "Daikin Heat Pump"), with the inputs whose source each names
 WATER: dict[str, dict[str, Any]] = {

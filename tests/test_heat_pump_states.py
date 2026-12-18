@@ -39,8 +39,10 @@ def reading(
     setpoint: float | None = 30.0,
     max_setpoint: float | None = 30.0,
     compressor: str = "on",
+    curve: dict[str, float] | None = None,
 ) -> Reading:
-    """A reading of the heat pump as the integration shows it; by default heating validly."""
+    """A reading of the heat pump as the integration shows it; by default heating validly. curve: values of the
+    roles of its own curve (slope, room setpoint, outside temperature)."""
     states = {
         "program": _state(program),
         "activity": _state(activity, activity_since),
@@ -50,7 +52,7 @@ def reading(
         "compressor": _state(compressor),
         "bypass_valve": _state(None if bypass is None else str(bypass), bypass_since),
     }
-    values = {"bypass_valve": bypass, "flow_setpoint": setpoint, "max_flow_setpoint": max_setpoint}
+    values = {"bypass_valve": bypass, "flow_setpoint": setpoint, "max_flow_setpoint": max_setpoint} | (curve or {})
     return read(profile, infos(profile), states, values)
 
 
@@ -286,11 +288,22 @@ def test_self_limit_counts_from_an_own_write(profile: dict[str, Any]) -> None:
     assert not track.evaluate(reading(profile, setpoint=28.0), NOW + 10 * MIN, usable=True).valid
 
 
-def test_self_limit_only_with_the_strategy_fixed(profile: dict[str, Any]) -> None:
-    """With the weather-dependent curve Max T-Vorlauf is only a cap: the criterion does not apply."""
+@pytest.mark.parametrize(
+    ("curve", "limited"),
+    [
+        pytest.param({}, False, id="parameters of the curve unknown: not checked"),
+        pytest.param({"heating_curve_slope": 0.3, "curve_room_setpoint": 21.0, "outside_temperature": 6.0}, False, id="flow setpoint as the curve gives it"),
+        pytest.param({"heating_curve_slope": 0.6, "curve_room_setpoint": 21.0, "outside_temperature": 6.0}, True, id="flow setpoint below the curve"),
+    ],
+)
+def test_self_limit_with_the_own_curve(profile: dict[str, Any], curve: dict[str, float], limited: bool) -> None:
+    """Weather dependent: the flow setpoint stays below what the heat pump's own curve gives (e.g. Max T-Vorlauf)."""
     track = tracker(profile)
     for minute in range(11):
-        evaluation = track.evaluate(reading(profile, strategy="weather_dependent", setpoint=25.0, max_setpoint=None), NOW + minute * MIN, usable=True)
+        evaluation = track.evaluate(
+            reading(profile, strategy="weather_dependent", setpoint=25.7, max_setpoint=40.0, curve=curve), NOW + minute * MIN, usable=True,
+        )
 
-    assert evaluation.valid
-    assert not evaluation.self_limited
+    assert (evaluation.valid, evaluation.self_limited) == (not limited, limited)
+
+

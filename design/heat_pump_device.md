@@ -66,7 +66,9 @@ Registry und Zustands-Attribute; `heat_pump/compat.py`: Anforderungen je Rolle a
 - Zustände: alle Schlüssel, auf die Sunflow reagiert (aus `states`, `flow_control.strategies.*.when`,
   `flow_control.heating_block`), sind in `options` bzw. on/off;
 - beschriebene Rolle (`flow_control.strategies.*.write.role`, HPSU `max_flow_setpoint`): `min`/`max`
-  decken `flow_control.limits`, Schrittweite höchstens `MAX_SETPOINT_STEP_K` = `DEADBAND_K` (0,5 K).
+  decken `flow_control.limits`, Schrittweite höchstens `MAX_SETPOINT_STEP_K` = `DEADBAND_K` (0,5 K); die
+  Rollen der eigenen Kurve (`strategies.*.curve.slope`/`room`) sind `number`, Bereich und Schrittweite nimmt
+  Sunflow von ihrer Entity.
 
 Einheit, Zustände und Bereich werden nur an einer erreichbaren Entity geprüft (HA zeigt ohne Wert keine
 Attribute).
@@ -150,8 +152,15 @@ roles:
   error: {key: error_code, domain: [sensor]}
   # Max T-Vorlauf: the set value of the strategy "fixed"; written, so checked as a number with range and step
   max_flow_setpoint: {key: max_target_flow_temp, domain: [number], unit: "°C"}
-  # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); read only
+  # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); written with
+  # the strategy weather (5.1)
   heating_curve_slope: {key: heating_curve, domain: [number], optional: true}
+  # Room setpoint of the own curve in the program "heating" (Raumsoll 1); written with the strategy weather
+  curve_room_setpoint: {key: target_room1_temperature, domain: [number], unit: "°C", optional: true}
+  # Heating limit by day: above it (+1 K) the heat pump switches the heating circuit off; keys in °C or off
+  heating_limit: {key: heating_limit_day, domain: [select], optional: true}
+  # Heating curve adaptation: while on, the heat pump may set the slope itself
+  curve_adaptation: {key: heating_curve_adaptation, domain: [switch], optional: true}
   outdoor_unit: {key: outdoor_unit, domain: [select], optional: true}
   electric_energy: {key: total_electrical_energy, domain: [sensor], unit: kWh, optional: true}
   # Values of the indoor unit; its Tv is kept with each compressor stop (which Tv the heat pump switches by)
@@ -181,7 +190,19 @@ flow_control:
     weather:
       when: {strategy_select: weather_dependent}
       setpoint_kind: curve
-      enabled: false
+      curve:
+        slope: {role: heating_curve_slope, storage: eeprom}
+        room: {role: curve_room_setpoint, storage: eeprom}
+        # The averaged outside temperature the controller reckons with, with or without its own sensor
+        outside: outside_temperature
+        # Determined from the flow setpoints of several plants (sd 0.25 K)
+        factor: 1.8
+        exponent: 0.8
+        # Only "heating" uses Raumsoll 1 all day; the automatic programs switch between Raumsoll 1-3 and lowering
+        programs: [heating]
+        # The controller switches the heating circuit off 1 K above the heating limit, on again below it
+        heating_limit: {role: heating_limit, off_above_k: 1.0}
+        adaptation: curve_adaptation
   adopt_delay: 60s
   # Start values for underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 40}
@@ -196,9 +217,13 @@ flow_control:
 
 `flow_control`:
 - `strategies`: je Strategie die Bedingung `when` (Rolle → Zustand, hier `strategy_select`),
-  `setpoint_kind` (`direct`/`curve`), optional `enabled` und `write: {role, storage}`. Geschrieben wird
-  über eine **Rolle**, nicht über einen Schlüssel: Die Rolle (`max_flow_setpoint`) muss in `roles`
-  stehen und wird in der Kompatibilitätsprüfung als beschreibbar geprüft (1.3).
+  `setpoint_kind` (`direct`/`curve`), optional `enabled` und entweder `write: {role, storage}` (ein Vorlauf,
+  hier Max T-Vorlauf) oder `curve` (die eigene Heizkurve der WP, heat_pump.md 5.1): die geschriebenen Rollen
+  `slope` und `room`, die Rolle der Außentemperatur, mit der die WP rechnet, Faktor und Exponent ihrer Formel,
+  optional die Programme (`programs`, Schlüssel der Rolle `program`), in denen geregelt wird, die Heizgrenze
+  (`heating_limit: {role, off_above_k}`) und die Heizkurvenadaption (`adaptation`). Geschrieben wird über
+  **Rollen**, nicht über Schlüssel: Sie müssen in `roles` stehen und werden in der Kompatibilitätsprüfung als
+  beschreibbar geprüft (1.3; die Rollen der Kurve nur als `number`, in ihrem eigenen Bereich).
 - `limits` (Stellwertbereich, Startwerte), `heat_power`,
   `adopt_delay`, `settle_after_bypass`, `frozen_after`: Parameter für Zustände, Grenzen und Schutz
   (heat_pump.md, 4, 10, 11).

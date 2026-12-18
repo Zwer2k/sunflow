@@ -58,8 +58,15 @@ roles:
   error: {key: error_code, domain: [sensor]}
   # Max T-Vorlauf: the set value of the strategy "fixed"; written, so checked as a number with range and step
   max_flow_setpoint: {key: max_target_flow_temp, domain: [number], unit: "°C"}
-  # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); read only
+  # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); written with
+  # the strategy weather (5.1)
   heating_curve_slope: {key: heating_curve, domain: [number], optional: true}
+  # Room setpoint of the own curve in the program "heating" (Raumsoll 1); written with the strategy weather
+  curve_room_setpoint: {key: target_room1_temperature, domain: [number], unit: "°C", optional: true}
+  # Heating limit by day: above it (+1 K) the heat pump switches the heating circuit off; keys in °C or off
+  heating_limit: {key: heating_limit_day, domain: [select], optional: true}
+  # Heating curve adaptation: while on, the heat pump may set the slope itself
+  curve_adaptation: {key: heating_curve_adaptation, domain: [switch], optional: true}
   outdoor_unit: {key: outdoor_unit, domain: [select], optional: true}
   electric_energy: {key: total_electrical_energy, domain: [sensor], unit: kWh, optional: true}
   # Values of the indoor unit; its Tv is kept with each compressor stop (which Tv the heat pump switches by)
@@ -89,7 +96,19 @@ flow_control:
     weather:
       when: {strategy_select: weather_dependent}
       setpoint_kind: curve
-      enabled: false
+      curve:
+        slope: {role: heating_curve_slope, storage: eeprom}
+        room: {role: curve_room_setpoint, storage: eeprom}
+        # The averaged outside temperature the controller reckons with, with or without its own sensor
+        outside: outside_temperature
+        # Determined from the flow setpoints of several plants (sd 0.25 K)
+        factor: 1.8
+        exponent: 0.8
+        # Only "heating" uses Raumsoll 1 all day; the automatic programs switch between Raumsoll 1-3 and lowering
+        programs: [heating]
+        # The controller switches the heating circuit off 1 K above the heating limit, on again below it
+        heating_limit: {role: heating_limit, off_above_k: 1.0}
+        adaptation: curve_adaptation
   adopt_delay: 60s
   # Start values for underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 40}
