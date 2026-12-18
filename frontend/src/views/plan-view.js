@@ -167,6 +167,7 @@ class SunflowPlan extends LitElement {
     _shift: { state: true },
     _pvAhead: { state: true },
     _focus: { state: true },
+    _hidden: { state: true },
     _levelFocus: { state: true },
     _showTotal: { state: true },
     _showRawPv: { state: true },
@@ -189,6 +190,8 @@ class SunflowPlan extends LitElement {
     this._rawPast = [];
     // Chosen axis maximum per chart; peaks otherwise squeeze everything else to the bottom
     this._scales = {};
+    // Legend: first click highlights a line, the second hides it so the scale fits the rest
+    this._hidden = new Set();
     this._timer = null;
     try {
       this._showTotal = localStorage.getItem(TOTAL_KEY) === "1";
@@ -561,7 +564,7 @@ class SunflowPlan extends LitElement {
             now: nowDate,
             range: this._range,
             ...this._scaling("power"),
-            bands: !this._focus || this._focus === "pv"
+            bands: (!this._focus || this._focus === "pv") && !this._hidden.has("pv")
               ? [{
                   name: t("PV Bandbreite (p10–p90)"),
                   color: SERIES_COLORS[1],
@@ -1076,15 +1079,28 @@ class SunflowPlan extends LitElement {
     </section>`;
   }
 
-  /** Legend entry that highlights its lines in the chart; a second click shows all again. */
+  /** Legend entry: the first click highlights its lines, the second hides them, the third shows them again. */
   _legendButton(key, color, label) {
     const active = this._focus === key;
-    return html`<button type="button" class="legend-item legend-button ${active ? "active" : ""}" aria-pressed=${active}
-      title=${active ? t("Alle Linien zeigen") : t("Hervorheben")} @click=${() => (this._focus = active ? null : key)}>
+    const hidden = this._hidden.has(key);
+    return html`<button type="button" class="legend-item legend-button ${active ? "active" : ""} ${hidden ? "off" : ""}"
+      aria-pressed=${active || hidden}
+      title=${hidden ? t("Einblenden") : active ? t("Ausblenden") : t("Hervorheben")} @click=${() => this._legendClick(key)}>
       <span class="swatch" style="background:${color}"></span>${label}</button>`;
   }
 
+  _legendClick(key) {
+    const hidden = new Set(this._hidden);
+    if (hidden.has(key)) hidden.delete(key);
+    else if (this._focus === key) {
+      hidden.add(key);
+      this._focus = null;
+    } else this._focus = key;
+    this._hidden = hidden;
+  }
+
   _focused(series) {
+    series = series.filter((s) => !this._hidden.has(s.key));
     if (!this._focus || !series.some((s) => s.key === this._focus)) return series;
     return series.map((s) => ({ ...s, dim: s.key !== this._focus }));
   }
@@ -1252,6 +1268,7 @@ class SunflowPlan extends LitElement {
     .total-toggle input { margin: 0; }
     .legend-button:hover { background: var(--sf-subtle); }
     .legend-button.active { border-color: var(--sf-border, var(--sf-muted)); background: var(--sf-subtle); font-weight: 600; }
+    .legend-button.off { opacity: 0.5; text-decoration: line-through; }
     .warn-text { color: var(--sf-warn-text); }
     .flex-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
     /* The same card as in Control */

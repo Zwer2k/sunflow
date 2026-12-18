@@ -201,6 +201,8 @@ Left of "now" are measured values, right of it forecast and plan.
   - Period 24 h, 48 h or 7 days; page with ‹ ›, **Now** jumps back.
   - Dragging sideways with mouse or finger moves all charts together.
   - Clicking a number on the power axis zooms to it; clicking again shows everything.
+  - In the chart of PV production and house consumption, clicking a legend entry highlights its
+    lines, a second click hides them so the scale fits the rest, a third shows them again.
   - Clicking an entry in the legend of the state-of-charge chart shows only that one in its unit
     (kWh or °C) with its target.
   - Dashed lines are forecast or plan, solid lines are measured. Estimated prices beyond the
