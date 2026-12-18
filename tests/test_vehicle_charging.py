@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sunflow.config.models import ChargingProfile, DeviceConfig, FlexSettings, SunflowConfig, Vehicle
 from sunflow.control.vehicle_commands import VehicleCommander, limit_value
-from sunflow.control.wake import CAR, GIVE_UP, WAKE_ATTEMPTS, WALLBOX, WakeState, wake_step
+from sunflow.control.wake import CAR, GIVE_UP, WAKE_ATTEMPTS, WALLBOX, WakeState, refresh_due, wake_step
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import ProfileLibrary
@@ -114,6 +114,25 @@ def test_current_limits_of_wallbox_and_car(params: dict[str, float], vehicle: di
 def test_limit_value(target: float, limits: dict[str, int], expected: int) -> None:
     """The planned target as a limit the car accepts."""
     assert limit_value(target, limits) == expected
+
+
+PLUGGED = "2026-12-18T09:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("done", "plugged_at", "soc_updated", "voltage", "due"),
+    [
+        pytest.param(False, PLUGGED, "2026-12-17T16:31:00+00:00", 12.4, True, id="soc-older-than-plug-in"),
+        pytest.param(False, PLUGGED, None, None, True, id="soc-never-reported"),
+        pytest.param(False, PLUGGED, "2026-12-18T09:05:00+00:00", 12.4, False, id="soc-fresh"),
+        pytest.param(True, PLUGGED, "2026-12-17T16:31:00+00:00", 12.4, False, id="woken-already"),
+        pytest.param(False, PLUGGED, "2026-12-17T16:31:00+00:00", 11.2, False, id="aux-battery-low"),
+        pytest.param(False, None, "2026-12-17T16:31:00+00:00", 12.4, False, id="plug-in-unknown"),
+    ],
+)
+def test_refresh_on_plug(done: bool, plugged_at: str | None, soc_updated: str | None, voltage: float | None, due: bool) -> None:
+    """Woken once after plugging in, only while its SoC predates the plug-in and its 12 V battery is fine."""
+    assert refresh_due(done, plugged_at, soc_updated, voltage, 11.5) is due
 
 
 def test_wake_alternates_then_gives_up() -> None:

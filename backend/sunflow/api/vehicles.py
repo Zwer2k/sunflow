@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sunflow.config.models import ChargingProfile, Vehicle, VehicleDetection
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
+from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind
 from sunflow.devices.vehicle_values import (
     available_commands,
@@ -18,6 +19,7 @@ from sunflow.devices.vehicle_values import (
 )
 from sunflow.i18n import t
 from sunflow.planning.vehicle_soc import estimator, reading as _reported
+from sunflow.planning.vehicles import recognize
 
 from .common import _library, _replan, _snapshot
 
@@ -47,13 +49,15 @@ async def get_vehicles(request: Request) -> dict[str, Any]:
         for d in config.devices
         if "loadpoint" in profiles[d.profile]["capabilities"] and device_kind(profiles[d.profile], d, snapshot) != "heater"
     ]
+    at_wallbox = _at_wallbox(config, profiles, snapshot)
     return {
         "vehicles": [v.model_dump() for v in config.vehicles],
         "wallboxes": wallboxes,
         "charging": [c.model_dump() for c in config.charging],
         "live": {
             v.id: vehicle_live(v, snapshot.states)
-            | {"values": _values(v, library.vehicles, snapshot), "commands": available_commands(v, library.vehicles, snapshot)}
+            | {"values": _values(v, library.vehicles, snapshot), "commands": available_commands(v, library.vehicles, snapshot),
+               "wallbox": at_wallbox.get(v.id)}
             for v in config.vehicles
         },
         # Cars of integrations Sunflow has a vehicle profile for, to take over
@@ -61,6 +65,23 @@ async def get_vehicles(request: Request) -> dict[str, Any]:
         "profiles": {p: {"name": spec["name"], "values": sorted(spec["values"]), "control": sorted(spec.get("control", {}))}
                      for p, spec in library.vehicles.items()},
     }
+
+
+def _at_wallbox(config: Any, profiles: dict[str, dict[str, Any]], snapshot: Any) -> dict[str, dict[str, Any]]:
+    """Per vehicle the wallbox it is plugged into, as the wallbox sees it (a car's cloud may report late)."""
+    found: dict[str, dict[str, Any]] = {}
+    for device in config.devices:
+        profile = profiles.get(device.profile) or {}
+        if "loadpoint" not in profile.get("capabilities", []) or not config.vehicles_at(device.id):
+            continue
+        overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
+        roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
+        if "connected" not in roles or roles["connected"].raw_state != "on":
+            continue
+        if (vehicle := recognize(config, device, roles, snapshot.states).vehicle) is not None:
+            since = snapshot.states.get(roles["connected"].entity_id or "", {}).get("last_changed")
+            found[vehicle.id] = {"id": device.id, "name": device.name, "since": since}
+    return found
 
 
 def _values(vehicle: Vehicle, profiles: dict[str, dict[str, Any]], snapshot: Any) -> dict[str, dict[str, Any]]:

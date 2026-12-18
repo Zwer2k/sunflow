@@ -343,3 +343,27 @@ def test_every_car_has_its_own_level(library) -> None:
 
     assert levels == [("sensor.fiat_soc", "vehicle:fiat"), ("sensor.tesla_soc", "vehicle:tesla")]
     assert consumer_levels(config, library.profiles, snapshot) == {"vehicle:fiat": 40.0, "vehicle:tesla": 75.0}
+
+
+@pytest.mark.parametrize(
+    ("plugged", "expected"),
+    [
+        pytest.param("on", {"fiat": {"id": "wb", "name": "Wallbox", "since": "2026-12-18T09:00:00+00:00"}}, id="plugged-in"),
+        pytest.param("off", {}, id="not-plugged-in"),
+    ],
+)
+def test_wallbox_tells_where_a_car_is_plugged_in(library, plugged: str, expected: dict) -> None:
+    """The wallbox's plug state names the car even while the car's own sensor still says no."""
+    from sunflow.api.vehicles import _at_wallbox
+    from sunflow.devices.discovery import Snapshot
+
+    entities = [{"entity_id": "binary_sensor.goe_car", "unique_id": "123456-binary_sensor-car-1", "device_id": "goe"}]
+    states = {
+        "binary_sensor.goe_car": {"state": plugged, "attributes": {}, "last_changed": "2026-12-18T09:00:00+00:00"},
+        "binary_sensor.fiat_plugged": {"state": "off", "attributes": {}},
+    }
+    snapshot = Snapshot(entries=[], devices=[{"id": "goe"}], entities=entities, states=states, energy_prefs=None)
+    wallbox = DeviceConfig(id="wb", ha_device_id="goe", profile="goecharger_mqtt/charger", profile_version=1, name="Wallbox")
+    config = SunflowConfig(devices=[wallbox], vehicles=[FIAT], charging=[ChargingProfile(vehicle_id="fiat", wallbox_id="wb")])
+
+    assert _at_wallbox(config, library.profiles, snapshot) == expected
