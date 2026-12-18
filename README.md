@@ -1,14 +1,12 @@
 # Sunflow
 
+**English** · [Deutsch](README.de.md)
+
 **Your house, planned four days ahead.** Sunflow looks at tomorrow's sun, today's electricity
 prices and how your household really uses energy – and decides, quarter hour by quarter hour,
 when the battery charges, when the car charges, when the water heats up and when the heat pump
 runs. On request it carries the plan out itself, with the integrations you already have in
 Home Assistant.
-
-*Vorausschauendes Energiemanagement für Home Assistant: Sunflow plant Speicher,
-Wallbox, Warmwasser und weitere Verbraucher nach PV-Prognose und Strompreis und setzt
-den Plan auf Wunsch selbst um.* → [Dokumentation auf Deutsch](docs/README.md)
 
 ![Your property in 3D with live values](docs/images/en/property.png)
 
@@ -107,12 +105,6 @@ The user interface is available in German and English and follows the language o
 > and is not affiliated with Home Assistant or the device manufacturers. It writes to
 > inverters, batteries and wallboxes; errors in Sunflow or in its settings can damage
 > devices. Warranty and liability are excluded as set out in the [license](LICENSE).
->
-> **Privat entwickelt, Nutzung auf eigenes Risiko.** Sunflow wird privat in der Freizeit
-> entwickelt und steht in keiner Verbindung zu Home Assistant oder den Geräteherstellern.
-> Es schreibt an Wechselrichter, Speicher und Wallboxen; Fehler in Sunflow oder in den
-> Einstellungen können Geräte beschädigen. Gewährleistung und Haftung sind nach der
-> [Lizenz](LICENSE) ausgeschlossen.
 
 ## Installation as Home Assistant App
 
