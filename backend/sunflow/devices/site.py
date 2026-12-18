@@ -309,3 +309,19 @@ def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any
             {"index": 1, "name": "String 1", "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True}
         )
     return strings
+
+
+def string_powers(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any) -> dict[str, float]:
+    """DC power per PV string of all plants, keyed "<device id>:<string>"."""
+    result = {}
+    for device in config.devices:
+        profile = profiles[device.profile]
+        if "pv" not in profile["capabilities"]:
+            continue
+        roles = {
+            r.role: r
+            for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
+        }
+        for string in pv_strings(roles, whole=True):
+            result[f"{device.id}:{string['index']}"] = string["power_w"]
+    return result

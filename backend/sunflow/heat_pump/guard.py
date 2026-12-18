@@ -1,0 +1,846 @@
+"""Protection layer of the set value (design/heat_pump.md, 5, 10, 11).
+
+Turns the flow target into the set value Sunflow writes (Max T-Vorlauf, or with the heat pump's own curve the
+flow setpoint of that curve, written as its slope: 5.1) and into the writes it causes -
+each with time, value and reason (normal, start, track, block_on, block_off). In the shadow nothing is
+written to the heat pump: the "written" value here is the one Sunflow would have written last (virtual,
+starting from the heat pump's Max T-Vorlauf). Writing for real (switched on by the user)
+the shadow control (shadow.py) sends the writes to the heat pump and takes one back when it fails (undo).
+The protection layer only says which value it wants and whether that is a protection step; when it is
+written (spacing, deadband, budget, "write now") decides the write layer behind it (writer.py, 12).
+
+Rules (11). The layer holds no temperature of the plant: swing, what the compressor ran through, where it
+stopped, the start margin and the wait before a restart are learned (learned.py); until swing and what the
+compressor ran through are known, nothing is written (inactive "not_learned").
+- Distance: peak of Tv over the last PEAK_LOOKBACK − set value. Allowed distance: what the compressor ran
+  through, never closer than a swing to where it stopped.
+- Lowering: only in steady running (LOWER_AFTER after a start; after Sunflow started: from when Home Assistant
+  says the compressor runs in heating, unknown counts as now) and in valid heating, never below the shutdown
+  bound (peak − allowed distance + swing): the set value lands a swing short of the allowed distance.
+- Probing: while the flow target is below the set value and the room is not below its target (a stop does no
+  harm then), the allowed distance is PROBE_SWINGS swings beyond what the compressor ran through - the set
+  value lands a swing short of that. Running on, the compressor ran through more; stopping, the heat pump showed
+  where it stops (learned.py).
+- Tracking: when the distance exceeds the allowed one (that of the last lowering), the set value is raised to
+  the shutdown bound (protection step "track"). Between landing and tracking lies a swing.
+- While the shutdown bound keeps the set value above the flow target, the correction does not move further down.
+- Restart: the compressor is off although heat is wanted (program heating, mode heat, no block, no hot water
+  or defrost, room below its target + RESTART_DEMAND) for longer than the heat pump takes for its own restarts
+  (learned), at once when Sunflow lowered the set value just before the stop - whatever stopped it. Then the
+  set value is raised to the colder of flow and return + start margin (protection step "start"), once; still
+  off RESTART_AFTER later, the value is taken anew with RESTART_UNKNOWN_SWINGS swings more each time.
+- Wanted off only by the block: the room well above its target although the flow target is at the lowest set
+  value and nothing is left to lower (compressor off, or the set value as low as the shutdown bound allows);
+  each state of the block lasts at least its minimum duration. A block Sunflow did not set is never released (11).
+- Foreign writers (foreign.py): a change of the real Max T-Vorlauf (with the heat pump's own curve: of its slope
+  or room setpoint) Sunflow did not write is noted and the written value follows it.
+Limits (10): the set value stays within [min, max]; at a limit (set value range, the heat pump at its highest
+output) the correction does not move further beyond it (the direction is reported).
+"""
+
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+import logging
+from typing import Any
+
+from sunflow.i18n import number, t
+
+from .defaults import (
+    BLOCK_ROOM_ABOVE_K,
+    GUARD_RECENT_MAX,
+    LOWER_AFTER_S,
+    OWN_WRITE_CONFIRM_S,
+    PEAK_LOOKBACK_S,
+    POWER_AT_LIMIT_SHARE,
+    RESTART_AFTER_S,
+    RESTART_DEMAND_K,
+    RESTART_UNKNOWN_SWINGS,
+    ROOM_DEADBAND_K,
+    STOP_AFTER_WRITE_S,
+)
+from .foreign import FOREIGN_EVENT, ROOM, SLOPE, ForeignWatch
+from .learned import Values
+from .limits import ControlSettings, clamp, round_near, round_up, setpoint_range
+from .own_curve import OwnCurve
+from .states import CURVE, HEATING, HEATING_LIMIT, Evaluation, Reading
+from .writer import Pending, Request
+
+_LOGGER = logging.getLogger(__name__)
+_EPS = 1e-6
+
+HOT_WATER = "hot_water"
+DEFROST = "defrost"
+IDLE = "idle"
+BUSY = (HOT_WATER, DEFROST)
+# Reasons of a planned write
+NORMAL_WRITE = "normal"
+START = "start"
+TRACK = "track"
+BLOCK_ON = "block_on"
+BLOCK_OFF = "block_off"
+# Protection steps (12): shorter spacing, no deadband, emergency budget
+PROTECT_REASONS = (START, TRACK)
+WRITE_EVENT = "write"
+# Why Sunflow wants the heat pump off (block)
+ROOM_WARM = "room_warm"
+# A block Sunflow did not set (found on start or set by someone else): never released by Sunflow (11)
+FOREIGN = "foreign"
+# Max T-Vorlauf: the written flow, with the heat pump's own curve its upper limit (5.1)
+MAX_FLOW_ROLE = "max_flow_setpoint"
+# Earlier names in heat_pump_state.json: a block found on start (0.80.10); blocks of the old rules (0.80.26)
+_ADOPTED = "adopted"
+_OLD_BLOCKS = ("min_power", "budget")
+# Reason of the written value besides the write reasons: a manual write ("write now")
+MANUAL = "manual"
+
+# Phases (status, UI)
+PHASE_RUNNING = "running"
+PHASE_STARTING = "starting"
+PHASE_OFF = "off"
+PHASE_RESTART = "restart"
+PHASE_IDLE = "idle"
+PHASE_BLOCKED = "blocked"
+PHASE_INACTIVE = "inactive"
+
+# Why the set value is not the flow target now (status, UI): set by the protection layer here, by the write
+# layer in write_step (writer.py: spacing, budget, deadband)
+WAIT_INACTIVE = "inactive"
+# Swing and what the compressor ran through are not measured yet (11): nothing is written
+NOT_LEARNED = "not_learned"
+WAIT_BLOCKED = "blocked"
+WAIT_BUSY = "busy"
+WAIT_OFF = "off"
+WAIT_STARTING = "starting"
+WAIT_NOT_VALID = "not_valid"
+
+RESTART_AFTER = timedelta(seconds=RESTART_AFTER_S)
+LOWER_AFTER = timedelta(seconds=LOWER_AFTER_S)
+JUST_BEFORE = timedelta(seconds=STOP_AFTER_WRITE_S)
+PEAK_LOOKBACK = timedelta(seconds=PEAK_LOOKBACK_S)
+# The real block follows Sunflow's own switch within this time (writing for real)
+BLOCK_CONFIRM = timedelta(seconds=OWN_WRITE_CONFIRM_S)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat()
+
+
+def _time(text: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+
+
+def _wait(reason: str, until: datetime | None = None, causes: list[str] | None = None) -> dict[str, Any]:
+    return {"reason": reason, "until": until, "causes": list(causes or [])}
+
+
+def _float(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class GuardInput:
+    """One minute of one heat pump, with what the flow controller computed."""
+
+    at: datetime
+    reading: Reading
+    evaluation: Evaluation
+    settings: ControlSettings
+    values: Values
+    # Highest tv_max published since the last minute (events between the samples)
+    tv_peak_c: float | None = None
+    heat_w: float | None = None
+    target_c: float | None = None
+    room_c: float | None = None
+    plan_c: float | None = None
+    mode: str = "heat"
+    surface: str | None = None
+    # Sunflow writes to this heat pump for real (write_step)
+    writing: bool = False
+
+
+@dataclass(kw_only=True)
+class GuardResult:
+    """What the protection layer would do now."""
+
+    phase: str
+    # Why nothing would be written at all (mode off, strategy, program, ...)
+    inactive: tuple[str, ...] = ()
+    setpoint_c: float | None = None
+    desired_c: float | None = None
+    # The lowest set value the rules allow now (shutdown bound) or the value of a restart
+    floor_c: float | None = None
+    limits: tuple[float, float] | None = None
+    # Limits the flow target or the heat pump reached (limit_max, limit_min, power_max) and the shutdown bound
+    # holding the set value above the flow target (protect)
+    limited: tuple[str, ...] = ()
+    freeze_up: bool = False
+    freeze_down: bool = False
+    # Compressor off although heat is wanted: since when, and when Sunflow restarts it
+    off_since: datetime | None = None
+    restart_at: datetime | None = None
+    writes: list[dict[str, Any]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    # The set value wanted this minute (for the write layer) and what it decided: a value waiting
+    # (spacing, budget) and the outcome of a "write now"
+    request: Request | None = None
+    pending: Pending | None = None
+    manual: dict[str, Any] | None = None
+    # A foreign change of the set value this minute (foreign.py)
+    foreign: dict[str, Any] | None = None
+    # Why the set value is not the flow target now: {"reason", "until" (datetime or None), "causes"}
+    wait: dict[str, Any] | None = None
+    # Journal entries (message, warn)
+    notes: list[tuple[str, bool]] = field(default_factory=list)
+    # The journal entry of each write in writes (taken back with it when writing for real fails)
+    write_notes: list[tuple[dict[str, Any], tuple[str, bool]]] = field(default_factory=list)
+
+
+class Guard:
+    """The protection layer of one heat pump; its state is a dict kept in heat_pump_state.json."""
+
+    def __init__(self, state: dict[str, Any] | None = None) -> None:
+        """Start from the stored state (unreadable parts and those of the old rules are dropped)."""
+        state = state if isinstance(state, dict) else {}
+        self.written_c = _float(state.get("written_c"))
+        self.written_at = _time(state.get("written_at"))
+        self.block: bool | None = state.get("block") if isinstance(state.get("block"), bool) else None
+        self.block_at = _time(state.get("block_at"))
+        self.block_reason: str | None = state.get("block_reason") if isinstance(state.get("block_reason"), str) else None
+        if self.block_reason == _ADOPTED:
+            self.block_reason = FOREIGN
+        elif self.block_reason in _OLD_BLOCKS:
+            # A block of the old rules: released by the room rule after its minimum duration
+            self.block_reason = ROOM_WARM
+        self.recent_writes: list[dict[str, Any]] = [w for w in state.get("recent_writes") or [] if isinstance(w, dict)]
+        # Why the written value is what it is (HA sensor "Stellwert", 16): normal, start, track,
+        # manual or foreign; None while it is the heat pump's own value (no write seen yet)
+        self.written_reason: str | None = (
+            state["written_reason"] if isinstance(state.get("written_reason"), str) else self._reason_from_writes()
+        )
+        # A restart held back by the budget was noted (once per episode)
+        self.unprotected = bool(state.get("unprotected"))
+        # Foreign writers (12): of Max T-Vorlauf, with the heat pump's own curve also of its slope and room setpoint
+        self.foreign = ForeignWatch(state.get("foreign"))
+        self.foreign_slope = ForeignWatch(state.get("foreign_slope"), SLOPE)
+        self.foreign_room = ForeignWatch(state.get("foreign_room"), ROOM)
+        # With the heat pump's own curve (5.1): room setpoint of the curve and Max T-Vorlauf as Sunflow wrote them
+        # (or took them over from someone else); the curve, room setpoint and outside temperature of this minute
+        self.curve_room_c = _float(state.get("curve_room_c"))
+        self.limit_c = _float(state.get("limit_c"))
+        self._curve: tuple[OwnCurve, float, float] | None = None
+        # In memory only: Tv of the running minutes (time, peak), when the compressor started running in
+        # heating and since when it is off although heat is wanted
+        self._peaks: deque[tuple[datetime, float]] = deque()
+        self.run_since: datetime | None = None
+        self.off_since: datetime | None = None
+        self._seen = False
+        # The restart of the running off spell: (off since, value taken at, value, times taken)
+        self._restart: tuple[datetime, datetime, float, int] | None = None
+        # The allowed distance the set value was last lowered with (tracking keeps to it), the one of the
+        # request of this minute, and whether Sunflow's last write lowered the set value
+        self._allowed: float | None = None
+        self._request_allowed: float | None = None
+        self._lowered = False
+        self.last: GuardResult | None = None
+        # Writing for real this minute and when Sunflow last switched the real block
+        self._writing = False
+        self.block_written_at: datetime | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """For heat_pump_state.json."""
+        return {
+            "written_c": self.written_c,
+            "written_at": _iso(self.written_at) if self.written_at else None,
+            "written_reason": self.written_reason,
+            "block": self.block,
+            "block_at": _iso(self.block_at) if self.block_at else None,
+            "block_reason": self.block_reason,
+            "recent_writes": self.recent_writes[-GUARD_RECENT_MAX:],
+            "unprotected": self.unprotected,
+            "foreign": self.foreign.as_dict(),
+            "foreign_slope": self.foreign_slope.as_dict(),
+            "foreign_room": self.foreign_room.as_dict(),
+            "curve_room_c": self.curve_room_c,
+            "limit_c": self.limit_c,
+        }
+
+    def _reason_from_writes(self) -> str | None:
+        """State from before 0.80.17: the reason of the latest write of the set value at written_at, if kept."""
+        if self.written_at is None:
+            return None
+        at = _iso(self.written_at)
+        for event in reversed(self.recent_writes):
+            if event.get("reason") in (NORMAL_WRITE, START, TRACK) and event.get("at") == at:
+                return MANUAL if event.get("manual") else event["reason"]
+        return None
+
+    # Tv over the last minutes
+
+    def _remember(self, now: datetime, peak: float | None) -> None:
+        if peak is not None:
+            self._peaks.append((now, peak))
+        while self._peaks and now - self._peaks[0][0] > PEAK_LOOKBACK:
+            self._peaks.popleft()
+
+    def _peak(self) -> float | None:
+        return max((p for _, p in self._peaks), default=None)
+
+    # One minute
+
+    def step(self, data: GuardInput) -> GuardResult:
+        """Follow the heat pump for one minute and decide what Sunflow wants written."""
+        reading, settings, now = data.reading, data.settings, data.at
+        self._writing = data.writing
+        tv = reading.values.get("flow_temperature")
+        peak_now = max((v for v in (tv, data.tv_peak_c, reading.values.get("flow_temperature_max")) if v is not None), default=None)
+        running = reading.activity == HEATING and reading.compressor is True
+        self._follow_run(running, reading, now)
+        # Only Tv of the heating circuit with the compressor running counts for the distance to the setpoint; in
+        # the after-run of hot water or defrost Tv shows their heat, and the heat pump follows its own rules
+        self._remember(now, peak_now if running and not data.evaluation.after_run else None)
+        result = GuardResult(phase=reading.activity)
+        self._request_allowed = None
+        low, high = setpoint_range(data.surface, settings)
+        result.limits = (low, high)
+        self._curve = self._own_curve(data)
+        if self.written_c is None and (current := reading.set_value) is not None:
+            # Sunflow starts from what the heat pump has, without a write
+            self.written_c = current
+        self._follow_writers(data, result)
+        self._follow_block(reading, result, now)
+        self._limits(data, result, low, high)
+        inactive = self._inactive(data, tv)
+        result.inactive = tuple(inactive)
+        if inactive:
+            result.phase = PHASE_INACTIVE
+            result.wait = _wait(WAIT_INACTIVE, causes=inactive)
+            self.off_since = None
+        else:
+            self._decide(data, result, tv, running, low, high)
+        result.setpoint_c = self.written_c
+        self._seen = True
+        self.last = result
+        return result
+
+    def _follow_run(self, running: bool, reading: Reading, now: datetime) -> None:
+        """When the compressor started running in heating; since when it is off outside hot water and defrost."""
+        if running:
+            if self.run_since is None:
+                # Seen starting: now. The first minute after Sunflow started: since Home Assistant says the
+                # compressor runs in heating; unknown counts as just started
+                known = (reading.compressor_since, reading.activity_since)
+                since = max(known) if not self._seen and None not in known else None  # type: ignore[type-var]
+                self.run_since = since if since is not None and since <= now else now
+            self.off_since = None
+            return
+        self.run_since = None
+        self._allowed = None
+        if reading.activity in BUSY or reading.compressor is not False:
+            self.off_since = None
+        elif self.off_since is None:
+            # Since Home Assistant says the compressor is off and hot water or defrost are over; unknown: now
+            known = (reading.compressor_since, reading.activity_since)
+            since = max(known) if None not in known else None  # type: ignore[type-var]
+            self.off_since = since if since is not None and since <= now else now
+
+    def _own_curve(self, data: GuardInput) -> tuple[OwnCurve, float, float] | None:
+        """With the heat pump's own curve: the curve, its room setpoint (writing for real the one Sunflow wrote
+        last, in the shadow the one it would write) and the outside temperature it reckons with; None otherwise
+        or while one is unknown."""
+        reading, own = data.reading, data.settings.own_curve
+        if reading.setpoint_kind != CURVE or own is None:
+            return None
+        room = self.curve_room_c if data.writing else (own.room(data.plan_c) if data.plan_c is not None else None)
+        if room is None:
+            room = reading.curve_room_c
+        outside = reading.curve_outside_c
+        return (own, room, outside) if room is not None and outside is not None else None
+
+    def _follow_writers(self, data: GuardInput, result: GuardResult) -> None:
+        """A change of a written value Sunflow did not write: noted, and Sunflow goes on from it.
+
+        The spacing of the next write runs from the change (written_at), so Sunflow does not answer it at
+        once; the change does not count against Sunflow's budget. With the heat pump's own curve (5.1) the set
+        value is the flow setpoint of that curve: a foreign slope or room setpoint changes it, Max T-Vorlauf
+        changed by someone else stays the upper limit, and while Sunflow writes for real the set value follows
+        the curve along the outside temperature (not a foreign change)."""
+        reading, now, settings = data.reading, data.at, data.settings
+        curve = reading.setpoint_kind == CURVE
+        actual = reading.values.get(MAX_FLOW_ROLE)
+        seen = self.foreign.step(now, actual, settings.step, self.limit_c if curve else self.written_c)
+        result.notes.extend(seen.notes)
+        changed = False
+        if seen.change is not None and actual is not None:
+            if curve:
+                self.limit_c = actual
+            else:
+                self.written_c, self.written_at, self.written_reason = actual, now, FOREIGN
+                changed = True
+            self._foreign_event(data, result, seen.change)
+        if not curve:
+            return
+        own = settings.own_curve
+        for watch, value, step in (
+            (self.foreign_slope, reading.curve_slope, own.slope_step if own else 0.0),
+            (self.foreign_room, reading.curve_room_c, own.room_step if own else 0.0),
+        ):
+            seen = watch.step(now, value, step, self.written_c)
+            result.notes.extend(seen.notes)
+            if seen.change is not None:
+                if watch is self.foreign_room:
+                    self.curve_room_c = value
+                changed = True
+                self._foreign_event(data, result, seen.change)
+        current = reading.set_value
+        if current is None:
+            return
+        if changed:
+            self.written_c, self.written_at, self.written_reason = current, now, FOREIGN
+        elif data.writing and (self.written_at is None or now - self.written_at >= timedelta(seconds=settings.adopt_delay_s)):
+            # The heat pump follows its outside temperature; once it took Sunflow's last write over
+            self.written_c = current
+
+    @staticmethod
+    def _foreign_event(data: GuardInput, result: GuardResult, change: dict[str, Any]) -> None:
+        # With the activity of the heat pump at the change
+        event = {**change, "activity": data.reading.activity, "shadow": not data.writing}
+        result.events.append(event)
+        result.foreign = event
+
+    def _follow_block(self, reading: Reading, result: GuardResult, now: datetime) -> None:
+        """A block Sunflow did not set is kept and only shown (status, UI, journal), never released (11).
+
+        In the shadow Sunflow writes nothing, so every real block is someone else's. While Sunflow writes for
+        real a block it set itself is its own: the real state may take BLOCK_CONFIRM to
+        follow Sunflow's switch; after that a real state other than Sunflow's is someone else's doing - a
+        block set by someone else is foreign, Sunflow's block released by someone else is released.
+        """
+        if reading.blocked is None:
+            return
+        if self._writing and self.block_reason != FOREIGN and self.block is not None:
+            if reading.blocked == self.block:
+                return
+            if self.block_written_at is not None and timedelta(0) <= now - self.block_written_at <= BLOCK_CONFIRM:
+                # Sunflow's own switch not shown yet
+                return
+            if not reading.blocked:
+                self.block, self.block_at, self.block_reason = False, now, None
+                result.notes.append((t("Raumthermostat-Sperre von außen aufgehoben, nicht von Sunflow."), True))
+                return
+        if reading.blocked and self.block_reason != FOREIGN:
+            self.block, self.block_at, self.block_reason = True, now, FOREIGN
+            result.notes.append((t("Raumthermostat-Sperre nicht von Sunflow gesetzt: Sunflow hebt sie nicht auf und regelt nicht, bis sie aufgehoben ist."), True))
+        elif not reading.blocked and self.block_reason == FOREIGN:
+            # Released by someone else; the minimum duration runs from here before Sunflow sets its own
+            self.block, self.block_at, self.block_reason = False, now, None
+        elif self.block is None:
+            self.block = False
+
+    @staticmethod
+    def _limits(data: GuardInput, result: GuardResult, low: float, high: float) -> None:
+        """Which limit the flow target or the heat pump reached; the correction does not move beyond it."""
+        limited = []
+        target = data.target_c
+        if target is not None:
+            if target >= high - _EPS:
+                limited.append("limit_max")
+                result.freeze_up = True
+            if target <= low + _EPS:
+                limited.append("limit_min")
+                result.freeze_down = True
+            result.desired_c = clamp(round_near(target, data.settings.step), low, high, data.settings.step)
+        if data.reading.compressor and data.reading.activity == HEATING and data.heat_w is not None:
+            if data.heat_w >= data.values.power_max_w * (1 - POWER_AT_LIMIT_SHARE):
+                limited.append("power_max")
+                result.freeze_up = True
+        result.limited = tuple(limited)
+
+    @staticmethod
+    def _inactive(data: GuardInput, tv: float | None) -> list[str]:
+        """Why Sunflow would write nothing now (12: mode off, strategy, program, activity, device)."""
+        reading, frozen = data.reading, set(data.evaluation.frozen)
+        reasons = []
+        if data.mode != "heat":
+            reasons.append("mode_off")
+        if reading.setpoint_kind is None:
+            reasons.append(f"strategy_{reading.strategy}")
+        if "unusable" in frozen:
+            reasons.append("unusable")
+        if reading.program != HEATING:
+            reasons.append(f"program_{reading.program}")
+        elif not reading.program_allowed:
+            # The heat pump's own curve uses another room setpoint in this program (5.1)
+            reasons.append(f"program_{reading.program_key}")
+        if HEATING_LIMIT in frozen:
+            reasons.append(HEATING_LIMIT)
+        if reading.activity not in (HEATING, IDLE, HOT_WATER, DEFROST):
+            reasons.append(f"activity_{reading.activity}")
+        if reading.fault:
+            reasons.append("fault")
+        if tv is None:
+            reasons.append("tv_missing")
+        if reading.set_value is None:
+            reasons.append("setpoint_missing")
+        if not data.values.ready:
+            reasons.append(NOT_LEARNED)
+        return reasons
+
+    @staticmethod
+    def _request(result: GuardResult, value: float, reason: str) -> None:
+        """The set value wanted now; the write layer decides when it is written (12)."""
+        result.request = Request(value_c=value, reason=reason, protect=reason in PROTECT_REASONS)
+
+    @staticmethod
+    def heat_wanted(data: GuardInput) -> bool:
+        """The rooms want heat: below their target + RESTART_DEMAND (unknown rooms: yes)."""
+        return data.room_c is None or data.plan_c is None or data.room_c < data.plan_c + RESTART_DEMAND_K - _EPS
+
+    def bound(self, data: GuardInput, low: float, high: float, allowed: float | None) -> float | None:
+        """Lowest set value that keeps the compressor running: peak of Tv − allowed distance + swing; None
+        without a Tv of the running compressor."""
+        peak, swing = self._peak(), data.values.steady_swing
+        if peak is None or allowed is None or swing is None:
+            return None
+        step = data.settings.step
+        return clamp(round_up(peak - allowed + swing, step), low, high, step)
+
+    def _probing(self, data: GuardInput, result: GuardResult, settled: bool) -> bool:
+        """Sunflow may go beyond what the compressor ran through: steady valid heating, the flow target below
+        the set value, and the room not below its target (a stop does no harm then)."""
+        if not settled or result.desired_c is None or self.written_c is None or result.desired_c >= self.written_c - _EPS:
+            return False
+        return data.room_c is not None and data.plan_c is not None and data.room_c >= data.plan_c - _EPS
+
+    def _restart_at(self, data: GuardInput) -> datetime:
+        """When Sunflow restarts the compressor that is off since off_since: after the heat pump's own restarts
+        would have come; at once when Sunflow itself lowered the set value just before the stop."""
+        assert self.off_since is not None
+        own = (
+            data.writing and self._lowered and self.written_at is not None
+            and timedelta(0) <= self.off_since - self.written_at <= JUST_BEFORE
+        )
+        return self.off_since if own else self.off_since + timedelta(seconds=data.values.restart_wait_s)
+
+    def _decide(self, data: GuardInput, result: GuardResult, tv: float | None, running: bool, low: float, high: float) -> None:
+        now, step, values, swing = data.at, data.settings.step, data.values, data.values.steady_swing
+        assert tv is not None and self.written_c is not None and swing is not None
+        self._release(data, result)
+        if self.block:
+            result.phase = PHASE_BLOCKED
+            result.wait = _wait(WAIT_BLOCKED, causes=[self.block_reason] if self.block_reason else [])
+            self.off_since = None
+            return
+        activity = data.reading.activity
+        if activity in BUSY:
+            result.phase = activity
+            result.wait = _wait(WAIT_BUSY, causes=[activity])
+            return
+        if not running:
+            if self._block_warm(data, result, low):
+                return
+            if self.off_since is not None and self.block_at is not None and self.block_at > self.off_since:
+                # A block ended since: the heat pump takes its time to start from there
+                self.off_since = self.block_at
+            if not self.heat_wanted(data) or self.off_since is None:
+                result.phase = PHASE_IDLE
+                result.wait = _wait(WAIT_OFF)
+                return
+            result.off_since = self.off_since
+            result.restart_at = self._restart_at(data)
+            # With the compressor off the flow sensor may show heat left in the indoor unit: the colder of flow
+            # and return is the heating circuit
+            back = data.reading.values.get("return_temperature")
+            cold, margin = min(tv, back if back is not None else tv), values.restart_margin()
+            assert margin is not None
+            if now < result.restart_at:
+                result.floor_c = clamp(round_up(cold + margin, step), low, high, step)
+                result.phase = PHASE_OFF
+                result.wait = _wait(WAIT_OFF, until=result.restart_at)
+                return
+            result.phase = PHASE_RESTART
+            # Raised once; still off RESTART_AFTER later, the value is taken anew with RESTART_UNKNOWN_SWINGS
+            # swings more each time (the margin did not suffice)
+            if self._restart is None or self._restart[0] != self.off_since:
+                self._restart = (self.off_since, now, clamp(round_up(cold + margin, step), low, high, step), 1)
+            elif now - self._restart[1] >= RESTART_AFTER and self.written_c >= self._restart[2] - _EPS:
+                # In force (written, or the set value was that high already) for RESTART_AFTER without a start
+                taken = self._restart[3]
+                more = margin + taken * RESTART_UNKNOWN_SWINGS * swing
+                self._restart = (self.off_since, now, clamp(round_up(cold + more, step), low, high, step), taken + 1)
+            result.floor_c = self._restart[2]
+            if result.floor_c > self.written_c + _EPS:
+                self._request(result, result.floor_c, START)
+            return
+        peak = self._peak()
+        settling = self.run_since is not None and now - self.run_since < LOWER_AFTER
+        result.phase = PHASE_STARTING if settling else PHASE_RUNNING
+        probing = self._probing(data, result, not settling and data.evaluation.valid)
+        allowed = values.allowed(probing)
+        if allowed is not None and self._allowed is not None:
+            # The distance the set value was lowered with stays allowed (the end of probing raises nothing),
+            # unless the heat pump showed meanwhile that it stops closer
+            allowed = max(allowed, self._allowed)
+            if values.stopped is not None:
+                allowed = min(allowed, values.stopped - swing)
+        bound = self.bound(data, low, high, allowed)
+        result.floor_c = bound
+        if bound is not None and result.desired_c is not None and bound > result.desired_c + _EPS:
+            # The shutdown bound keeps the set value above the flow target: the correction does not move further down
+            result.limited = (*result.limited, "protect")
+            result.freeze_down = True
+        if peak is not None and allowed is not None and peak - self.written_c > allowed + _EPS and bound is not None:
+            # Tv rose beyond the allowed distance: the set value follows to the shutdown bound
+            self._request(result, bound, TRACK)
+            return
+        if settling or result.desired_c is None or not data.evaluation.valid:
+            if result.desired_c is not None and abs(result.desired_c - self.written_c) > data.settings.deadband + _EPS:
+                # The flow target would be written: why not yet, and until when (all waiting times)
+                evaluation = data.evaluation
+                ends = [self.run_since + LOWER_AFTER] if settling and self.run_since is not None else []
+                if not evaluation.valid:
+                    ends = [*ends, evaluation.valid_at] if evaluation.valid_at is not None else []
+                    result.wait = _wait(WAIT_NOT_VALID, until=max(ends) if ends else None, causes=list(evaluation.frozen))
+                else:
+                    result.wait = _wait(WAIT_STARTING, until=max(ends) if ends else None)
+            elif result.desired_c is None and not settling and data.evaluation.valid:
+                # No flow target (no outside temperature): the room alone decides about the block
+                self._block_warm(data, result, low)
+            return
+        wanted = max(result.desired_c, bound) if bound is not None else result.desired_c
+        if wanted >= self.written_c - data.settings.deadband - _EPS and self._block_warm(data, result, low):
+            # The set value is as low as it gets and the room is still too warm
+            return
+        self._request_allowed = allowed
+        self._request(result, wanted, NORMAL_WRITE)
+
+    # Writing for real
+
+    def adopt(self, reading: Reading, now: datetime) -> None:
+        """Sunflow takes over: it starts from what the heat pump has, not from the virtual values of the shadow.
+
+        The written value is the set value in the heat pump (no write of Sunflow's yet, so no time and no reason:
+        the next write goes when the rules ask for it); the block is the real one - set, it is someone else's
+        (Sunflow did not set it) and stays until someone else releases it (11). With the heat pump's own curve
+        its room setpoint and Max T-Vorlauf are what it shows until Sunflow writes them (5.1)."""
+        if (current := reading.set_value) is not None:
+            self.written_c = current
+        for watch, value in (
+            (self.foreign, reading.values.get(MAX_FLOW_ROLE)), (self.foreign_slope, reading.curve_slope), (self.foreign_room, reading.curve_room_c),
+        ):
+            if value is not None:
+                watch.seen_c = value
+            watch.expect_c = watch.expect_at = None
+        self.curve_room_c, self.limit_c = reading.curve_room_c, reading.values.get(MAX_FLOW_ROLE)
+        self.written_at, self.written_reason = None, None
+        blocked = reading.blocked
+        if blocked is True:
+            self.block, self.block_at, self.block_reason = True, now, FOREIGN
+        elif blocked is False:
+            self.block, self.block_at, self.block_reason = False, None, None
+        else:
+            self.block, self.block_at, self.block_reason = None, None, None
+        self.block_written_at = None
+        self.unprotected = False
+
+    def wrote_room(self, value: float, now: datetime) -> tuple[Any, ...]:
+        """Sunflow wrote the room setpoint of the heat pump's own curve for real (5.1); what it replaced, for undo."""
+        before = (self.curve_room_c, self.foreign_room.expect_c, self.foreign_room.expect_at)
+        self.curve_room_c = value
+        self.foreign_room.expect(value, now)
+        return before
+
+    def undo_room(self, before: tuple[Any, ...]) -> None:
+        """Writing the room setpoint failed."""
+        self.curve_room_c, self.foreign_room.expect_c, self.foreign_room.expect_at = before
+
+    def wrote_limit(self, value: float, now: datetime) -> tuple[Any, ...]:
+        """Sunflow wrote Max T-Vorlauf as the upper limit of the heat pump's own curve (5.1); what it replaced."""
+        before = (self.limit_c, self.foreign.expect_c, self.foreign.expect_at)
+        self.limit_c = value
+        self.foreign.expect(value, now)
+        return before
+
+    def undo_limit(self, before: tuple[Any, ...]) -> None:
+        """Writing Max T-Vorlauf failed."""
+        self.limit_c, self.foreign.expect_c, self.foreign.expect_at = before
+
+    def release(self) -> bool:
+        """Writing switched off: nothing is reset (4). A block Sunflow set stays at the heat pump and is
+        someone else's from now on (the shadow never releases a real block). True when one stays set."""
+        self.block_written_at = None
+        if self.block and self.block_reason != FOREIGN:
+            self.block_reason = FOREIGN
+            return True
+        return False
+
+    def snapshot(self) -> dict[str, Any]:
+        """What a real write changes, to take it back when the write fails."""
+        return {
+            "written": (self.written_c, self.written_at, self.written_reason),
+            "expect": (self.foreign.expect_c, self.foreign.expect_at),
+            "expect_slope": (self.foreign_slope.expect_c, self.foreign_slope.expect_at),
+            "block": (self.block, self.block_at, self.block_reason, self.block_written_at),
+        }
+
+    def undo(self, result: GuardResult, event: dict[str, Any], before: dict[str, Any]) -> None:
+        """A real write failed: the event, its journal entry and its effect on the state are taken back."""
+        if event.get("reason") in (BLOCK_ON, BLOCK_OFF):
+            self.block, self.block_at, self.block_reason, self.block_written_at = before["block"]
+        else:
+            self.written_c, self.written_at, self.written_reason = before["written"]
+            self.foreign.expect_c, self.foreign.expect_at = before["expect"]
+            self.foreign_slope.expect_c, self.foreign_slope.expect_at = before["expect_slope"]
+            result.setpoint_c = self.written_c
+        result.writes = [w for w in result.writes if w is not event]
+        self.recent_writes = [w for w in self.recent_writes if w is not event]
+        for written, note in [(w, n) for w, n in result.write_notes if w is event]:
+            if note in result.notes:
+                result.notes.remove(note)
+        result.write_notes = [(w, n) for w, n in result.write_notes if w is not event]
+
+    def not_adopted(self, reading: Reading) -> None:
+        """The heat pump does not show the value Sunflow wrote: Sunflow goes on from what it shows."""
+        if (current := reading.set_value) is not None:
+            self.written_c = current
+        self.written_reason = None
+        watch, value = (
+            (self.foreign_slope, reading.curve_slope) if reading.setpoint_kind == CURVE else (self.foreign, reading.values.get(MAX_FLOW_ROLE))
+        )
+        if value is not None:
+            watch.seen_c = value
+        watch.expect_c = watch.expect_at = None
+
+    def record_write(self, result: GuardResult, now: datetime, value: float, reason: str, *, shadow: bool = True, manual: bool = False) -> None:
+        """The write layer wrote the set value (in the shadow virtually)."""
+        event = {"at": _iso(now), "kind": WRITE_EVENT, "reason": reason, "value_c": value, "from_c": self.written_c,
+                 "phase": result.phase, "shadow": shadow}
+        if manual:
+            event["manual"] = True
+        slope = None
+        if self._curve is not None:
+            # With the heat pump's own curve the set value goes to it as the slope of that curve (5.1)
+            own, room, outside = self._curve
+            slope = own.slope(value, room, outside)
+            event.update(slope=slope, room_c=room, outside_c=outside)
+        if not shadow:
+            # The change of the real value to it is Sunflow's own, not a foreign one
+            if slope is not None:
+                self.foreign_slope.expect(slope, now)
+            else:
+                self.foreign.expect(value, now)
+        self._lowered = reason == NORMAL_WRITE and self.written_c is not None and value < self.written_c
+        if reason == START and self._restart is not None:
+            # The time a restart value gets to bring the compressor back counts from its write
+            self._restart = (self._restart[0], now, *self._restart[2:])
+        if self._lowered:
+            # Tracking keeps to the allowed distance the set value was lowered with, until the compressor stops
+            self._allowed = self._request_allowed
+        self.written_c, self.written_at = value, now
+        self.written_reason = MANUAL if manual else reason
+        self.unprotected = False
+        result.setpoint_c = value
+        result.writes.append(event)
+        self.recent_writes.append(event)
+        del self.recent_writes[:-GUARD_RECENT_MAX]
+
+    def _switch_block(self, result: GuardResult, now: datetime, on: bool, reason: str | None, why: str) -> None:
+        event = {"at": _iso(now), "kind": WRITE_EVENT, "reason": BLOCK_ON if on else BLOCK_OFF, "block": on,
+                 "block_reason": reason, "phase": result.phase, "shadow": not self._writing}
+        self.block, self.block_at, self.block_reason = on, now, reason
+        if self._writing:
+            self.block_written_at = now
+        result.writes.append(event)
+        self.recent_writes.append(event)
+        del self.recent_writes[:-GUARD_RECENT_MAX]
+        if self._writing:
+            message = (t("Raumthermostat-Sperre gesetzt ({why}).", why=why) if on
+                       else t("Raumthermostat-Sperre aufgehoben ({why}).", why=why))
+        else:
+            message = (t("Nur Lernen: Sunflow würde die Raumthermostat-Sperre setzen ({why}).", why=why) if on
+                       else t("Nur Lernen: Sunflow würde die Raumthermostat-Sperre aufheben ({why}).", why=why))
+        result.notes.append((message, False))
+        result.write_notes.append((event, (message, False)))
+
+    def _may_switch(self, data: GuardInput) -> bool:
+        """Sunflow may switch the block: the heat pump has one, it is not someone else's, and its state lasted
+        its minimum duration."""
+        if not data.settings.has_block or self.block_reason == FOREIGN:
+            return False
+        return self.block_at is None or data.at - self.block_at >= timedelta(seconds=data.settings.block_min_s)
+
+    def _release(self, data: GuardInput, result: GuardResult) -> None:
+        """Sunflow's block is released once the room is back near its target (or unknown), after the minimum duration."""
+        room, plan = data.room_c, data.plan_c
+        if not self.block or not self._may_switch(data):
+            return
+        if room is None or plan is None or room <= plan + ROOM_DEADBAND_K + _EPS:
+            why = t("Raum {room} °C, Ziel {plan} °C", room=number(room), plan=number(plan)) if room is not None and plan is not None else t("keine Raumtemperatur")
+            self._switch_block(result, data.at, False, None, why)
+
+    def _block_warm(self, data: GuardInput, result: GuardResult, low: float) -> bool:
+        """Wanted off (11): the room well above its target although the flow target is at the lowest set value
+        (or there is none); called where nothing is left to lower. True when the block was set."""
+        room, plan = data.room_c, data.plan_c
+        if self.block or not self._may_switch(data) or room is None or plan is None or room < plan + BLOCK_ROOM_ABOVE_K - _EPS:
+            return False
+        if result.desired_c is not None and result.desired_c > low + _EPS:
+            return False
+        self._switch_block(result, data.at, True, ROOM_WARM, t("Raum {room} °C, {k} K über dem Ziel {plan} °C", room=number(room), k=number(room - plan), plan=number(plan)))
+        result.phase = PHASE_BLOCKED
+        result.wait = _wait(WAIT_BLOCKED, causes=[ROOM_WARM])
+        self.off_since = None
+        return True
+
+    def budget_unprotected(self, data: GuardInput) -> bool:
+        """True the first time in an episode that a protection step is held back by the budget."""
+        if self.unprotected:
+            return False
+        self.unprotected = True
+        return True
+
+
+# Daily counts for the user: writes Sunflow caused (or would have) and foreign writes
+
+# With the heat pump's own curve Sunflow also writes its room setpoint and Max T-Vorlauf as upper limit (5.1)
+CURVE_ROOM = "curve_room"
+CURVE_LIMIT = "curve_limit"
+COUNTED_REASONS = (NORMAL_WRITE, START, TRACK, BLOCK_ON, BLOCK_OFF, CURVE_ROOM, CURVE_LIMIT)
+
+
+def daily_counts(events: list[dict[str, Any]], tz: Any, days: int, now: datetime) -> list[dict[str, Any]]:
+    """Per local day (newest first, days of them): writes by reason, compressor stops and foreign writes."""
+    today = now.astimezone(tz).date()
+    counts: dict[Any, dict[str, Any]] = {}
+    for back in range(days):
+        day = today - timedelta(days=back)
+        counts[day] = {"date": day.isoformat(), **dict.fromkeys(COUNTED_REASONS, 0), "stops": 0, "foreign_writes": 0}
+    seen: set[tuple[Any, ...]] = set()
+    for event in events:
+        if not isinstance(event, dict) or (at := _time(event.get("at"))) is None:
+            continue
+        key = (event.get("at"), event.get("kind"), event.get("reason"))
+        if key in seen:
+            continue
+        seen.add(key)
+        day = counts.get(at.astimezone(tz).date())
+        if day is None:
+            continue
+        if event.get("kind") == WRITE_EVENT and event.get("reason") in COUNTED_REASONS:
+            day[event["reason"]] += 1
+        elif event.get("kind") == "stop" and event.get("activity") in (None, HEATING):
+            # Compressor stops in heating (heat_pump_samples), whatever the reason
+            day["stops"] += 1
+        elif event.get("kind") == FOREIGN_EVENT:
+            # Changes of the real set value by someone else (12); not Sunflow's budget
+            day["foreign_writes"] += 1
+    for day in counts.values():
+        # Normal budget and emergency budget (12): normal writes; restart and tracking (protection steps)
+        day["setpoint"] = day[NORMAL_WRITE] + day[START] + day[TRACK]
+        day["protect"] = day[START] + day[TRACK]
+        day["block"] = day[BLOCK_ON] + day[BLOCK_OFF]
+        day["curve"] = day[CURVE_ROOM] + day[CURVE_LIMIT]
+    return [counts[day] for day in sorted(counts, reverse=True)]
