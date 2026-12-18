@@ -167,7 +167,8 @@ has a mode:
 
 - **Cost-optimal**: PV surplus or cheap hours, so that the target is reached in time.
 - **PV surplus only**: never from the grid or the home battery.
-- **As fast as possible** ("Now" under Control): now at full power.
+- **As fast as possible** ("Now" under Control): now at full power until the target is reached, even
+  when a cheaper tariff comes later. Only limits such as the grid power slow it down.
 - **Pause** (under Control only): not at all.
 
 **Priority** (Control → Priority) decides who gets scarce surplus first. **Limits** make a load
