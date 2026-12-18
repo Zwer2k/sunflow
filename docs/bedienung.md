@@ -207,6 +207,10 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
 
   Ein leerer Speicher, der nichts abgeben kann, steht dort nicht, ebenso kurze Pausen bei gleichem
   Preis.
+
+  Die Gründe sind zugeklappt, sichtbar ist je Eintrag seine Überschrift; ein Klick zeigt die
+  Erklärung. Ebenso zugeklappt sind darunter die **Annahmen der Planung**: was aus der PV gelernt ist,
+  Puffer, Platz für mehr Sonne und der gelernte Verbrauch von Auto und Warmwasser.
 - **Verlauf und Prognose**: Diagramme für Ladestand, PV-Erzeugung und Hausverbrauch,
   Netzbezug und Einspeisung, Kostenverlauf und Bezugspreis.
   - Zeitraum 24 h, 48 h oder 7 Tage; mit ‹ › blättern, **Jetzt** springt zurück.

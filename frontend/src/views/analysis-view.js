@@ -11,7 +11,7 @@ import { ACTIONS } from "../lib/actions.js";
 import "../components/battery-planner.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import { snowNote } from "../lib/snow.js";
-import { chargeReason } from "../lib/charge-reason.js";
+import { chargeReason, reasonStyles } from "../lib/charge-reason.js";
 import { STRATEGIES } from "../lib/strategies.js";
 
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -1323,7 +1323,7 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
-  static styles = [uiSheet, toggleSheet, css`
+  static styles = [uiSheet, toggleSheet, reasonStyles, css`
     :host { display: flex; flex-direction: column; gap: 16px; }
     * { box-sizing: border-box; }
     /* A long page: a fine line tells where one topic ends */
@@ -1417,7 +1417,6 @@ class SunflowAnalysis extends LitElement {
     td.bar-cell .bar { display: inline-block; height: 8px; background: var(--sf-primary); vertical-align: middle; }
     td.bar-cell .bar:first-child { border-radius: 4px 0 0 4px; }
     td.bar-cell .bar.max { opacity: 0.3; border-radius: 0 4px 4px 0; }
-    .charge-reason { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 3px solid var(--sf-border); }
     .settings { border-top: 1px solid var(--sf-border); padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
     .strategy { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
     .strategy legend { margin-bottom: 8px; padding: 0; }
