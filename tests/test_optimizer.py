@@ -1317,6 +1317,56 @@ def test_car_restart_cost(restart_wh: float, running: bool, first: int) -> None:
     assert on[-1] < 16
 
 
+# Grid signal of the night that showed 11 kW, then 1.4 kW, then 11 kW again (€/kWh)
+CAR_MIXED_SIGNAL = [-0.0108, -0.0144, -0.0148, -0.0150, -0.0158, -0.0150, -0.0176, -0.0141, -0.0143,
+                    -0.0137, -0.0142, -0.0139, -0.0134, -0.0141, -0.0136, -0.0139, -0.0159, -0.0150, -0.0144]
+
+
+def _car_powers(overhead_w: float, wear_full: float) -> list[float]:
+    """Powers an 11 kW car charges 26.7 kWh with at a flat night price and a slightly varying grid signal."""
+    from dataclasses import replace
+
+    from sunflow.planning.optimizer import FlexLoad
+
+    inputs = [
+        replace(slot, grid_signal=CAR_MIXED_SIGNAL[i] if i < 19 else -0.014)
+        for i, slot in enumerate(_slots(6, price=lambda i: 0.2262 if i < 19 else 0.3262))
+    ]
+    car = FlexLoad(
+        name="Auto", energy_wh=26667, max_power_w=11000, available=[i < 19 for i in range(24)],
+        uses_battery=False, restart_wh=2000, min_power_w=1380, overhead_w=overhead_w, wear_full=wear_full,
+    )
+    plan = optimize(inputs, BATTERY, Settings(), [car])
+    return [s.flex_w.get("Auto", 0.0) for s in plan.slots[:19]]
+
+
+def test_charge_overhead_keeps_the_car_at_full_power() -> None:
+    """Drawn while charging at any power: a few tenths of a cent of grid signal are no reason for 1.4 kW in between."""
+    without = _car_powers(0.0, 0.0)
+    powers = _car_powers(300.0, 0.0)
+
+    assert any(1 < p < 2000 for p in without)
+    charging = [i for i, p in enumerate(powers) if p > 1]
+    assert charging == list(range(charging[0], charging[-1] + 1))
+    assert sum(1 for p in powers if 1 < p < 10900) <= 1
+    assert sum(powers) / 4 == pytest.approx(26667, abs=50)
+
+
+@pytest.mark.parametrize(
+    ("wear_full", "most"),
+    [
+        pytest.param(0.0, 11000.0, id="no-wear-full-power"),
+        pytest.param(0.1, 9000.0, id="dear-wear-less-power"),
+    ],
+)
+def test_fast_charging_wear_lowers_the_power(wear_full: float, most: float) -> None:
+    """Wear rising with the power: with enough time it is worth charging slower, despite the overhead."""
+    powers = _car_powers(300.0, wear_full)
+
+    assert max(powers) <= most + 1
+    assert sum(powers) / 4 == pytest.approx(26667, abs=50)
+
+
 def test_condition_on_an_unknown_vehicle_keeps_the_gate_closed() -> None:
     """A car plugged in but not recognized yet: hot water waiting for it gets no PV or battery energy."""
     from sunflow.config.models import DeviceConfig, PriorityCondition
