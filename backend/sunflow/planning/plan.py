@@ -393,7 +393,7 @@ def flex_loads(
             )
         }
         params = {p["name"]: p["effective"] for p in device_parameters(profile, device, snapshot)}
-        restart_wh, min_power = 0.0, 0.0
+        restart_wh, min_power, overhead_w, wear_full = 0.0, 0.0, 0.0, 0.0
         kind = device_kind(profile, device, snapshot) or ("load" if "load" in profile["capabilities"] else "vehicle")
         usage = (usages or {}).get(device.id)
         max_power = params.get("max_power") or (usage.running_w if usage and usage.running_w else 0.0)
@@ -470,6 +470,7 @@ def flex_loads(
                     continue
                 info.vehicle_id, info.vehicle, info.vehicle_method = vehicle.id, vehicle.name, method
                 restart_wh = vehicle.restart_kwh * 1000
+                overhead_w, wear_full = vehicle.charge_overhead_w, vehicle.fast_wear_ct / 100
                 limits = vehicle_current_limits(params, vehicle)
                 # With phase switching it can go down to one phase
                 phases = 1 if "phase_switch" in profile else limits["phases"]
@@ -593,6 +594,8 @@ def flex_loads(
                 running=("switch" in roles and roles["switch"].raw_state == "on") or charging_now(roles),
                 restart_wh=restart_wh,
                 min_power_w=min_power or FlexLoad.min_power_w,
+                overhead_w=overhead_w,
+                wear_full=wear_full,
                 # Charging a battery in pieces strains it (in the cold even more): one block if at all possible
                 start_cost=CHARGER_START_COST if device.charger is not None else None,
             )
