@@ -194,10 +194,11 @@ Per car you can also set (Settings → Vehicles → Charging):
   SoC then counts as empty.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
   larger minimum, the smaller maximum and the fewer phases apply.
-- **A charging restart costs** (2 kWh by default): after a pause the car often heats its battery
-  again. The plan pauses charging only where that saves more than this energy at the tariff price
-  (without the grid signal); otherwise the car keeps charging at the smallest current. While it is
-  charging, going on costs no restart. 0 allows any pause.
+- **Resuming after a charging pause costs** (2 kWh by default): meant is charging that stops
+  completely and starts again later, not a phase switch or a lower current. After such a pause the
+  car often heats its battery again. The plan pauses charging only where that saves more than this
+  energy at the tariff price (without the grid signal); otherwise the car keeps charging at the
+  smallest current. While it is charging, going on costs nothing. 0 allows any pause.
 - **Overhead while charging** (300 W by default): for as long as the car charges, its electronics
   and battery heating draw power on top, whatever the charging power. Slow charging over many
   hours loses more of it, so the plan prefers charging shorter at full power over long at a few

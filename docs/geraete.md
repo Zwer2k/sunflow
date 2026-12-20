@@ -199,10 +199,11 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
   unbekannter Ladestand gilt dann als leer.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
   Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
-- **Neustart des Ladens kostet** (Vorgabe 2 kWh): nach einer Pause heizt das Auto seinen Akku oft
-  erneut. Der Plan unterbricht das Laden nur, wo die Pause mehr spart als diese Energie zum
-  Tarifpreis (ohne Netzsignal); sonst lädt das Auto mit dem kleinsten Strom weiter. Lädt es gerade,
-  kostet das Weiterladen keinen Neustart. 0 erlaubt jede Pause.
+- **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz
+  stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so
+  einer Pause heizt das Auto seinen Akku oft erneut. Der Plan unterbricht das Laden nur, wo die
+  Pause mehr spart als diese Energie zum Tarifpreis (ohne Netzsignal); sonst lädt das Auto mit dem
+  kleinsten Strom weiter. Lädt es gerade, kostet das Weiterladen nichts. 0 erlaubt jede Pause.
 - **Grundverbrauch beim Laden** (Vorgabe 300 W): solange das Auto lädt, brauchen Elektronik und
   Akkuheizung zusätzlich Strom, egal mit welcher Leistung. Langsames Laden über viele Stunden
   verliert davon mehr; deshalb lädt der Plan lieber kürzer mit voller Leistung als lange mit
