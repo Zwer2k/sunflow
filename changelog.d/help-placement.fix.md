@@ -1,1 +1,0 @@
-Settings: the "?" of a checkbox sits after its text and every field's "?" next to its own label; "Neustart des Ladens" is now "Wiederbeginn nach einer Ladepause" and says that phase switching is no pause.
