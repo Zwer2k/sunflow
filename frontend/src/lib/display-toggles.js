@@ -24,6 +24,8 @@ const state = { help: stored("help"), suggestions: stored("suggestions") };
 const HEADING = "h1, h2, h3, h4, .device-title, legend";
 // A row holding a heading next to buttons (a page's title next to its switches)
 const HEAD_ROW = ".section-head, .card-head, .title-row";
+// A checkbox's label: its explanation is the paragraph right after it
+const CHECK = 'label:has(> input[type="checkbox"])';
 // Explanations of a card that belong to no input field
 const CARD_HELP = ".help:not(.field .help)";
 
@@ -65,6 +67,11 @@ const HELP_HIDDEN = `
   :is(.help-host .help-title, .field:has(> .help) > .field-label)::after {${MARK}
   }
   :is(.help-host:has(> .help-open) .help-title, .field:has(> .help-open) > .field-label)::after { color: var(--sf-primary); }
+  /* A checkbox: the "?" after its text, the explanation below it when opened */
+  ${CHECK} + .help:not(.help-open) { display: none !important; }
+  ${CHECK}:has(+ .help)::after {${MARK}
+  }
+  ${CHECK}:has(+ .help-open)::after { color: var(--sf-primary); }
 `;
 
 function apply() {
@@ -78,8 +85,12 @@ function toggleHelp(help, force) {
   if (help.tagName === "DETAILS") help.open = open;
 }
 
-/** The explanations a strategy's title or a field's label stands for (all of the field's). */
+/** The explanations a strategy's title, a field's label or a checkbox's label stands for (all of the field's). */
 function titledHelp(title) {
+  if (title instanceof Element && title.matches(CHECK)) {
+    const next = title.nextElementSibling;
+    return next?.classList.contains("help") ? [next] : [];
+  }
   const classes = title?.classList;
   const host = classes?.contains("help-title")
     ? title.closest(".help-host")
