@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.82.11
+
+### New
+
+Vehicles: an overhead while charging and extra wear at full charging power; the plan no longer drops to a few amps between full-power stretches for a fraction of a cent.
+
+### Fixed
+
+Settings: the "?" of a checkbox sits after its text and every field's "?" next to its own label; "Neustart des Ladens" is now "Wiederbeginn nach einer Ladepause" and says that phase switching is no pause.
+
+### Documentation
+
+A German README (README.de.md); both READMEs link to each other at the top.
+
+The README opens with what Sunflow does for you and the 3D property view; the warning moved to just before the installation.
+
 ## 0.82.10
 
 ### New
