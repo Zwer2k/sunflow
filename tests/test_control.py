@@ -18,7 +18,7 @@ from sunflow.control.controller import (
 from sunflow.control.vehicle_commands import VehicleCommander
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard, ExecutorError, PlannedCall
-from sunflow.devices.profiles import ProfileLibrary, load_profiles, load_schema, volatile_action
+from sunflow.devices.profiles import ProfileLibrary, battery_refresh, load_profiles, load_schema, volatile_action
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 10, 29, 10, 5, tzinfo=UTC)
@@ -814,6 +814,66 @@ async def test_switches_back_into_the_control_mode(tmp_path: Path) -> None:
     assert device.modes == ["Passive Mode"]
     # Handed back later, it gets the mode it really had
     assert TakeoverMarker(tmp_path).get() == {"bat": "Self Use"}
+
+
+def _mode_snapshot(mode: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        devices=[{"id": "h"}],
+        entities=[{"entity_id": "select.sofar_charger_use_mode", "unique_id": "sofar_charger_use_mode", "device_id": "h"}],
+        states={"select.sofar_charger_use_mode": {"state": mode}},
+    )
+
+
+async def test_a_mode_reset_writes_the_window_again(tmp_path: Path) -> None:
+    """Out of the control mode after a reboot, the window in RAM is gone although the entities still show it: written again at once."""
+    device = FakeDevice()
+    device.values["number.min"] = 3000
+    profile = SOFAR | {"control_mode": {"key": "charger_use_mode", "option": "Passive Mode"}}
+    controller = PlanController(TakeoverMarker(tmp_path), lambda d: device.access(), lambda: {"sofar": profile})
+    TakeoverMarker(tmp_path).set("bat", "Self Use")
+
+    await controller.tick(_config(), _plan(), NOW, _mode_snapshot("Self Use"), NOW)
+
+    assert device.modes == ["Passive Mode"]
+    assert device.writes == [("window", {"number.min": 3000})]
+
+
+@pytest.mark.parametrize(
+    ("later", "writes"),
+    [
+        pytest.param(timedelta(seconds=30), 1, id="within-the-refresh"),
+        pytest.param(timedelta(seconds=60), 2, id="refresh-due"),
+    ],
+)
+async def test_the_window_is_renewed_after_its_refresh(tmp_path: Path, later: timedelta, writes: int) -> None:
+    """A window kept in RAM is written again after the refresh of its profile although the entities show it (a reboot drops it unseen)."""
+    device = FakeDevice("Passive Mode")
+    window = {"storage": "volatile", "refresh": "60s", "steps": [{"number": {"key": "passive_mode_battery_power_min"}}]}
+    controller = PlanController(TakeoverMarker(tmp_path), lambda d: device.access(), lambda: {"sofar": SOFAR | {"primitive": {"battery_window": window}}})
+
+    await controller.tick(_config(), _plan(), NOW, SNAPSHOT, NOW)
+    await controller.tick(_config(), _plan(), NOW, SNAPSHOT, NOW + later)
+
+    assert len(device.writes) == writes
+
+
+@pytest.mark.parametrize(
+    ("profile", "expected"),
+    [
+        pytest.param({"primitive": {"battery_window": {"refresh": "60s", "steps": []}}}, "60s", id="window"),
+        pytest.param({"battery_control": {"refresh": "5min"}, "primitive": {"battery_window": {"refresh": "60s", "steps": []}}}, "5min", id="actions-first"),
+        pytest.param({"primitive": {"battery_window": {"steps": []}}}, None, id="none"),
+    ],
+)
+def test_battery_refresh_comes_from_the_actions_or_the_window(profile: dict[str, Any], expected: str | None) -> None:
+    """The refresh of the battery actions, else of the power window."""
+    assert battery_refresh(profile) == expected
+
+
+def test_the_sofar_window_is_renewed_every_minute() -> None:
+    """The Sofar keeps its window in RAM only (0/0/0 after a reboot): the profile renews it."""
+    profile = load_profiles(REPO / "profiles", load_schema(REPO / "schema")).profiles["solax_modbus/sofar"]
+    assert battery_refresh(profile) == "60s"
 
 
 def _window(storage: str) -> dict[str, Any]:

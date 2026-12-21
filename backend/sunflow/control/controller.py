@@ -74,7 +74,7 @@ from sunflow.devices.executor import (
     plan_pv_limit,
     plan_steps,
 )
-from sunflow.devices.profiles import controls_battery, supported_action, volatile_action
+from sunflow.devices.profiles import battery_refresh, controls_battery, supported_action, volatile_action
 from sunflow.devices.resolver import UNAVAILABLE_STATES, device_entities, preview
 from sunflow.devices.site import device_parameters
 from sunflow.direct.hub import DirectDevice, DirectHub, parse_duration
@@ -653,10 +653,14 @@ async def apply(
     if services_on_change and not force and status.last_action == action and status.last_runtime == runtime:
         calls = [c for c in calls if c.entity_id is not None]
     # Numbers and selects that already hold the value need no write; a press commits them
-    if not force and all(access.matches(c, states) for c in calls if c.service != "press"):
+    shown = all(access.matches(c, states) for c in calls if c.service != "press")
+    if not force and shown:
         if access.journal is not None:
             access.journal.settled(status.device_id)
         return
+    # Only renewing what the device shows (action calls cannot be read back): kept out of the journal and the log, else they fill up every minute
+    readable_shown = all(access.matches(c, states) for c in calls if c.service != "press" and c.entity_id is not None)
+    routine = due and readable_shown and not status.incomplete and status.last_action == action and status.last_runtime == runtime
     # Until it went through: numbers written before a failed press would look settled next minute
     status.incomplete = True
     try:
@@ -671,7 +675,7 @@ async def apply(
     failed = [c for c in calls if c.status not in ("done", "skipped", "blocked")]
     if access.journal is not None:
         error = f"{failed[0].entity_id}: {failed[0].status} ({failed[0].reason})" if failed else None
-        access.journal.wrote(status.device_id, status.name, action, power, reason, calls, now, error)
+        access.journal.wrote(status.device_id, status.name, action, power, reason, calls, now, error, quiet=routine and error is None)
     if failed:
         raise RuntimeError(f"{failed[0].entity_id}: {failed[0].status} ({failed[0].reason})")
     status.note = (
@@ -683,7 +687,7 @@ async def apply(
     status.last_action = action
     status.last_runtime = dict(runtime)
     status.incomplete = False
-    _LOGGER.info("%s: %s %s", status.name, action, f"{power:.0f} W" if power is not None else "")
+    _LOGGER.log(logging.DEBUG if routine else logging.INFO, "%s: %s %s", status.name, action, f"{power:.0f} W" if power is not None else "")
 
 
 async def take_over(access: DeviceAccess, marker: TakeoverMarker, device: DeviceConfig) -> None:
@@ -1102,6 +1106,8 @@ class PlanController:
         # Left the control mode (switch lost while the integration was down, or changed in its app)
         if (mode := wrong_mode(profile, device, snapshot)) is not None and access.ensure_mode is not None:
             await self._restore_control_mode(device, access, mode, now)
+            # Out of the control mode means a reset or a reboot: values kept in RAM are gone although the entities still show them
+            status.incomplete = True
         if (supported := supported_action(profile, action, power))[0] != action:
             name = t(ACTION_NAMES[action]) if action in ACTION_NAMES else action
             reason = t("{reason} ({action} kann das Gerät nicht)", reason=reason, action=name)
@@ -1113,8 +1119,7 @@ class PlanController:
             action, power = self._discharge_budget(device.id, current_slot(plan, now), power, now, live, max_discharge)
             if action == "hold":
                 reason = t("nach Plan – geplante Entladung dieser Viertelstunde verbraucht")
-        control = profile.get("battery_control", {})
-        refresh = parse_duration(control["refresh"], timedelta()) if "refresh" in control else None
+        refresh = parse_duration(every, timedelta()) if (every := battery_refresh(profile)) else None
         runtime: dict[str, float] = {"P": abs(power)} if power is not None else {}
         if (buffer := (defaults | device.parameters).get("grid_offset")) is not None:
             runtime["grid_offset"] = grid_buffer(buffer, current_slot(plan, now) if plan else None, planned)
