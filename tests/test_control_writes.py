@@ -1,5 +1,6 @@
 """Writes that fail part way, values not readable back and devices that fall back on their own."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -88,6 +89,31 @@ async def test_refresh_is_due_after_a_restart() -> None:
 
     # Written once for the device with a refresh, not again a minute later, and never without a refresh
     assert inverter.forced == [True]
+
+
+class Journal:
+    """Records whether each write was a quiet routine refresh."""
+
+    def __init__(self) -> None:
+        """Nothing written yet."""
+        self.quiet: list[bool] = []
+
+    def wrote(self, *_: Any, quiet: bool = False, **__: Any) -> None:
+        self.quiet.append(quiet)
+
+    def settled(self, device_id: str) -> None:
+        """Nothing to record."""
+
+
+async def test_a_routine_refresh_stays_out_of_the_journal() -> None:
+    """Renewing the values the device shows is no new journal entry, else the log fills every minute; a change is one."""
+    inverter, status, journal = Inverter(), DeviceControl(device_id="bat", name="Battery"), Journal()
+    access = replace(inverter.access(), journal=journal)
+
+    for minute, power in ((0, 2000), (1, 2000), (2, 3000)):
+        await apply(access, status, "force_charge", power, NOW + timedelta(minutes=minute), refresh=timedelta(minutes=1), services_on_change=True)
+
+    assert journal.quiet == [False, True, False]
 
 
 def test_damaged_write_counter_does_not_block(tmp_path: Path) -> None:
