@@ -90,7 +90,6 @@ function houseReason(house) {
   }
   if (house.reason === "model_unusable") {
     const why = {
-      few_hours: t("noch weniger als 48 Stunden Daten"),
       implausible: t("nicht plausibel"),
       test: t("sagt die letzten 24 Stunden nicht besser vorher als „Temperatur bleibt“"),
     }[house.detail] ?? house.detail ?? "–";

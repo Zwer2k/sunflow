@@ -1,11 +1,11 @@
 """The heat pump planned with the learned house: the optimizer's thermal load (design/heat_pump.md,
 14.2, 14.3).
 
-The house model's two stores (heating surface and house) become a heat storage: within the margin around
+The house model (one store, from the hold curve) becomes a heat storage: within the margin around
 the room setpoint [setpoint − lower_k, setpoint + preheat_k] the plan preheats in sunny or cheap hours and
 lets the house cool in dear ones. Every kelvin away from the setpoint costs PLAN_DEVIATION_EUR_PER_KH per
 hour, so without a saving the plan stays on the setpoint. What the heat pump draws to hold the setpoint
-(U·(setpoint − outside) − G over the Carnot COP, at most PLAN_MAX_LOAD_SHARE of the slot's forecast) is
+(the hold heat Kf·H(setpoint − outside) over the Carnot COP, at most PLAN_MAX_LOAD_SHARE of the slot's forecast) is
 taken out of the house load forecast, which learned it, and planned anew; the comparison without Sunflow
 adds it back.
 
@@ -179,21 +179,20 @@ def house_setup(
     limits = [house.max_heat_w / max(c, 1.0) for c in cop]
     baseline, adjusted = [], []
     params = model.params
+    # The hold heat of the curve as a straight line around the mean distance of the plan (the optimizer is linear)
+    u, gains = params.linear_at(setpoint - sum(outside) / len(outside))
     for slot, temp, factor, limit in zip(inputs, outside, cop, limits, strict=True):
         # Heat to hold the setpoint against the losses (kW), as electric power
-        power = min(model.heat_to_hold(setpoint, temp) / factor * 1000, limit, PLAN_MAX_LOAD_SHARE * max(slot.load_w, 0.0))
+        power = min(max(params.hold_kw(setpoint, temp), 0.0) / factor * 1000, limit, PLAN_MAX_LOAD_SHARE * max(slot.load_w, 0.0))
         baseline.append(power)
         adjusted.append(replace(slot, load_w=slot.load_w - power))
     n = len(inputs)
     load = ThermalLoad(
         name=house.device_id,
-        u=params.u,
-        kf=params.kf,
-        cs=params.cs,
-        cb=params.cb,
-        gains=params.g,
+        u=u,
+        c=params.c,
+        gains=gains,
         inside=house.inside_c,
-        surface=house.inside_c + (model.surface_c - model.room_c),
         outside=outside,
         cop=cop,
         lower=[setpoint - climate.lower_k] * n,

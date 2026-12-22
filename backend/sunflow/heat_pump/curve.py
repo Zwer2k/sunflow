@@ -238,6 +238,14 @@ class Knowledge:
         kept.append((hour + HOUR, x, y, drift, weight))
         del kept[:-CURVE_RANGE_KEEP]
 
+    def until_then(self, cutoff: datetime) -> "Knowledge":
+        """What was known at cutoff: the observations and hours that ended by then (test of the house model, 14.1)."""
+        return Knowledge(
+            key=self.key, since=self.since, until=min(self.until, cutoff) if self.until else None,
+            ranges={k: kept for k, items in self.ranges.items() if (kept := [o for o in items if o[0] <= cutoff])},
+            served=[s for s in self.served if s[0] + HOUR <= cutoff],
+        )
+
     @property
     def share(self) -> float:
         """Part of the time the heating circuit was served over the last hours without a block; 1 without rows."""

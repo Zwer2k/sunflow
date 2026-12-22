@@ -308,6 +308,19 @@ class FlowShadow:
             config.house.heating_surface, self.slope_range(device_id), self.curve_key(device_id, config),
         )
 
+    def fitted_then(self, device_id: str, config: SunflowConfig, cutoff: datetime) -> Curve | None:
+        """The hold curve as it was fitted at cutoff, from what was observed by then (test of the house model,
+        14.1); None while the observations are not read."""
+        knowledge = self.knowledge.get(device_id)
+        if knowledge is None:
+            return None
+        device = next((d for d in config.devices if d.id == device_id), None)
+        points = [p for p in self.user_points(device) if p.at <= cutoff]
+        return fit(
+            knowledge.until_then(cutoff), points, self.start(device_id, config), cutoff,
+            config.house.heating_surface, self.slope_range(device_id), self.curve_key(device_id, config),
+        )
+
     def curve(self, device_id: str, config: SunflowConfig, now: datetime) -> Curve:
         """The hold curve in use: the fitted one while it rests on the current start values, else the start."""
         start = self.start(device_id, config)

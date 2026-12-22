@@ -1,27 +1,26 @@
-"""A learned house model for tests of the planning and the API, without fitting one."""
+"""A house model for tests of the planning and the API, without learning one."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
-from sunflow.heat_pump.house import NAMES, Fit, HouseModel, Params
+from sunflow.heat_pump.curve import Curve
+from sunflow.heat_pump.house import HouseModel, Params, Transfer
 
 NOW = datetime(2026, 11, 24, 12, tzinfo=UTC)
 
 
 def house_model(
-    u: float = 0.5, kf: float = 3.0, cs: float = 3.0, cb: float = 25.0, g: float = 1.25, *,
-    room_hours: int = 200, test_rms_k: float | None = 0.05, stay_rms_k: float | None = 0.3,
-    at_bound: tuple[str, ...] = (), kw: float | None = 0.8, **changes: Any,
+    u: float = 0.5, c: float = 25.0, g: float = 1.25, kf: float = 1.0, *, test_rms_k: float | None = 0.05,
+    stay_rms_k: float | None = 0.3, implausible: tuple[str, ...] = (), **changes: Any,
 ) -> HouseModel:
-    """τ house 50 h, 25 kWh/K, a little internal gain; a fast surface (τ 1 h); usable by default."""
+    """τ 50 h, 25 kWh/K, a little gain; usable by default. The hold curve is the straight line of u and g."""
+    curve = Curve(
+        slope=u / kf, shift_k=-g / kf, start_slope=0.5, start_shift_k=0.0, start_source="user", hours=200.0,
+        learned_share=0.9, computed_at=NOW, inertia_h=c / kf, share=0.8,
+    )
     values: dict[str, Any] = {
-        "fit": Fit(
-            params=Params(u=u, kf=kf, cs=cs, cb=cb, g=g), offset=2.0, spread=dict.fromkeys(NAMES, 0.0),
-            at_bound=list(at_bound), rms_k=0.05, room_hours=room_hours,
-        ),
-        "kw": kw, "test_rms_k": test_rms_k, "stay_rms_k": stay_rms_k, "computed_at": NOW,
-        "surface_c": 23.0, "room_c": 21.0, "outside_c": 2.0, "data_end": NOW, "heating_hours": 100.0,
-        "outside_min_c": -3.0, "outside_max_c": 8.0, "data_start": NOW - timedelta(days=10),
-        "share": 0.8, "offset_k": 1.5,
+        "params": Params.of(curve, kf), "transfer": Transfer(kf=kf, spread=0.01, r2=0.9, hours=100.0),
+        "test_rms_k": test_rms_k, "stay_rms_k": stay_rms_k, "computed_at": NOW, "room_c": 21.0, "outside_c": 2.0,
+        "share": 0.8, "outside_min_c": -3.0, "outside_max_c": 8.0, "implausible": list(implausible),
     }
     return HouseModel(**(values | changes))

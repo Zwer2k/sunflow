@@ -45,7 +45,7 @@ Profil:
 - **Ziele** (Raum-Soll, Spielraum) stellt der Nutzer ein.
 - **Wissen veraltet nicht nach dem Kalender**: Eine Beobachtung gilt, bis eine neuere unter gleichen
   Bedingungen sie ersetzt oder widerlegt (Heizkurve: je Bereich der Außentemperatur, 8; Schutz: 11).
-Was davon noch abweicht, steht in 17 (Punkt 10).
+Was davon noch abweicht, steht in 17 (Punkt 11).
 
 Erstes Gerät: Rotex HPSU / Daikin Altherma mit RoCon-Regler über die Integration Daikin Heat Pump Control
 (Gerät „Daikin CAN“: lesen und schreiben; optional „Daikin UART“: nur lesen). Andere Wärmepumpen bekommen
@@ -444,70 +444,79 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
 | Heizkurve (Gerade, Wissen je Bereich), Trägheit, Anteil | Vorlauf-Ziel, Stärke der Korrektur | 8, 9 |
 | Schwankung, überstandener und gestoppter Abstand, Einschaltabstand, Wartezeit | Schutz, Totzone | 11, 12 |
 | Leistungsbereich der WP | Grenzen (höchste Leistung), Planung | 10 |
-| Hausmodell (Heizfläche + Haus) | Planung, Vorschau der Heizkurve | 14 |
+| Übergang Wasser → Haus | Hausmodell (aus Heizkurve und Trägheit) | 14 |
 | Vorausschau, Güte der Prognose | Außen (Regelung), später | 7 |
 
 Gelernt wird aus den 5-min-Messwerten (`heat_pump_samples`), stündlich neu; was gelernt ist, ist ein
-verwerfbarer Cache (die Beobachtungen der Heizkurve werden nach einem Neustart aus der Tabelle neu gebildet). Bei „Aus“ wird nichts aufgezeichnet und nichts gelernt. Heizkurve und Hausmodell sind
-getrennt: die Heizkurve regelt, das Hausmodell beschreibt nur das Haus.
+verwerfbarer Cache (die Beobachtungen der Heizkurve werden nach einem Neustart aus der Tabelle neu gebildet). Bei „Aus“ wird nichts aufgezeichnet und nichts gelernt. Das Hausmodell wird nicht
+eigens angepasst: Es ist die Heizkurve mit ihrer Trägheit, in Kennwerte des Hauses umgerechnet (14).
 
 ## 14. Hausmodell und Planung (Vorheizen)
 
-**Prinzip:** Das Hausmodell beschreibt, wie schnell das Haus Wärme aufnimmt und verliert. Es regelt nicht. Die
-Planung nutzt es, um bei PV-Überschuss oder billigem Strom im eingestellten Spielraum vorzuheizen – und nur,
-wenn es sich an den Messwerten bewährt hat.
+**Prinzip:** Das Hausmodell sagt voraus, wie sich der Raum mit einer geplanten Heizung entwickelt. Es ist kein
+eigenes, getrennt angepasstes Modell, sondern dieselbe Physik, aus der die Heizkurve lernt (8), in Kennwerten
+des Hauses ausgedrückt: ein Speicher (das Haus samt Estrich), sein Verlust nach außen und die Wärme, die die
+Heizung hineinbringt. Heizkurve und Hausmodell können sich damit nicht widersprechen, und jeder Kennwert ist
+nachvollziehbar: Er kommt aus der Heizkurve oder aus einer direkten Messung. Die Planung nutzt es, um bei
+PV-Überschuss oder billigem Strom im eingestellten Spielraum vorzuheizen – und nur, wenn es sich an den
+Messwerten bewährt hat.
 
 ### 14.1 Hausmodell
 
-Ein Modell mit zwei Speichern, für die Planung (14.3) und die Vorschau der Heizkurve (16):
+**C · dR/dt = Q − U · (R − A) + G**, R Raum-Ist, A außen, Q Wärme der Heizung ins Haus (kW).
 
-- Heizfläche (Estrich bzw. Heizkörper), Temperatur Ts: Cs · dTs/dt = Q − Kf · (Ts − Tr)
-- Haus, Temperatur Tr (Raum-Ist): Cb · dTr/dt = Kf · (Ts − Tr) − U · (Tr − A) + G
+Die Heizkurve lernt dieselbe Gleichung, geteilt durch Kf: Sie hält den Raum mit dem Vorlauf-Überschuss H(x),
+und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit steigen (8). Daraus:
 
-Q Wärme der WP in die Heizfläche (kW), A außen, U Wärmeverlust (kW/K), Kf Übergang Heizfläche → Raum (kW/K),
-Cs, Cb Wärmespeicher (kWh/K), G innere Gewinne (kW, konstant). Ohne Sonne (17).
+| Kennwert | woher | Einheit |
+|---|---|---|
+| Übergang **Kf** Wasser → Haus | gemessen: Wärme gegen Vorlauf − Raum in den Zeilen mit Heizbetrieb | kW/K |
+| Wärme **Q** | Kf · Vorlauf-Überschuss (Zeitmittel, 0 ohne Heizbetrieb) | kW |
+| Verlust **U** | Kf · S (Steigung der Heizkurve) | kW/K |
+| Gewinne **G** | −Kf · P (Verschiebung der Heizkurve): was das Haus ohne Heizung an Wärme hat | kW |
+| Speicher **C** | Kf · Trägheit | kWh/K |
+| Zeitkonstante | C / U | h |
 
-- **Daten:** nur `heat_pump_samples` der ersten WP, letzte 28 Tage, Halbwertszeit 14 Tage. Gerechnet in
-  5-min-Schritten; jede Zeile zählt, keine Stunde wird verworfen.
-- **Wärme Q je Zeile:** Aktivität Heizen (auch Nachlauf, ungültiger Heizbetrieb) wie gemessen; Warmwasser,
-  Abtauen (Wärme kommt aus dem Warmwasserspeicher), Bereitschaft und alles andere 0. Ohne Wärmemessung
-  gibt es kein Hausmodell.
-- **Lücken** (fehlende Zeilen, z. B. Modus „Aus“; eine Heiz-Zeile ohne Wärmewert fehlt ebenso): bis 15 min
-  gelten die Werte der Zeile davor (ohne Raum-Ist), länger beginnt ein neuer Abschnitt; er startet beim
-  gemessenen Raum-Ist, die Heizfläche um einen gemeinsamen gelernten Abstand darüber.
-- **Anpassen:** kleinste Quadrate der frei vorausgerechneten Raumtemperatur gegen das Raum-Ist als
-  Stundenmittel (mittelt die Stufen der Sensoren heraus), je Stunde gewichtet mit ihrem Anteil an Zeilen und
-  ihrem Alter. Zeilen mit schneller Änderung (6) liefern keinen Vergleichswert, ihre Wärme zählt. Gelernt: U,
-  Kf, Cs, Cb, G, Startabstand der Heizfläche; je Kennwert die Unsicherheit aus der Anpassung. Grenzen: U
-  0,01–2 kW/K, Kf 0,05–20 kW/K, Cs 0,2–200 kWh/K, Cb 1–500 kWh/K, G ±5 kW, Startabstand −5…20 K. Liegt ein
-  Kennwert an seiner Grenze, ist das Modell nicht plausibel.
-- **Übergang Wasser → Heizfläche** (für die Vorschau): Q = Kw · Anteil · (Tw − Ts), Tw = Mittel aus Tv und Tr
-  bei Heizbetrieb, Anteil = Kompressoranteil; Kw nach dem Anpassen aus den Heiz-Zeilen (gemessenes Q, Ts aus
-  dem Modell) gelernt.
-- **Test:** angepasst ohne die letzten 24 h, dann diese 24 h frei vorausgerechnet (Start beim gemessenen
-  Raum-Ist, Heizfläche aus dem Modell); verglichen mit „Temperatur bleibt“ (Raum-Ist am Start).
-- **Anzeige von Anfang an:** ab 24 Stunden mit Raum-Ist die Kennwerte mit Unsicherheit, Güte (Abweichung
-  über alle Stunden, Test gegen „bleibt“), Datenumfang (Stunden mit Raum-Ist, mit Heizen, Spanne außen) und
-  die letzten 7 Tage gemessen und Modell.
+- **Kf:** kleinste Quadrate der gemessenen Wärme gegen Tv − Raum (Zeilen mit Heizbetrieb, Kompressor an,
+  ohne Sperre, Raum ohne die nicht gezählten Räume, 6), aus den Zeilen seit Beginn des Lernens der Heizkurve,
+  mit Unsicherheit und Bestimmtheit (R²). Ohne Wärmemessung gibt es kein Hausmodell.
+- **Wissen je Bereich:** Wo die Heizkurve über die Gerade hinaus weiß (8), hält das Modell mit Kf · H(x) statt
+  U · x − G; Verlust und Gewinne gelten dort, wo gelernt wurde.
+- **Plausibel**, wenn Kf bestimmt ist (R² ≥ 0,5, mindestens 24 h Heizbetrieb) und die Kennwerte in den
+  physikalisch möglichen Bereichen liegen: U 0,02–2 kW/K, C 2–500 kWh/K, Zeitkonstante 5–1000 h, G ±3 kW.
+  Diese Bereiche schließen Unsinn aus, sie beschreiben keine Anlage.
+- **Rechnung:** in 5-min-Schritten R' = R + (Q − Kf · H(R − A)) / C · Δt, Q die gemessene Wärme (0 ohne
+  Heizbetrieb, auch bei Warmwasser und Abtauen), ab dem gemessenen Raum-Ist; nach einer Lücke über 15 min
+  wieder ab dem gemessenen. Räume, die die Regelung nicht zählt (6), zählen auch hier nicht.
+- **Test:** die letzten 24 h frei vorausgerechnet mit den Kennwerten, wie sie vor 24 h galten (Heizkurve aus
+  den Beobachtungen bis dahin, Kf aus den Zeilen bis dahin); verglichen mit „Temperatur bleibt“.
+- **Daten:** die Zeilen seit Beginn des Lernens der Heizkurve, höchstens ein Jahr. Stündlich neu.
+- **Anzeige:** die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
+  Güte des Tests, Datenumfang (Stunden, Spanne außen), die letzten 7 Tage gemessen und Modell (alle 24 h ab
+  dem gemessenen Raum-Ist neu gestartet).
+- **Verzögerung (zweiter Schritt, 17):** Bei Fußbodenheizung erreicht eine Änderung des Vorlaufs den Raum erst
+  nach Stunden (der Estrich nimmt die Wärme zuerst auf), und nach dem Absenken wärmt er nach. Ein Speicher
+  bildet das nicht ab: Für Halten und Regeln ist das gleich, für das Vorheizen auf einen Zeitpunkt plant das
+  Modell sonst zu spät. Zeigt der Test nach Vorlaufänderungen eine systematisch zu frühe Antwort, kommt eine
+  einzige gelernte Verzögerung „Wärme → Raum“ (Stunden) hinzu, kein zweiter Speicher.
 
 ### 14.2 Nutzung durch die Planung
 
 - Schalter „Hausmodell in der Planung“: Aus / Automatisch (Standard) / Immer.
-- **Nutzbar** bei Automatisch: mindestens 48 h Daten, plausibel und im Test besser als „Temperatur bleibt“.
-  Bei Immer: sobald es ein plausibles Modell gibt.
+- **Nutzbar** bei Automatisch: plausibel und im Test besser als „Temperatur bleibt“. Bei Immer: sobald es
+  plausibel ist.
 - Nicht nutzbar (oder Aus): kein Vorheizen, Planziel = Raum-Soll. Angezeigt wird der Grund.
 
 ### 14.3 Planung
 
-- Die Batterie- und Verbrauchsplanung plant die WP mit, je Viertelstunde mit beiden Speichern des Modells
-  (Heizfläche und Haus, ab dem Zustand jetzt): bei PV-Überschuss oder billigem Strom bis „Vorheizen bis“ über
-  den Soll, bei teurem Strom bis „Absenken bis“ darunter. Jedes Kelvin Abweichung kostet 0,05 € je Stunde;
-  ohne Ersparnis bleibt es beim Soll.
-- Start: Raum-Ist jetzt, Heizfläche um den Abstand Heizfläche − Raum am Ende der Daten darüber.
+- Die Batterie- und Verbrauchsplanung plant die WP mit, je Viertelstunde mit dem Modell ab dem Raum-Ist jetzt
+  (für den linearen Optimierer U und G als Gerade durch Kf · H am mittleren Raum − Außen des Plans):
+  bei PV-Überschuss oder billigem Strom bis „Vorheizen bis“ über den Soll, bei teurem Strom bis „Absenken bis“
+  darunter. Jedes Kelvin Abweichung kostet 0,05 € je Stunde; ohne Ersparnis bleibt es beim Soll.
 - Strom der WP = Q / COP, COP geschätzt (40 % von Carnot bei 35 °C Vorlauf); Q höchstens die gelernte höchste
-  Heizleistung. Bedarf ohne Planung (Soll halten): Q = U · (Soll − A) − G.
-- Wärme, die am Ende des Plans in Haus und Heizfläche bleibt, zählt mit dem mittleren Preis und COP: das Haus
-  höchstens bis „Vorheizen bis“, die Heizfläche höchstens bis zu der Temperatur, die das Haus dort hält.
+  Heizleistung. Bedarf ohne Planung (Soll halten): Q = Kf · H(Soll − A).
+- Wärme, die am Ende des Plans im Haus bleibt (höchstens bis „Vorheizen bis“), zählt mit dem mittleren Preis
+  und COP.
 - Das Planziel je Viertelstunde ist der Eingang R der Heizkurve (8) und der Sollwert der Korrektur (9).
 - Bei „Nur Lernen“ wird der Vorheiz-Plan nur angezeigt.
 
@@ -567,59 +576,60 @@ dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung 
 Zeigt, wie sich der Raum mit einer Heizkurve entwickeln würde, ohne etwas zu ändern (nur Anzeige, keine
 Wirkung auf Regelung und Lernen). Simuliert wird nur die Heizkurve, ohne Korrektur, Schutz und Planung.
 
-- **Modell:** das Hausmodell (14.1); ohne Hausmodell keine Vorschau. Die Wärme kommt aus der Vorlauftemperatur
-  über den gelernten Übergang Kw.
-- **Vorhersage:** ab dem gemessenen Raum-Ist, Heizfläche aus dem Modell. Vorlauf = R + S·(R − A) + P (die
-  Gerade der Heizkurve, ohne das Wissen je Bereich) in den Grenzen des Stellwerts (10), Wasser = Vorlauf − mittlerer Abstand wirksamer Soll − Wasser der Daten,
-  Kompressoranteil = Mittel der letzten 7 Tage. Außen: stündliche Prognose der Wetter-Entity, danach die
-  tägliche (Mittel aus Höchst- und Tiefstwert), ohne Prognose der gemessene Wert.
+- **Modell:** das Hausmodell (14.1); ohne nutzbares Hausmodell keine Vorschau. Wärme Q = Kf · Anteil ·
+  (Vorlauf − Raum), Vorlauf = R + (S·(R − A) + P) / Anteil (die Gerade der eingegebenen Werte, 8) in den
+  Grenzen des Stellwerts (10), Anteil wie in der Heizkurve.
+- **Außen:** stündliche Prognose der Wetter-Entity, danach die tägliche (Mittel aus Höchst- und Tiefstwert),
+  ohne Prognose der gemessene Wert.
 - **Kurven:** gemessen und Modell der letzten 48 h; Vorhersage 1–7 Tage (wählbar) mit der aktuellen Kurve
   und mit eingegebenen S, P (und Raum-Soll); Raum-Soll als Linie, Zeitpunkt, an dem das Raum-Ist den Soll
-  erreicht. Dazu die Heizkurve, die laut Modell das Haus im Gleichgewicht auf dem Soll hält (aus U, G, Kf, Kw,
-  mittlerem Kompressoranteil und Abstand Soll − Wasser); „Werte des Modells eintragen“ setzt sie als Eingabe.
+  erreicht.
 
 ## 17. Offene Punkte und Umsetzungsstand
 
-Umgesetzt: 4–13 (5.1 ohne Erprobung, Punkt 5), 15, 16, Hausmodell (14.1, 14.2), Planung bis zur Anzeige (14.3).
+Umgesetzt: 4–13 (5.1 ohne Erprobung, Punkt 6), 15, 16 (ohne Vorschau), Planung bis zur Anzeige (14.3) mit dem
+früheren Hausmodell.
 
 Offen, in dieser Reihenfolge:
-1. **Ausblick:** der Raum der nächsten Stunden mit der Heizkurve, der Trägheit und der Prognose, im Diagramm
+1. **Hausmodell aus der Heizkurve** (14.1, 14.2, Vorschau 16) umsetzen; das frühere Modell mit zwei Speichern
+   (Heizfläche und Haus, eigens angepasst) und seine Kennwerte fallen weg. Danach anhand des Tests prüfen, ob die
+   Verzögerung „Wärme → Raum“ (14.1) nötig ist; Daten dafür sind Vorlaufänderungen wie der Versuch vom 21.12.
+2. **Ausblick:** der Raum der nächsten Stunden mit der Heizkurve, der Trägheit und der Prognose, im Diagramm
    der Heizkurve auch für gezogene Griffe, bevor sie übernommen werden (16).
-2. **Wärmepumpe zu groß:** Kann sie nicht so wenig leisten, wie das Haus braucht, hält die Untergrenze (11) den
+3. **Wärmepumpe zu groß:** Kann sie nicht so wenig leisten, wie das Haus braucht, hält die Untergrenze (11) den
    Stellwert oben; der Raum pendelt dann zwischen Sperre (Soll + 0,5 K) und Freigabe (Soll + 0,2 K) über dem
    Soll. Gesucht: wenige lange Laufzeiten mit Pausen, die den Raum um den Soll halten. Dazu Aufzeichnungen
    solcher Anlagen mit Raumtemperatur.
-3. **Wärmepumpe zu klein:** erkennen, welchen Vorlauf sie bei welchem Wetter erreicht, und vor einem
+4. **Wärmepumpe zu klein:** erkennen, welchen Vorlauf sie bei welchem Wetter erreicht, und vor einem
    Kälteeinbruch laut Prognose im Spielraum vorheizen.
-4. **Planziel an den Regler** (14).
-5. **„Witterungsgeführt“ (5.1) an Anlagen erproben:** Schutz und Drift des Stellwerts mit der gemittelten
+5. **Planziel an den Regler** (14).
+6. **„Witterungsgeführt“ (5.1) an Anlagen erproben:** Schutz und Drift des Stellwerts mit der gemittelten
    Außentemperatur der WP. Noch nicht berücksichtigt: Automatik (Zeitprogramm mit Raumsoll 1–3 und Absenkung;
    später über Sunflows eigenen Raum-Soll), der Raumeinfluss einer Raumstation (verschiebt die Kurve, von der
    Integration nicht gelesen), ob die Heizgrenze auch bei „Fest“ gilt.
-6. Prognose (7): verwendete Änderung speichern, Vorausschau und Gewicht aus den Daten lernen, Sensoren in HA.
-7. Schutz (11) an weiteren Anlagen prüfen: Tasten und überstandener Abstand, ob der Einschaltabstand eine
+7. Prognose (7): verwendete Änderung speichern, Vorausschau und Gewicht aus den Daten lernen, Sensoren in HA.
+8. Schutz (11) an weiteren Anlagen prüfen: Tasten und überstandener Abstand, ob der Einschaltabstand eine
    Schwelle oder eine Wartezeit der WP ist, welcher Tv-Fühler. Die HPSU-Einstellung „Vorlauftemperatur
    Überhöhung“ taugt nicht als Quelle (gleicher Wert bei Anlagen, die verschieden abschalten). Die Abstände
    gelten für die ganze Anlage; die Außentemperatur steht bei jedem Stopp in der Aufzeichnung – je Bereich
    getrennt wird erst, wenn die Daten es verlangen.
-8. Wechselt die Zusammensetzung des Raum-Ist, verfälscht das die Drift einzelner Beobachtungen (8); prüfen,
+9. Wechselt die Zusammensetzung des Raum-Ist, verfälscht das die Drift einzelner Beobachtungen (8); prüfen,
    ob die Drift je Raum gebildet werden soll.
-9. Startwerte Budget nach einigen Wochen prüfen.
-10. Abweichungen von den Grundsätzen „Feste Werte“ in 1, noch zu lernen oder abzuleiten:
+10. Startwerte Budget nach einigen Wochen prüfen.
+11. Abweichungen von den Grundsätzen „Feste Werte“ in 1, noch zu lernen oder abzuleiten:
    - Feste Kelvin-Schwellen: Sperre bei Soll + 0,5 K, Freigabe bei + 0,2 K und „Wärme gewollt“ unter
      Soll + 0,5 K (9, 11; künftig aus dem Rauschen des Raum-Ist), „die WP begrenzt selbst“ ab 0,5 K (4),
      schnelle Änderung 0,8 / 0,5 K (6, einstellbar), Unempfindlichkeit 0,05 K und Grenze ±6 K des langsamen
      Anteils (9), Prognose-Änderung höchstens ±5 K (7).
    - Startwerte, die nicht gelernt werden: Vorausschau je Heizflächentyp (7). Noch im Profil: Startwerte des
      Leistungsbereichs (10).
-   - Nach dem Kalender begrenzt: Hausmodell (28 Tage, Halbwertszeit 14 Tage, 14.1), Leistungsbereich
-     (28 Tage, 10).
+   - Nach dem Kalender begrenzt: Leistungsbereich (28 Tage, 10).
    - Die festen Zeiten des Schutzes (11).
-11. Kennzahlen im UI: Anteil der Zeit im Zielbereich, Takte und Schreibvorgänge je Tag, Zeit bis zum Soll
-    nach einer Änderung – und die erwartete Zeit vorab (braucht den Ausblick, Punkt 1).
-12. Regelt Sunflow nicht mehr (ausgeschaltet, App steht), bleibt der letzte Stellwert stehen, auch ein gerade
-    abgesenkter: Regel dafür festlegen. Bei „Witterungsgeführt“ (Punkt 5) folgt die WP dann ihrer eigenen Kurve.
-13. Wärme, die nicht von der Heizung kommt (6.1): nach einigen Wochen Aufzeichnung prüfen, ob Personen und
+12. Kennzahlen im UI: Anteil der Zeit im Zielbereich, Takte und Schreibvorgänge je Tag, Zeit bis zum Soll
+    nach einer Änderung – und die erwartete Zeit vorab (braucht den Ausblick, Punkt 2).
+13. Regelt Sunflow nicht mehr (ausgeschaltet, App steht), bleibt der letzte Stellwert stehen, auch ein gerade
+    abgesenkter: Regel dafür festlegen. Bei „Witterungsgeführt“ (Punkt 6) folgt die WP dann ihrer eigenen Kurve.
+14. Wärme, die nicht von der Heizung kommt (6.1): nach einigen Wochen Aufzeichnung prüfen, ob Personen und
    PV-Leistung je String Heizkurve und Hausmodell genauer machen (Hausmodell auch mit der Prognose der Sonne);
    erst dann ins Lernen oder Regeln.
-14. Später: COP der WP lernen (Strom aufzeichnen) statt Carnot-Schätzung (14).
+15. Später: COP der WP lernen (Strom aufzeichnen) statt Carnot-Schätzung (14).

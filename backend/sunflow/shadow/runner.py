@@ -33,7 +33,7 @@ from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
 from sunflow.devices.site import device_parameters, site_status, string_powers
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
-from sunflow.heat_pump.house import FIT_DAYS as HOUSE_FIT_DAYS, Learning, learn as learn_house_model
+from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
 from sunflow.log_state import Conditions
 from sunflow.planning import battery_standby
 from sunflow.planning.explain import plan_charge_reasons
@@ -120,6 +120,9 @@ REVIEWS_PER_RUN = 10
 REVIEW_GIVE_UP = timedelta(days=3)
 # The house model is learned anew every hour (design/heat_pump.md, 13)
 HOUSE_REFRESH = timedelta(hours=1)
+# Rows of the house model: since the hold curve began learning, at most a year; without a beginning four weeks
+HOUSE_DAYS = 365
+HOUSE_DEFAULT_DAYS = 28
 # A failed replan runs every query again; not every minute while Home Assistant has a
 # problem. The pause doubles with each failure up to the maximum
 REPLAN_RETRY = timedelta(minutes=5)
@@ -1044,8 +1047,8 @@ class ShadowRunner:
         return self.house.model if self.house is not None else None
 
     def learn_house(self) -> None:
-        """Learn the house in the background (14.1): hourly, when rooms are set; in mode off ("Aus") nothing is
-        learned, a model learned before stays (learned once after a restart)."""
+        """The house model in the background (14.1), from the hold curve and the rows: hourly, when rooms are set; in
+        mode off ("Aus") nothing is learned, a model known before stays (computed once after a restart)."""
         now = datetime.now(UTC)
         config = self._store.load()
         if not config.house.rooms:
@@ -1067,9 +1070,14 @@ class ShadowRunner:
             if device is None or self.shadow is None:
                 learning = Learning(state="no_heat_pump", computed_at=now)
             else:
-                rows = await asyncio.to_thread(self.shadow.heat_pump_samples, device.id, now - timedelta(days=HOUSE_FIT_DAYS))
+                # The rows the hold curve rests on: since its learning began (at most HOUSE_DAYS)
+                since = max(device.curve_learn_since or now - timedelta(days=HOUSE_DEFAULT_DAYS), now - timedelta(days=HOUSE_DAYS))
+                rows = await asyncio.to_thread(self.shadow.heat_pump_samples, device.id, since)
                 weights = {room.entity_id: room.weight for room in config.house.rooms}
-                learning = await asyncio.to_thread(learn_house_model, rows, weights, now)
+                flow = self.flow_shadow
+                curve = flow.curve(device.id, config, now) if flow is not None else None
+                before = flow.fitted_then(device.id, config, now - timedelta(hours=HOUSE_TEST_HOURS)) if flow is not None else None
+                learning = await asyncio.to_thread(learn_house_model, rows, weights, curve, before, now)
         except Exception:
             # Tried again with the next refresh, not with every plan
             _LOGGER.exception("Learning the house failed")

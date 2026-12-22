@@ -48,7 +48,7 @@ START = datetime(2026, 11, 16, tzinfo=UTC)
 SLOT = timedelta(minutes=15)
 # Nearly empty and small: the house is the storage that matters here
 BATTERY = BatterySpec(capacity_wh=1000, soc_wh=100, min_soc_wh=100, max_charge_w=100, max_discharge_w=100)
-# House τ 50 h, 25 kWh/K, a little internal gain; a fast surface
+# House τ 50 h, 25 kWh/K, a little internal gain
 MODEL = house_model()
 P = MODEL.params
 PROFILES = {"daikin_heat_pump_control/rocon": {"capabilities": ["heat_pump"]}}
@@ -65,8 +65,7 @@ def _house(n: int, inside: float = 21.0, outside: float = 8.0, **extra: Any) -> 
     # Band 21-22 °C around the setpoint 21 °C, as with the start values of the margin (+1 K, -0 K)
     base = (P.u * (21.0 - outside) - P.g) / 3.0 * 1000
     values: dict[str, Any] = {
-        "name": "hp", "u": P.u, "kf": P.kf, "cs": P.cs, "cb": P.cb, "gains": P.g, "inside": inside,
-        "surface": inside + base * 3.0 / 1000 / P.kf, "outside": [outside] * n,
+        "name": "hp", "u": P.u, "c": P.c, "gains": P.g, "inside": inside, "outside": [outside] * n,
         "cop": [3.0] * n, "lower": [21.0] * n, "upper": [22.0] * n, "max_power_w": 3000, "baseline_w": [base] * n,
         "cold_cost": 50.0, "warm_cost": 0.2, "target": [21.0] * n, "deviation_cost": PLAN_DEVIATION_EUR_PER_KH,
     }
@@ -175,9 +174,8 @@ def test_setup_band_target_and_the_heat_pump_out_of_the_load() -> None:
     assert (load.lower[0], load.upper[0], load.target[0] if load.target else None) == (20.5, 22.5, 21.0)
     assert load.deviation_cost == PLAN_DEVIATION_EUR_PER_KH
     assert load.inside == 21.0 and load.outside == temperatures
-    # The model's surface above the room, carried over to the room temperature now
-    assert load.surface == pytest.approx(21.0 + MODEL.surface_c - MODEL.room_c)
-    assert (load.u, load.kf, load.cs, load.cb, load.gains) == (P.u, P.kf, P.cs, P.cb, P.g)
+    # The straight hold curve: loss and gains as they are
+    assert (load.u, load.c, load.gains) == (pytest.approx(P.u), P.c, pytest.approx(P.g))
     assert load.cop == [carnot_cop(t) for t in temperatures]
     for t, (slot, adjusted) in enumerate(zip(inputs, setup.adjusted, strict=True)):
         # Heat to hold the setpoint (not the lower bound) / COP, within the output and 70 % of the load
@@ -215,8 +213,7 @@ def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecas
         (_config(), _input(model=None), NO_MODEL, SHADOW),
         (_config(plan_model="off"), _input(), MODEL_OFF, SHADOW),
         (_config(), _input(model=house_model(test_rms_k=0.4)), MODEL_UNUSABLE, SHADOW),
-        (_config(), _input(model=house_model(room_hours=40)), MODEL_UNUSABLE, SHADOW),
-        (_config(plan_model="on"), _input(model=house_model(at_bound=("u",))), MODEL_UNUSABLE, SHADOW),
+        (_config(plan_model="on"), _input(model=house_model(implausible=("loss",))), MODEL_UNUSABLE, SHADOW),
         (_config(), _input(program=None), NO_SAMPLE, SHADOW),
         (_config(), _input(program="summer"), PROGRAM, SHADOW),
         (_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, ACTIVE),
@@ -238,24 +235,23 @@ def test_setup_why_not_planned(config: SunflowConfig, house: HouseInput | None, 
         ("auto", house_model(), True),
         ("auto", house_model(test_rms_k=0.4), False),
         ("auto", house_model(test_rms_k=None, stay_rms_k=None), False),
-        ("auto", house_model(room_hours=47), False),
-        ("auto", house_model(at_bound=("cs",)), False),
-        ("on", house_model(test_rms_k=0.4, room_hours=30), True),
-        ("on", house_model(at_bound=("cs",)), False),
+        ("auto", house_model(implausible=("storage",)), False),
+        ("on", house_model(test_rms_k=0.4), True),
+        ("on", house_model(implausible=("storage",)), False),
         ("off", house_model(), False),
         ("on", None, False),
     ],
 )
 def test_the_setting_decides_whether_the_planning_uses_the_model(setting: str, model: Any, used: bool) -> None:
-    """Auto: usable (48 h, plausible, better than "it stays"); on: plausible; off: never (14.2)."""
+    """Auto: usable (plausible, better than "it stays"); on: plausible; off: never (14.2)."""
     assert uses_model(setting, model) is used
 
 
 def test_a_model_not_usable_says_why() -> None:
-    setup = house_setup(_config(), _input(model=house_model(room_hours=40)), _slots(1, [0.3]), [2.0] * 4)
+    setup = house_setup(_config(), _input(model=house_model(test_rms_k=0.4)), _slots(1, [0.3]), [2.0] * 4)
 
-    assert (setup.reason, setup.detail) == (MODEL_UNUSABLE, "few_hours")
-    assert house_model(at_bound=("u",)).reason() == "implausible"
+    assert (setup.reason, setup.detail) == (MODEL_UNUSABLE, "test")
+    assert house_model(implausible=("loss",)).reason() == "implausible"
     assert house_model(test_rms_k=0.5).reason() == "test"
     assert house_model().reason() is None
 

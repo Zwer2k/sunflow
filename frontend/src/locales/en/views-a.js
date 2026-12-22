@@ -222,7 +222,6 @@ export default {
   "Nicht mehr, damit um {time} noch Platz für mehr Sonne als geplant bleibt (höchstens {max} im Speicher).": "Not more, so that at {time} there is still room for more sun than planned (at most {max} in the battery).",
   "nicht von Sunflow, eine andere Steuerung ist aktiv (Sunflow plant nur)": "not from Sunflow, another control is active (Sunflow only plans)",
   "Noch kein Hausmodell – Planziel ist der Raum-Soll.": "No house model yet – the plan target is the room setpoint.",
-  "noch weniger als 48 Stunden Daten": "fewer than 48 hours of data yet",
   "Nordseite": "North side",
   "Notstromreserve {pct}": "Backup reserve {pct}",
   "Nur diesen in seiner Einheit zeigen": "Show only this one in its unit",

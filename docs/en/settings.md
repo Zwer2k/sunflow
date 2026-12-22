@@ -220,39 +220,38 @@ the hourly forecast of the weather entity expects – 3, 2 or 1 hour ahead depen
 earlier before mild air. The forecast is read every 30 minutes; without a forecast only the measured value
 counts. The block "Outside" of the control chain shows both.
 
-**Preview:** Once the house model is usable, a chart below the start values shows how the room would develop with the heating curve – for 1
-to 7 days, with the current curve and with the start values just entered (not saved yet), with the room
-setpoint and when the room reaches it. It is computed with the **house model** (see below); on the left the
-measured room temperature and the model of the last 48 hours for comparison, with the accuracy (also as a
-test: the last 24 hours predicted). The heat comes from the flow temperature (how much heat goes into the
-heating surface at which water temperature is learned by the house model too). Outside comes from the weather
-forecast. Only the straight line of the heating curve (slope and shift) is computed, without the correction, sun and airing; hot water and defrosting
-as on average over the last 7 days. "Curve according to the model" is the heating curve that keeps the house at
-the setpoint according to the model; "Enter the model's values" puts it into the inputs. The preview changes
-nothing; only "Save" sets the start values. Without a usable house model there is no preview.
+**Preview:** Once the house model is usable, a chart below the start values shows how the room would develop
+with the heating curve – for 1 to 7 days, with the current curve and with the start values just entered (not
+saved yet), with the room setpoint and when the room reaches it. It is computed with the **house model** (see
+below); on the left the measured room temperature and the model of the last 48 hours for comparison, with the
+accuracy in the test. The heat comes from the flow the curve asks for, through the measured transfer water →
+house; outside from the weather forecast. Only the straight line of the heating curve (slope and shift) is
+computed, without the correction, sun and airing. The preview changes nothing; only "Save" sets the start
+values. Without a usable house model there is no preview.
 
-**House model:** From the heat pump's heat, the outside and the room temperature Sunflow learns how much heat
-the heating surface (screed or radiators) and the house store, how fast the surface passes it on to the room,
-how much the house loses to the outside and how much internal gains (people, devices) add. It uses the 5 minute
-values of the first heat pump from the last 28 days (newer ones count more) and learns anew every hour. Every
-value counts: while heating (also after-run) the measured heat, with hot water, defrosting (its heat comes from
-the hot water tank) and standby none. The model computes the room freely and is fitted so that its hourly
-means match the measurement; times with a fast change of a room (airing, cooking) do not count for the
-comparison. After a gap in the recording of more than 15 minutes (e.g. mode off) it starts again at the
-measured room temperature. Without a heat measurement (the heat pump's heat or an own heat meter) there is no
-house model.
+**House model:** The house model is the heating curve in values of the house: one heat store (the house
+including the screed or radiators), its heat loss to the outside and the gains (people, devices, sun on
+average). Only one quantity is measured: how much heat per kelvin of flow above the room goes into the house
+(**transfer**, from the heat of the heat pump or an own heat meter while heating). Everything else follows from
+the heating curve: **heat loss** = transfer × slope, **gains** = − transfer × shift, **heat storage** = transfer ×
+inertia, **time constant** = heat storage ÷ heat loss. So heating curve and house model cannot contradict each
+other, and every number can be traced. Without a heat measurement there is no house model.
 
-From the start it shows how far it is: hours with a room temperature (shown from 24, usable from 48), from 24
-hours on the values with their **uncertainty** (± – it gets smaller with every day, above all with changing
-weather), the data they rest on and the last 7 days measured and modelled. Learning is never done; the planning
-uses the model as the setting **House model in the planning** says:
+The model computes the room with the measured heat in 5 minute steps (no heat for the house during hot water
+and defrosting). It shows the values with where they come from, whether they are **plausible** (within
+physically possible ranges, the transfer measured reliably from at least 24 hours of heating), the **test** and
+the last 7 days measured and modelled (restarted from the measured room temperature every 24 hours). In the test
+Sunflow predicts the last 24 hours with the values that applied 24 hours ago and compares with "temperature
+stays". It is computed anew every hour. The planning uses the model as the setting **House model in the
+planning** says:
 
-- **Automatic** (default): once there are 48 hours, no value sticks to its bound (plausible) and the model does
-  better than "temperature stays" in the **test**: fitted without the last 24 hours, it predicts them.
+- **Automatic** (default): once the model is plausible and does better than "temperature stays" in the test.
 - **Always:** once the model is plausible.
 - **Off:** never.
 
-When the planning does not use the model it does not preheat; the plan target is the room setpoint.
+When the planning does not use the model it does not preheat; the plan target is the room setpoint. One store
+does not show that with underfloor heating a change of the flow reaches the room only after hours; if the test
+shows that, a learned delay is added later.
 
 **Correction:** makes up for what the heating curve misses. The difference between the room temperature (mean
 of 15 minutes) and the setpoint acts at once (gain, 1–6 K of flow per kelvin depending on the house), and a

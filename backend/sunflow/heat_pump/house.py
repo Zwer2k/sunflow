@@ -1,74 +1,56 @@
-"""The house model (design/heat_pump.md, 14.1): heating surface and house, learned from heat_pump_samples.
+"""The house model (design/heat_pump.md, 14.1): the hold curve and its inertia in values of the house.
 
-    Cs · dTs/dt = Q − Kf · (Ts − Tr)                   heating surface (screed, radiators)
-    Cb · dTr/dt = Kf · (Ts − Tr) − U · (Tr − A) + G    house
+    C · dR/dt = Q − U · (R − A) + G
 
-Q heat of the heat pump into the heating surface (kW), A outside, U heat loss (kW/K), Kf surface → room (kW/K),
-Cs, Cb heat storage (kWh/K), G internal gains (kW). Time in hours.
+R room, A outside, Q heat of the heating into the house (kW, mean over time), U heat loss (kW/K), G heat the
+house has without heating (kW), C heat storage (kWh/K). Time in hours.
 
-Every 5 minute row counts: Q is the measured heat while the heat pump heats (also after-run and heating that
-is not valid), 0 for hot water, defrost (its heat comes from the hot water tank), standby and anything else.
-A gap of more than GAP starts a new section at the measured room temperature, the surface a learned offset
-above it. The model runs freely through each section; its hourly means of the room are fitted to the measured
-ones (rows with a fast change give no value), weighted by the rows of the hour and their age.
+Nothing is fitted here except the transfer Kf: the heat measured while the heating circuit is served against
+the flow above the room (kW/K). Everything else comes from the hold curve (curve.py), which learns the same
+equation divided by Kf: it holds the room with the flow excess H(x), x = R − A, and an excess beyond it lets
+the room rise by (excess − H) / inertia. So
 
-For the preview of the heating curve (16) the heat comes from the water: Q = Kw · share · (Tw − Ts).
+    U = Kf · S,  G = −Kf · P,  C = Kf · inertia,  heat that holds the room = Kf · H(x)
+
+with S, P the line of the hold curve; where a range of the curve knows more than its line, Kf · H(x) holds.
+The room is computed in 5 minute steps with the measured heat (14.1: test, chart) or with the heat from a flow
+(16: preview, Q = Kf · share · (flow − room)).
 """
 
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import math
 from typing import Any
 
-import numpy as np
-from scipy.linalg import expm
-from scipy.optimize import least_squares
-from scipy.signal import lfilter
+from .curve import HEATING, Curve, left_out, row_room
 
-from .curve import left_out
-
-# One row of heat_pump_samples; more than GAP without a row starts a new section
+# One row of heat_pump_samples; more than GAP without a row starts anew from the measured room
 STEP = timedelta(minutes=5)
 STEP_H = STEP.total_seconds() / 3600
 GAP = timedelta(minutes=15)
-# Rows of the last FIT_DAYS, an hour counts half after HALF_LIFE_DAYS
-FIT_DAYS = 28
-HALF_LIFE_DAYS = 14
-# Hours with a room temperature: shown from SHOW_HOURS on, usable from USABLE_HOURS on (14.1, 14.2)
-SHOW_HOURS = 24
-USABLE_HOURS = 48
-# Test: fitted without the last TEST_HOURS, these predicted freely
+# Kf: rows with the compressor running at least this share of the row; at least TRANSFER_HOURS of them and a
+# coefficient of determination of TRANSFER_R2 make it known
+FULL_SHARE = 0.9
+TRANSFER_HOURS = 24
+TRANSFER_R2 = 0.5
+# Physically possible ranges (14.1): they keep nonsense out, they describe no plant
+LOSS_RANGE = (0.02, 2.0)
+STORAGE_RANGE = (2.0, 500.0)
+TAU_RANGE = (5.0, 1000.0)
+GAINS_LIMIT = 3.0
+# Test: the last TEST_HOURS predicted with the values that applied before them; chart of the last CHART_DAYS,
+# restarted from the measured room every CHART_RESTART_H; preview: share of the last SHARE_DAYS, past hours shown
 TEST_HOURS = 24
-# Days of the compressor share used for the preview; days of the chart; hours of the past in the preview
-SHARE_DAYS = 7
 CHART_DAYS = 7
+CHART_RESTART_H = 24
+SHARE_DAYS = 7
 PAST_HOURS = 48
-# Bounds of the fitted values: U (kW/K), Kf (kW/K), Cs (kWh/K), Cb (kWh/K), G (kW), surface offset at a
-# section's start (K). A value at its bound makes the model implausible.
-NAMES = ("u", "kf", "cs", "cb", "g", "offset")
-LOW = np.array([0.01, 0.05, 0.2, 1.0, -5.0, -5.0])
-HIGH = np.array([2.0, 20.0, 200.0, 500.0, 5.0, 20.0])
-# U, Kf, Cs, Cb are fitted as logarithms (all positive, over orders of magnitude)
-LOGS = 4
-# Share of the fitted range (of the logarithm) closer than which a value counts as at its bound
-AT_BOUND = 0.01
-STARTS = [(u, cs, cb) for u in (0.1, 0.4) for cs in (2.0, 10.0) for cb in (10.0, 50.0)]
-
-
-@dataclass(frozen=True, kw_only=True)
-class Row:
-    """One 5 minute step: heat into the surface (kW), outside, room temperature (None: no value) and, while the
-    compressor heats, the water temperature with the compressor's share and the offset of the effective setpoint."""
-
-    start: datetime
-    heat_kw: float
-    outside_c: float
-    room_c: float | None
-    share: float
-    water_c: float | None
-    offset_k: float | None
-    heating: bool
+# Why the model is not plausible (14.1)
+TRANSFER = "transfer"
+LOSS = "loss"
+STORAGE = "storage"
+TAU = "tau"
+GAINS = "gains"
 
 
 def _num(value: Any) -> float | None:
@@ -84,460 +66,274 @@ def _start(row: dict[str, Any]) -> datetime | None:
     return start.astimezone(UTC) if isinstance(start, datetime) else None
 
 
-def _room(row: dict[str, Any], weights: dict[str, float]) -> float | None:
-    """Weighted mean of the configured rooms; None in a row with a room the control did not count (fast change,
-    not reported for real; 6)."""
-    if left_out(row):
-        return None
-    total = weight = 0.0
-    for entity_id, value in (row.get("rooms") or {}).items():
-        if entity_id in weights and (number := _num(value)) is not None:
-            total += number * weights[entity_id]
-            weight += weights[entity_id]
-    return total / weight if weight > 0 else None
+def _hour(moment: datetime) -> datetime:
+    return moment.replace(minute=0, second=0, microsecond=0)
 
 
-def has_heat(rows: Iterable[dict[str, Any]]) -> bool:
+def has_heat(rows: list[dict[str, Any]]) -> bool:
     """Whether the heat pump's heat is measured: a heating row holds a heat value."""
-    return any(row.get("activity") == "heating" and _num(row.get("heat_w")) is not None for row in rows)
+    return any(row.get("activity") == HEATING and _num(row.get("heat_w")) is not None for row in rows)
 
 
-def sections(rows: Iterable[dict[str, Any]], weights: dict[str, float]) -> list[list[Row]]:
-    """The rows as sections of consecutive 5 minute steps; a heating row without a heat value is missing.
+@dataclass(frozen=True, kw_only=True)
+class Transfer:
+    """Kf: heat per kelvin of flow above the room while the heating circuit is served (kW/K)."""
 
-    A missing row up to GAP repeats the inputs of the one before (without a room value); a longer gap starts a
-    new section. A section starts with its first room temperature; one without any is left out."""
-    parsed: list[tuple[datetime, dict[str, Any]]] = sorted(
-        ((start, row) for row in rows if (start := _start(row)) is not None), key=lambda item: item[0]
+    kf: float
+    spread: float
+    r2: float
+    hours: float
+
+    @property
+    def known(self) -> bool:
+        return self.hours >= TRANSFER_HOURS and self.r2 >= TRANSFER_R2 and self.kf > 0
+
+
+def transfer(rows: list[dict[str, Any]], weights: dict[str, float]) -> Transfer | None:
+    """Kf by least squares through the origin of the measured heat against Tv − room: rows heating with the
+    compressor running, without a block and with a room the control counted (6); None without such rows."""
+    pairs = []
+    for row in rows:
+        if row.get("activity") != HEATING or (row.get("flags") or {}).get("blocked"):
+            continue
+        heat, tv, share = _num(row.get("heat_w")), _num(row.get("tv_c")), _num(row.get("compressor"))
+        room = row_room(row, weights, left_out(row))
+        if heat is None or tv is None or room is None or share is None or share < FULL_SHARE:
+            continue
+        pairs.append((tv - room, heat / 1000))
+    sxx = sum(x * x for x, _ in pairs)
+    if len(pairs) < 2 or sxx <= 0:
+        return None
+    kf = sum(x * y for x, y in pairs) / sxx
+    residual = sum((y - kf * x) ** 2 for x, y in pairs)
+    mean = sum(y for _, y in pairs) / len(pairs)
+    total = sum((y - mean) ** 2 for _, y in pairs)
+    return Transfer(
+        kf=kf, spread=math.sqrt(residual / (len(pairs) - 1) / sxx), r2=1 - residual / total if total > 0 else 0.0,
+        hours=len(pairs) * STEP_H,
     )
-    result: list[list[Row]] = []
-    current: list[Row] = []
-    outside: float | None = None
-    previous: datetime | None = None
 
-    def close() -> None:
-        first = next((i for i, r in enumerate(current) if r.room_c is not None), None)
-        if first is not None and len(current) - first >= 2:
-            result.append(current[first:])
 
-    for start, row in parsed:
-        heating = row.get("activity") == "heating"
-        heat_w = _num(row.get("heat_w"))
-        if heating and heat_w is None:
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    """The house in kW, kWh/K and hours, from the hold curve and Kf."""
+
+    kf: float
+    u: float
+    c: float
+    g: float
+    curve: Curve
+
+    @classmethod
+    def of(cls, curve: Curve, kf: float) -> "Params":
+        return cls(kf=kf, u=kf * curve.slope, c=kf * curve.inertia_h, g=-kf * curve.shift_k, curve=curve)
+
+    @property
+    def tau_h(self) -> float:
+        return self.c / self.u if self.u > 0 else math.inf
+
+    def hold_kw(self, room_c: float, outside_c: float) -> float:
+        """Heat that holds the room at this outside temperature (Kf · H(x)); where a range of the curve knows
+        more than its line, that counts."""
+        return self.kf * self.curve.hold_k(room_c - outside_c)
+
+    def step(self, room_c: float, heat_kw: float, outside_c: float, hours: float = STEP_H) -> float:
+        """The room after `hours` with this heat (held over the step)."""
+        return room_c + (heat_kw - self.hold_kw(room_c, outside_c)) / self.c * hours
+
+    def linear_at(self, x_k: float) -> tuple[float, float]:
+        """U and G of a straight line through the hold heat at x = room − outside (the planning, 14.3)."""
+        slope = (self.curve.hold_k(x_k + 1.0) - self.curve.hold_k(x_k - 1.0)) / 2
+        u = self.kf * max(slope, 1e-3)
+        return u, u * x_k - self.kf * self.curve.hold_k(x_k)
+
+
+def implausible(params: Params, kf: Transfer) -> list[str]:
+    """Which values lie outside what is physically possible (14.1); empty when plausible."""
+    names = []
+    if not kf.known:
+        names.append(TRANSFER)
+    if not LOSS_RANGE[0] <= params.u <= LOSS_RANGE[1]:
+        names.append(LOSS)
+    if not STORAGE_RANGE[0] <= params.c <= STORAGE_RANGE[1]:
+        names.append(STORAGE)
+    if not TAU_RANGE[0] <= params.tau_h <= TAU_RANGE[1]:
+        names.append(TAU)
+    if abs(params.g) > GAINS_LIMIT:
+        names.append(GAINS)
+    return names
+
+
+@dataclass(frozen=True, kw_only=True)
+class Step:
+    """One 5 minute row as the model runs it: measured heat (kW, 0 without heating), outside, measured room."""
+
+    start: datetime
+    heat_kw: float
+    outside_c: float
+    room_c: float | None
+
+
+def steps(rows: list[dict[str, Any]], weights: dict[str, float]) -> list[Step]:
+    """The rows in order; a heating row without a heat value and a row without outside are left out."""
+    result = []
+    for row in sorted(rows, key=lambda r: _start(r) or datetime.min.replace(tzinfo=UTC)):
+        start, outside = _start(row), _num(row.get("outside_c"))
+        heating = row.get("activity") == HEATING
+        heat = _num(row.get("heat_w"))
+        if start is None or outside is None or (heating and heat is None):
             continue
-        if previous is not None and start - previous > GAP:
-            close()
-            current, outside = [], None
-        outside = _num(row.get("outside_c")) if _num(row.get("outside_c")) is not None else outside
-        if outside is None:
-            continue
-        if current and previous is not None:
-            for k in range(1, round((start - previous) / STEP)):
-                current.append(Row(
-                    start=previous + k * STEP, heat_kw=current[-1].heat_kw, outside_c=current[-1].outside_c, room_c=None,
-                    share=current[-1].share, water_c=current[-1].water_c, offset_k=None, heating=current[-1].heating,
-                ))
-        compressor = _num(row.get("compressor")) or 0.0
-        tv, tr, setpoint = _num(row.get("tv_c")), _num(row.get("tr_c")), _num(row.get("setpoint_c"))
-        water = (tv + tr) / 2 if heating and compressor >= 0.5 and tv is not None and tr is not None else None
-        current.append(Row(
-            start=start,
-            heat_kw=heat_w / 1000 if heating and heat_w is not None else 0.0,
-            outside_c=outside,
-            room_c=_room(row, weights),
-            share=compressor if heating else 0.0,
-            water_c=water,
-            offset_k=setpoint - water if water is not None and setpoint is not None and compressor >= 0.99 else None,
-            heating=heating,
+        result.append(Step(
+            start=start, heat_kw=heat / 1000 if heating and heat is not None else 0.0, outside_c=outside,
+            room_c=row_room(row, weights, left_out(row)),
         ))
-        previous = start
-    close()
     return result
 
 
-@dataclass(frozen=True)
-class Params:
-    """U, Kf (kW/K), Cs, Cb (kWh/K), G (kW)."""
-
-    u: float
-    kf: float
-    cs: float
-    cb: float
-    g: float
-
-    def matrix(self, kw_share: float = 0.0) -> np.ndarray:
-        """System matrix of (surface, room); kw_share adds the water's conductance to the surface (preview)."""
-        return np.array([
-            [-(self.kf + kw_share) / self.cs, self.kf / self.cs],
-            [self.kf / self.cb, -(self.kf + self.u) / self.cb],
-        ])
-
-    @property
-    def tau_surface_h(self) -> float:
-        return self.cs / self.kf
-
-    @property
-    def tau_house_h(self) -> float:
-        return self.cb / self.u
+def run(params: Params, items: list[Step], restart: timedelta | None = None) -> list[float | None]:
+    """The model's room at the start of every step: from the measured room, anew after a gap (and every
+    `restart`); None before the first measured room."""
+    result: list[float | None] = []
+    room: float | None = None
+    began: datetime | None = None
+    previous: Step | None = None
+    for item in items:
+        gap = previous is None or item.start - previous.start > GAP
+        due = restart is not None and began is not None and item.start - began >= restart
+        if (gap or due or room is None) and item.room_c is not None:
+            room, began = item.room_c, item.start
+        elif gap:
+            room = None
+        elif room is not None and previous is not None:
+            room = params.step(room, previous.heat_kw, previous.outside_c)
+        result.append(room)
+        previous = item
+    return result
 
 
-def simulate(params: Params, section: list[Row], surface0: float, room0: float) -> tuple[np.ndarray, np.ndarray]:
-    """States (surface, room) at the start of every row, and after the last one; exact for inputs held over a step.
-
-    The two stores are a passive network: the system matrix has two real negative eigenvalues. In the
-    eigenbasis every mode is a first-order recursion, filtered at once."""
-    a = params.matrix()
-    mu, vectors = np.linalg.eig(a)
-    mu, vectors = np.real(mu), np.real(vectors)
-    inverse = np.linalg.inv(vectors)
-    heat = np.fromiter((r.heat_kw for r in section), float, len(section))
-    outside = np.fromiter((r.outside_c for r in section), float, len(section))
-    inputs = np.vstack([heat / params.cs, (params.u * outside + params.g) / params.cb])
-    modal_inputs = inverse @ inputs
-    w0 = inverse @ np.array([surface0, room0])
-    modes = []
-    for i in range(2):
-        lam = math.exp(mu[i] * STEP_H)
-        gain = (lam - 1) / mu[i] if mu[i] != 0 else STEP_H
-        after, _ = lfilter([gain], [1.0, -lam], modal_inputs[i], zi=[lam * w0[i]])
-        modes.append(np.concatenate([[w0[i]], after]))
-    states = vectors @ np.vstack(modes)
-    return states[:, :-1].T, states[:, -1]
-
-
-@dataclass(kw_only=True)
-class Hours:
-    """The measured hourly means of the room per section, as indices into the section's rows."""
-
-    index: list[np.ndarray]
-    hour: list[np.ndarray]
-    measured: np.ndarray
-    weight: np.ndarray
-    starts: list[datetime]
-
-
-def hours_of(sections_: list[list[Row]], now: datetime) -> Hours:
-    """Per section the rows with a room value and their hour number (counted over all sections); per hour the
-    measured mean and its weight: share of the hour's rows (of 12) and its age (half after HALF_LIFE_DAYS)."""
-    index, hour, measured, weight, starts = [], [], [], [], []
-    for section in sections_:
-        rows, numbers = [], []
-        groups: dict[datetime, list[float]] = {}
-        first = len(measured)
-        for i, row in enumerate(section):
-            if row.room_c is None:
-                continue
-            key = row.start.replace(minute=0, second=0, microsecond=0)
-            if key not in groups:
-                groups[key] = []
-                starts.append(key)
-            groups[key].append(row.room_c)
-            rows.append(i)
-            numbers.append(first + len(groups) - 1)
-        for key, members in groups.items():
-            measured.append(sum(members) / len(members))
-            age = max((now - key).total_seconds() / 86400, 0.0)
-            weight.append(len(members) / 12 * 0.5 ** (age / HALF_LIFE_DAYS))
-        index.append(np.array(rows, dtype=int))
-        hour.append(np.array(numbers, dtype=int))
-    return Hours(index=index, hour=hour, measured=np.array(measured), weight=np.array(weight), starts=starts)
-
-
-def _params(x: np.ndarray) -> tuple[Params, float]:
-    values = np.concatenate([np.exp(x[:LOGS]), x[LOGS:]])
-    return Params(*values[:5]), float(values[5])
-
-
-def _x(values: Iterable[float]) -> np.ndarray:
-    v = np.array(list(values), dtype=float)
-    return np.concatenate([np.log(v[:LOGS]), v[LOGS:]])
-
-
-X_LOW, X_HIGH = _x(LOW), _x(HIGH)
-
-
-def modelled(params: Params, offset: float, sections_: list[list[Row]], hours: Hours) -> tuple[np.ndarray, list[np.ndarray], list[np.ndarray]]:
-    """The model's hourly means of the room (matching hours.measured), and per section the states at the rows."""
-    sums = np.zeros(len(hours.measured))
-    counts = np.zeros(len(hours.measured))
-    surfaces, rooms = [], []
-    for section, index, number in zip(sections_, hours.index, hours.hour, strict=True):
-        room0 = section[0].room_c
-        assert room0 is not None
-        states, _ = simulate(params, section, room0 + offset, room0)
-        surfaces.append(states[:, 0])
-        rooms.append(states[:, 1])
-        np.add.at(sums, number, states[index, 1])
-        np.add.at(counts, number, 1)
-    return sums / np.maximum(counts, 1), surfaces, rooms
-
-
-@dataclass(kw_only=True)
-class Fit:
-    params: Params
-    offset: float
-    # Uncertainty (one standard deviation) per fitted value, by name
-    spread: dict[str, float]
-    at_bound: list[str]
-    rms_k: float
-    room_hours: int
-
-
-def fit(sections_: list[list[Row]], now: datetime) -> Fit | None:
-    """Weighted least squares of the hourly room means; None with fewer than SHOW_HOURS hours with a room value."""
-    hours = hours_of(sections_, now)
-    if len(hours.measured) < SHOW_HOURS:
-        return None
-    root = np.sqrt(hours.weight)
-
-    def residual(x: np.ndarray) -> np.ndarray:
-        params, offset = _params(x)
-        model, _, _ = modelled(params, offset, sections_, hours)
-        return (model - hours.measured) * root
-
-    best = None
-    for u, cs, cb in STARTS:
-        x0 = np.clip(_x((u, 1.0, cs, cb, 0.0, 2.0)), X_LOW + 1e-6, X_HIGH - 1e-6)
-        try:
-            result = least_squares(residual, x0, bounds=(X_LOW, X_HIGH), max_nfev=200)
-        except (ValueError, np.linalg.LinAlgError):
-            continue
-        if best is None or result.cost < best.cost:
-            best = result
-    if best is None:
-        return None
-    params, offset = _params(best.x)
-    values = dict(zip(NAMES, (params.u, params.kf, params.cs, params.cb, params.g, offset), strict=True))
-    free = max(len(hours.measured) - len(best.x), 1)
-    variance = 2 * best.cost / free
-    jac = best.jac
-    covariance = np.linalg.pinv(jac.T @ jac) * variance
-    sigma = np.sqrt(np.maximum(np.diag(covariance), 0.0))
-    spread = {
-        name: float(values[name] * sigma[i]) if i < LOGS else float(sigma[i]) for i, name in enumerate(NAMES)
-    }
-    span = X_HIGH - X_LOW
-    at_bound = [
-        name for i, name in enumerate(NAMES) if best.x[i] - X_LOW[i] < AT_BOUND * span[i] or X_HIGH[i] - best.x[i] < AT_BOUND * span[i]
+def hourly(items: list[Step], model: list[float | None]) -> list[tuple[datetime, float, float]]:
+    """Per hour the measured and the modelled mean room over the rows that have both."""
+    groups: dict[datetime, list[tuple[float, float]]] = {}
+    for item, value in zip(items, model, strict=True):
+        if item.room_c is not None and value is not None:
+            groups.setdefault(_hour(item.start), []).append((item.room_c, value))
+    return [
+        (hour, sum(m for m, _ in members) / len(members), sum(v for _, v in members) / len(members))
+        for hour, members in sorted(groups.items())
     ]
-    model, _, _ = modelled(params, offset, sections_, hours)
-    rms = float(np.sqrt(np.average((model - hours.measured) ** 2, weights=hours.weight)))
-    return Fit(params=params, offset=offset, spread=spread, at_bound=at_bound, rms_k=rms, room_hours=len(hours.measured))
 
 
-def test(sections_: list[list[Row]], now: datetime) -> tuple[float | None, float | None]:
-    """Fitted without the last TEST_HOURS, these predicted freely: rms of the model and of "the temperature
-    stays" over their hours. A section running on over the cut starts there with the measured room (else the
-    last before) and the surface as the model left it; a later section starts as in the fit."""
-    cutoff = now - timedelta(hours=TEST_HOURS)
-    head = [before for s in sections_ if len(before := [r for r in s if r.start < cutoff]) >= 2]
-    result = fit(head, cutoff) if head else None
-    if result is None:
+def test(params: Params | None, items: list[Step], now: datetime) -> tuple[float | None, float | None]:
+    """The last TEST_HOURS predicted freely from the measured room at their start, with the values of before:
+    rms of the model and of "the temperature stays"."""
+    if params is None:
         return None, None
-    model_sq, stay_sq = [], []
-    for whole in sections_:
-        before = [r for r in whole if r.start < cutoff]
-        section = [r for r in whole if r.start >= cutoff]
-        if not section or not any(r.room_c is not None for r in section):
-            continue
-        if before:
-            # Sections start with a room value: the part before the cut as well
-            start_room = before[0].room_c
-            assert start_room is not None
-            _, end = simulate(result.params, before, start_room + result.offset, start_room)
-            surface0 = float(end[0])
-            known = section[0].room_c if section[0].room_c is not None else next(r.room_c for r in reversed(before) if r.room_c is not None)
-            assert known is not None
-            room0 = known
-        else:
-            first_room = section[0].room_c
-            assert first_room is not None
-            room0, surface0 = first_room, first_room + result.offset
-        states, _ = simulate(result.params, section, surface0, room0)
-        groups: dict[datetime, list[tuple[float, float]]] = {}
-        for row, state in zip(section, states, strict=True):
-            if row.room_c is not None:
-                groups.setdefault(row.start.replace(minute=0, second=0, microsecond=0), []).append((row.room_c, float(state[1])))
-        for members in groups.values():
-            measured = sum(m for m, _ in members) / len(members)
-            model_sq.append((sum(s for _, s in members) / len(members) - measured) ** 2)
-            stay_sq.append((room0 - measured) ** 2)
-    if not model_sq:
+    tail = [i for i in items if i.start >= now - timedelta(hours=TEST_HOURS)]
+    first = next((i.room_c for i in tail if i.room_c is not None), None)
+    if first is None:
         return None, None
-    return math.sqrt(sum(model_sq) / len(model_sq)), math.sqrt(sum(stay_sq) / len(stay_sq))
-
-
-def transfer(params: Params, offset: float, sections_: list[list[Row]], now: datetime) -> float | None:
-    """Kw: heat per kelvin water above the surface at full compressor share, from the heating rows (weighted by
-    age); None without such rows."""
-    num = den = 0.0
-    for section in sections_:
-        room0 = section[0].room_c
-        assert room0 is not None
-        states, _ = simulate(params, section, room0 + offset, room0)
-        for row, state in zip(section, states, strict=True):
-            if not row.heating or row.water_c is None or row.share <= 0:
-                continue
-            x = row.share * (row.water_c - float(state[0]))
-            weight = 0.5 ** (max((now - row.start).total_seconds() / 86400, 0.0) / HALF_LIFE_DAYS)
-            num += weight * row.heat_kw * x
-            den += weight * x * x
-    kw = num / den if den > 0 else None
-    return kw if kw is not None and kw > 0 else None
+    hours = hourly(tail, run(params, tail))
+    if not hours:
+        return None, None
+    model = math.sqrt(sum((p - m) ** 2 for _, m, p in hours) / len(hours))
+    stay = math.sqrt(sum((first - m) ** 2 for _, m, _ in hours) / len(hours))
+    return model, stay
 
 
 @dataclass(kw_only=True)
 class HouseModel:
-    """The learned house with what the planning, the preview and the display need."""
+    """The house as the planning, the preview and the display need it."""
 
-    fit: Fit
-    kw: float | None
+    params: Params
+    transfer: Transfer
     test_rms_k: float | None
     stay_rms_k: float | None
     computed_at: datetime
-    # State at the end of the data: surface from the model, room as last measured
-    surface_c: float
+    # Room as last measured, outside of the last row
     room_c: float
     outside_c: float
-    data_end: datetime
-    # Hours with a room temperature, with heating, the outside range, the first row
-    heating_hours: float
+    # Part of the time the heating circuit is served (preview)
+    share: float
+    # Outside range of the rows the transfer rests on
     outside_min_c: float
     outside_max_c: float
-    data_start: datetime
-    # For the preview: mean compressor share of the last SHARE_DAYS, effective setpoint − water
-    share: float
-    offset_k: float
     # Measured and modelled room per hour of the last CHART_DAYS
     chart: list[dict[str, Any]] = field(default_factory=list)
-
-    @property
-    def params(self) -> Params:
-        return self.fit.params
+    implausible: list[str] = field(default_factory=list)
 
     @property
     def plausible(self) -> bool:
-        return not self.fit.at_bound
+        return not self.implausible
+
+    @property
+    def tested(self) -> bool:
+        return self.test_rms_k is not None and self.stay_rms_k is not None and self.test_rms_k < self.stay_rms_k
 
     @property
     def usable(self) -> bool:
-        """Automatic use by the planning (14.2): enough hours, plausible and better than "it stays" in the test."""
-        return (
-            self.fit.room_hours >= USABLE_HOURS and self.plausible and self.test_rms_k is not None
-            and self.stay_rms_k is not None and self.test_rms_k < self.stay_rms_k
-        )
+        """Automatic use by the planning (14.2): plausible and better than "it stays" in the test."""
+        return self.plausible and self.tested
 
     def reason(self) -> str | None:
         """Why the model is not usable automatically; None when it is."""
-        if self.fit.room_hours < USABLE_HOURS:
-            return "few_hours"
         if not self.plausible:
             return "implausible"
-        if self.test_rms_k is None or self.stay_rms_k is None or self.test_rms_k >= self.stay_rms_k:
+        if not self.tested:
             return "test"
         return None
-
-    def heat_to_hold(self, room_c: float, outside_c: float) -> float:
-        """Heat (kW) that holds the room against the losses in equilibrium."""
-        return max(self.params.u * (room_c - outside_c) - self.params.g, 0.0)
-
-    def _conductance(self) -> float | None:
-        """k = 1/Kf + 1/(Kw·share): kelvin water above the room per kW in equilibrium."""
-        if self.kw is None:
-            return None
-        return 1 / self.params.kf + 1 / (self.kw * max(self.share, 0.05))
-
-    @property
-    def slope(self) -> float | None:
-        """Slope of the heating curve that holds the house on its setpoint in equilibrium."""
-        k = self._conductance()
-        return self.params.u * k if k is not None else None
-
-    @property
-    def shift_k(self) -> float | None:
-        k = self._conductance()
-        return self.offset_k - self.params.g * k if k is not None else None
-
-
-def build(rows: list[dict[str, Any]], weights: dict[str, float], now: datetime) -> HouseModel | None:
-    """Fit, test and the state at the end of the data; None with too few hours with a room temperature."""
-    sections_ = sections(rows, weights)
-    result = fit(sections_, now)
-    if result is None:
-        return None
-    test_rms, stay_rms = test(sections_, now)
-    hours = hours_of(sections_, now)
-    model, _, _ = modelled(result.params, result.offset, sections_, hours)
-    last = sections_[-1]
-    room0 = last[0].room_c
-    assert room0 is not None
-    _, end = simulate(result.params, last, room0 + result.offset, room0)
-    measured_room = next(r.room_c for r in reversed(last) if r.room_c is not None)
-    assert measured_room is not None
-    all_rows = [r for s in sections_ for r in s]
-    recent = [r.share for r in all_rows if r.start >= now - timedelta(days=SHARE_DAYS)]
-    offsets = [r.offset_k for r in all_rows if r.offset_k is not None]
-    since = now - timedelta(days=CHART_DAYS)
-    chart = [
-        {"start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat(),
-         "measured": round(float(m), 2), "model": round(float(p), 2)}
-        for start, m, p in zip(hours.starts, hours.measured, model, strict=True)
-        if start >= since
-    ]
-    return HouseModel(
-        fit=result,
-        kw=transfer(result.params, result.offset, sections_, now),
-        test_rms_k=test_rms,
-        stay_rms_k=stay_rms,
-        computed_at=now,
-        surface_c=float(end[0]),
-        room_c=measured_room,
-        outside_c=last[-1].outside_c,
-        data_end=last[-1].start + STEP,
-        heating_hours=sum(1 for r in all_rows if r.heating and r.heat_kw > 0) * STEP_H,
-        outside_min_c=min(r.outside_c for r in all_rows),
-        outside_max_c=max(r.outside_c for r in all_rows),
-        data_start=sections_[0][0].start,
-        share=sum(recent) / len(recent) if recent else 1.0,
-        offset_k=float(np.median(offsets)) if offsets else 1.0,
-        chart=chart,
-    )
 
 
 @dataclass(kw_only=True)
 class Learning:
-    """What was learned about the house and why there is no model yet.
+    """What is known about the house and why there is no model yet.
 
-    state: ok (model), learning (fewer than SHOW_HOURS hours with a room temperature), no_heat (the heat pump's
-    heat is not measured), no_rooms, no_heat_pump."""
+    state: ok (model), learning (the transfer not measured yet), no_heat (the heat pump's heat is not
+    measured), no_curve (no hold curve yet), no_rooms, no_heat_pump."""
 
     state: str
     model: HouseModel | None = None
-    room_hours: int = 0
+    heating_hours: float = 0.0
     computed_at: datetime | None = None
 
 
-def learn(rows: list[dict[str, Any]], weights: dict[str, float], now: datetime) -> Learning:
-    """The house model from the rows of the last FIT_DAYS (14.1)."""
-    if any(row.get("activity") == "heating" for row in rows) and not has_heat(rows):
+def learn(
+    rows: list[dict[str, Any]], weights: dict[str, float], curve: Curve | None, before: Curve | None, now: datetime,
+) -> Learning:
+    """The house model from the hold curve in use and the rows since learning began (14.1); before: the hold
+    curve as it was TEST_HOURS ago, for the test."""
+    if any(row.get("activity") == HEATING for row in rows) and not has_heat(rows):
         return Learning(state="no_heat", computed_at=now)
-    sections_ = sections(rows, weights)
-    room_hours = len(hours_of(sections_, now).measured)
-    model = build(rows, weights, now) if room_hours >= SHOW_HOURS else None
-    if model is None:
-        return Learning(state="learning", room_hours=room_hours, computed_at=now)
-    return Learning(state="ok", model=model, room_hours=room_hours, computed_at=now)
+    if curve is None:
+        return Learning(state="no_curve", computed_at=now)
+    kf = transfer(rows, weights)
+    if kf is None or kf.kf <= 0:
+        return Learning(state="learning", heating_hours=kf.hours if kf else 0.0, computed_at=now)
+    params = Params.of(curve, kf.kf)
+    items = steps(rows, weights)
+    cutoff = now - timedelta(hours=TEST_HOURS)
+    earlier = transfer([r for r in rows if (s := _start(r)) is not None and s < cutoff], weights)
+    then = Params.of(before, earlier.kf) if before is not None and earlier is not None and earlier.kf > 0 else None
+    test_rms, stay_rms = test(then, items, now)
+    recent = [i for i in items if i.start >= now - timedelta(days=CHART_DAYS)]
+    chart = [
+        {"start": hour.isoformat(), "end": (hour + timedelta(hours=1)).isoformat(), "measured": round(m, 2), "model": round(p, 2)}
+        for hour, m, p in hourly(recent, run(params, recent, timedelta(hours=CHART_RESTART_H)))
+    ]
+    measured = next((i for i in reversed(items) if i.room_c is not None), None)
+    used = [_num(r.get("outside_c")) for r in rows if r.get("activity") == HEATING]
+    outside = [a for a in used if a is not None] or [items[-1].outside_c if items else 0.0]
+    model = HouseModel(
+        params=params, transfer=kf, test_rms_k=test_rms, stay_rms_k=stay_rms, computed_at=now,
+        room_c=measured.room_c if measured is not None and measured.room_c is not None else 0.0,
+        outside_c=items[-1].outside_c if items else outside[-1], share=curve.share,
+        outside_min_c=min(outside), outside_max_c=max(outside), chart=chart, implausible=implausible(params, kf),
+    )
+    if measured is None:
+        return Learning(state="learning", heating_hours=kf.hours, computed_at=now)
+    return Learning(state="ok", model=model, heating_hours=kf.hours, computed_at=now)
 
 
 # Preview of the heating curve (16)
-
-
-def step_with_water(params: Params, kw_share: float, state: np.ndarray, water_c: float, outside_c: float, hours: float = 1.0) -> np.ndarray:
-    """The state after `hours` with the water at water_c heating the surface (Q = Kw · share · (Tw − Ts))."""
-    a = params.matrix(kw_share)
-    b = np.array([kw_share * water_c / params.cs, (params.u * outside_c + params.g) / params.cb])
-    steady = -np.linalg.solve(a, b)
-    return steady + expm(a * hours) @ (state - steady)
 
 
 def crossing(start: datetime, rooms: list[float], room0: float, setpoint: float) -> datetime | None:
@@ -556,16 +352,18 @@ def predict(
     model: HouseModel, start: datetime, outside: list[float], setpoint_c: float, slope: float, shift_k: float,
     limits: tuple[float, float],
 ) -> dict[str, Any]:
-    """The room hour by hour with the curve R + S·(R − A) + P (within the limits of the set value)."""
-    assert model.kw is not None
-    kw_share = model.kw * model.share
-    state = np.array([model.surface_c, model.room_c])
+    """The room hour by hour with the hold curve S, P: flow = R + (S · (R − A) + P) / share within the limits of
+    the set value, heat Q = Kf · share · (flow − room)."""
+    params, share = model.params, max(model.share, 0.05)
+    room = model.room_c
     flows, rooms = [], []
+    per_hour = round(1 / STEP_H)
     for a in outside:
-        flow = min(max(setpoint_c + slope * (setpoint_c - a) + shift_k, limits[0]), limits[1])
-        state = step_with_water(model.params, kw_share, state, flow - model.offset_k, a)
+        flow = min(max(setpoint_c + (slope * (setpoint_c - a) + shift_k) / share, limits[0]), limits[1])
+        for _ in range(per_hour):
+            room = params.step(room, params.kf * share * (flow - room), a)
         flows.append(round(flow, 2))
-        rooms.append(float(state[1]))
+        rooms.append(room)
     reach = crossing(start, rooms, model.room_c, setpoint_c)
     return {
         "slope": slope, "shift_k": shift_k, "setpoint_c": setpoint_c,
@@ -574,12 +372,12 @@ def predict(
     }
 
 
-def outside_hours(start: datetime, count: int, hourly: list[dict[str, Any]], daily: list[dict[str, Any]], measured: float) -> tuple[list[float], str]:
+def outside_hours(start: datetime, count: int, hourly_: list[dict[str, Any]], daily: list[dict[str, Any]], measured: float) -> tuple[list[float], str]:
     """Outside per hour: the hourly forecast, then the daily one (mean of high and low), else the measured value."""
     by_hour: dict[datetime, float] = {}
-    for item in hourly:
+    for item in hourly_:
         try:
-            at = datetime.fromisoformat(item["datetime"]).astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+            at = _hour(datetime.fromisoformat(item["datetime"]).astimezone(UTC))
         except (KeyError, TypeError, ValueError):
             continue
         if (value := _num(item.get("temperature"))) is not None:

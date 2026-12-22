@@ -10,11 +10,10 @@ import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 
-// Room temperature at which the cooling rate is shown (api/house.py)
-/** Names of the house model's values (for "at the bound"). */
+/** Values of the house model outside what is physically possible (design 14.1). */
 const HOUSE_VALUE_NAMES = () => ({
-  u: t("Wärmeverlust"), kf: t("Heizfläche → Raum"), cs: t("Wärmespeicher Heizfläche"), cb: t("Wärmespeicher Haus"),
-  g: t("Innere Gewinne"), offset: t("Startabstand Heizfläche"),
+  transfer: t("Übergang Wasser → Haus noch nicht sicher gemessen"), loss: t("Wärmeverlust"), storage: t("Wärmespeicher"),
+  tau: t("Zeitkonstante"), gains: t("Gewinne"),
 });
 // Where the outside temperature comes from (house.outside_source); a function so the texts follow the language
 const OUTSIDE_SOURCES = () => ({
@@ -1273,7 +1272,7 @@ class SunflowHeatPump extends LitElement {
           : html`<p class="small muted">${t("Noch nichts gelernt.")}</p>`}
       </div>
       ${first ? this._sub("house_model", t("Hausmodell (für die Planung)"), this._houseModelSummary(),
-        html`${t("Aus der Wärme der Wärmepumpe, der Außen- und der Raumtemperatur lernt Sunflow, wie viel Wärme Heizfläche (Estrich, Heizkörper) und Haus speichern, wie schnell sie weitergegeben wird und wie viel das Haus nach außen verliert. Jede 5-Minuten-Messung zählt; Warmwasser und Abtauen geben dem Haus keine Wärme. Die Planung (Vorheizen) und die Vorschau der Heizkurve nutzen das Modell.")} ${t("Die Regelung braucht es nicht: Sie arbeitet mit der Heizkurve. Das Modell lernt stündlich weiter aus den letzten 28 Tagen, neuere zählen mehr; das „±“ zeigt, wie sicher ein Wert schon ist.")}`,
+        html`${t("Das Hausmodell ist die Heizkurve in Kennwerten des Hauses: ein Wärmespeicher (Haus samt Estrich), sein Wärmeverlust nach außen und die Wärme, die die Heizung hineinbringt. Gemessen wird nur, wie viel Wärme je Kelvin Vorlauf über dem Raum ins Haus geht; alles andere kommt aus der Heizkurve. So können sich Heizkurve und Hausmodell nicht widersprechen.")} ${t("Die Planung (Vorheizen) und die Vorschau der Heizkurve nutzen das Modell; die Regelung arbeitet mit der Heizkurve selbst.")}`,
         () => this._renderHouseModel()) : nothing}
     `;
   }
@@ -1459,7 +1458,7 @@ class SunflowHeatPump extends LitElement {
     let body;
     if (!preview) body = html`<p class="small muted">${t("Lade …")}</p>`;
     else if (preview.state === "error") body = html`<p class="small error-text">${t("Vorschau nicht verfügbar: {error}", { error: preview.error })}</p>`;
-    else if (preview.state !== "ok") body = html`<p class="small muted">${t("Noch kein Hausmodell (mindestens 24 Stunden mit Raumtemperatur und gemessener Wärme), siehe „Gelernt“.")}</p>`;
+    else if (preview.state !== "ok") body = html`<p class="small muted">${t("Noch kein Hausmodell, siehe „Gelernt“.")}</p>`;
     else {
       const m = preview.model;
       const tile = (...args) => this._tile(...args);
@@ -1475,17 +1474,10 @@ class SunflowHeatPump extends LitElement {
         <div class="tiles">
           ${tile(t("Soll erreicht – eingegeben"), reach(preview.entered), t("nach {days} Tagen {value} °C", { days, value: one(preview.entered.end_c) }))}
           ${tile(t("Soll erreicht – aktuelle Kurve"), reach(preview.current), t("nach {days} Tagen {value} °C", { days, value: one(preview.current.end_c) }))}
-          ${tile(t("Genauigkeit des Modells"), `±${decimal(Number(m.rms_k).toFixed(2))} K`,
-            m.test_rms_k != null ? t("Test letzte 24 h: ±{value} K · aus {hours} h", { value: decimal(Number(m.test_rms_k).toFixed(2)), hours: m.room_hours }) : t("aus {hours} h", { hours: m.room_hours }))}
-          ${tile(t("Kurve laut Modell"), t("S {s}, P {p} K", { s: two(m.slope), p: signedNumber(m.shift_k) }),
-            t("hält das Haus auf dem Soll (ohne Sonne und Lüften)"))}
+          ${m.test_rms_k != null ? tile(t("Genauigkeit des Modells"), `±${decimal(Number(m.test_rms_k).toFixed(2))} K`, t("Test letzte 24 h")) : nothing}
         </div>
         <p class="small muted">${preview.outside_source === "forecast" ? t("Außen: Wetterprognose.") : t("Außen: keine Prognose, gemessener Wert konstant.")}
-          ${t("Gerechnet wird nur die Heizkurve, ohne Korrektur; Warmwasser und Abtauen wie im Mittel der letzten 7 Tage ({share} % Heizbetrieb).", { share: Math.round(m.share * 100) })}</p>
-        <div class="actions">
-          <button class="secondary" @click=${() => (this._curveEdit = { ...this._curveEdit, [device.id]: { slope: toDisplay(Math.round(m.slope * 100) / 100, ""), shift: toDisplay(Math.round(m.shift_k * 10) / 10, "") } })}>
-            ${t("Werte des Modells eintragen")}</button>
-        </div>`;
+          ${t("Gerechnet wird nur die Heizkurve, ohne Korrektur; Warmwasser und Abtauen wie im Mittel der letzten 7 Tage ({share} % Heizbetrieb).", { share: Math.round(m.share * 100) })}</p>`;
     }
     return html`
       <div class="group">
@@ -1578,96 +1570,86 @@ class SunflowHeatPump extends LitElement {
   _houseModelSummary() {
     const result = this._houseModel;
     if (!result) return "";
-    const hours = result.room_hours ?? 0;
-    const usable = result.usable_hours ?? 48;
     if (result.state === "ok") {
       if (result.used) return t("wird genutzt");
-      if (result.plan_model === "off") return t("gelernt, Nutzung aus");
-      return hours < usable ? t("lernt: {hours} von {total} Stunden", { hours, total: usable }) : t("gelernt, noch nicht genutzt");
+      if (result.plan_model === "off") return t("Nutzung aus");
+      return result.model?.plausible ? t("noch nicht genutzt") : t("noch nicht plausibel");
     }
     return {
-      learning: t("lernt: {hours} von {total} Stunden", { hours, total: usable }),
+      learning: t("misst den Übergang: {hours} von {total} h Heizbetrieb", { hours: Math.round(result.heating_hours ?? 0), total: result.transfer_hours ?? 24 }),
       pending: t("Lade …"),
       no_heat: t("Wärme nicht gemessen"),
+      no_curve: t("noch keine Heizkurve"),
       no_rooms: t("keine Räume"),
       no_heat_pump: t("keine Wärmepumpe"),
-      other_heat_pump: t("lernt von der ersten Wärmepumpe"),
+      other_heat_pump: t("aus der ersten Wärmepumpe"),
       error: t("nicht verfügbar"),
     }[result.state] ?? "";
   }
 
-  /** What Sunflow learned about the house (design/heat_pump.md 14.1), how sure it is and whether the planning uses it (14.2). */
+  /** The house in values that come from the heating curve and one measurement (design/heat_pump.md 14.1), how
+   * well it predicts and whether the planning uses it (14.2). */
   _renderHouseModel() {
     const result = this._houseModel;
     if (!result) return html`<p class="small muted">${t("Lade …")}</p>`;
     const messages = {
       error: t("Nicht verfügbar: {error}", { error: result.error ?? "" }),
-      pending: t("Wird gerade gelernt …"),
+      pending: t("Wird gerade berechnet …"),
       no_rooms: t("Noch keine Räume: unter „Einstellungen“ hinzufügen."),
       no_heat_pump: t("Keine Wärmepumpe eingerichtet."),
-      no_heat: t("Die Wärmepumpe meldet keine Wärme: ohne Wärmemessung lernt Sunflow kein Hausmodell. Ein Wärmemengenzähler lässt sich unter „Einstellungen“ wählen."),
-      other_heat_pump: t("Das Hausmodell lernt aus den Messwerten der ersten Wärmepumpe ({name}).", { name: result.first ?? "" }),
+      no_curve: t("Noch keine Heizkurve: das Hausmodell entsteht aus ihr."),
+      no_heat: t("Die Wärmepumpe meldet keine Wärme: ohne Wärmemessung lässt sich der Übergang Wasser → Haus nicht messen und es gibt kein Hausmodell. Ein Wärmemengenzähler lässt sich unter „Einstellungen“ wählen."),
+      other_heat_pump: t("Das Hausmodell kommt aus der Heizkurve der ersten Wärmepumpe ({name}).", { name: result.first ?? "" }),
+      learning: t("Noch zu wenig Heizbetrieb mit gemessener Wärme ({hours} h), um den Übergang Wasser → Haus zu messen.", { hours: Math.round(result.heating_hours ?? 0) }),
     };
     if (messages[result.state]) return html`<p class="small muted">${messages[result.state]}</p>`;
     const m = result.model;
     return html`
-      ${this._renderHouseProgress(result)}
       ${m ? this._renderHouseValues(m) : nothing}
+      ${m ? this._renderHouseChecks(result, m) : nothing}
       ${this._renderPlanModel(result)}
       ${result.chart?.length ? this._renderHouseChart(result.chart) : nothing}
     `;
   }
 
-  /** How far the learning is: hours with a room temperature, then the checks for the planning. */
-  _renderHouseProgress(result) {
-    const hours = result.room_hours ?? 0;
-    const show = result.show_hours ?? 24;
-    const usable = result.usable_hours ?? 48;
-    const m = result.model;
+  /** Plausible, tested, used. */
+  _renderHouseChecks(result, m) {
     const v2 = (v) => decimal(v.toFixed(2));
     const check = (ok, label, note) => html`<li class=${ok ? "" : "warn-text"}>${ok ? "✓" : "✗"} ${label}${note ? html` <span class="muted">– ${note}</span>` : nothing}</li>`;
-    const tested = m?.test_rms_k != null && m?.stay_rms_k != null;
+    const tested = m.test_rms_k != null && m.stay_rms_k != null;
     return html`
-      <div class="small">${t("Stunden mit Raumtemperatur: {hours} (sichtbar ab {show}, nutzbar ab {usable})", { hours, show, usable })}</div>
-      <div class="bar"><div style=${`width: ${Math.min(100, (hours / usable) * 100)}%`}></div></div>
-      ${m
-        ? html`<ul class="checks small">
-            ${check(hours >= usable, t("genug Daten"), t("{hours} von {total} Stunden", { hours, total: usable }))}
-            ${check(m.plausible, t("plausibel"), m.plausible ? null : t("an der Grenze: {names}", { names: m.at_bound.map((n) => HOUSE_VALUE_NAMES()[n] ?? n).join(", ") }))}
-            ${check(tested && m.test_rms_k < m.stay_rms_k, t("Test: die letzten 24 h vorhergesagt"),
-              tested ? t("Modell ± {model} K, „Temperatur bleibt“ ± {stay} K", { model: v2(m.test_rms_k), stay: v2(m.stay_rms_k) }) : t("noch nicht möglich"))}
-          </ul>
-          <p class="small ${result.used ? "muted" : "warn-text"}">${result.used
-            ? t("Die Planung nutzt das Modell.")
-            : result.plan_model === "off"
-              ? t("Die Planung nutzt das Modell nicht (ausgeschaltet).")
-              : t("Die Planung nutzt das Modell noch nicht: kein Vorheizen, Planziel ist der Raum-Soll.")}</p>`
-        : html`<p class="small muted">${t("Kennwerte ab {show} Stunden mit Raumtemperatur.", { show })}</p>`}
-    `;
+      <ul class="checks small">
+        ${check(m.plausible, t("plausibel"), m.plausible ? null : m.implausible.map((n) => HOUSE_VALUE_NAMES()[n] ?? n).join(", "))}
+        ${check(tested && m.test_rms_k < m.stay_rms_k, t("Test: die letzten 24 h mit den Werten von davor vorhergesagt"),
+          tested ? t("Modell ± {model} K, „Temperatur bleibt“ ± {stay} K", { model: v2(m.test_rms_k), stay: v2(m.stay_rms_k) }) : t("noch nicht möglich"))}
+      </ul>
+      <p class="small ${result.used ? "muted" : "warn-text"}">${result.used
+        ? t("Die Planung nutzt das Modell.")
+        : result.plan_model === "off"
+          ? t("Die Planung nutzt das Modell nicht (ausgeschaltet).")
+          : t("Die Planung nutzt das Modell noch nicht: kein Vorheizen, Planziel ist der Raum-Soll.")}</p>`;
   }
 
-  /** The learned values with their uncertainty, and the data they come from. */
+  /** The values of the house, each with where it comes from. */
   _renderHouseValues(m) {
-    const pm = (value, spread, unit, digits = 0) => `${decimal(value.toFixed(digits))} ± ${decimal(spread.toFixed(digits))} ${unit}`;
-    const d = m.data;
-    const day = (iso) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "numeric" });
+    const c = m.curve;
     const rows = [
-      [t("Wärmeverlust"), pm(m.loss_w_per_k, m.loss_spread, "W/K"), t("bei −10 °C außen und 20 °C innen etwa {kw} kW", { kw: decimal((m.loss_w_per_k * 30 / 1000).toFixed(1)) })],
-      [t("Wärmespeicher Haus"), pm(m.house_kwh_per_k, m.house_spread, "kWh/K", 1), t("Zeitkonstante {h} h", { h: Math.round(m.tau_house_h) })],
-      [t("Wärmespeicher Heizfläche"), pm(m.surface_kwh_per_k, m.surface_spread, "kWh/K", 1), t("Zeitkonstante {h} h", { h: decimal(m.tau_surface_h.toFixed(1)) })],
-      [t("Heizfläche → Raum"), pm(m.transfer_w_per_k, m.transfer_spread, "W/K"), t("Wärme je Kelvin Heizfläche über dem Raum")],
-      [t("Innere Gewinne"), pm(m.gains_w, m.gains_spread, "W"), t("Personen, Geräte, nicht gemessene Wärme")],
-      m.water_w_per_k != null ? [t("Wasser → Heizfläche"), `${m.water_w_per_k} W/K`, t("bei laufendem Kompressor, für die Vorschau")] : null,
-      [t("Abweichung"), `± ${decimal(m.rms_k.toFixed(2))} K`, t("Modell gegen Messung über alle Stunden")],
-    ].filter(Boolean);
+      [t("Übergang Wasser → Haus"), `${m.transfer_w_per_k} ± ${m.transfer_spread} W/K`,
+        t("gemessen: Wärme je Kelvin Vorlauf über dem Raum, aus {hours} h Heizbetrieb (Bestimmtheit {r2})", { hours: decimal(m.transfer_hours.toFixed(0)), r2: decimal(m.transfer_r2.toFixed(2)) })],
+      [t("Wärmeverlust"), `${m.loss_w_per_k} W/K`,
+        t("Übergang × Steilheit der Heizkurve ({s}); bei −10 °C außen und 20 °C innen etwa {kw} kW", { s: decimal(c.slope.toFixed(2)), kw: decimal((m.loss_w_per_k * 30 / 1000).toFixed(1)) })],
+      [t("Gewinne"), `${m.gains_w > 0 ? "+" : ""}${m.gains_w} W`,
+        t("− Übergang × Verschiebung der Heizkurve ({p} K): Personen, Geräte, Sonne im Mittel", { p: signedNumber(c.shift_k) })],
+      [t("Wärmespeicher"), `${decimal(m.storage_kwh_per_k.toFixed(1))} kWh/K`, t("Übergang × Trägheit der Heizkurve ({h} h)", { h: c.inertia_h })],
+      [t("Zeitkonstante"), m.tau_h != null ? `${m.tau_h} h` : "–", t("Wärmespeicher ÷ Wärmeverlust: so langsam folgt das Haus einer Änderung")],
+    ];
     return html`
       <table class="values">
-        <thead><tr><th>${t("Größe")}</th><th>${t("Wert")}</th><th>${t("Grundlage")}</th></tr></thead>
+        <thead><tr><th>${t("Größe")}</th><th>${t("Wert")}</th><th>${t("Herkunft")}</th></tr></thead>
         <tbody>${rows.map(([name, value, basis]) => html`<tr><td>${name}</td><td><strong>${value}</strong></td><td class="muted">${basis}</td></tr>`)}</tbody>
       </table>
-      <p class="small muted">${t("Daten: {days} Tage ({from}–{to}), {hours} Stunden mit Raumtemperatur, {heating} h geheizt, außen {min} bis {max} °C.", {
-        days: decimal(d.days.toFixed(1)), from: day(d.start), to: day(d.end), hours: d.room_hours, heating: decimal(d.heating_hours.toFixed(0)),
-        min: decimal(d.outside_min_c.toFixed(1)), max: decimal(d.outside_max_c.toFixed(1)),
+      <p class="small muted">${t("Heizkurve aus {hours} h ({pct} % gelernt), Heizbetrieb bei außen {min} bis {max} °C.", {
+        hours: decimal(c.hours.toFixed(0)), pct: c.learned_pct, min: decimal(m.outside_min_c.toFixed(1)), max: decimal(m.outside_max_c.toFixed(1)),
       })}</p>
     `;
   }
@@ -1683,7 +1665,7 @@ class SunflowHeatPump extends LitElement {
         <div class="seg" role="group" aria-label=${t("Hausmodell in der Planung")}>
           ${option("off", t("Aus"))}${option("auto", t("Automatisch"))}${option("on", t("Immer"))}
         </div>
-        <span class="help small">${t("Automatisch: sobald 48 Stunden da sind, das Modell plausibel ist und die letzten 24 Stunden besser vorhersagt als „Temperatur bleibt“. Immer: sobald es plausibel ist. Aus: kein Vorheizen, Planziel ist der Raum-Soll.")}</span>
+        <span class="help small">${t("Automatisch: sobald das Modell plausibel ist und die letzten 24 Stunden besser vorhersagt als „Temperatur bleibt“. Immer: sobald es plausibel ist. Aus: kein Vorheizen, Planziel ist der Raum-Soll.")}</span>
       </div>
     `;
   }
@@ -1712,7 +1694,7 @@ class SunflowHeatPump extends LitElement {
           yMax: Math.ceil(Math.max(...points.map((p) => p.measured)) + 1),
         },
       )}
-      <p class="help small">${t("Das Modell rechnet frei durch, ohne sich an der Messung zu korrigieren; nach einer Lücke in der Aufzeichnung startet es wieder bei der gemessenen Raumtemperatur.")}</p>
+      <p class="help small">${t("Das Modell rechnet mit der gemessenen Wärme und Außentemperatur frei durch, ohne sich an der Messung zu korrigieren; alle 24 Stunden und nach einer Lücke startet es wieder bei der gemessenen Raumtemperatur.")}</p>
     `;
   }
 

@@ -4,6 +4,7 @@ room setpoint (climate entity "Haus") and the shadow flow control."""
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import math
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -24,7 +25,7 @@ from sunflow.heat_pump.defaults import (
     ROOM_SETPOINT_MIN_C,
 )
 from sunflow.heat_pump.guard import daily_counts
-from sunflow.heat_pump.house import PAST_HOURS, SHOW_HOURS, USABLE_HOURS, HouseModel, outside_hours, predict
+from sunflow.heat_pump.house import PAST_HOURS, TRANSFER_HOURS, TRANSFER_R2, HouseModel, outside_hours, predict
 from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
 from sunflow.heat_pump.link import links_heat_pump
 from sunflow.heat_pump.shadow import climate_status
@@ -523,37 +524,30 @@ def _round(value: float | None, digits: int) -> float | None:
 
 
 def house_model_status(model: HouseModel) -> dict[str, Any]:
-    """The learned values with their uncertainty (one standard deviation), the quality and the data."""
-    p, spread = model.params, model.fit.spread
-    days = (model.data_end - model.data_start).total_seconds() / 86400
+    """The values of the house with where they come from (14.1), the test and the data."""
+    p, kf, curve = model.params, model.transfer, model.params.curve
     return {
-        "loss_w_per_k": round(p.u * 1000), "loss_spread": round(spread["u"] * 1000),
-        "transfer_w_per_k": round(p.kf * 1000), "transfer_spread": round(spread["kf"] * 1000),
-        "surface_kwh_per_k": round(p.cs, 1), "surface_spread": round(spread["cs"], 1),
-        "house_kwh_per_k": round(p.cb, 1), "house_spread": round(spread["cb"], 1),
-        "gains_w": round(p.g * 1000), "gains_spread": round(spread["g"] * 1000),
-        "tau_surface_h": round(p.tau_surface_h, 1), "tau_house_h": round(p.tau_house_h, 1),
-        "water_w_per_k": round(model.kw * 1000) if model.kw is not None else None,
-        "rms_k": round(model.fit.rms_k, 3),
+        "transfer_w_per_k": round(p.kf * 1000), "transfer_spread": round(kf.spread * 1000), "transfer_r2": round(kf.r2, 2),
+        "transfer_hours": round(kf.hours, 1),
+        "loss_w_per_k": round(p.u * 1000), "storage_kwh_per_k": round(p.c, 1), "gains_w": round(p.g * 1000),
+        "tau_h": round(p.tau_h) if math.isfinite(p.tau_h) else None,
+        "curve": {"slope": round(curve.slope, 3), "shift_k": round(curve.shift_k, 2), "inertia_h": round(curve.inertia_h),
+                  "hours": round(curve.hours, 1), "learned_pct": round(100 * curve.learned_share)},
         "test_rms_k": _round(model.test_rms_k, 3), "stay_rms_k": _round(model.stay_rms_k, 3),
-        "plausible": model.plausible, "at_bound": model.fit.at_bound, "usable": model.usable,
-        "data": {
-            "room_hours": model.fit.room_hours, "heating_hours": round(model.heating_hours, 1),
-            "outside_min_c": round(model.outside_min_c, 1), "outside_max_c": round(model.outside_max_c, 1),
-            "start": model.data_start.isoformat(), "end": model.data_end.isoformat(), "days": round(days, 1),
-        },
+        "plausible": model.plausible, "implausible": model.implausible, "usable": model.usable,
+        "outside_min_c": round(model.outside_min_c, 1), "outside_max_c": round(model.outside_max_c, 1),
     }
 
 
 @router.get("/heat_pump/{device_id}/house_model")
 async def house_model(request: Request, device_id: str) -> dict[str, Any]:
-    """The house model (14.1) learned from this heat pump's samples, and whether the planning uses it (14.2).
+    """The house model (14.1) from this heat pump's hold curve and samples, and whether the planning uses it (14.2).
 
-    state: ok, learning (fewer than show_hours hours with a room temperature), no_heat, no_rooms,
-    no_heat_pump, pending (not learned yet) or other_heat_pump (the model learns from the first heat pump)."""
+    state: ok, learning (the transfer not measured yet), no_heat, no_curve, no_rooms, no_heat_pump, pending (not
+    computed yet) or other_heat_pump (the model comes from the first heat pump)."""
     _, config, device = _heat_pump(request, device_id)
     setting = config.house.climate.plan_model
-    base = {"show_hours": SHOW_HOURS, "usable_hours": USABLE_HOURS, "plan_model": setting}
+    base = {"transfer_hours": TRANSFER_HOURS, "transfer_r2": TRANSFER_R2, "plan_model": setting}
     first = heat_pump_device(config, _library(request).profiles)
     if first is None or first.id != device.id:
         return base | {"state": "other_heat_pump", "first": first.name if first else None}
@@ -562,7 +556,7 @@ async def house_model(request: Request, device_id: str) -> dict[str, Any]:
         return base | {"state": "pending"}
     result: dict[str, Any] = base | {
         "state": learning.state,
-        "room_hours": learning.room_hours,
+        "heating_hours": round(learning.heating_hours, 1),
         "computed_at": learning.computed_at.isoformat() if learning.computed_at else None,
     }
     model = learning.model
@@ -613,7 +607,7 @@ async def preview(
     first = heat_pump_device(config, _library(request).profiles)
     learning = _learning(request)
     model = learning.model if learning is not None and first is not None and first.id == device.id else None
-    if model is None or model.kw is None:
+    if model is None:
         return {"state": "not_enough_data", "setpoint_c": room_setpoint}
     recorder = _recorder(request)
     flow = getattr(recorder, "flow", None)
@@ -640,10 +634,9 @@ async def preview(
         "state": "ok",
         "setpoint_c": room_setpoint,
         "model": {
-            "computed_at": model.computed_at.isoformat(), "room_hours": model.fit.room_hours,
-            "rms_k": round(model.fit.rms_k, 3), "test_rms_k": _round(model.test_rms_k, 3),
-            "slope": _round(model.slope, 3), "shift_k": _round(model.shift_k, 2),
-            "tau_surface_h": round(model.params.tau_surface_h, 1), "tau_house_h": round(model.params.tau_house_h, 1),
+            "computed_at": model.computed_at.isoformat(), "test_rms_k": _round(model.test_rms_k, 3),
+            "stay_rms_k": _round(model.stay_rms_k, 3),
+            "tau_h": round(model.params.tau_h) if math.isfinite(model.params.tau_h) else None,
             "share": round(model.share, 2), "room_c": round(model.room_c, 2),
         },
         "limits": {"min_c": limits[0], "max_c": limits[1]},

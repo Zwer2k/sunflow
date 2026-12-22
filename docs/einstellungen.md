@@ -229,40 +229,38 @@ voraus (Fußboden, gemischt, Heizkörper), höchstens ±5 K. So heizt Sunflow vo
 und nimmt vor milder Luft früher zurück. Die Prognose wird alle 30 Minuten gelesen; ohne Prognose zählt nur der
 gemessene Wert. Der Block „Außen“ der Regelkette zeigt beides.
 
-**Vorschau:** Sobald das Hausmodell nutzbar ist, zeigt unter den Startwerten ein Diagramm, wie sich der Raum mit der Heizkurve entwickeln würde
-– für 1 bis 7 Tage, mit der aktuellen Kurve und mit den gerade eingegebenen Startwerten (noch nicht
-gespeichert), dazu der Raum-Soll und wann der Raum ihn erreicht. Gerechnet wird mit dem **Hausmodell** (siehe
-unten, in der Seite unter „Gelernt“); links stehen gemessenes Raum-Ist und Modell der letzten 48 Stunden zum Vergleich, dazu die Genauigkeit
-(auch als Test: die letzten 24 Stunden vorhergesagt). Die Wärme kommt dabei aus der Vorlauftemperatur (wie viel
-Wärme bei welcher Wassertemperatur in die Heizfläche geht, lernt das Hausmodell mit). Außen kommt aus der
-Wetterprognose. Gerechnet wird nur die Gerade der Heizkurve (Steilheit und Verschiebung), ohne Korrektur, Sonne und Lüften; Warmwasser und Abtauen wie
-im Mittel der letzten 7 Tage. „Kurve laut Modell“ ist die Heizkurve, die das Haus nach dem Modell auf dem Soll
-hält; „Werte des Modells eintragen“ übernimmt sie in die Eingabe. Die Vorschau ändert nichts; erst „Speichern“
-setzt die Startwerte. Ohne nutzbares Hausmodell gibt es keine Vorschau.
+**Vorschau:** Sobald das Hausmodell nutzbar ist, zeigt unter den Startwerten ein Diagramm, wie sich der Raum
+mit der Heizkurve entwickeln würde – für 1 bis 7 Tage, mit der aktuellen Kurve und mit den gerade eingegebenen
+Startwerten (noch nicht gespeichert), dazu der Raum-Soll und wann der Raum ihn erreicht. Gerechnet wird mit dem
+**Hausmodell** (siehe unten); links stehen gemessenes Raum-Ist und Modell der letzten 48 Stunden zum Vergleich,
+dazu die Genauigkeit im Test. Die Wärme kommt aus dem Vorlauf, den die Kurve verlangt, über den gemessenen
+Übergang Wasser → Haus; Außen aus der Wetterprognose. Gerechnet wird nur die Gerade der Heizkurve (Steilheit und
+Verschiebung), ohne Korrektur, Sonne und Lüften. Die Vorschau ändert nichts; erst „Speichern“ setzt die
+Startwerte. Ohne nutzbares Hausmodell gibt es keine Vorschau.
 
-**Hausmodell:** Aus der Wärme der Wärmepumpe, der Außen- und der Raumtemperatur lernt Sunflow, wie viel Wärme
-die Heizfläche (Estrich bzw. Heizkörper) und das Haus speichern, wie schnell die Heizfläche sie an den Raum
-weitergibt, wie viel das Haus nach außen verliert und wie viel innere Gewinne (Personen, Geräte) dazukommen.
-Es nutzt die 5-Minuten-Werte der ersten Wärmepumpe aus den letzten 28 Tagen (neuere zählen mehr) und lernt
-stündlich neu. Jeder Wert zählt: beim Heizen (auch Nachlauf) die gemessene Wärme, bei Warmwasser, Abtauen
-(die Wärme dafür kommt aus dem Warmwasserspeicher) und Bereitschaft keine. Das Modell rechnet den Raum frei
-voraus und wird so angepasst, dass seine Stundenmittel zur Messung passen; Zeiten mit schneller Änderung eines
-Raums (Lüften, Kochen) zählen dabei nicht als Vergleich. Nach einer Lücke in der Aufzeichnung von mehr als
-15 Minuten (z. B. Modus Aus) beginnt es wieder bei der gemessenen Raumtemperatur. Ohne Wärmemessung (Wärme der
-Wärmepumpe oder eigener Wärmemengenzähler) gibt es kein Hausmodell.
+**Hausmodell:** Das Hausmodell ist die Heizkurve in Kennwerten des Hauses: ein Wärmespeicher (das Haus samt
+Estrich bzw. Heizkörpern), sein Wärmeverlust nach außen und die Gewinne (Personen, Geräte, Sonne im Mittel).
+Gemessen wird nur eine Größe: wie viel Wärme je Kelvin Vorlauf über dem Raum ins Haus geht (**Übergang**, aus
+der Wärme der Wärmepumpe oder eines eigenen Wärmemengenzählers im Heizbetrieb). Alles andere folgt aus der
+Heizkurve: **Wärmeverlust** = Übergang × Steilheit, **Gewinne** = − Übergang × Verschiebung, **Wärmespeicher** =
+Übergang × Trägheit, **Zeitkonstante** = Wärmespeicher ÷ Wärmeverlust. Heizkurve und Hausmodell können sich so
+nicht widersprechen, und jede Zahl ist nachvollziehbar. Ohne Wärmemessung gibt es kein Hausmodell.
 
-Angezeigt wird von Anfang an, wie weit es ist: Stunden mit Raumtemperatur (sichtbar ab 24, nutzbar ab 48), ab
-24 Stunden die Kennwerte mit ihrer **Unsicherheit** (± – sie wird mit jedem Tag kleiner, vor allem bei
-wechselndem Wetter), die Daten, auf denen sie beruhen, und die letzten 7 Tage gemessen und Modell. Fertig ist
-das Lernen nie; die Planung nutzt das Modell je nach Einstellung **Hausmodell in der Planung**:
+Das Modell rechnet den Raum mit der gemessenen Wärme in 5-Minuten-Schritten voraus (bei Warmwasser und Abtauen
+keine Wärme fürs Haus). Angezeigt werden die Kennwerte mit ihrer Herkunft, ob sie **plausibel** sind (in
+physikalisch möglichen Bereichen, Übergang aus mindestens 24 Stunden Heizbetrieb sicher gemessen), der **Test**
+und die letzten 7 Tage gemessen und Modell (alle 24 Stunden ab der gemessenen Raumtemperatur neu gestartet).
+Im Test rechnet Sunflow die letzten 24 Stunden mit den Werten voraus, die vor 24 Stunden galten, und vergleicht
+mit „Temperatur bleibt“. Neu gerechnet wird stündlich. Die Planung nutzt das Modell je nach Einstellung
+**Hausmodell in der Planung**:
 
-- **Automatisch** (Standard): sobald 48 Stunden da sind, kein Kennwert an seiner Grenze klebt (plausibel) und
-  das Modell im **Test** besser ist als „Temperatur bleibt“: angepasst ohne die letzten 24 Stunden, sagt es
-  diese voraus.
+- **Automatisch** (Standard): sobald das Modell plausibel ist und im Test besser als „Temperatur bleibt“.
 - **Immer:** sobald das Modell plausibel ist.
 - **Aus:** nie.
 
-Nutzt die Planung das Modell nicht, heizt sie nicht vor; das Planziel ist der Raum-Soll.
+Nutzt die Planung das Modell nicht, heizt sie nicht vor; das Planziel ist der Raum-Soll. Ein Speicher bildet
+nicht ab, dass bei Fußbodenheizung eine Vorlaufänderung erst nach Stunden im Raum ankommt; zeigt der Test das,
+kommt später eine gelernte Verzögerung dazu.
 
 **Korrektur:** gleicht aus, was die Heizkurve nicht trifft. Die Abweichung des Raum-Ist (Mittel über 15
 Minuten) vom Raum-Soll wirkt sofort (Verstärkung, je nach Haus 1–6 K Vorlauf je Kelvin), und ein langsamer
