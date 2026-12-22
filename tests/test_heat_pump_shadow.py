@@ -454,7 +454,14 @@ async def test_mode_off_holds_the_integral_part(tmp_path: Path) -> None:
     assert (house.flow()["frozen"], house.flow()["integral_k"]) == (["mode_off"], 0.0)
 
 
-async def test_rooms_missing_holds_and_nothing_is_made_up(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("back", "integral"),
+    [
+        pytest.param("20.1", KP / TI * 0.9 * 31 / 60, id="back with another value: counts at once"),
+        pytest.param("20.0", 0.0, id="back with the value it had: not measured, does not count (6)"),
+    ],
+)
+async def test_rooms_missing_holds_and_nothing_is_made_up(tmp_path: Path, back: str, integral: float) -> None:
     house = House(tmp_path)
     house.room = "20.0"
     await house.tick(NOW)
@@ -463,13 +470,13 @@ async def test_rooms_missing_holds_and_nothing_is_made_up(tmp_path: Path) -> Non
         await house.tick(NOW + minute * MIN)
     missing = house.flow()
 
-    house.room = "20.0"
+    house.room = back
     for minute in range(121, 152):
         await house.tick(NOW + minute * MIN)
 
     assert (missing["frozen"], missing["room_c"], missing["proportional_k"]) == (["rooms_missing"], None, 0.0)
-    # Back after 2 h: 31 minutes with 1 K
-    assert house.flow()["integral_k"] == pytest.approx(KP / TI * 31 / 60, abs=1e-3)
+    # Back after 2 h: 31 minutes
+    assert house.flow()["integral_k"] == pytest.approx(integral, abs=1e-3)
 
 
 async def test_outside_for_the_control_adds_what_the_forecast_expects(tmp_path: Path) -> None:

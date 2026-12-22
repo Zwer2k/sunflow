@@ -5,6 +5,7 @@ finished slot is stored with its averages and the plan is recomputed. The
 first slot of a fresh plan is what Sunflow would command right now.
 """
 
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -49,11 +50,11 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
-SCHEMA_STEPS: dict[int, list[str]] = {
+SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     # Power per controllable consumer (device id -> W)
     1: ["ALTER TABLE slots ADD COLUMN actual_consumers TEXT"],
     # Level per controllable consumer (vehicle %, tank °C)
@@ -111,6 +112,9 @@ SCHEMA_STEPS: dict[int, list[str]] = {
         "ALTER TABLE heat_pump_samples ADD COLUMN guests REAL",
         "ALTER TABLE heat_pump_samples ADD COLUMN pv TEXT",
     ],
+    # Heat pump rows from before flags.stale: rooms back from unavailable with a value an integration only sent
+    # again count as stale until that value changes (design/heat_pump.md 6)
+    14: [lambda db: _mark_returned_rooms(db)],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -304,6 +308,10 @@ def migrate(db: sqlite3.Connection) -> None:
             version = min(version, 9)
         for step in range(version, SCHEMA_VERSION):
             for statement in SCHEMA_STEPS[step]:
+                if callable(statement):
+                    # A step on the data itself; it leaves rows it already changed as they are
+                    statement(db)
+                    continue
                 try:
                     db.execute(statement)
                 except sqlite3.OperationalError as err:
@@ -312,6 +320,64 @@ def migrate(db: sqlite3.Connection) -> None:
                         raise
             db.execute(f"PRAGMA user_version = {step + 1}")
         db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def returned_rooms(rows: list[tuple[dict[str, Any], dict[str, Any]]]) -> list[set[str]]:
+    """Per row (rooms, flags) of one device, oldest first: the rooms that came back after rows without them with
+    the value they had before, as long as it does not change (design/heat_pump.md 6). Rows missing altogether are
+    no absence."""
+    result: list[set[str]] = []
+    last: dict[str, float] = {}
+    away: set[str] = set()
+    back: dict[str, float] = {}
+    for rooms, _ in rows:
+        marked: set[str] = set()
+        for entity_id in set(last) - set(rooms):
+            away.add(entity_id)
+            back.pop(entity_id, None)
+        for entity_id, value in rooms.items():
+            if not isinstance(value, int | float) or isinstance(value, bool):
+                continue
+            if entity_id in away:
+                away.discard(entity_id)
+                if abs(float(value) - last[entity_id]) <= 1e-9:
+                    back[entity_id] = float(value)
+            if entity_id in back:
+                if abs(float(value) - back[entity_id]) > 1e-9:
+                    del back[entity_id]
+                else:
+                    marked.add(entity_id)
+            last[entity_id] = float(value)
+        result.append(marked)
+    return result
+
+
+def _mark_returned_rooms(db: sqlite3.Connection) -> None:
+    """Add the rooms returned_rooms finds to flags.stale of the heat pump rows."""
+    if not _has_table(db, "heat_pump_samples"):
+        return
+    devices = [row[0] for row in db.execute("SELECT DISTINCT device_id FROM heat_pump_samples")]
+    for device_id in devices:
+        stored = db.execute(
+            "SELECT rowid, rooms, flags FROM heat_pump_samples WHERE device_id = ? ORDER BY start", (device_id,)
+        ).fetchall()
+        rows = []
+        for _, rooms, flags in stored:
+            try:
+                parsed_rooms = json.loads(rooms) if rooms else {}
+                parsed_flags = json.loads(flags) if flags else {}
+            except ValueError:
+                parsed_rooms, parsed_flags = {}, {}
+            rows.append((parsed_rooms if isinstance(parsed_rooms, dict) else {}, parsed_flags if isinstance(parsed_flags, dict) else {}))
+        updates = []
+        for (rowid, _, _), (_, flags), marked in zip(stored, rows, returned_rooms(rows), strict=True):
+            if not marked:
+                continue
+            known = set(flags.get("stale") or [])
+            if marked <= known:
+                continue
+            updates.append((json.dumps(flags | {"stale": sorted(known | marked)}, ensure_ascii=False), rowid))
+        db.executemany("UPDATE heat_pump_samples SET flags = ? WHERE rowid = ?", updates)
 
 
 def _has_table(db: sqlite3.Connection, name: str) -> bool:

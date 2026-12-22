@@ -115,8 +115,9 @@ class Minute:
     heat_source: str | None
     outside_c: float | None
     rooms: dict[str, float]
-    # Rooms changing fast in this minute (6)
+    # Rooms changing fast in this minute, and rooms not reported for real (6): the control does not count them
     ventilation: tuple[str, ...] = ()
+    stale: tuple[str, ...] = ()
     # Highest tv_max published since the previous minute (11)
     tv_peak_c: float | None = None
     # Parameters of the protection layer from the profile and the entities (10, 11)
@@ -254,9 +255,12 @@ class HeatPumpRecorder:
         rows: list[dict[str, Any]] = []
         watched: dict[str, tuple[str, str]] = {}
         aired: tuple[str, ...] = ()
+        stale: tuple[str, ...] = ()
         if self.flow is not None:
             try:
                 aired = await self.flow.observe(config, snapshot.states, now)
+                # Rooms the control does not count as measured (6): left out of the row's room temperature too
+                stale = self.flow.room.stale if self.flow.room is not None else ()
             except Exception:
                 # The recording goes on without it
                 _LOGGER.exception("Ventilation detection failed")
@@ -284,7 +288,7 @@ class HeatPumpRecorder:
                 recording.peaks = {k: v for k, v in recording.peaks.items() if k >= interval}
                 recording.events = {k: v for k, v in recording.events.items() if k >= interval}
             recording.interval = interval
-            minute, entities = self._sample(config, device, profile, recording, snapshot, now, aired)
+            minute, entities = self._sample(config, device, profile, recording, snapshot, now, aired, stale)
             watched |= {entity_id: (device.id, role) for role, entity_id in entities.items() if role in EVENT_ROLES and entity_id}
             sampled[device.id] = (device, minute)
             if self.flow is not None and not self.flow.budget(device.id).seeded:
@@ -413,6 +417,7 @@ class HeatPumpRecorder:
         snapshot: Snapshot,
         now: datetime,
         aired: tuple[str, ...] = (),
+        stale: tuple[str, ...] = (),
     ) -> tuple[Minute | None, dict[str, str | None]]:
         values = preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         entities = {v.role: v.entity_id for v in values}
@@ -446,6 +451,7 @@ class HeatPumpRecorder:
             outside_c=_number(snapshot.states.get(recording.outside_entity)) if recording.outside_entity else None,
             rooms=rooms,
             ventilation=aired,
+            stale=stale,
             tv_peak_c=recording.minute_peak,
             control=ControlSettings.from_profile(profile, recording.infos, device.flow_min_c, device.flow_max_c),
             targets=write_targets(profile, entities),
@@ -519,6 +525,8 @@ class HeatPumpRecorder:
                 "self_limited": any(m.evaluation.self_limited for m in minutes),
                 # Rooms changing fast in any minute (6); they do not count for the room temperature of the row
                 "ventilation": sorted({r for m in minutes for r in m.ventilation}),
+                # Rooms not reported for real in any minute (6): left out like a fast change
+                "stale": sorted({r for m in minutes for r in m.stale}),
             },
         }
         return row

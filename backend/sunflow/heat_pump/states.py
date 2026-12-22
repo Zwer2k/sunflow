@@ -333,6 +333,10 @@ class HeatingTracker:
         if effective is None or written is None:
             self._limited_since = None
             return False, "setpoint_missing"
+        if reading.blocked or effective <= 0:
+            # Blocked or nothing requested: the heat pump shows no flow setpoint then (HPSU: 0), it limits nothing
+            self._limited_since = None
+            return False, None
         if written - effective <= self.settings.deadband + 1e-9:
             # Ends without waiting
             self._limited_since = None

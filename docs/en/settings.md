@@ -151,7 +151,10 @@ change as a foreign writer). All three values count in the same budget.
 the thermostat "Haus" in Home Assistant. Next to it the room temperature (weighted mean of the rooms; a
 room does not count while its sensor is unavailable or its device has not reported for more than 2 hours –
 another reading of the same device counts as well, e.g. the humidity, as some integrations do not report an
-unchanged temperature again).
+unchanged temperature again). A room back from "unavailable" with its old value counts only from its first real
+report (more than 5 minutes later, or another value): when e.g. Zigbee2MQTT restarts, it sends the last value it kept, not a
+measurement. Rooms that do not count this way are left out of the heating curve, the house model and the
+history as well, as when airing.
 
 **Margin (preheat up to / lower down to):** how far the planning may depart from the room setpoint, each
 0–3 K (start: preheat up to +1.0 K, lower down to 0 K). With PV surplus or cheap electricity Sunflow may heat

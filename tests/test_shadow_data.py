@@ -262,7 +262,7 @@ def test_migration_adds_heat_pump_samples(tmp_path: Path) -> None:
     schema = _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name")
     ShadowStore(tmp_path).close()
 
-    assert _version(path) == SCHEMA_VERSION == 14
+    assert _version(path) == SCHEMA_VERSION == 15
     assert ("table", "heat_pump_samples") in schema
     assert ("index", "heat_pump_samples_start") in schema
     assert _query(path, "SELECT type, name FROM sqlite_master WHERE tbl_name = 'heat_pump_samples' ORDER BY type, name") == schema

@@ -83,6 +83,12 @@ def _hour(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
+def left_out(row: dict[str, Any]) -> tuple[str, ...]:
+    """The rooms the control did not count in a row (6): changing fast or not reported for real."""
+    flags = row.get("flags") or {}
+    return tuple(sorted({*(flags.get("ventilation") or ()), *(flags.get("stale") or ())}))
+
+
 def row_room(row: dict[str, Any], weights: dict[str, float], left_out: tuple[str, ...] | list[str] = ()) -> float | None:
     """Weighted mean of the configured rooms in a row, without the rooms left out; None without one of them."""
     total = weight = 0.0
@@ -146,10 +152,9 @@ class UserPoint:
 
 
 def row_values(row: dict[str, Any], weights: dict[str, float]) -> tuple[float, float, float] | None:
-    """Room (without the rooms changing fast), outside and flow excess of a 5 minute row; None when the room,
+    """Room (without the rooms the control did not count), outside and flow excess of a 5 minute row; None when the room,
     outside or - while the heating circuit is served - the flow temperature is not known."""
-    flags = row.get("flags") or {}
-    room = row_room(row, weights, flags.get("ventilation") or ())
+    room = row_room(row, weights, left_out(row))
     outside = _float(row.get("outside_c"))
     if room is None or outside is None:
         return None

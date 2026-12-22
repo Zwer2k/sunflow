@@ -26,6 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # A room whose sensor has not reported for longer does not count
 ROOM_STALE_AFTER = timedelta(hours=2)
+# Back from unavailable, what its device reports this soon after is taken as a value an integration kept and sent
+# again when it started (e.g. Zigbee2MQTT), not as measured (design/heat_pump.md, 6)
+RETURN_SETTLE = timedelta(minutes=5)
 
 
 class StateReader(Protocol):
@@ -96,10 +99,52 @@ class RoomTemperature:
 
     value_c: float | None
     used: tuple[str, ...] = ()
-    # Rooms left out: unavailable or no number; not reported for too long; being aired
+    # Rooms left out: unavailable or no number; not reported for too long, or back from unavailable without a
+    # real report yet; being aired
     missing: tuple[str, ...] = ()
     stale: tuple[str, ...] = ()
     ventilated: tuple[str, ...] = ()
+
+
+class ReturnWatch:
+    """Rooms back from unavailable that have not reported for real yet (design/heat_pump.md, 6).
+
+    Back with the value it had before, a room counts again once its device reports more than RETURN_SETTLE after
+    it came back or its value changes; back with another value it counts at once. In memory: after a restart of
+    Sunflow nothing is known to have been away."""
+
+    def __init__(self) -> None:
+        """Nothing away."""
+        # Room -> the last value before it went away
+        self._away: dict[str, float | None] = {}
+        self._last: dict[str, float] = {}
+        # Room -> when it came back and the value it came back with
+        self._back: dict[str, tuple[datetime, float]] = {}
+
+    def update(self, values: dict[str, float | None], reported: dict[str, datetime | None], now: datetime) -> tuple[str, ...]:
+        """Follow the rooms one minute (room -> value, None while unavailable); the rooms not counting yet."""
+        for entity_id, value in values.items():
+            if value is None:
+                if entity_id not in self._away:
+                    self._away[entity_id] = self._last.get(entity_id)
+                self._back.pop(entity_id, None)
+                continue
+            self._last[entity_id] = value
+            if entity_id in self._away:
+                before = self._away.pop(entity_id)
+                if before is not None and abs(value - before) <= 1e-9:
+                    self._back[entity_id] = (now, value)
+            if (back := self._back.get(entity_id)) is None:
+                continue
+            at, first = back
+            report = reported.get(entity_id)
+            if abs(value - first) > 1e-9 or (report is not None and report > at + RETURN_SETTLE):
+                del self._back[entity_id]
+        for gone in set(self._back) - set(values):
+            del self._back[gone]
+        self._away = {e: v for e, v in self._away.items() if e in values}
+        self._last = {e: v for e, v in self._last.items() if e in values}
+        return tuple(sorted(self._back))
 
 
 def room_temperature(
@@ -108,8 +153,10 @@ def room_temperature(
     reported: dict[str, datetime | None],
     now: datetime,
     ventilated: Collection[str] = (),
+    returning: Collection[str] = (),
 ) -> RoomTemperature:
-    """Weighted mean of the rooms that are available, reported recently enough and are not being aired."""
+    """Weighted mean of the rooms that are available, reported recently enough (and for real since they came
+    back from unavailable) and are not being aired."""
     total = weight = 0.0
     used: list[str] = []
     missing: list[str] = []
@@ -120,7 +167,7 @@ def room_temperature(
         if value is None:
             missing.append(room.entity_id)
             continue
-        if (at := reported.get(room.entity_id)) is not None and now - at > ROOM_STALE_AFTER:
+        if room.entity_id in returning or ((at := reported.get(room.entity_id)) is not None and now - at > ROOM_STALE_AFTER):
             stale.append(room.entity_id)
             continue
         if room.entity_id in ventilated:

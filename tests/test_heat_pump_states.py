@@ -264,6 +264,21 @@ def test_small_difference_is_no_limit(profile: dict[str, Any]) -> None:
     assert evaluation.valid
 
 
+@pytest.mark.parametrize(
+    ("block", "setpoint"),
+    [
+        pytest.param("on", 0.0, id="blocked: the heat pump shows 0"),
+        pytest.param("off", 0.0, id="nothing requested: 0"),
+    ],
+)
+def test_no_flow_setpoint_is_no_limit(profile: dict[str, Any], block: str, setpoint: float) -> None:
+    track = tracker(profile)
+    for minute in range(11):
+        evaluation = track.evaluate(reading(profile, block=block, setpoint=setpoint), NOW + minute * MIN, usable=True)
+
+    assert not evaluation.self_limited and "self_limited" not in evaluation.frozen
+
+
 def test_self_limit_after_five_minutes_ends_at_once(profile: dict[str, Any]) -> None:
     """0.6 K below: valid for 4 minutes, not after 6; back within 0.5 K it is valid right away."""
     track = tracker(profile)

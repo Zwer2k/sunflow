@@ -46,7 +46,7 @@ from .guard import BLOCK_OFF, BLOCK_ON, CURVE_LIMIT, CURVE_ROOM, WRITE_EVENT, Gu
 from .learned import Learned, values as guard_values
 from .limits import ControlSettings, setpoint_range
 from .outside import OutsideForecast, weather_entity
-from .rooms import RoomTemperature, StateReader, device_sensors, reported_times, room_temperature
+from .rooms import ReturnWatch, RoomTemperature, StateReader, celsius, device_sensors, reported_times, room_temperature
 from .state_store import HeatPumpStateStore
 from .states import CURVE, HEATING, UNKNOWN
 from .ventilation import VentilationWatch
@@ -134,6 +134,8 @@ class FlowShadow:
         self._reported_at: datetime | None = None
         self._reported_key: tuple[Any, ...] | None = None
         self.ventilation = VentilationWatch(house.get("ventilation"))
+        # Rooms back from unavailable that have not reported for real yet (6)
+        self.returns = ReturnWatch()
         # Rooms being aired at the last observation
         self.aired: tuple[str, ...] = ()
         self.room: RoomTemperature | None = None
@@ -377,7 +379,8 @@ class FlowShadow:
         self._config = config
         reported = await self._reported_times(config, states, now)
         self.aired = self.ventilation.update((room.entity_id for room in config.house.rooms), states, now, config.house.fast_change)
-        self.room = room_temperature(config.house.rooms, states, reported, now, self.aired)
+        returning = self.returns.update({room.entity_id: celsius(states.get(room.entity_id)) for room in config.house.rooms}, reported, now)
+        self.room = room_temperature(config.house.rooms, states, reported, now, self.aired, returning)
         self._room_values = [(at, v) for at, v in self._room_values if timedelta(0) <= now - at < ROOM_MEAN]
         value = self.room.value_c
         if value is not None:

@@ -14,6 +14,8 @@ from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.heat_pump.samples import HeatPumpRecorder
+from sunflow.heat_pump.shadow import FlowShadow
+from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.shadow.store import ShadowStore
 
 PROFILE = "daikin_heat_pump_control/rocon"
@@ -129,7 +131,7 @@ async def test_five_minute_row(pump: Pump) -> None:
     assert row["rooms"] == {"sensor.wohnzimmer": 21.0}
     [event] = row["events"]
     assert (event["kind"], event["tv_c"], event["tv_max_c"], event["setpoint_c"]) == ("stop", 30.0, 31.7, 31.0)
-    assert row["flags"] == {"valid": True, "frozen": [], "after_run": [], "blocked": False, "fault": False, "self_limited": False, "ventilation": []}
+    assert row["flags"] == {"valid": True, "frozen": [], "after_run": [], "blocked": False, "fault": False, "self_limited": False, "ventilation": [], "stale": []}
     assert pump.recorder.status()["hp"]["valid"]
 
 
@@ -164,6 +166,25 @@ async def test_pv_that_cannot_be_read_leaves_the_row(pump: Pump, monkeypatch: py
 
     # Without a choice every person counts; none in Home Assistant: unknown
     assert (row["persons"], row["guests"], row["pv"], row["samples"]) == (None, None, None, 5)
+
+
+async def test_row_notes_the_rooms_the_control_did_not_count(pump: Pump, tmp_path: Path) -> None:
+    """A room silent for over 2 h does not count for the control; the row says so, like a fast change (6)."""
+
+    class Reader:
+        async def get_state(self, entity_id: str) -> dict[str, Any]:
+            return {"entity_id": entity_id, "last_reported": (NOW - timedelta(hours=3)).isoformat()}
+
+        async def command(self, *_: Any, **__: Any) -> dict[str, Any]:
+            return {"time_zone": "UTC"}
+
+    pump.recorder.flow = FlowShadow(HeatPumpStateStore(tmp_path), Reader(), tmp_path)
+    await pump.minutes(NOW, 6)
+
+    [row] = pump.rows()
+
+    assert row["rooms"] == {"sensor.wohnzimmer": 21.0}
+    assert row["flags"]["stale"] == ["sensor.wohnzimmer"]
 
 
 async def test_row_is_valid_only_when_every_minute_was(pump: Pump) -> None:

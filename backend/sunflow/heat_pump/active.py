@@ -191,9 +191,10 @@ class AdoptCheck:
                 result.notes.append((message, True))
             return result
         effective = reading.values.get("flow_setpoint")
+        # Blocked or nothing requested the heat pump shows no flow setpoint (HPSU: 0): that tells nothing
         heating = (
             reading.program == HEATING and reading.activity in (HEATING, IDLE) and reading.bypass == 0
-            and not reading.fault and effective is not None
+            and not reading.fault and not reading.blocked and effective is not None and effective > 0
         )
         # With the own curve the value of the curve now: the heat pump follows its outside temperature
         expected = reading.curve_flow_c if written.curve else value

@@ -153,7 +153,10 @@ eine solche Änderung meldet Sunflow als fremden Schreiber). Alle drei Werte zä
 wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
 zählt nicht, wenn sein Sensor nicht verfügbar ist oder sein Gerät seit über 2 Stunden nichts gemeldet hat – es
 zählt auch eine andere Messung desselben Geräts, z. B. die Luftfeuchte, weil manche Integrationen eine
-unveränderte Temperatur nicht neu melden).
+unveränderte Temperatur nicht neu melden). Kommt ein Raum aus „nicht verfügbar“ mit seinem alten Wert zurück,
+zählt er erst ab der ersten echten Meldung (mehr als 5 Minuten später oder ein anderer Wert): Beim Neustart z. B. von
+Zigbee2MQTT kommt sonst der zuletzt gespeicherte Wert, nicht gemessen. Räume, die so nicht zählen, lassen
+auch Heizkurve, Hausmodell und Verlauf weg, wie beim Lüften.
 
 **Spielraum (Vorheizen bis / Absenken bis):** wie weit die Planung vom Raum-Soll abweichen darf, je 0–3 K
 (Start: Vorheizen bis +1,0 K, Absenken bis 0 K). Bei PV-Überschuss oder günstigem Strom darf Sunflow das Haus

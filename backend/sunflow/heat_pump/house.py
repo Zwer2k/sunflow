@@ -26,6 +26,8 @@ from scipy.linalg import expm
 from scipy.optimize import least_squares
 from scipy.signal import lfilter
 
+from .curve import left_out
+
 # One row of heat_pump_samples; more than GAP without a row starts a new section
 STEP = timedelta(minutes=5)
 STEP_H = STEP.total_seconds() / 3600
@@ -83,8 +85,9 @@ def _start(row: dict[str, Any]) -> datetime | None:
 
 
 def _room(row: dict[str, Any], weights: dict[str, float]) -> float | None:
-    """Weighted mean of the configured rooms; None in a row with a fast change (6)."""
-    if (row.get("flags") or {}).get("ventilation"):
+    """Weighted mean of the configured rooms; None in a row with a room the control did not count (fast change,
+    not reported for real; 6)."""
+    if left_out(row):
         return None
     total = weight = 0.0
     for entity_id, value in (row.get("rooms") or {}).items():

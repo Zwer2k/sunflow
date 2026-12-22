@@ -173,7 +173,8 @@ HISTORY_EVENTS = ("write", "start", "stop", "foreign_write", "flow_source")
 
 
 def _room_mean(rooms: dict[str, Any] | None, weights: dict[str, float], left_out: list[str]) -> float | None:
-    """Weighted mean of the configured rooms of a row, without the rooms with a fast change (as the room temperature)."""
+    """Weighted mean of the configured rooms of a row, without the rooms the control did not count (fast change, not
+    reported for real), as the room temperature."""
     known = [(value, weights[e]) for e, value in (rooms or {}).items() if e in weights and e not in left_out and isinstance(value, int | float)]
     total = sum(w for _, w in known)
     return sum(v * w for v, w in known) / total if total > 0 else None
@@ -187,6 +188,7 @@ def history_rows(rows: list[dict[str, Any]], weights: dict[str, float], curves: 
     for row in rows:
         flags = row.get("flags") or {}
         ventilation = list(flags.get("ventilation") or [])
+        stale = list(flags.get("stale") or [])
         curve = row.get("strategy") in curves
         result.append(
             {"start": row["start"]}
@@ -196,11 +198,12 @@ def history_rows(rows: list[dict[str, Any]], weights: dict[str, float], curves: 
                 # The flow setpoint is the curve's only while the heating circuit is served (hot water and
                 # defrost have their own)
                 "set_value_c": (row.get("setpoint_c") if row.get("activity") in ("heating", "idle") else None) if curve else row.get("max_setpoint_c"),
-                "room_c": _room_mean(row.get("rooms"), weights, ventilation),
+                "room_c": _room_mean(row.get("rooms"), weights, [*ventilation, *stale]),
                 "rooms": {e: v for e, v in (row.get("rooms") or {}).items() if e in weights},
                 "valid": bool(flags.get("valid")),
                 "blocked": bool(flags.get("blocked")),
                 "ventilation": ventilation,
+                "stale": stale,
             }
         )
     return result

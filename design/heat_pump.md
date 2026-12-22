@@ -110,7 +110,8 @@ Schwankung und überstandener Abstand; bis dahin „lernt noch“). Ausschalten 
   Bypass-Ventil seit 10 min bei 0 %, kein Nachlauf (10 min nach Warmwasser/Abtauen), keine Sperre, keine
   Störung (Fehlercode `E…`), die WP begrenzt den Vorlauf nicht selbst (wirksamer Soll > 5 min mehr als
   die Totzone unter Max T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Kurve, 5.1), keine Heizgrenze
-  (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12).
+  (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12). Bei Sperre oder ohne Anforderung zeigt
+  die WP keinen Vorlauf-Soll (HPSU: 0); dann wird „begrenzt selbst“ nicht geprüft, ebenso nach dem Schreiben (12).
 - Unbekannte Werte: nichts schreiben, einmal ins Journal.
 
 ## 5. Strategie
@@ -175,6 +176,16 @@ der Nutzer ein.
 
 - Räume: Temperatursensoren mit Gewicht. Ein Raum zählt nicht, wenn sein Gerät seit 2 h nichts gemeldet
   hat (jüngste Meldung irgendeines Sensors desselben Geräts) oder er nicht verfügbar ist.
+- **Zurück nach einem Ausfall:** Kommt ein Raum aus „nicht verfügbar“ mit dem Wert zurück, den er davor hatte,
+  zählt er erst ab der ersten echten neuen Meldung: eine Meldung seines Geräts mehr als 5 min nach der
+  Rückkehr oder ein anderer Wert. Mit einem anderen Wert zählt er sofort.
+  Was beim Neustart einer Integration (z. B. Zigbee2MQTT) sofort kommt, ist oft nur der zuletzt gespeicherte
+  Wert, nicht gemessen.
+- **Dieselbe Regel überall:** Jede 5-min-Zeile hält fest, welche Räume die Regelung wegen schneller Änderung
+  und welche als veraltet (2 h ohne Meldung, zurück ohne echte Meldung) nicht gezählt hat. Heizkurve,
+  Hausmodell und Verlauf lassen sie genauso weg. Zeilen von vor dieser Regel wurden einmal nachträglich
+  geprüft: Ein Raum, der nach Zeilen ohne ihn mit seinem Wert von davor zurückkommt, gilt dort als veraltet,
+  bis sich dieser Wert ändert.
 - **Schnelle Änderung** (Lüften, Kochen): ändert sich ein Raum um ≥ 0,8 K in 20 min (hoch oder runter),
   zählt er nicht, bis er sich 30 min lang um ≤ 0,5 K bewegt, höchstens 2 h; Werte einstellbar. Danach zählt er
   mit seinem Rest.

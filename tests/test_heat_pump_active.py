@@ -386,6 +386,24 @@ def test_adopt_check_limited_while_heating() -> None:
                               "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0, "slope": None}
 
 
+@pytest.mark.parametrize(
+    ("blocked", "effective"),
+    [
+        pytest.param(True, 0.0, id="blocked: the heat pump shows 0"),
+        pytest.param(False, 0.0, id="nothing requested: 0"),
+    ],
+)
+def test_adopt_check_ignores_no_flow_setpoint(blocked: bool, effective: float) -> None:
+    check = AdoptCheck()
+    check.wrote(31.1, NOW, Written(value=31.1, step=0.1))
+    reading = Reading(program="heating", activity="idle", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint",
+                      blocked=blocked, values={"max_flow_setpoint": 31.1, "flow_setpoint": effective, "bypass_valve": 0.0})
+
+    result = check.step(NOW + 2 * MIN, reading, 60, 0.5)
+
+    assert result.notes == [] and check.state != LIMITED
+
+
 async def _warm_until_blocked(plant: Plant) -> None:
     """Sunflow controls, then the room is 0.6 K above its target: the flow target falls to the lowest set value,
     the set value follows above the shutdown bound, then the block."""
