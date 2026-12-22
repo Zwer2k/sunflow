@@ -192,6 +192,10 @@ class FlexLoad:
     restart_wh: float = 0.0
     # With restart_wh: least power while charging (e.g. 6 A); below it the charge counts as paused
     min_power_w: float = 1380.0
+    # W drawn on top of the charge in every slot it charges in (car electronics, battery heating)
+    overhead_w: float = 0.0
+    # €/kWh of extra battery wear at max_power_w, rising with the power (none at 0)
+    wear_full: float = 0.0
 
     @property
     def gated(self) -> bool:
@@ -274,6 +278,8 @@ ON_OFF_START_COST = 0.01
 CURTAIL_COST = 0.01
 # Above this share of the capacity the battery counts as full when choosing actions
 FULL_FRACTION = 0.98
+# Pieces of the power range for wear rising with the power (convex, so no binaries)
+WEAR_SEGMENTS = 4
 # Slots from now in which a restart is planned with binaries (more only slows the solver)
 RESTART_SLOTS = 48
 # What the grid signal may add to the cheapest plan: within the solver's own tolerance
@@ -588,6 +594,15 @@ def optimize(
     headrooms = [(t, wh, penalty) for t, wh, penalty in settings.headroom if 0 <= t < n]
     headroom_over = count + np.arange(len(headrooms))
     count += len(headrooms)
+    # Wear rising with the power: per load and slot the power above each quarter of its maximum
+    hinges: list[tuple[int, list[tuple[float, Any]]]] = []
+    for k, load in enumerate(flex):
+        if load.wear_full > 0:
+            steps = []
+            for j in range(1, WEAR_SEGMENTS):
+                steps.append((load.max_power_w * j / WEAR_SEGMENTS, count + np.arange(n)))
+                count += n
+            hinges.append((k, steps))
     # Discharge limit or backup reserve, whichever is higher, per slot, also while a battery is below it
     dips = [settings.reserve_dip_wh[t] if t < len(settings.reserve_dip_wh) else 0.0 for t in range(n)]
     # A battery with its own reserve (or none) keeps it; the dip applies to the settings' reserve
@@ -714,6 +729,13 @@ def optimize(
             cost[index] = unmet / 1000
         for t in range(n):
             cost[f[k][t]] += (load.urgency * t - load.priority_bonus) * DT_H / 1000
+    for k, steps in hinges:
+        wear = flex[k].wear_full
+        # wear * P² / Pmax as segments: slope wear/4 at first, then +wear/2 above each quarter
+        for t in range(n):
+            cost[f[k][t]] += wear / WEAR_SEGMENTS * dts[t] / 1000
+            for _, over in steps:
+                cost[over[t]] = 2 * wear / WEAR_SEGMENTS * dts[t] / 1000
     for k, heat in enumerate(thermal):
         for t in range(n):
             cost[cold[k][t]] = heat.cold_cost * dts[t]
@@ -911,7 +933,7 @@ def optimize(
     on_off_slots: list[tuple[int, list[tuple[int, int]]]] = []
     on_off_starts: list[int] = []
     for k, load in enumerate(flex):
-        if load.on_off or load.restart_wh > 0:
+        if load.on_off or load.restart_wh > 0 or load.overhead_w > 0:
             usable = (t for t in range(n) if upper[f[k][t]] > 0)
             if not load.on_off:
                 first_end = load.needs(n)[0][1]
@@ -978,11 +1000,20 @@ def optimize(
                 slot = inputs[t]
                 # At the tariff without the grid signal: a restart is a loss, never grid friendly
                 cost[start] = load.restart_wh / 1000 * max(slot.price + slot.import_penalty, 0.0)
+                # Drawn while charging, whatever the power: fewer slots at more power waste less
+                cost[b] = load.overhead_w * dts[t] / 1000 * max(slot.price + slot.import_penalty, 0.0)
             before = {previous[1]: -1} if previous is not None and previous[0] == t - 1 else {}
             # Running now: on in the first slot is no new start
             on_before = 1.0 if t == 0 and load.running else 0.0
             gate_rows.append(({b: 1, **before, start: -1}, on_before))
             previous = (t, b)
+    for k, steps in hinges:
+        for knee, over in steps:
+            for t in range(n):
+                if upper[f[k][t]] > knee:
+                    gate_rows.append(({f[k][t]: 1, over[t]: -1}, knee))
+                else:
+                    upper[over[t]] = 0.0
     for over, flow, limit in (
         (over_export, ge, settings.export_soft_limit_w),
         (over_import, gi, settings.import_soft_limit_w),

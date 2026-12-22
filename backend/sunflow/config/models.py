@@ -163,6 +163,11 @@ class Vehicle(BaseModel):
     # What a charging restart costs the car (kWh, e.g. heating its battery again in the cold):
     # the plan pauses charging only where that saves more
     restart_kwh: float = Field(default=2.0, ge=0, le=5)
+    # Drawn while charging on top of the charge (electronics, battery heating): favours fewer
+    # slots at more power over long charging at a few amps
+    charge_overhead_w: float = Field(default=300.0, ge=0, le=2000)
+    # Extra battery wear per kWh charged at full power (ct), rising with the power from none at 0
+    fast_wear_ct: float = Field(default=0.5, ge=0, le=10)
 
 
 class ChargingCard(BaseModel):

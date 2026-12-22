@@ -127,9 +127,9 @@ class ControlJournal:
 
     def wrote(
         self, device_id: str, device: str, action: str, power: float | None, reason: str | None,
-        calls: list[PlannedCall], now: datetime, error: str | None = None,
+        calls: list[PlannedCall], now: datetime, error: str | None = None, quiet: bool = False,
     ) -> None:
-        """Sunflow wrote to a device."""
+        """Sunflow wrote to a device; quiet (a routine refresh of the same values) keeps it known as Sunflow's own write without a journal entry."""
         if error is not None:
             if self._failing.get(device_id) == error:
                 return
@@ -140,6 +140,8 @@ class ControlJournal:
             if call.entity_id and call.status == "done":
                 self._own[call.entity_id] = (expected_state(call), now)
                 self.written.setdefault(device_id, set()).add(call.entity_id)
+        if quiet:
+            return
         self.record({
             "time": now, "kind": "sunflow", "device_id": device_id, "device": device, "action": action,
             "power_w": round(power) if power is not None else None, "reason": reason, "error": error,

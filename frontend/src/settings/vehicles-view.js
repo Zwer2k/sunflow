@@ -18,7 +18,7 @@ const AUX_DEFAULTS = { min_voltage_v: 12.2, charge_min: 5, pause_min: 60 };
 const EMPTY = {
   name: "", capacity_kwh: "", efficiency: "", max_1p_kw: "", max_3p_kw: "", soc_entity: "", estimate_soc: true, plugged_entity: "",
   ha_device_id: "", profile: "", entities: {}, aux: auxForm({}),
-  min_soc: "", phases: "", min_current: "", restart: "2", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true, refresh_on_plug: false,
+  min_soc: "", phases: "", min_current: "", restart: "2", overhead: "300", fast_wear: "0.5", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true, refresh_on_plug: false,
 };
 // Further values of a car from an integration, shown as tiles (soc, plugged and 12 V have their own)
 const EXTRA_VALUES = [
@@ -287,27 +287,29 @@ class SunflowVehicles extends LitElement {
     const set = (field, value) => (this._form = { ...this._form, [field]: value });
     // What this car has entities for (a Fiat via Uconnect has no charge limit), else what its profile knows
     const commands = this._data?.live?.[this._editId]?.commands ?? this._data?.profiles?.[form.profile]?.control ?? [];
-    const number = (field, label, unit, placeholder) => html`<label class="field">
+    const number = (field, label, unit, placeholder, help = null) => html`<label class="field">
       <span class="field-label">${label}</span>
       <span class="input-unit"><input inputmode="decimal" placeholder=${placeholder} .value=${form[field]}
         @input=${(e) => set(field, e.target.value)}><span class="muted">${unit}</span></span>
+      ${help ? html`<span class="small muted help">${help}</span>` : nothing}
     </label>`;
     return html`<fieldset class="group">
       <legend>${t("Laden")}</legend>
       <div class="fields">
-        ${number("min_soc", t("Mindestladestand (optional)"), "%", "20")}
+        ${number("min_soc", t("Mindestladestand (optional)"), "%", "20", t("Darunter lädt das Auto sofort, notfalls aus dem Netz; ist der Ladestand unbekannt, gilt es als leer."))}
         <label class="field">
           <span class="field-label">${t("Phasen des Bordladers")}</span>
           <select .value=${form.phases} @change=${(e) => set("phases", e.target.value)}>
             <option value="" ?selected=${form.phases === ""}>${t("wie die Wallbox")}</option>
             ${["1", "2", "3"].map((p) => html`<option value=${p} ?selected=${form.phases === p}>${p}</option>`)}
           </select>
+          <span class="small muted help">${t("Plug-in-Hybride laden oft nur auf einer oder zwei Phasen.")}</span>
         </label>
         ${number("min_current", t("Kleinster Ladestrom (optional)"), "A", "6")}
-        ${number("restart", t("Neustart des Ladens kostet"), "kWh", "2")}
+        ${number("restart", t("Wiederbeginn nach einer Ladepause kostet"), "kWh", "2", t("Gemeint ist, dass das Laden ganz stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so einer Pause heizt das Auto seinen Akku oft erneut. Sunflow plant sie nur, wenn sie mehr spart als diese Energie zum Tarifpreis; sonst lädt es mit kleinem Strom weiter. 0 erlaubt jede Pause."))}
+        ${number("overhead", t("Grundverbrauch beim Laden"), "W", "300", t("Strom für Elektronik und Akkuheizung, solange das Auto lädt, egal mit welcher Leistung: langsames Laden verliert davon mehr."))}
+        ${number("fast_wear", t("Mehrverschleiß bei voller Ladeleistung"), "ct/kWh", "0,5", t("Schnelles Laden altert den Akku etwas mehr. Der Betrag gilt je kWh bei voller Leistung und sinkt mit ihr; Sunflow wägt ihn gegen den Grundverbrauch ab."))}
       </div>
-      <p class="small muted help">${t("Unter dem Mindestladestand lädt das Auto sofort, notfalls aus dem Netz; ist der Ladestand unbekannt, gilt es als leer. Plug-in-Hybride laden oft nur auf einer oder zwei Phasen.")}</p>
-      <p class="small muted help">${t("Nach einer Ladepause heizt das Auto seinen Akku oft erneut. Sunflow plant eine Pause nur, wenn sie mehr spart als diese Energie zum Tarifpreis; sonst lädt es mit kleinem Strom weiter. 0 erlaubt jede Pause.")}</p>
       <label class="check">
         <input type="checkbox" .checked=${form.wake} @change=${(e) => set("wake", e.target.checked)}>
         <span>${t("Wecken, wenn das Auto trotz Freigabe nicht lädt")}</span>
@@ -459,6 +461,8 @@ class SunflowVehicles extends LitElement {
           phases: vehicle.phases ? String(vehicle.phases) : "",
           min_current: vehicle.min_current_a == null ? "" : toDisplay(vehicle.min_current_a, "A"),
           restart: toDisplay(vehicle.restart_kwh ?? 2, "kWh"),
+          overhead: toDisplay(vehicle.charge_overhead_w ?? 300, "W"),
+          fast_wear: toDisplay(vehicle.fast_wear_ct ?? 0.5, "ct"),
           charge_limit_entity: vehicle.profile ? "" : vehicle.charge_limit_entity ?? "",
           commands: vehicle.commands ?? false,
           sync_charge_limit: vehicle.sync_charge_limit ?? false,
@@ -495,7 +499,13 @@ class SunflowVehicles extends LitElement {
     }
     const restart = form.restart === "" ? 2 : fromDisplay(form.restart, "kWh");
     if (!(restart >= 0 && restart <= 5)) {
-      this._error = t("Neustart des Ladens: 0–5 kWh.");
+      this._error = t("Wiederbeginn nach einer Ladepause: 0–5 kWh.");
+      return;
+    }
+    const overhead = form.overhead === "" ? 300 : fromDisplay(form.overhead, "W");
+    const fastWear = form.fast_wear === "" ? 0.5 : fromDisplay(form.fast_wear, "ct");
+    if (!(overhead >= 0 && overhead <= 2000) || !(fastWear >= 0 && fastWear <= 10)) {
+      this._error = t("Grundverbrauch beim Laden 0–2000 W, Mehrverschleiß 0–10 ct/kWh.");
       return;
     }
     const aux = this._auxFromForm(form.aux);
@@ -523,6 +533,8 @@ class SunflowVehicles extends LitElement {
       phases: form.phases ? Number(form.phases) : null,
       min_current_a: minCurrent,
       restart_kwh: restart,
+      charge_overhead_w: overhead,
+      fast_wear_ct: fastWear,
       // From the profile the backend binds it; set by hand only for a car without one
       charge_limit_entity: form.profile ? (previous?.charge_limit_entity ?? null) : form.charge_limit_entity || null,
       commands: Boolean(form.profile) && form.commands,

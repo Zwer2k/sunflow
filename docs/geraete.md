@@ -199,10 +199,19 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
   unbekannter Ladestand gilt dann als leer.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
   Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
-- **Neustart des Ladens kostet** (Vorgabe 2 kWh): nach einer Pause heizt das Auto seinen Akku oft
-  erneut. Der Plan unterbricht das Laden nur, wo die Pause mehr spart als diese Energie zum
-  Tarifpreis (ohne Netzsignal); sonst lädt das Auto mit dem kleinsten Strom weiter. Lädt es gerade,
-  kostet das Weiterladen keinen Neustart. 0 erlaubt jede Pause.
+- **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz
+  stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so
+  einer Pause heizt das Auto seinen Akku oft erneut. Der Plan unterbricht das Laden nur, wo die
+  Pause mehr spart als diese Energie zum Tarifpreis (ohne Netzsignal); sonst lädt das Auto mit dem
+  kleinsten Strom weiter. Lädt es gerade, kostet das Weiterladen nichts. 0 erlaubt jede Pause.
+- **Grundverbrauch beim Laden** (Vorgabe 300 W): solange das Auto lädt, brauchen Elektronik und
+  Akkuheizung zusätzlich Strom, egal mit welcher Leistung. Langsames Laden über viele Stunden
+  verliert davon mehr; deshalb lädt der Plan lieber kürzer mit voller Leistung als lange mit
+  kleinem Strom.
+- **Mehrverschleiß bei voller Ladeleistung** (Vorgabe 0,5 ct/kWh): schnelles Laden altert den Akku
+  etwas mehr. Der Betrag gilt je kWh bei voller Leistung und sinkt mit der Leistung bis 0. Je
+  höher er ist, desto eher lädt der Plan mit weniger Leistung, wenn genug Zeit ist. Beim Laden mit
+  Wechselstrom ist der Effekt klein; der Wert ist eine Schätzung.
 - **Ladegrenze im Auto:** begrenzt das Ziel im Plan, denn das Auto hört dort selbst auf.
 - **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
   Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf

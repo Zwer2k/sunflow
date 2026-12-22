@@ -58,6 +58,16 @@ def volatile_action(profile: dict[str, Any], action: str) -> bool:
     return bool(steps) and all(spec.get("storage", default) != "eeprom" for step in steps for spec in step.values())
 
 
+def battery_refresh(profile: dict[str, Any]) -> str | None:
+    """How often the battery values are written again although the device shows them (values a reboot drops): battery_control's refresh, else the power window's."""
+    if "battery_control" in profile:
+        return profile["battery_control"].get("refresh")
+    if primitives := profile.get("primitive"):
+        ((_, primitive),) = primitives.items()
+        return primitive.get("refresh")
+    return None
+
+
 def supported_action(profile: dict[str, Any], action: str, power: float | None = None) -> tuple[str, float | None]:
     """The action and its power, or the closest action the device supports."""
     supported = battery_actions(profile)
