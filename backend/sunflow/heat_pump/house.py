@@ -70,6 +70,13 @@ def _hour(moment: datetime) -> datetime:
     return moment.replace(minute=0, second=0, microsecond=0)
 
 
+def _room(row: dict[str, Any], weights: dict[str, float]) -> float | None:
+    """The room of a row for the model: only when every room counts. With a room left out (fast change, not
+    reported for real; 6) the mean of the others can lie a kelvin away (rooms differ), which is no change of the
+    house."""
+    return None if left_out(row) else row_room(row, weights)
+
+
 def has_heat(rows: list[dict[str, Any]]) -> bool:
     """Whether the heat pump's heat is measured: a heating row holds a heat value."""
     return any(row.get("activity") == HEATING and _num(row.get("heat_w")) is not None for row in rows)
@@ -91,13 +98,13 @@ class Transfer:
 
 def transfer(rows: list[dict[str, Any]], weights: dict[str, float]) -> Transfer | None:
     """Kf by least squares through the origin of the measured heat against Tv − room: rows heating with the
-    compressor running, without a block and with a room the control counted (6); None without such rows."""
+    compressor running, without a block and with every room counted (6); None without such rows."""
     pairs = []
     for row in rows:
         if row.get("activity") != HEATING or (row.get("flags") or {}).get("blocked"):
             continue
         heat, tv, share = _num(row.get("heat_w")), _num(row.get("tv_c")), _num(row.get("compressor"))
-        room = row_room(row, weights, left_out(row))
+        room = _room(row, weights)
         if heat is None or tv is None or room is None or share is None or share < FULL_SHARE:
             continue
         pairs.append((tv - room, heat / 1000))
@@ -185,7 +192,7 @@ def steps(rows: list[dict[str, Any]], weights: dict[str, float]) -> list[Step]:
             continue
         result.append(Step(
             start=start, heat_kw=heat / 1000 if heating and heat is not None else 0.0, outside_c=outside,
-            room_c=row_room(row, weights, left_out(row)),
+            room_c=_room(row, weights),
         ))
     return result
 

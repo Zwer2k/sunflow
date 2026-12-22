@@ -122,6 +122,17 @@ def test_the_house_holds_where_the_curve_holds() -> None:
     assert room == pytest.approx(21.0, abs=1e-6)
 
 
+def test_a_row_with_a_room_left_out_has_no_room_for_the_model() -> None:
+    """The other rooms alone are no measurement of the house (6): another composition, not another temperature."""
+    weights = {ROOM: 1.0, "sensor.kian": 1.0}
+    rows = [
+        _row(NOW, rooms={ROOM: 23.9, "sensor.kian": 21.5}),
+        _row(NOW + STEP, rooms={ROOM: 23.9, "sensor.kian": 21.5}, flags={"stale": ["sensor.kian"]}),
+    ]
+
+    assert [i.room_c for i in steps(rows, weights)] == [22.7, None]
+
+
 def test_run_starts_anew_after_a_gap_and_at_the_restart() -> None:
     params = Params.of(curve(), KF)
     rows = [_row(NOW + k * STEP, heat_w=0.0, rooms={ROOM: 21.0 + k * 0.01}) for k in range(30)]

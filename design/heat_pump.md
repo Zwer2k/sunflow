@@ -478,7 +478,7 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
 | Zeitkonstante | C / U | h |
 
 - **Kf:** kleinste Quadrate der gemessenen Wärme gegen Tv − Raum (Zeilen mit Heizbetrieb, Kompressor an,
-  ohne Sperre, Raum ohne die nicht gezählten Räume, 6), aus den Zeilen seit Beginn des Lernens der Heizkurve,
+  ohne Sperre, jeder Raum gezählt, 6), aus den Zeilen seit Beginn des Lernens der Heizkurve,
   mit Unsicherheit und Bestimmtheit (R²). Ohne Wärmemessung gibt es kein Hausmodell.
 - **Wissen je Bereich:** Wo die Heizkurve über die Gerade hinaus weiß (8), hält das Modell mit Kf · H(x) statt
   U · x − G; Verlust und Gewinne gelten dort, wo gelernt wurde.
@@ -487,10 +487,14 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
   Diese Bereiche schließen Unsinn aus, sie beschreiben keine Anlage.
 - **Rechnung:** in 5-min-Schritten R' = R + (Q − Kf · H(R − A)) / C · Δt, Q die gemessene Wärme (0 ohne
   Heizbetrieb, auch bei Warmwasser und Abtauen), ab dem gemessenen Raum-Ist; nach einer Lücke über 15 min
-  wieder ab dem gemessenen. Räume, die die Regelung nicht zählt (6), zählen auch hier nicht.
+  wieder ab dem gemessenen. Gemessen ist der Raum nur in Zeilen, in denen jeder Raum zählt: Fehlt einer (6), liegt
+  das Mittel der übrigen leicht ein Kelvin daneben (die Räume sind verschieden warm), ohne dass sich das Haus
+  ändert. Das gilt auch für Kf.
+- **Nach dem Start** von Sunflow sind die Beobachtungen der Heizkurve noch nicht gelesen und der Test fehlt; das
+  Modell wird dann nach 5 min neu gerechnet, sonst stündlich.
 - **Test:** die letzten 24 h frei vorausgerechnet mit den Kennwerten, wie sie vor 24 h galten (Heizkurve aus
   den Beobachtungen bis dahin, Kf aus den Zeilen bis dahin); verglichen mit „Temperatur bleibt“.
-- **Daten:** die Zeilen seit Beginn des Lernens der Heizkurve, höchstens ein Jahr. Stündlich neu.
+- **Daten:** die Zeilen seit Beginn des Lernens der Heizkurve, höchstens ein Jahr.
 - **Anzeige:** die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
   Güte des Tests, Datenumfang (Stunden, Spanne außen), die letzten 7 Tage gemessen und Modell (alle 24 h ab
   dem gemessenen Raum-Ist neu gestartet).

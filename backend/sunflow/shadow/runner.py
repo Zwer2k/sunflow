@@ -120,6 +120,8 @@ REVIEWS_PER_RUN = 10
 REVIEW_GIVE_UP = timedelta(days=3)
 # The house model is learned anew every hour (design/heat_pump.md, 13)
 HOUSE_REFRESH = timedelta(hours=1)
+# Without the hold curve's observations (just started) the house model is computed again after this
+HOUSE_RETRY = timedelta(minutes=5)
 # Rows of the house model: since the hold curve began learning, at most a year; without a beginning four weeks
 HOUSE_DAYS = 365
 HOUSE_DEFAULT_DAYS = 28
@@ -1066,6 +1068,7 @@ class ShadowRunner:
         now = datetime.now(UTC)
         config = self._store.load()
         device = heat_pump_device(config, self._library.profiles)
+        before = None
         try:
             if device is None or self.shadow is None:
                 learning = Learning(state="no_heat_pump", computed_at=now)
@@ -1083,6 +1086,9 @@ class ShadowRunner:
             _LOGGER.exception("Learning the house failed")
             learning = None
         self._house_at = now
+        if learning is not None and learning.model is not None and before is None:
+            # Just started: the observations of the hold curve are not read yet, so there is no test; again soon
+            self._house_at = now - HOUSE_REFRESH + HOUSE_RETRY
         if learning is not None:
             self.house = learning
 
