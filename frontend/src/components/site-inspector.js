@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
+import "./device-search.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
@@ -703,11 +704,18 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${t("Modul")}</span>
       <select @change=${(event) => {
         const preset = MODULES[Number(event.target.value)];
-        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null }; });
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, ref: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
         ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
-      </select></label>`;
+      </select></label>
+      <sf-device-search kind="module" .device=${module.ref ?? null}
+        @device-pick=${(event) => this._edit((site) => {
+          const { orientation, color } = target(site).module ?? {};
+          // Nothing of the module before stays but how it lies and, where the data sheet names none, its colour
+          target(site).module = { ...(orientation && { orientation }), ...(color && { color }), ...event.detail.values, ref: event.detail.ref };
+        })}
+        @device-clear=${() => this._edit((site) => { target(site).module = { ...target(site).module, ref: null }; })}></sf-device-search>`;
   }
 
   _renderStrings(array, path, target) {

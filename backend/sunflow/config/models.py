@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, time
 from typing import Literal
+from urllib.parse import urlsplit
 import uuid
 
 from pydantic import (
@@ -15,6 +16,7 @@ from pydantic import (
 
 from sunflow.i18n import t
 
+from .device_ref import DeviceRef
 from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
@@ -595,6 +597,8 @@ class BatteryScenario(BaseModel):
     wear_ct: float | None = Field(default=None, ge=0, le=100)
     # The price optimized run may charge from the grid
     grid_charge: bool = True
+    # The battery of the device catalog these values were taken from
+    ref: DeviceRef | None = None
 
     def wear_ct_per_kwh(self) -> float:
         """Price per discharged kWh over the rated cycles; 0 without a price."""
@@ -861,6 +865,28 @@ class DisplaySettings(BaseModel):
         return next((site for site in self.sites if site.id == site_id), None)
 
 
+class DeviceCatalogSettings(BaseModel):
+    """The device catalog with values from data sheets: asked only after the user allowed it."""
+
+    # Not ready for everyone: off, the interface offers no device to choose and shows no trace of this.
+    # Switched by seven clicks on the heading of the settings area "Anzeige" (frontend/src/app.js)
+    enabled: bool = False
+    allowed: bool = False
+    # Address of the catalog; empty: the default, where there is one
+    url: str = Field(default="", max_length=300)
+
+    @field_validator("url")
+    @classmethod
+    def _plain_address(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value:
+            return ""
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment:
+            raise ValueError(t("Die Adresse der Gerätedatenbank muss mit http:// oder https:// beginnen"))
+        return value
+
+
 class ControlSettings(BaseModel):
     """Whether Sunflow carries out its plan on the devices (off: planning only)."""
 
@@ -895,6 +921,7 @@ class SunflowConfig(BaseModel):
     integration: IntegrationSettings = Field(default_factory=IntegrationSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
     display: DisplaySettings = Field(default_factory=DisplaySettings)
+    device_catalog: DeviceCatalogSettings = Field(default_factory=DeviceCatalogSettings)
     optimizer_settings: OptimizerSettings = Field(default_factory=OptimizerSettings)
     vehicles: list[Vehicle] = Field(default_factory=list)
     learning_sources: LearningSources = Field(default_factory=LearningSources)

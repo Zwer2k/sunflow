@@ -4,6 +4,7 @@ import { fromDisplay, toDisplay } from "../lib/format.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { STRATEGIES } from "../lib/strategies.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import "./device-search.js";
 import { uiSheet } from "../lib/ui.js";
 
 // Numeric fields of a scenario: key, label, unit shown, optional
@@ -115,7 +116,11 @@ class SunflowBatteryPlanner extends LitElement {
   }
 
   _set(index, key, value) {
-    this._edits = this._edits.map((s, i) => (i === index ? { ...s, [key]: value } : s));
+    this._merge(index, { [key]: value });
+  }
+
+  _merge(index, changes) {
+    this._edits = this._edits.map((s, i) => (i === index ? { ...s, ...changes } : s));
   }
 
   async _addExisting() {
@@ -247,6 +252,9 @@ class SunflowBatteryPlanner extends LitElement {
             <input .value=${s.name} maxlength="60" @input=${(e) => this._set(index, "name", e.target.value)}></label>
           <button class="link danger" @click=${() => (this._edits = this._edits.filter((_, i) => i !== index))}>${t("Entfernen")}</button>
         </div>
+        <sf-device-search kind="storage" .device=${s.ref ?? null}
+          @device-pick=${(e) => this._merge(index, { ...e.detail.values, ref: e.detail.ref })}
+          @device-clear=${() => this._merge(index, { ref: null })}></sf-device-search>
         <div class="modes" role="radiogroup" aria-label=${t("Einsatz")}>
           ${[["add", t("zusätzlich zum vorhandenen Speicher")], ["replace", t("statt des vorhandenen Speichers")]].map(
             ([value, label]) => html`<label class="radio"><input type="radio" name="mode-${s.id}" .checked=${s.mode === value}

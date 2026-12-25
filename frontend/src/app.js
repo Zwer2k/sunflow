@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "../vendor/lit-all.min.js";
+import { LitElement, html, css, live, nothing } from "../vendor/lit-all.min.js";
 import { api } from "./lib/api.js";
 import { confirmDialog } from "./components/dialog.js";
 import { poll } from "./lib/poll.js";
@@ -40,6 +40,7 @@ import {
   paramLabel,
   toDisplay,
 } from "./lib/format.js";
+import { catalogState, changeCatalog } from "./lib/device-catalog.js";
 import { decimal, locale, t, tn } from "./lib/i18n.js";
 import { isOpen, setOpen } from "./lib/collapse.js";
 import { setShown, shown, toggleSheet } from "./lib/display-toggles.js";
@@ -295,6 +296,7 @@ class SunflowApp extends LitElement {
     _mcp: { state: true },
     _integrationSettings: { state: true },
     _display: { state: true },
+    _deviceCatalog: { state: true },
     _sitePage: { state: true },
     _manualEditId: { state: true },
     _tests: { state: true },
@@ -355,6 +357,7 @@ class SunflowApp extends LitElement {
     this._mcp = null;
     this._integrationSettings = null;
     this._display = null;
+    this._deviceCatalog = null;
     // The page "Grundstück" can be switched off under Anzeige
     this._sitePage = true;
     // Sunflow device id -> device test state
@@ -1595,7 +1598,7 @@ class SunflowApp extends LitElement {
       <input type="checkbox" .checked=${display[key]} @change=${(e) => this._setDisplay({ [key]: e.target.checked })}> ${label}</label>`;
     return html`
       <div class="heading">
-        <h1>${t("Anzeige")}</h1>
+        <h1 @click=${() => this._tapHeading()}>${t("Anzeige")}</h1>
         <p class="muted help">${t("Was die Seiten zeigen – für Handy und größere Bildschirme getrennt.")}</p>
       </div>
       <section class="device compact">
@@ -1613,6 +1616,7 @@ class SunflowApp extends LitElement {
         <span class="choices">${option("pvgis", t("Abfrage erlauben"))}</span>
         <p class="small muted help">${t("Für die Ertragsschätzung auf der Seite „Grundstück“ kann Sunflow den Dienst PVGIS der Europäischen Kommission fragen: Gesendet werden der Standort des Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche – und nur, wenn du dort auf „Klimadaten abrufen“ klickst. Ohne Haken fragt Sunflow nichts ab.")}</p>
       </section>
+      ${this._renderDeviceCatalog()}
       <section class="device compact">
         <div class="device-title">${t("Sprache")}</div>
         <select aria-label=${t("Sprache")} @change=${(e) => this._setLanguage(e.target.value)}>
@@ -1639,6 +1643,47 @@ class SunflowApp extends LitElement {
       </section>
       <sf-scene-settings></sf-scene-settings>
     `;
+  }
+
+  _renderDeviceCatalog() {
+    const catalog = this._deviceCatalog;
+    if (!catalog) {
+      if (catalog === null) {
+        this._deviceCatalog = undefined;
+        catalogState().then((loaded) => (this._deviceCatalog = loaded)).catch((err) => (this._error = err.message));
+      }
+      return nothing;
+    }
+    if (!catalog.enabled) return nothing;
+    return html`<section class="device compact">
+      <div class="device-title">${t("Gerätedatenbank")}</div>
+      <label class="field"><span class="field-label">${t("Adresse")}</span>
+        <span class="input-unit"><input type="url" .value=${live(catalog.url)} placeholder=${catalog.default_url || "https://…"}
+          @change=${(e) => this._setDeviceCatalog({ url: e.target.value })}></span></label>
+      <span class="choices"><label class="inline"><input type="checkbox" .checked=${live(catalog.allowed)} ?disabled=${!catalog.available}
+        @change=${(e) => this._setDeviceCatalog({ allowed: e.target.checked })}> ${t("Abfrage erlauben")}</label></span>
+      <p class="small muted help">${t("Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.")}</p>
+    </section>`;
+  }
+
+  /** The hidden switch of the device catalog, which is not ready for everyone: seven quick clicks turn it on or off. */
+  _tapHeading() {
+    clearTimeout(this._tapTimer);
+    this._tapTimer = setTimeout(() => (this._taps = 0), 1000);
+    this._taps = (this._taps ?? 0) + 1;
+    if (this._taps < 7 || !this._deviceCatalog) return;
+    this._taps = 0;
+    this._setDeviceCatalog({ enabled: !this._deviceCatalog.enabled });
+  }
+
+  async _setDeviceCatalog(changes) {
+    try {
+      this._deviceCatalog = await changeCatalog(changes);
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+      // Shows the stored values again
+      this._deviceCatalog = { ...this._deviceCatalog };
+    }
   }
 
   async _setDisplay(changes) {
