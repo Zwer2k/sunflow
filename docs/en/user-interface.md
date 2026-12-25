@@ -237,8 +237,9 @@ How well do forecasts and decisions match reality?
 
   The SoC comes in 1 % steps, the meters often in 0.1 kWh; over a day or longer the split is
   reliable, over a few hours it is not.
-- **Cost per day**: net cost (import minus export) compared to "without PV and
-  battery", and the savings, over 30 or 90 days.
+- **Electricity cost**: net cost (import minus export) compared to "without PV and
+  battery", and the savings, over 30 or 90 days. The tiles show the sum over the period with the
+  average per day below it, the chart every day on its own.
   The price of each hour comes from the tariff entity's statistics; where they are missing or end,
   from its state history and then from Sunflow's own recording. Hours without a price are left out
   of the costs and named below them.
