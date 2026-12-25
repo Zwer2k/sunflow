@@ -23,7 +23,7 @@ export const VIEW_ENTRIES = [
   ["plan", "Bezugspreis", "preis strompreis tarif ct kwh dynamisch price tariff börsenpreis exchange netzsignal"],
   ["analysis", "Empfehlungen", "empfehlung vorschlag tipp hinweis recommendation suggestion"],
   ["analysis", "Rückblick", "vergangene tage ersparnis ohne steuerung perfekte prognose review past days savings"],
-  ["analysis", "Kosten pro Tag", "kosten euro tag stromkosten ersparnis ohne pv costs per day"],
+  ["analysis", "Stromkosten", "kosten pro tag euro tag stromkosten ersparnis ohne pv costs per day"],
   ["analysis", "Energiebilanz", "bilanz erzeugt verbraucht bezug einspeisung autarkie energy balance"],
   ["analysis", "Lernen", "lernen gelernt prognose genauigkeit fehler abweichung learning accuracy"],
   ["analysis", "PV-Prognose", "pv prognose solcast forecast.solar genauigkeit korrektur forecast accuracy"],

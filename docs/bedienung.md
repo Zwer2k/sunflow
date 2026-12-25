@@ -248,8 +248,9 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
 
   Der Ladestand kommt in 1-%-Schritten, die Zähler oft in 0,1 kWh; über einen Tag oder länger
   ist die Aufteilung belastbar, über wenige Stunden nicht.
-- **Kosten pro Tag**: Nettokosten (Bezug minus Einspeisung) gegenüber „ohne PV und Speicher“
-  und die Ersparnis, über 30 oder 90 Tage.
+- **Stromkosten**: Nettokosten (Bezug minus Einspeisung) gegenüber „ohne PV und Speicher“
+  und die Ersparnis, über 30 oder 90 Tage. Die Kacheln zeigen die Summe über den Zeitraum und
+  darunter den Durchschnitt pro Tag, das Diagramm jeden Tag einzeln.
   Der Preis je Stunde kommt aus der Statistik der Tarif-Entität; wo sie fehlt oder endet, aus deren
   Zustandsverlauf und danach aus Sunflows eigener Aufzeichnung. Stunden ohne Preis fehlen in den
   Kosten und werden darunter genannt.
