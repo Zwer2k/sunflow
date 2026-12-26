@@ -178,20 +178,14 @@ const FIXED_PRICE = "__fixed__";
 const MANUAL_PREFIX = "generic/";
 const MANUAL_TYPES = {
   switch: t("Schalter (ein/aus)"),
-  stepped: t("Leistungsstufen (Auswahl oder Zahl)"),
+  stepped: t("Leistungsstufen (Auswahl)"),
+  level_number: t("Leistungsstufen (Zahl)"),
+  setpoint: t("Leistung stufenlos (Zahl)"),
   current: t("Stromstärke (Zahl)"),
   relays: t("Relais je Phase (1–3)"),
   meter: t("nicht steuerbar – nur messen"),
 };
-// A number as power level is saved as a type of its own and edited under "stepped"
-const MANUAL_TYPE_NAMES = {
-  ...MANUAL_TYPES,
-  stepped: t("Leistungsstufen (Auswahl)"),
-  level_number: t("Leistungsstufen (Zahl)"),
-  setpoint: t("Leistung stufenlos (Zahl)"),
-};
-const NUMBER_LEVEL_MAX = 20;
-const isNumberEntity = (entityId) => /^(number|input_number)\./.test(entityId ?? "");
+const MAX_LEVELS = 20;
 const PHASE_NAMES = ["L1", "L2", "L3"];
 
 const MANUAL_CAPABILITIES = {
@@ -202,24 +196,16 @@ const EMPTY_DIRECT = { profile: "", name: "", host: "", port: "", unit_id: "", r
 const EMPTY_MANUAL = {
   name: "", type: "switch", kind: "load", switch_entity: "", level_entity: "", current_entity: "", power_entity: "",
   energy_entity: "", temperature_entity: "", steps: {}, max_power: "", daily_energy: "", tank_l: "",
-  // A number as power level: its levels ("steps") or the power itself ("setpoint")
-  level_mode: "steps", setpoint_full: "", min_power: "",
+  // A number as power level: how many levels it has; stepless: its value at full power and the smallest power
+  level_count: "", setpoint_full: "", min_power: "",
   // One relay per phase (heating rod with 1–3 elements)
   relays: ["", "", ""], relay_power: "",
 };
-/** The levels of a number used as power level (0 = off, empty watts to fill in) and its value at full power. */
-function numberLevels(number) {
-  const min = Number(number.min ?? 0);
-  const max = Number(number.max ?? 0);
-  const step = Number(number.step ?? 1) || 1;
-  const steps = {};
-  if (Number.isFinite(min) && Number.isFinite(max) && max > min && (max - min) / step <= NUMBER_LEVEL_MAX) {
-    for (let level = min; level <= max + 1e-9; level += step) {
-      const key = String(Math.round(level * 1000) / 1000);
-      steps[key] = level <= 0 ? 0 : null;
-    }
-  }
-  return { steps, setpoint_full: Number.isFinite(max) && max > 0 ? String(max) : "" };
+/** Levels 0 (off) … count of a number; watts already entered are kept, new ones are empty. */
+function numberLevels(count, previous = {}) {
+  const steps = { 0: 0 };
+  for (let level = 1; level <= count; level += 1) steps[level] = previous[level] ?? null;
+  return steps;
 }
 
 const FORECAST_SOURCES = { solcast: "Solcast", forecast_solar: "Forecast.Solar" };
@@ -2150,21 +2136,22 @@ class SunflowApp extends LitElement {
     const entity = (list, detail) => (list ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: detail(c) }));
     const unitDetail = (c) => `${c.state ?? "–"} ${c.unit ?? ""}`;
     const measureOnly = form.type === "meter";
-    const numberLevel = form.type === "stepped" && isNumberEntity(form.level_entity);
-    const stepless = numberLevel && form.level_mode === "setpoint";
     // What the consumer cannot be saved without; named next to the button, which stays locked until then
     const needed = [
       [t("Name"), form.name.trim()],
       ...({
         switch: [[t("Schalter"), form.switch_entity]],
         relays: [[t("mindestens ein Relais"), form.relays.some(Boolean)], [t("Leistung je Relais"), form.relay_power.trim()]],
-        stepped: [
-          [t("Leistungsstufe"), form.level_entity],
-          ...(stepless
-            ? [[t("Leistung"), form.max_power.trim()], [t("Wert bei voller Leistung"), form.setpoint_full.trim()]]
-            : numberLevel
-            ? [[t("Leistung je Stufe"), Object.keys(form.steps).length && Object.values(form.steps).every((w) => w !== null)]]
-            : []),
+        stepped: [[t("Leistungsstufe (Auswahl)"), form.level_entity]],
+        level_number: [
+          [t("Leistungsstufe (Zahl)"), form.level_entity],
+          [t("Anzahl der Leistungsstufen"), Object.keys(form.steps).length > 1],
+          [t("Leistung je Stufe"), Object.values(form.steps).every((w) => w !== null)],
+        ],
+        setpoint: [
+          [t("Leistung (Zahl)"), form.level_entity],
+          [t("Leistung"), form.max_power.trim()],
+          [t("Wert bei voller Leistung"), form.setpoint_full.trim()],
         ],
         current: [[t("Ziel-Stromstärke (Zahl)"), form.current_entity]],
         meter: [[t("Leistungsmessung"), form.power_entity]],
@@ -2180,7 +2167,7 @@ class SunflowApp extends LitElement {
         ${manual.length
           ? html`<ul class="summary-list">${manual.map(
               (d) => html`<li class="manual-item"><div><strong>${d.name}</strong>
-                <div class="small muted">${MANUAL_TYPE_NAMES[d.profile.slice(MANUAL_PREFIX.length)] ?? ""}${d.kind === "heater" ? ` · ${t("Wärme")}` : ""}
+                <div class="small muted">${MANUAL_TYPES[d.profile.slice(MANUAL_PREFIX.length)] ?? ""}${d.kind === "heater" ? ` · ${t("Wärme")}` : ""}
                   · ${Object.values(d.role_overrides).map((o) => o.entity_id).filter(Boolean).join(", ")}</div>
                 ${this._usages?.[d.id]
                   ? html`<div class="small">${t("gemessen: {energy} pro Tag", { energy: formatValue(this._usages[d.id].daily_wh, "Wh") })}${this._usages[d.id].running_w
@@ -2207,7 +2194,7 @@ class SunflowApp extends LitElement {
                 </label>
                 <label class="field">
                   <span class="field-label">${t("Gesteuert über")}</span>
-                  <select @change=${(e) => set("type", e.target.value)}>
+                  <select @change=${(e) => (this._manual = { ...this._manual, type: e.target.value, level_entity: "", steps: {}, level_count: "" })}>
                     ${Object.entries(MANUAL_TYPES).map(([value, label]) => html`<option value=${value} ?selected=${form.type === value}>${label}</option>`)}
                   </select>
                 </label>
@@ -2248,23 +2235,29 @@ class SunflowApp extends LitElement {
                   : nothing}
                 ${form.type === "stepped"
                   ? html`<div class="field">
-                      <span class="field-label">${t("Leistungsstufe (Auswahl oder Zahl)")}</span>
+                      <span class="field-label">${t("Leistungsstufe (Auswahl)")}</span>
                       <sf-picker label=${t("Leistungsstufe")} placeholder=${t("z. B. Heizstab Heizleistung …")}
-                        .value=${form.level_entity}
-                        .options=${[...entity(candidates.selects, (c) => c.state), ...entity(candidates.numbers, unitDetail)]}
+                        .value=${form.level_entity} .options=${entity(candidates.selects, (c) => c.state)}
                         @change=${(e) => this._setStepEntity(e.detail.value)}></sf-picker>
                     </div>`
                   : nothing}
-                ${numberLevel
+                ${form.type === "level_number" || form.type === "setpoint"
+                  ? html`<div class="field">
+                      <span class="field-label">${form.type === "setpoint" ? t("Leistung (Zahl)") : t("Leistungsstufe (Zahl)")}</span>
+                      <sf-picker label=${t("Leistungsstufe")} placeholder=${t("number-Entität …")}
+                        .value=${form.level_entity} .options=${entity(candidates.numbers, unitDetail)}
+                        @change=${(e) => this._setLevelNumber(e.detail.value)}></sf-picker>
+                    </div>`
+                  : nothing}
+                ${form.type === "level_number"
                   ? html`<label class="field">
-                      <span class="field-label">${t("Die Zahl ist")}</span>
-                      <select @change=${(e) => set("level_mode", e.target.value)}>
-                        <option value="steps" ?selected=${!stepless}>${t("eine Stufe (0 = aus, 1, 2, 3 …)")}</option>
-                        <option value="setpoint" ?selected=${stepless}>${t("die Leistung (stufenlos)")}</option>
-                      </select>
+                      <span class="field-label">${t("Anzahl der Leistungsstufen")}</span>
+                      <span class="input-unit"><input inputmode="numeric" placeholder=${t("z. B. {example}", { example: 3 })} .value=${form.level_count}
+                        @input=${(e) => this._setLevelCount(e.target.value)}></span>
+                      <span class="small muted help">${t("Ohne „aus“: bei 0 = aus, 1, 2, 3 sind es 3 Stufen.")}</span>
                     </label>`
                   : nothing}
-                ${stepless
+                ${form.type === "setpoint"
                   ? html`<label class="field">
                       <span class="field-label">${t("Wert bei voller Leistung")}</span>
                       <span class="input-unit"><input inputmode="decimal" placeholder=${t("z. B. {example}", { example: 100 })} .value=${form.setpoint_full}
@@ -2298,7 +2291,7 @@ class SunflowApp extends LitElement {
                     .value=${form.energy_entity} .options=${entity(candidates.energy, unitDetail)}
                     @change=${(e) => setEntity("energy_entity", e.detail.value, candidates?.energy)}></sf-picker>
                 </div>
-                ${(form.type !== "stepped" || stepless) && form.type !== "relays" && !measureOnly
+                ${!["stepped", "level_number", "relays"].includes(form.type) && !measureOnly
                   ? html`<label class="field">
                       <span class="field-label">${t("Leistung")}</span>
                       <span class="input-unit"><input inputmode="decimal" placeholder="500" .value=${form.max_power}
@@ -2326,18 +2319,19 @@ class SunflowApp extends LitElement {
                         @input=${(e) => set("daily_energy", e.target.value)}><span class="muted">kWh</span></span>
                     </label>`}
               </div>
-              ${form.type === "stepped" && !stepless && Object.keys(form.steps).length
+              ${(form.type === "stepped" || form.type === "level_number") && Object.keys(form.steps).length
                 ? html`<div class="field">
                     <span class="field-label">${selected ? t("Leistung je Stufe ({name})", { name: selected.name }) : t("Leistung je Stufe")}</span>
                     <div class="steps">
                       ${Object.entries(form.steps).map(([option, watts]) => html`<label class="step-power">
-                        <span>${option}</span>
+                        <span>${form.type === "level_number" && option === "0" ? t("0 (aus)") : option}</span>
                         <span class="input-unit"><input inputmode="decimal" .value=${toDisplay(watts, "W")}
+                          ?disabled=${form.type === "level_number" && option === "0"}
                           @input=${(e) => set("steps", { ...form.steps, [option]: fromDisplay(e.target.value, "W") })}><span class="muted">W</span></span>
                       </label>`)}
                     </div>
-                    <span class="small muted help">${numberLevel
-                      ? t("Die Stufen kommen aus dem Bereich der Zahl; trag die Leistung je Stufe ein, 0 ist „aus“. Sunflow wählt die größte Stufe, die in die geplante Leistung passt.")
+                    <span class="small muted help">${form.type === "level_number"
+                      ? t("Trag die Leistung je Stufe ein. Sunflow schreibt die größte Stufe, die in die geplante Leistung passt, und 0 zum Ausschalten.")
                       : t("Aus den Namen der Optionen gelesen; 0 W ist „aus“. Sunflow wählt die größte Stufe, die in die geplante Leistung passt.")}</span>
                   </div>`
                 : nothing}
@@ -2354,16 +2348,28 @@ class SunflowApp extends LitElement {
     `;
   }
 
-  /** A select chosen for the power steps: its options with the watts read from their names; a number: its levels. */
-  _setStepEntity(entityId) {
+  /** A number as power level or power: its maximum suggests the number of levels or the value at full power. */
+  _setLevelNumber(entityId) {
     const number = (this._candidates?.numbers ?? []).find((c) => c.entity_id === entityId);
-    if (number) {
-      const levels = numberLevels(number);
-      // Too many values for levels (e.g. 0–100 %): it is the power itself
-      const mode = Object.keys(levels.steps).length ? this._manual.level_mode : "setpoint";
-      this._manual = withSuggestedName({ ...this._manual, level_entity: entityId, ...levels, level_mode: mode }, number);
-      return;
-    }
+    const max = Number(number?.max);
+    const count = this._manual.level_count || (Number.isInteger(max) && max > 0 && max <= MAX_LEVELS ? String(max) : "");
+    this._manual = withSuggestedName({
+      ...this._manual,
+      level_entity: entityId,
+      level_count: count,
+      steps: numberLevels(Number(count) || 0, this._manual.steps),
+      setpoint_full: this._manual.setpoint_full || (max > 0 ? String(max) : ""),
+    }, number);
+  }
+
+  _setLevelCount(text) {
+    const count = Number(text);
+    const valid = Number.isInteger(count) && count > 0 && count <= MAX_LEVELS;
+    this._manual = { ...this._manual, level_count: text, steps: numberLevels(valid ? count : 0, this._manual.steps) };
+  }
+
+  /** A select chosen for the power steps: its options with the watts read from their names. */
+  _setStepEntity(entityId) {
     const options = (this._candidates?.selects ?? []).find((c) => c.entity_id === entityId)?.options ?? [];
     const steps = {};
     for (const option of options) {
@@ -2390,9 +2396,8 @@ class SunflowApp extends LitElement {
     this._manual = {
       ...EMPTY_MANUAL,
       name: device.name,
-      // A number as power level is edited under "Leistungsstufen"
-      type: ["level_number", "setpoint"].includes(device.profile.slice(MANUAL_PREFIX.length)) ? "stepped" : device.profile.slice(MANUAL_PREFIX.length),
-      level_mode: device.profile === "generic/setpoint" ? "setpoint" : "steps",
+      type: device.profile.slice(MANUAL_PREFIX.length),
+      level_count: device.profile === "generic/level_number" ? String(Object.keys(device.power_steps ?? {}).length - 1) : "",
       setpoint_full: device.parameters.setpoint_full != null ? String(device.parameters.setpoint_full) : "",
       min_power: toDisplay(device.parameters.min_power, "W"),
       kind: device.kind === "heater" ? "heater" : "load",
@@ -2428,8 +2433,7 @@ class SunflowApp extends LitElement {
       this._manualError = t("Bitte gültige Zahlen eingeben.");
       return;
     }
-    const numberLevel = form.type === "stepped" && isNumberEntity(form.level_entity);
-    const stepless = numberLevel && form.level_mode === "setpoint";
+    const stepless = form.type === "setpoint";
     const full = stepless ? fromDisplay(form.setpoint_full, "") : null;
     const minPower = stepless ? fromDisplay(form.min_power, "W") : null;
     if (
@@ -2441,18 +2445,18 @@ class SunflowApp extends LitElement {
     }
     const body = {
       name: form.name.trim(),
-      type: stepless ? "setpoint" : numberLevel ? "level_number" : form.type,
+      type: form.type,
       kind: form.kind,
       switch_entity: form.switch_entity || null,
-      level_entity: form.type === "stepped" ? form.level_entity || null : null,
+      level_entity: ["stepped", "level_number", "setpoint"].includes(form.type) ? form.level_entity || null : null,
       current_entity: form.type === "current" ? form.current_entity || null : null,
       power_entity: form.power_entity || null,
       energy_entity: form.energy_entity || null,
       temperature_entity: form.kind === "heater" ? form.temperature_entity || null : null,
       tank_l: form.kind === "heater" ? tank : null,
-      max_power: stepless ? power : form.type === "stepped" || form.type === "meter" ? null : power ?? 500,
+      max_power: stepless ? power : ["stepped", "level_number", "meter"].includes(form.type) ? null : power ?? 500,
       daily_energy_wh: daily === null || form.kind === "heater" || form.type === "meter" ? null : daily * 1000,
-      power_steps: form.type === "stepped" && !stepless && Object.keys(form.steps).length ? form.steps : null,
+      power_steps: ["stepped", "level_number"].includes(form.type) && Object.keys(form.steps).length ? form.steps : null,
       setpoint_full: full,
       min_power: minPower,
       ...(form.type === "relays"

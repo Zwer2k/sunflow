@@ -295,13 +295,14 @@ Sunflow never switches "Only measure". From the hourly values of the last 8 week
 much the device uses per day, on how many days it runs and at which hour usually (workdays and
 weekends separately); shown under Analysis → Learning. It does not affect planning yet.
 
-If the power level is not a select but a number, choose the number under "Power levels" and say what
-it means:
+If the power level is not a select but a number, choose under "Controlled by":
 
-- **Level (0, 1, 2 …)**: Sunflow suggests the levels from the number's range (0 is "off"); you enter
-  the power of each level. It picks the largest level that fits into the planned power.
-- **Stepless**: you enter the full power, the number's value at full power (e.g. 100 for percent,
-  3000 for watts) and the smallest power. Sunflow converts the planned power linearly, 0 W is 0.
+- **Power levels (number)**: you enter the number of levels (without "off"; suggested from the
+  number's maximum) and then the power of each level. 0 is "off". Sunflow writes the largest level
+  that fits into the planned power.
+- **Stepless power (number)**: you enter the full power, the number's value at full power (e.g. 100
+  for percent, 3000 for watts) and the smallest power. Sunflow converts the planned power linearly,
+  0 W is 0.
 
 ### Heating rod with a relay per phase
 
