@@ -233,6 +233,10 @@ export const api = {
   costHistory: (days) => request("GET", `/costs/history?days=${days}`),
   batteryScenarios: () => request("GET", "/config/battery-scenarios"),
   setBatteryScenarios: (scenarios) => request("PUT", "/config/battery-scenarios", scenarios),
+  deviceCatalog: () => request("GET", "/config/device-catalog"),
+  setDeviceCatalog: (settings) => request("PUT", "/config/device-catalog", settings),
+  searchDevices: (kind, text) => request("GET", `/device-catalog/${kind}/search?q=${encodeURIComponent(text)}`),
+  catalogDevice: (kind, id) => request("GET", `/device-catalog/${kind}/${encodeURIComponent(id)}`),
   existingBatteryScenario: () => request("GET", "/analysis/battery-scenarios/existing"),
   batterySimulation: (days, strategies) =>
     request("GET", `/analysis/battery-scenarios?days=${days}${strategies.map((s) => `&strategy=${s}`).join("")}`),
