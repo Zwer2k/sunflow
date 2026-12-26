@@ -397,6 +397,9 @@ def flex_loads(
         kind = device_kind(profile, device, snapshot) or ("load" if "load" in profile["capabilities"] else "vehicle")
         usage = (usages or {}).get(device.id)
         max_power = params.get("max_power") or (usage.running_w if usage and usage.running_w else 0.0)
+        if "setpoint" in profile.get("roles", {}):
+            # Stepless: anything from its smallest power up
+            min_power = params.get("min_power") or 0.0
         # A loadpoint reports the tank temperature as its "SoC", an own heating consumer as temperature
         level = roles.get("vehicle_soc") or roles.get("temperature")
         current = level.value if level is not None else None
