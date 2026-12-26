@@ -491,11 +491,17 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
   das Mittel der übrigen leicht ein Kelvin daneben (die Räume sind verschieden warm), ohne dass sich das Haus
   ändert. Das gilt auch für Kf.
 - **Nach dem Start** von Sunflow sind die Beobachtungen der Heizkurve noch nicht gelesen und der Test fehlt; das
-  Modell wird dann nach 5 min neu gerechnet, sonst stündlich.
+  Modell wird dann neu gerechnet, sobald sie gelesen sind, sonst stündlich.
 - **Test:** die letzten 24 h frei vorausgerechnet mit den Kennwerten, wie sie vor 24 h galten (Heizkurve aus
   den Beobachtungen bis dahin, Kf aus den Zeilen bis dahin); verglichen mit „Temperatur bleibt“.
 - **Daten:** die Zeilen seit Beginn des Lernens der Heizkurve, höchstens ein Jahr.
-- **Anzeige:** die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
+- **In Sätzen** (Gelernt, für jeden verständlich): ohne Heizung bei 0 °C außen in 12 h um so viel K kälter;
+  1 K wärmer bei 5 °C außen mit der höchsten Heizleistung der WP (11) in so vielen Stunden (über 72 h: „nicht
+  in drei Tagen“); bis zu welcher Außentemperatur die WP den Raum-Soll hält (Kf · H(Raum-Soll − Außen) ≤
+  höchste Heizleistung, in 0,5-K-Schritten ab 20 °C bis −30 °C gesucht); die mittleren Gewinne. Dazu als Bild
+  der Raum der nächsten 24 h ab dem Raum-Ist ohne Heizung und mit voller Leistung, außen wie jetzt. Die
+  Bedingungen (0 °C, 5 °C, 12 h) sind feste Bezugspunkte der Anzeige, keine Werte einer Anlage.
+- **Anzeige** (Fortgeschritten): die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
   Güte des Tests, Datenumfang (Stunden, Spanne außen), die letzten 7 Tage gemessen und Modell (alle 24 h ab
   dem gemessenen Raum-Ist neu gestartet).
 - **Verzögerung (zweiter Schritt, 17):** Bei Fußbodenheizung erreicht eine Änderung des Vorlaufs den Raum erst
@@ -543,7 +549,8 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
 
 **Prinzip:** Was Sunflow rechnet, ist sichtbar: als Thermostat und Sensoren in Home Assistant und im UI. Die
 Seite ist danach geordnet, wie oft man etwas braucht: oben, was gerade passiert und ob der Raum beim Soll ist;
-dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung nur auf Wunsch (Diagnose).
+dann, was gelernt ist, in Sätzen und Bildern statt Kennwerten; jede Zahl der Regelung nur auf Wunsch
+(Fortgeschritten).
 
 - Thermostat „Haus“: Raum-Soll, Raum-Ist, Aus/Heizen; Attribute Vorlauf-Ziel, Stellwert, Planziel, Grund.
 - Sensoren je WP: Vorlauf-Ziel, Stellwert, Schreibvorgänge heute.
@@ -555,24 +562,28 @@ dann, was gelernt ist und sich verstellen lässt; die Einzelheiten der Regelung 
     Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf, Vorlauf-Ziel, Stellwert in der WP (Max
     T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll, 5.1) mit Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
     Warmwasser, Abtauen, Sperre, schnelle Änderung, Kompressor.
-  - **Gelernt** (je WP): Heizkurve als Diagramm (unten); das gemessene Verhalten der WP (11) als Tabelle mit
-    Grundlage; bei der ersten WP zugeklappt das Hausmodell (14) mit dem Schalter für die Planung.
-  - **Diagnose** (je WP, zu): Regelkette (Raum-Ist und Raum-Soll → Korrektur, Raum-Soll und Außen → Heizkurve;
+  - **Gelernt** (je WP): Heizkurve als Diagramm (unten); bei der ersten WP „Dein Haus“: das Hausmodell in
+    Sätzen mit dem Bild der nächsten 24 h (14.1) und ob die Planung es nutzt.
+  - **Fortgeschritten** (je WP, zu): „Wie weit Sunflow absenkt“ – die gelernten Abstände (11) als Maßstab über
+    dem Stellwert (Schwankung, erlaubter Abstand, Überstanden, Gestoppt, Vorlauf jetzt), der Satz zum
+    Wiederanlauf und die Tabelle mit Grundlage; Regelkette (Raum-Ist und Raum-Soll → Korrektur, Raum-Soll und Außen → Heizkurve;
     ein Klick auf einen Block zeigt darunter Einzelheiten, bei Außen gemessen und Prognose-Änderung, beim
     Schutz Stellwert → Vorlauf-Ziel mit Wartegrund, bei der Wärmepumpe „Witterungsgeführt“ ihre Heizkurve,
     Raumsoll 1, ihre Außentemperatur, den Vorlauf-Soll ihrer Kurve und Max T-Vorlauf als Obergrenze), Anlage,
     Schreiben und Schutz, Abschaltungen des
-    Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam).
+    Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam);
+    bei der ersten WP „Kennwerte des Hauses“ (14.1) mit dem Schalter für die Planung; „Heizkurve: Einzelheiten
+    und Startwerte“ (Trägheit, Anteil Heizbetrieb, „Raum zuletzt“ = Drift der letzten Beobachtung über 12 h und
+    wie weit der Vorlauf über oder unter dem lag, was den Raum hält; Startwerte, darunter die Vorschau, sobald das
+    Hausmodell nutzbar ist).
   - **Einstellungen** (zu): Räume, schnelle Änderung, Haus (mit Personen und Gästen, 6.1), Grenzen des
-    Stellwerts, Startwerte der Heizkurve
-    (darunter die Vorschau, sobald das Hausmodell nutzbar ist), Spielraum der Planung.
+    Stellwerts, Spielraum der Planung.
 - **Diagramm der Heizkurve** (Gelernt): Vorlauf im Heizbetrieb über der Außentemperatur beim Raum-Soll – die
   Kurve, die Startkurve, je Beobachtung der Vorlauf, der den Raum gehalten hätte, die Grenzen des Stellwerts,
   „jetzt“. Je Bereich der Außentemperatur ein Griff (mit Messungen, ohne, vom Nutzer gesetzt), nach oben oder
   unten zu ziehen (auch mit den Pfeiltasten, Schritt 0,5 K); gezogene Griffe gelten erst mit „Übernehmen“.
   Dazu der Satz, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist (Bereiche mit
-  Messungen; sonst gilt die Startkurve) und seit wann, Trägheit, Anteil Heizbetrieb und „Raum zuletzt“ (Drift der letzten
-  Beobachtung über 12 h und wie weit der Vorlauf über oder unter dem lag, was den Raum hält), „Eigene Punkte
+  Messungen; sonst gilt die Startkurve) und seit wann, „Eigene Punkte
   entfernen“, „Lernen neu beginnen“ (mit Bestätigung).
 
 ### Vorschau der Heizkurve

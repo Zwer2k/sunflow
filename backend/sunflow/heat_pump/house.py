@@ -340,6 +340,61 @@ def learn(
     return Learning(state="ok", model=model, heating_hours=kf.hours, computed_at=now)
 
 
+# What the house model says in everyday terms (14.1, display)
+
+# Without heating: how far the room falls in COOL_HOURS at COOL_OUTSIDE_C; heating up 1 K at full power at
+# HEAT_OUTSIDE_C (at most HEAT_MAX_HOURS); the outside temperature down to which the heat pump holds the room
+# (searched from REACH_RANGE_C[1] down to REACH_RANGE_C[0]); the trend of the next TREND_HOURS
+COOL_HOURS = 12
+COOL_OUTSIDE_C = 0.0
+HEAT_OUTSIDE_C = 5.0
+HEAT_MAX_HOURS = 72
+REACH_RANGE_C = (-30.0, 20.0)
+TREND_HOURS = 24
+
+
+def _run_hours(params: Params, room: float, heat_kw: float, outside: float, hours: int) -> list[float]:
+    """The room at the end of each hour with this heat held."""
+    per_hour = round(1 / STEP_H)
+    result = []
+    for _ in range(hours):
+        for _ in range(per_hour):
+            room = params.step(room, heat_kw, outside)
+        result.append(room)
+    return result
+
+
+def everyday(params: Params, power_max_kw: float, setpoint_c: float, room_c: float, outside_c: float) -> dict[str, Any]:
+    """The house in sentences: how fast it cools without heating, how long 1 K warmer takes at full power, down to
+    which outside temperature the heat pump holds the setpoint, the mean gains; and the room of the next hours
+    from now without heating and at full power."""
+    cooled = _run_hours(params, setpoint_c, 0.0, COOL_OUTSIDE_C, COOL_HOURS)[-1]
+    rising = _run_hours(params, setpoint_c, power_max_kw, HEAT_OUTSIDE_C, HEAT_MAX_HOURS)
+    above = next((i for i, room in enumerate(rising) if room >= setpoint_c + 1.0), None)
+    heat_hours = None
+    if above is not None:
+        before = rising[above - 1] if above else setpoint_c
+        heat_hours = above + (setpoint_c + 1.0 - before) / (rising[above] - before)
+    reach = None
+    low, high = REACH_RANGE_C
+    outside = high
+    while outside >= low:
+        if params.hold_kw(setpoint_c, outside) > power_max_kw:
+            reach = outside + 0.5
+            break
+        outside -= 0.5
+    return {
+        "cool_k": round(setpoint_c - cooled, 1), "cool_hours": COOL_HOURS, "cool_outside_c": COOL_OUTSIDE_C,
+        "heat_hours": round(heat_hours, 1) if heat_hours is not None else None, "heat_outside_c": HEAT_OUTSIDE_C,
+        "reach_c": reach, "reach_below_c": low, "power_max_w": round(power_max_kw * 1000), "gains_w": round(params.g * 1000),
+        "trend": {
+            "room_c": round(room_c, 2), "outside_c": round(outside_c, 1), "setpoint_c": setpoint_c,
+            "off": [round(r, 2) for r in _run_hours(params, room_c, 0.0, outside_c, TREND_HOURS)],
+            "full": [round(r, 2) for r in _run_hours(params, room_c, power_max_kw, outside_c, TREND_HOURS)],
+        },
+    }
+
+
 # Preview of the heating curve (16)
 
 

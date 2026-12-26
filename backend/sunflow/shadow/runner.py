@@ -120,8 +120,6 @@ REVIEWS_PER_RUN = 10
 REVIEW_GIVE_UP = timedelta(days=3)
 # The house model is learned anew every hour (design/heat_pump.md, 13)
 HOUSE_REFRESH = timedelta(hours=1)
-# Without the hold curve's observations (just started) the house model is computed again after this
-HOUSE_RETRY = timedelta(minutes=5)
 # Rows of the house model: since the hold curve began learning, at most a year; without a beginning four weeks
 HOUSE_DAYS = 365
 HOUSE_DEFAULT_DAYS = 28
@@ -440,6 +438,8 @@ class ShadowRunner:
         self._house_at: datetime | None = None
         self._standby_at: datetime | None = None
         self._house_task: asyncio.Task[None] | None = None
+        # The heat pump whose house model waits for the observations of its hold curve (just started), else None
+        self._house_waits_curve: str | None = None
         self._sun_level_at: datetime | None = None
         self.sun_error: str | None = None
         self._sun_task: asyncio.Task[None] | None = None
@@ -531,6 +531,9 @@ class ShadowRunner:
             try:
                 await self.heat_pump.tick(self._store.load(), await self.snapshots.get(), now)
                 self.keep_curve_starts()
+                # The house model waits for the hold curve's observations after a start (14.1)
+                if self._house_waits_curve is not None:
+                    self.learn_house()
             except Exception as err:
                 _LOGGER.warning("Recording the heat pump failed: %s", err, exc_info=not isinstance(err, HAError))
         if self.snapshots is not None:
@@ -1061,7 +1064,9 @@ class ShadowRunner:
             return
         if self.house_model is not None and config.house.climate.mode == "off":
             return
-        if self._house_at is None or now - self._house_at > HOUSE_REFRESH:
+        flow = self.flow_shadow
+        waited = self._house_waits_curve is not None and flow is not None and self._house_waits_curve in getattr(flow, "knowledge", {})
+        if self._house_at is None or now - self._house_at > HOUSE_REFRESH or waited:
             self._house_task = asyncio.create_task(self._learn_house())
 
     async def _learn_house(self) -> None:
@@ -1086,9 +1091,9 @@ class ShadowRunner:
             _LOGGER.exception("Learning the house failed")
             learning = None
         self._house_at = now
-        if learning is not None and learning.model is not None and before is None:
-            # Just started: the observations of the hold curve are not read yet, so there is no test; again soon
-            self._house_at = now - HOUSE_REFRESH + HOUSE_RETRY
+        # Just started: the observations of the hold curve are not read yet, so there is no test; computed again as
+        # soon as they are (learn_house)
+        self._house_waits_curve = device.id if learning is not None and learning.model is not None and before is None and device else None
         if learning is not None:
             self.house = learning
 

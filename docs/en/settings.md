@@ -88,10 +88,16 @@ remembers open or closed):
   as are block, fast changes and compressor runs.
 - **Learned:** what Sunflow knows about house and heat pump. First the heating curve as a chart (flow over
   outside, start curve dashed, the observed hours as dots) with handles to drag and the sentence from how many
-  hours and in which weather it was learned; with it the inertia of the house and "Begin learning anew". Below
-  as a table the measured behaviour of the heat pump (swing, the distances the compressor ran through and
-  stopped at, start margin, wait, output). Last, collapsed, the **house model** for the planning.
-- **Diagnosis:** every detail of the control, to look up when something is unclear.
+  hours and in which weather it was learned, with "Begin learning anew". Below **Your house**: what the house
+  model says, in sentences – how much colder the house gets without heating at 0 °C outside in 12 hours, how
+  long 1 K warmer takes at 5 °C outside at full power, down to which outside temperature the heat pump
+  suffices and how much heat people, appliances and sun bring on average. The chart below shows the room of
+  the next 24 hours if the heating stayed off or ran at full power – that shows how sluggish the house is.
+- **Advanced:** every detail of the control, to look up when something is unclear.
+  - **How far Sunflow lowers:** a scale of how far the flow may be above the set value: the normal swing, how
+    far Sunflow lowers, what the heat pump already ran through without stopping and where it stops, with the
+    flow now. Below, when and with what Sunflow restarts it after a stop, and the table of the learned values
+    (swing, the distances the compressor ran through and stopped at, start margin, wait, output).
   - **Control chain:** a diagram of how the set value comes about – room setpoint and room temperature into
     the correction, room setpoint and outside temperature into the heating curve, both to the flow target,
     then limits, protection, writing and the heat pump. Each block shows its value; held blocks are dashed,
@@ -101,9 +107,13 @@ remembers open or closed):
   - **Writing and protection:** budget, pending value, latest writes and the counts per day.
   - **Compressor stops:** in the heading how many there were today and whether one of the latest came from
     the heat pump's shutdown rule; opened, the table of the latest stops.
+  - **Values of the house:** the **house model** in values with origin and test, with the switch for the
+    planning.
+  - **Heating curve: details and start values:** inertia, share of heating, "Room lately" and the start values
+    of the heating curve with the preview.
 
-At the end the **Settings**: rooms, fast change, house, presence, limits of the set value, start values of the heating
-curve and the margin of the planning. Explanations are help texts: the "?" in the menu bar shows all of them,
+At the end the **Settings**: rooms, fast change, house, presence, limits of the set value and the margin of the
+planning. Explanations are help texts: the "?" in the menu bar shows all of them,
 the "?" after a heading or a field only that one.
 
 **Mode** (at the top with the room setpoint), three levels:
@@ -205,8 +215,8 @@ until new measurements of that range replace it (it counts like 24 measured hour
 them back, "Begin learning anew" drops everything learned with the points; the recording stays. The tile "Room
 lately" tells how the room drifted over the last 12 hours and how far the flow was above or below what holds it.
 
-The **start values of the heating curve** are under "Settings"; the slope within the heat pump's range
-(HPSU 0–2.55). The block "Heating curve" of the control chain (Diagnosis) shows the current numbers. While none are set, Sunflow reads
+The **start values of the heating curve** are under "Advanced"; the slope within the heat pump's range
+(HPSU 0–2.55). The block "Heating curve" of the control chain (Advanced) shows the current numbers. While none are set, Sunflow reads
 the slope once from the heat pump (HPSU: "Heizkurve") and keeps it; the shift is then 0 (the HPSU has none).
 Without a value from the heat pump the start value of the **heating surface type** applies (underfloor 0.6,
 mixed 1.0, radiators 1.4). "Read again from the heat pump" fetches the slope anew, "Take over learned" makes

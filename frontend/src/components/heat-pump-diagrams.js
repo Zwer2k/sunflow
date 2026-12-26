@@ -423,6 +423,119 @@ export function holdCurveChart(chart, { pending = {}, onMove = null } = {}) {
   </svg>`;
 }
 
+// ---------- How far Sunflow lowers ----------
+
+/**
+ * The learned distances of the flow above the set value as one scale (design/heat_pump.md 11): the swing in
+ * steady running, how far Sunflow lowers (allowed), what the heat pump survived and where it stopped. values:
+ * guard.values; now_k: the flow above the effective setpoint now (null when not heating).
+ */
+export function marginGauge(values, nowK = null) {
+  const swing = values?.steady_swing;
+  const allowed = values?.allowed;
+  const survived = values?.survived;
+  const stopped = values?.stopped;
+  const known = [swing, allowed, survived, stopped, nowK].filter((v) => v != null && Number.isFinite(v));
+  if (!known.length) return nothing;
+  const W = 960;
+  const L = 16;
+  const R = 16;
+  const LANE = 18;
+  const top = Math.max(2.5, Math.ceil((Math.max(...known) + 0.5) * 2) / 2);
+  const x = (k) => L + (Math.min(Math.max(k, 0), top) / top) * (W - L - R);
+  const k2 = (v) => decimal(v.toFixed(1));
+  const marks = [
+    swing != null ? { k: swing, text: t("Schwanken {k} K", { k: k2(swing) }) } : null,
+    allowed != null ? { k: allowed, text: t("bis hier senkt Sunflow ab: {k} K", { k: k2(allowed) }), cls: "strong" } : null,
+    survived != null ? { k: survived, text: t("lief schon ohne Abschalten: {k} K", { k: k2(survived) }) } : null,
+    stopped != null ? { k: stopped, text: t("hier schaltet die WP ab: {k} K", { k: k2(stopped) }), cls: "stop" } : null,
+    nowK != null ? { k: nowK, text: nowK < 0 ? t("jetzt {k} K (unter dem Stellwert)", { k: k2(nowK) }) : t("jetzt {k} K", { k: k2(nowK) }), cls: "now" } : null,
+  ].filter(Boolean).sort((m, n) => m.k - n.k);
+  // Each label takes the first lane (alternating above and below the bar) where it does not touch the one before
+  const lanes = [];
+  for (const m of marks) {
+    const width = m.text.length * 6.6 + 12;
+    const cx = x(m.k);
+    const anchor = cx + width / 2 > W - R ? "end" : cx - width / 2 < L ? "start" : "middle";
+    const left = anchor === "start" ? cx : anchor === "end" ? cx - width : cx - width / 2;
+    let lane = lanes.findIndex((end) => end < left);
+    if (lane < 0) { lanes.push(0); lane = lanes.length - 1; }
+    lanes[lane] = left + width;
+    Object.assign(m, { anchor, lane, below: lane % 2 === 1, depth: Math.floor(lane / 2) });
+  }
+  const above = Math.ceil(lanes.length / 2);
+  const below = Math.floor(lanes.length / 2);
+  const barH = 22;
+  const barY = 14 + above * LANE;
+  const H = barY + barH + 14 + below * LANE + 36;
+  const zone = (from, to, cls) => (from == null || to == null || to <= from ? nothing
+    : svg`<rect class=${`gz ${cls}`} x=${x(from)} y=${barY} width=${x(to) - x(from)} height=${barH}></rect>`);
+  const ticksK = [];
+  for (let k = 0; k <= top + 1e-9; k += 0.5) ticksK.push(k);
+  const axisY = barY + barH + 14 + below * LANE + 14;
+  return svg`<svg class="diagram-svg gauge" viewBox=${`0 0 ${W} ${H}`} role="img"
+      aria-label=${t("Abstand des Vorlaufs über dem Stellwert: wie weit Sunflow absenkt und wo die Wärmepumpe abschaltet")}>
+    ${zone(0, swing ?? allowed, "ok")}
+    ${zone(swing, allowed, "use")}
+    ${zone(allowed, stopped ?? top, "risk")}
+    ${zone(stopped, top, "stop")}
+    <rect class="gz frame" x=${L} y=${barY} width=${W - L - R} height=${barH}></rect>
+    ${ticksK.map((k) => svg`<line class="grid" x1=${x(k)} x2=${x(k)} y1=${barY + barH} y2=${barY + barH + 4}></line>
+      <text class="axis" x=${x(k)} y=${axisY} text-anchor="middle">${k2(k)}</text>`)}
+    <text class="axis" x=${L} y=${H - 4}>${t("Vorlauf über dem Stellwert in K")}</text>
+    ${marks.map((m) => {
+      const textY = m.below ? barY + barH + 14 + m.depth * LANE + 12 : barY - 6 - m.depth * LANE;
+      return svg`
+        ${m.cls === "now"
+          ? svg`<circle class="gnow" cx=${x(m.k)} cy=${barY + barH / 2} r="7"></circle>`
+          : svg`<line class=${`gm ${m.cls ?? ""}`} x1=${x(m.k)} x2=${x(m.k)} y1=${barY} y2=${barY + barH}></line>`}
+        <line class="gm lead" x1=${x(m.k)} x2=${x(m.k)} y1=${m.below ? barY + barH : textY + 3} y2=${m.below ? textY - 10 : barY}></line>
+        <text class=${`axis ${m.cls ? "strong" : ""}`} x=${x(m.k)} y=${textY} text-anchor=${m.anchor}>${m.text}</text>`;
+    })}
+  </svg>`;
+}
+
+// ---------- The house from now: without heating and at full power ----------
+
+/**
+ * The room over the next hours from now (design/heat_pump.md 14.1): without heating and with the heat pump at
+ * full power, the outside temperature held; the room setpoint as a line. trend: everyday.trend of
+ * /heat_pump/<id>/house_model.
+ */
+export function trendChart(trend) {
+  if (!trend?.off?.length) return nothing;
+  const W = 960;
+  const H = 260;
+  const L = 44;
+  const R = 150;
+  const top = 12;
+  const B = 34;
+  const plotH = H - top - B;
+  const hours = trend.off.length;
+  const all = [trend.room_c, trend.setpoint_c, ...trend.off, ...trend.full];
+  const yRange = range(all, 0.3, 2) ?? [18, 24];
+  const x = (h) => L + (h / hours) * (W - L - R);
+  const y = (v) => top + plotH - ((Math.min(Math.max(v, yRange[0]), yRange[1]) - yRange[0]) / (yRange[1] - yRange[0])) * plotH;
+  const line = (values) => [trend.room_c, ...values].map((v, h) => `${x(h).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const end = (values, cls, label) => svg`<text class=${`axis ${cls}`} x=${x(hours) + 8} y=${y(values[values.length - 1]) + 4}>${label}</text>`;
+  const xTicks = [];
+  for (let h = 0; h <= hours; h += 6) xTicks.push(h);
+  return svg`<svg class="diagram-svg trend" viewBox=${`0 0 ${W} ${H}`} role="img"
+      aria-label=${t("Raumtemperatur der nächsten {hours} Stunden ohne Heizung und mit voller Leistung", { hours })}>
+    ${ticks(yRange).map((v) => svg`<line class="grid dotted" x1=${L} x2=${x(hours)} y1=${y(v)} y2=${y(v)}></line>
+      <text class="axis" x="4" y=${y(v) + 4}>${decimal(v.toFixed(1))}°</text>`)}
+    ${xTicks.map((h) => svg`<text class="axis" x=${x(h)} y=${H - 18} text-anchor="middle">${h ? `+${h} h` : t("jetzt")}</text>`)}
+    <line class="ln room-set" x1=${L} x2=${x(hours)} y1=${y(trend.setpoint_c)} y2=${y(trend.setpoint_c)}></line>
+    <text class="axis" x=${x(hours) + 8} y=${y(trend.setpoint_c) + 4}>${t("Raum-Soll")}</text>
+    <polyline class="ln trend-full" points=${line(trend.full)}></polyline>
+    <polyline class="ln trend-off" points=${line(trend.off)}></polyline>
+    ${end(trend.full, "t-hot", t("volle Leistung"))}
+    ${end(trend.off, "t-cold", t("Heizung aus"))}
+    <circle class="dot" cx=${x(0)} cy=${y(trend.room_c)} r="4"></circle>
+    <text class="axis" x=${(W - R + L) / 2} y=${H - 2} text-anchor="middle">${t("bei außen {outside} °C wie jetzt", { outside: one(trend.outside_c) })}</text>
+  </svg>`;
+}
+
 // ---------- Preview of the heating curve ----------
 
 /**
@@ -586,6 +699,20 @@ export const diagramStyles = css`
   .handle.learned { fill: var(--sf-series-2); }
   .handle.user { fill: var(--sf-series-4); stroke: var(--sf-series-4); }
   .handle.pending { fill: var(--sf-primary); stroke: var(--sf-primary); }
+  .gz.ok { fill: var(--sf-ok); opacity: .35; }
+  .gz.use { fill: var(--sf-ok); opacity: .15; }
+  .gz.risk { fill: var(--sf-warn-text); opacity: .18; }
+  .gz.stop { fill: var(--sf-error-text); opacity: .3; }
+  .gz.frame { fill: none; stroke: var(--sf-border-strong); }
+  .gm { stroke: var(--sf-muted); stroke-width: 1.5; }
+  .gm.strong { stroke: var(--sf-text); stroke-width: 2.5; }
+  .gm.stop { stroke: var(--sf-error-text); stroke-width: 2.5; }
+  .gm.lead { stroke: var(--sf-border-strong); stroke-width: 1; stroke-dasharray: 2 2; }
+  .gnow { fill: var(--sf-primary); stroke: var(--sf-surface); stroke-width: 2; }
+  .ln.trend-off { stroke: var(--hp-cold); stroke-width: 2.5; }
+  .ln.trend-full { stroke: var(--hp-hot); stroke-width: 2.5; }
+  .t-hot { fill: var(--hp-hot); }
+  .t-cold { fill: var(--hp-cold); }
   .handle:hover, .handle:focus-visible { stroke: var(--sf-text); stroke-width: 3; }
   .legend i.knob { width: 10px; height: 10px; border-radius: 50%; }
   .legend i.knob.hollow { background: var(--sf-surface); border: 2px solid var(--sf-series-2); box-sizing: border-box; }

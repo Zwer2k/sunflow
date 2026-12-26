@@ -25,7 +25,8 @@ from sunflow.heat_pump.defaults import (
     ROOM_SETPOINT_MIN_C,
 )
 from sunflow.heat_pump.guard import daily_counts
-from sunflow.heat_pump.house import PAST_HOURS, TRANSFER_HOURS, TRANSFER_R2, HouseModel, outside_hours, predict
+from sunflow.heat_pump.house import PAST_HOURS, TRANSFER_HOURS, TRANSFER_R2, HouseModel, everyday, outside_hours, predict
+from sunflow.heat_pump.learned import values as guard_values
 from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
 from sunflow.heat_pump.link import links_heat_pump
 from sunflow.heat_pump.shadow import climate_status
@@ -562,10 +563,14 @@ async def house_model(request: Request, device_id: str) -> dict[str, Any]:
     model = learning.model
     if model is None:
         return result | {"used": False}
+    flow = getattr(_recorder(request), "flow", None)
+    settings = (getattr(flow, "settings", None) or {}).get(device_id) or ControlSettings()
+    power = guard_values(settings, (getattr(flow, "learned", None) or {}).get(device_id)).power_max_w
     return result | {
         "used": uses_model(setting, model),
         "reason": model.reason(),
         "model": house_model_status(model),
+        "everyday": everyday(model.params, power / 1000, config.house.climate.setpoint_c, model.room_c, model.outside_c),
         "chart": model.chart,
     }
 

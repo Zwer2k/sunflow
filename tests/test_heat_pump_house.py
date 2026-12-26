@@ -28,6 +28,7 @@ from sunflow.heat_pump.house import (
     Learning,
     Params,
     crossing,
+    everyday,
     learn,
     outside_hours,
     predict,
@@ -212,6 +213,42 @@ def test_a_steeper_curve_reaches_the_setpoint_sooner() -> None:
     assert all(f <= s for f, s in zip(flat["flow_c"], steep["flow_c"], strict=True))
 
 
+@pytest.mark.parametrize("power_kw", [pytest.param(4.0, id="small"), pytest.param(6.2, id="medium"), pytest.param(9.0, id="large")])
+def test_everyday_sentences_follow_the_house(power_kw: float) -> None:
+    params = Params.of(curve(), KF)
+
+    result = everyday(params, power_kw, 21.0, 21.0, 5.0)
+
+    assert result["cool_k"] > 0 and result["cool_hours"] == 12
+    assert result["heat_hours"] is not None and result["heat_hours"] > 0
+    reach = result["reach_c"]
+    assert reach is not None
+    assert params.hold_kw(21.0, reach) <= power_kw < params.hold_kw(21.0, reach - 0.5)
+    assert result["gains_w"] == round(G * 1000) and result["power_max_w"] == round(power_kw * 1000)
+    trend = result["trend"]
+    assert len(trend["off"]) == len(trend["full"]) == 24
+    assert all(a > b for a, b in zip(trend["off"], trend["off"][1:], strict=False))
+    assert all(a < b for a, b in zip(trend["full"], trend["full"][1:], strict=False))
+
+
+def test_more_power_heats_sooner_and_reaches_colder() -> None:
+    params = Params.of(curve(), KF)
+
+    small, large = everyday(params, 4.0, 21.0, 21.0, 5.0), everyday(params, 9.0, 21.0, 21.0, 5.0)
+
+    assert large["heat_hours"] < small["heat_hours"] and large["reach_c"] < small["reach_c"]
+
+
+def test_everyday_without_limits() -> None:
+    params = Params.of(curve(), KF)
+
+    strong = everyday(params, 50.0, 21.0, 21.0, 5.0)
+    weak = everyday(params, 0.1, 21.0, 21.0, 5.0)
+
+    assert strong["reach_c"] is None
+    assert weak["heat_hours"] is None
+
+
 def test_crossing_between_the_hours() -> None:
     assert crossing(NOW, [21.0, 21.6, 22.2], 20.4, 22.0) == NOW + timedelta(hours=2 + 4 / 6)
     assert crossing(NOW, [23.0, 22.4], 23.5, 22.5) == NOW + timedelta(hours=1 + 5 / 6)
@@ -299,6 +336,7 @@ def test_house_model_endpoint(tmp_path: Path, library: Any, learned: Learning) -
     assert model["curve"]["inertia_h"] == round(C / KF)
     assert model["test_rms_k"] < model["stay_rms_k"] and model["usable"] and model["implausible"] == []
     assert answer["chart"]
+    assert {"cool_k", "heat_hours", "reach_c", "gains_w", "trend"} <= answer["everyday"].keys()
     assert (other["state"], other["first"]) == ("other_heat_pump", "HPSU 0")
     assert client.get("/api/v1/heat_pump/nope/house_model").status_code == 404
 
@@ -406,3 +444,38 @@ def test_old_house_fields_survive(tmp_path: Path) -> None:
 @pytest.mark.parametrize("stored", ["sometimes", None, 3])
 def test_unknown_plan_model_counts_as_auto(stored: object) -> None:
     assert HouseSettings.model_validate({"climate": {"plan_model": stored}}).climate.plan_model == "auto"
+
+
+# The runner: after a start the house model waits for the observations of the hold curve (14.1)
+
+
+async def test_runner_computes_the_house_again_once_the_curve_is_read(tmp_path: Path, library: Any) -> None:
+    from sunflow.shadow.runner import ShadowRunner  # noqa: PLC0415
+    from sunflow.shadow.store import ShadowStore  # noqa: PLC0415
+
+    store = ConfigStore(tmp_path / "config", lambda: library.profiles)
+    config = store.load()
+    config.devices = [DeviceConfig(id="hp", ha_device_id="x", profile=PROFILE, profile_version=3, name="HPSU", curve_learn_since=NOW - timedelta(days=6))]
+    config.house = HouseSettings(rooms=[Room(entity_id=ROOM)])
+    store.save(config)
+    shadow = ShadowStore(tmp_path / "data")
+    shadow.store_heat_pump_samples([r | {"device_id": "hp", "samples": 5} for r in house_rows(5 * 24, end=datetime.now(UTC))])
+    known: dict[str, Any] = {}
+    flow = SimpleNamespace(knowledge=known, curve=lambda *_: curve(), fitted_then=lambda *_: curve() if known else None)
+    runner = ShadowRunner(SimpleNamespace(connected=True), store, library, shadow)
+    runner.heat_pump = SimpleNamespace(flow=flow)
+    try:
+        runner.learn_house()
+        await runner._house_task
+        first = runner.house_model
+        runner.learn_house()
+        unchanged = runner._house_task is None or runner._house_task.done()
+        known["hp"] = object()
+        runner.learn_house()
+        await runner._house_task
+    finally:
+        shadow.close()
+
+    assert first is not None and first.test_rms_k is None and unchanged
+    assert runner.house_model is not None and runner.house_model.test_rms_k is not None
+    assert runner._house_waits_curve is None
