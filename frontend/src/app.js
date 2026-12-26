@@ -297,6 +297,7 @@ class SunflowApp extends LitElement {
     _display: { state: true },
     _sitePage: { state: true },
     _manualEditId: { state: true },
+    _manualError: { state: true },
     _tests: { state: true },
     _testConfirm: { state: true },
     _fixedPriceMode: { state: true },
@@ -2077,10 +2078,20 @@ class SunflowApp extends LitElement {
       (this._manual = withSuggestedName({ ...this._manual, [field]: value }, (list ?? []).find((c) => c.entity_id === value)));
     const entity = (list, detail) => (list ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: detail(c) }));
     const unitDetail = (c) => `${c.state ?? "–"} ${c.unit ?? ""}`;
-    const control = form.type === "relays"
-      ? form.relays.some(Boolean) && form.relay_power !== ""
-      : { switch: form.switch_entity, stepped: form.level_entity, current: form.current_entity, meter: form.power_entity }[form.type];
     const measureOnly = form.type === "meter";
+    // What the consumer cannot be saved without; named next to the button, which stays locked until then
+    const needed = [
+      [t("Name"), form.name.trim()],
+      ...({
+        switch: [[t("Schalter"), form.switch_entity]],
+        relays: [[t("mindestens ein Relais"), form.relays.some(Boolean)], [t("Leistung je Relais"), form.relay_power.trim()]],
+        stepped: [[t("Leistungsstufe (Auswahl)"), form.level_entity]],
+        current: [[t("Ziel-Stromstärke (Zahl)"), form.current_entity]],
+        meter: [[t("Leistungsmessung"), form.power_entity]],
+      }[form.type] ?? []),
+      ...(form.kind === "heater" && !measureOnly ? [[t("Temperatur im Speicher"), form.temperature_entity], [t("Speichervolumen"), form.tank_l.trim()]] : []),
+    ];
+    const missing = needed.filter(([, value]) => !value).map(([label]) => label);
     const selected = (candidates?.selects ?? []).find((c) => c.entity_id === form.level_entity);
     return html`
       <section class="device">
@@ -2150,7 +2161,7 @@ class SunflowApp extends LitElement {
                     </div>`)}
                     <label class="field">
                       <span class="field-label">${t("Leistung je Relais")}</span>
-                      <span class="input-unit"><input inputmode="decimal" placeholder="2000" .value=${form.relay_power}
+                      <span class="input-unit"><input inputmode="decimal" placeholder=${t("z. B. {example}", { example: 2000 })} .value=${form.relay_power}
                         @input=${(e) => set("relay_power", e.target.value)}><span class="muted">W</span></span>
                       <span class="small muted help">${t("Sunflow schaltet so viele Relais ein, wie in die geplante Leistung passen, und wechselt täglich, welches zuerst kommt.")}</span>
                     </label>`
@@ -2202,7 +2213,7 @@ class SunflowApp extends LitElement {
                       </div>
                       <label class="field">
                         <span class="field-label">${t("Speichervolumen")}</span>
-                        <span class="input-unit"><input inputmode="decimal" placeholder="300" .value=${form.tank_l}
+                        <span class="input-unit"><input inputmode="decimal" placeholder=${t("z. B. {example}", { example: 300 })} .value=${form.tank_l}
                           @input=${(e) => set("tank_l", e.target.value)}><span class="muted">l</span></span>
                       </label>`
                   : html`<label class="field">
@@ -2225,11 +2236,13 @@ class SunflowApp extends LitElement {
                   </div>`
                 : nothing}
               <div class="actions">
-                <button class="ok" ?disabled=${!control || !form.name.trim()} @click=${() => this._addManual()}>
+                <button class="ok" ?disabled=${missing.length > 0} @click=${() => this._addManual()}>
                   ${this._manualEditId ? t("Speichern") : t("Hinzufügen")}
                 </button>
                 <button class="secondary" @click=${() => this._closeManualForm()}>${t("Abbrechen")}</button>
               </div>
+              ${missing.length ? html`<p class="small warn-text" role="status">${t("Noch nötig: {fields}", { fields: missing.join(", ") })}</p>` : nothing}
+              ${this._manualError ? html`<div class="alert error" role="alert">${this._manualError}</div>` : nothing}
             `}
       </section>
     `;
@@ -2283,6 +2296,7 @@ class SunflowApp extends LitElement {
   _closeManualForm() {
     this._candidates = null;
     this._manualEditId = null;
+    this._manualError = null;
     this._manual = { ...EMPTY_MANUAL };
   }
 
@@ -2293,11 +2307,11 @@ class SunflowApp extends LitElement {
     const tank = form.tank_l === "" ? null : fromDisplay(form.tank_l, "");
     const relayPower = form.type === "relays" ? fromDisplay(form.relay_power, "W") : null;
     if (relayPower === undefined) {
-      this._error = t("Bitte gültige Zahlen eingeben.");
+      this._manualError = t("Bitte gültige Zahlen eingeben.");
       return;
     }
     if (power === undefined || daily === undefined || tank === undefined || Object.values(form.steps).some((w) => w === undefined)) {
-      this._error = t("Bitte gültige Zahlen eingeben.");
+      this._manualError = t("Bitte gültige Zahlen eingeben.");
       return;
     }
     const body = {
@@ -2323,9 +2337,9 @@ class SunflowApp extends LitElement {
       this._configDevices = { ...this._configDevices, [device.ha_device_id]: device };
       this._loadCategories();
       this._closeManualForm();
-      this._error = null;
+      this._manualError = null;
     } catch (err) {
-      this._error = t("Verbraucher konnte nicht gespeichert werden: {error}", { error: err.message });
+      this._manualError = t("Verbraucher konnte nicht gespeichert werden: {error}", { error: err.message });
     }
   }
 
