@@ -18,6 +18,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticUndefined
 
+from .device_ref import DeviceRef
+
 SITE_VERSION = 2
 Level = Literal["basic", "advanced"]
 
@@ -93,6 +95,7 @@ class Module(Strict):
         True,
         description="Half-cut cells: each of the module's three bypass groups has an upper and a lower half working side by side, so shade on one half costs half. False: full cells, where shade on part of a group stops the whole group.",
     )
+    ref: DeviceRef | None = setting(None, description="The module of the device catalog these values were taken from; none: entered by hand.")
 
 
 FenceStyle = Literal["wood", "picket", "metal", "chain_link", "wall", "gabion", "hedge", "planted", "pv"]

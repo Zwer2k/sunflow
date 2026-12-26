@@ -3,6 +3,7 @@
 from . import (
     analysis,
     battery_modules,
+    device_catalog,
     consumer_stats,
     control,
     device_test,
@@ -26,6 +27,7 @@ for _area in (
     optimizers,
     battery_modules,
     house,
+    device_catalog,
 ):
     router.include_router(_area.router)
 

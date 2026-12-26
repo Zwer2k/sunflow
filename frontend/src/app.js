@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "../vendor/lit-all.min.js";
+import { LitElement, html, css, live, nothing } from "../vendor/lit-all.min.js";
 import { api } from "./lib/api.js";
 import { confirmDialog } from "./components/dialog.js";
 import { poll } from "./lib/poll.js";
@@ -40,6 +40,7 @@ import {
   paramLabel,
   toDisplay,
 } from "./lib/format.js";
+import { catalogState, changeCatalog } from "./lib/device-catalog.js";
 import { decimal, locale, t, tn } from "./lib/i18n.js";
 import { isOpen, setOpen } from "./lib/collapse.js";
 import { setShown, shown, toggleSheet } from "./lib/display-toggles.js";
@@ -295,8 +296,10 @@ class SunflowApp extends LitElement {
     _mcp: { state: true },
     _integrationSettings: { state: true },
     _display: { state: true },
+    _deviceCatalog: { state: true },
     _sitePage: { state: true },
     _manualEditId: { state: true },
+    _manualError: { state: true },
     _tests: { state: true },
     _testConfirm: { state: true },
     _fixedPriceMode: { state: true },
@@ -355,6 +358,7 @@ class SunflowApp extends LitElement {
     this._mcp = null;
     this._integrationSettings = null;
     this._display = null;
+    this._deviceCatalog = null;
     // The page "Grundstück" can be switched off under Anzeige
     this._sitePage = true;
     // Sunflow device id -> device test state
@@ -1595,7 +1599,7 @@ class SunflowApp extends LitElement {
       <input type="checkbox" .checked=${display[key]} @change=${(e) => this._setDisplay({ [key]: e.target.checked })}> ${label}</label>`;
     return html`
       <div class="heading">
-        <h1>${t("Anzeige")}</h1>
+        <h1 @click=${() => this._tapHeading()}>${t("Anzeige")}</h1>
         <p class="muted help">${t("Was die Seiten zeigen – für Handy und größere Bildschirme getrennt.")}</p>
       </div>
       <section class="device compact">
@@ -1613,6 +1617,7 @@ class SunflowApp extends LitElement {
         <span class="choices">${option("pvgis", t("Abfrage erlauben"))}</span>
         <p class="small muted help">${t("Für die Ertragsschätzung auf der Seite „Grundstück“ kann Sunflow den Dienst PVGIS der Europäischen Kommission fragen: Gesendet werden der Standort des Grundstücks, auf etwa einen Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche – und nur, wenn du dort auf „Klimadaten abrufen“ klickst. Ohne Haken fragt Sunflow nichts ab.")}</p>
       </section>
+      ${this._renderDeviceCatalog()}
       <section class="device compact">
         <div class="device-title">${t("Sprache")}</div>
         <select aria-label=${t("Sprache")} @change=${(e) => this._setLanguage(e.target.value)}>
@@ -1639,6 +1644,47 @@ class SunflowApp extends LitElement {
       </section>
       <sf-scene-settings></sf-scene-settings>
     `;
+  }
+
+  _renderDeviceCatalog() {
+    const catalog = this._deviceCatalog;
+    if (!catalog) {
+      if (catalog === null) {
+        this._deviceCatalog = undefined;
+        catalogState().then((loaded) => (this._deviceCatalog = loaded)).catch((err) => (this._error = err.message));
+      }
+      return nothing;
+    }
+    if (!catalog.enabled) return nothing;
+    return html`<section class="device compact">
+      <div class="device-title">${t("Gerätedatenbank")}</div>
+      <label class="field"><span class="field-label">${t("Adresse")}</span>
+        <span class="input-unit"><input type="url" .value=${live(catalog.url)} placeholder=${catalog.default_url || "https://…"}
+          @change=${(e) => this._setDeviceCatalog({ url: e.target.value })}></span></label>
+      <span class="choices"><label class="inline"><input type="checkbox" .checked=${live(catalog.allowed)} ?disabled=${!catalog.available}
+        @change=${(e) => this._setDeviceCatalog({ allowed: e.target.checked })}> ${t("Abfrage erlauben")}</label></span>
+      <p class="small muted help">${t("Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.")}</p>
+    </section>`;
+  }
+
+  /** The hidden switch of the device catalog, which is not ready for everyone: seven quick clicks turn it on or off. */
+  _tapHeading() {
+    clearTimeout(this._tapTimer);
+    this._tapTimer = setTimeout(() => (this._taps = 0), 1000);
+    this._taps = (this._taps ?? 0) + 1;
+    if (this._taps < 7 || !this._deviceCatalog) return;
+    this._taps = 0;
+    this._setDeviceCatalog({ enabled: !this._deviceCatalog.enabled });
+  }
+
+  async _setDeviceCatalog(changes) {
+    try {
+      this._deviceCatalog = await changeCatalog(changes);
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+      // Shows the stored values again
+      this._deviceCatalog = { ...this._deviceCatalog };
+    }
   }
 
   async _setDisplay(changes) {
@@ -2077,10 +2123,20 @@ class SunflowApp extends LitElement {
       (this._manual = withSuggestedName({ ...this._manual, [field]: value }, (list ?? []).find((c) => c.entity_id === value)));
     const entity = (list, detail) => (list ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: detail(c) }));
     const unitDetail = (c) => `${c.state ?? "–"} ${c.unit ?? ""}`;
-    const control = form.type === "relays"
-      ? form.relays.some(Boolean) && form.relay_power !== ""
-      : { switch: form.switch_entity, stepped: form.level_entity, current: form.current_entity, meter: form.power_entity }[form.type];
     const measureOnly = form.type === "meter";
+    // What the consumer cannot be saved without; named next to the button, which stays locked until then
+    const needed = [
+      [t("Name"), form.name.trim()],
+      ...({
+        switch: [[t("Schalter"), form.switch_entity]],
+        relays: [[t("mindestens ein Relais"), form.relays.some(Boolean)], [t("Leistung je Relais"), form.relay_power.trim()]],
+        stepped: [[t("Leistungsstufe (Auswahl)"), form.level_entity]],
+        current: [[t("Ziel-Stromstärke (Zahl)"), form.current_entity]],
+        meter: [[t("Leistungsmessung"), form.power_entity]],
+      }[form.type] ?? []),
+      ...(form.kind === "heater" && !measureOnly ? [[t("Temperatur im Speicher"), form.temperature_entity], [t("Speichervolumen"), form.tank_l.trim()]] : []),
+    ];
+    const missing = needed.filter(([, value]) => !value).map(([label]) => label);
     const selected = (candidates?.selects ?? []).find((c) => c.entity_id === form.level_entity);
     return html`
       <section class="device">
@@ -2150,7 +2206,7 @@ class SunflowApp extends LitElement {
                     </div>`)}
                     <label class="field">
                       <span class="field-label">${t("Leistung je Relais")}</span>
-                      <span class="input-unit"><input inputmode="decimal" placeholder="2000" .value=${form.relay_power}
+                      <span class="input-unit"><input inputmode="decimal" placeholder=${t("z. B. {example}", { example: 2000 })} .value=${form.relay_power}
                         @input=${(e) => set("relay_power", e.target.value)}><span class="muted">W</span></span>
                       <span class="small muted help">${t("Sunflow schaltet so viele Relais ein, wie in die geplante Leistung passen, und wechselt täglich, welches zuerst kommt.")}</span>
                     </label>`
@@ -2202,7 +2258,7 @@ class SunflowApp extends LitElement {
                       </div>
                       <label class="field">
                         <span class="field-label">${t("Speichervolumen")}</span>
-                        <span class="input-unit"><input inputmode="decimal" placeholder="300" .value=${form.tank_l}
+                        <span class="input-unit"><input inputmode="decimal" placeholder=${t("z. B. {example}", { example: 300 })} .value=${form.tank_l}
                           @input=${(e) => set("tank_l", e.target.value)}><span class="muted">l</span></span>
                       </label>`
                   : html`<label class="field">
@@ -2225,11 +2281,13 @@ class SunflowApp extends LitElement {
                   </div>`
                 : nothing}
               <div class="actions">
-                <button class="ok" ?disabled=${!control || !form.name.trim()} @click=${() => this._addManual()}>
+                <button class="ok" ?disabled=${missing.length > 0} @click=${() => this._addManual()}>
                   ${this._manualEditId ? t("Speichern") : t("Hinzufügen")}
                 </button>
                 <button class="secondary" @click=${() => this._closeManualForm()}>${t("Abbrechen")}</button>
               </div>
+              ${missing.length ? html`<p class="small warn-text" role="status">${t("Noch nötig: {fields}", { fields: missing.join(", ") })}</p>` : nothing}
+              ${this._manualError ? html`<div class="alert error" role="alert">${this._manualError}</div>` : nothing}
             `}
       </section>
     `;
@@ -2283,6 +2341,7 @@ class SunflowApp extends LitElement {
   _closeManualForm() {
     this._candidates = null;
     this._manualEditId = null;
+    this._manualError = null;
     this._manual = { ...EMPTY_MANUAL };
   }
 
@@ -2293,11 +2352,11 @@ class SunflowApp extends LitElement {
     const tank = form.tank_l === "" ? null : fromDisplay(form.tank_l, "");
     const relayPower = form.type === "relays" ? fromDisplay(form.relay_power, "W") : null;
     if (relayPower === undefined) {
-      this._error = t("Bitte gültige Zahlen eingeben.");
+      this._manualError = t("Bitte gültige Zahlen eingeben.");
       return;
     }
     if (power === undefined || daily === undefined || tank === undefined || Object.values(form.steps).some((w) => w === undefined)) {
-      this._error = t("Bitte gültige Zahlen eingeben.");
+      this._manualError = t("Bitte gültige Zahlen eingeben.");
       return;
     }
     const body = {
@@ -2323,9 +2382,9 @@ class SunflowApp extends LitElement {
       this._configDevices = { ...this._configDevices, [device.ha_device_id]: device };
       this._loadCategories();
       this._closeManualForm();
-      this._error = null;
+      this._manualError = null;
     } catch (err) {
-      this._error = t("Verbraucher konnte nicht gespeichert werden: {error}", { error: err.message });
+      this._manualError = t("Verbraucher konnte nicht gespeichert werden: {error}", { error: err.message });
     }
   }
 
