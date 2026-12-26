@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.82.13
+
+### Fixed
+
+Analysis: the cost tiles name their period and show the average per day; the section is called "Stromkosten".
+
 ## 0.82.12
 
 ### Fixed
