@@ -1,0 +1,1 @@
+Own consumers: the power level can be a number as well as a select, either as levels (0 = off, 1, 2, 3 …, power per level entered by hand) or stepless (the planned power converted linearly to the number's value at full power). Stepped consumers now change their level right away instead of waiting up to 5 minutes when the computed current stayed the same.

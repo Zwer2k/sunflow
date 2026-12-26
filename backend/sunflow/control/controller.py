@@ -547,6 +547,22 @@ def temperature(states: dict[str, dict[str, Any]], entity_id: str | None) -> flo
     return value if value is not None and math.isfinite(value) else None
 
 
+def level_value(option: str) -> float:
+    """A level of a number entity as its value ("2" -> 2.0); 0 for an option that is no number."""
+    try:
+        return float(option)
+    except ValueError:
+        return 0.0
+
+
+def setpoint_value(power: float, params: dict[str, float]) -> float:
+    """The number a stepless consumer takes for a power: linear, max_power is setpoint_full."""
+    max_power = params.get("max_power") or 0.0
+    if max_power <= 0:
+        return 0.0
+    return round(min(max(power, 0.0), max_power) / max_power * (params.get("setpoint_full") or 100.0), 2)
+
+
 def off_step(steps: dict[str, float]) -> str | None:
     """The option that switches a stepped consumer off."""
     return next((option for option, watts in steps.items() if watts <= 0), None)
@@ -1230,7 +1246,7 @@ class PlanController:
                 # Without a current setpoint (evcc) the device follows the surplus itself
                 action = "follow"
             elif partial:
-                smallest = min((w for w in steps.values() if w > 0), default=None) if steps else None
+                smallest = min((w for w in steps.values() if w > 0), default=None) if steps else params.get("min_power")
                 follow = self._unplanned_power if unplanned else self._planned_power
                 params, followed = await follow(device, status, profile, params, power, smallest, plan, now, live, snapshot)
                 if followed is None and aux is not None:
@@ -1263,18 +1279,25 @@ class PlanController:
             if action == "charge":
                 # For chargers set by power instead of current (e.g. in 100 W steps)
                 runtime["power_w"] = runtime["current_a"] * VOLTS * int(params.get("phases") or 3)
+                if "setpoint" in roles:
+                    runtime["setpoint"] = setpoint_value(power, params)
             if steps:
                 runtime["off_option"] = off_step(steps) or ""
+                runtime["off_value"] = level_value(runtime["off_option"])
                 if action == "charge":
                     if (option := choose_step(steps, power)) is None:
                         action, reason = "stop", t("geplante Leistung unter der kleinsten Stufe")
                     else:
                         runtime["step_option"] = option
+                        runtime["step_value"] = level_value(option)
                         if profile.get("relays"):
                             bound = [p for p in RELAY_PHASES if f"switch_{p}" in device.role_overrides]
                             runtime |= relay_states(int(option), bound, now.toordinal())
+            # Steps and setpoints follow the power, not the current: always written (if it differs)
             unchanged = (
                 action == "charge"
+                and not steps
+                and "setpoint" not in runtime
                 and runtime["current_a"] == status.current_a
                 and status.last_current_write is not None
                 and now - status.last_current_write < CURRENT_REFRESH
@@ -1373,7 +1396,9 @@ class PlanController:
         """
         profile = self._profiles()[device.profile]
         roles = profile.get("roles", {})
-        if device.charger is not None or not (device.power_steps or "current" in roles or "follow" in profile["charge_control"]):
+        if device.charger is not None or not (
+            device.power_steps or "current" in roles or "setpoint" in roles or "follow" in profile["charge_control"]
+        ):
             return False
         if info is None or info.unknown_vehicle or info.reason or (info.need_wh or 0.0) <= 0:
             return False
