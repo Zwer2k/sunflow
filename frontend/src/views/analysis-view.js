@@ -352,7 +352,7 @@ class SunflowAnalysis extends LitElement {
     return html`
       <section>
         <div class="section-head">
-          <h2>${t("Kosten pro Tag")}</h2>
+          <h2>${t("Stromkosten")}</h2>
           <div class="range" role="group" aria-label=${t("Zeitraum Kosten")}>
             ${[[30, t("30 Tage")], [90, t("90 Tage")]].map(
               ([value, label]) => html`<button class=${(this._costDays ?? 30) === value ? "active" : ""}
@@ -362,11 +362,14 @@ class SunflowAnalysis extends LitElement {
           </div>
         </div>
         <div class="tiles">
-          <div class="tile now"><div class="small muted">${t("Nettokosten")}</div><div class="value">${euro.format(sum("net_cost"))}</div>
+          <div class="tile now"><div class="small muted">${t("Nettokosten in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("net_cost"))}</div>
+            <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("net_cost") / days.length) })}</div>
             <div class="small muted">${t("Bezug {import} − Einspeisung {export}", { import: euro.format(sum("import_cost")), export: euro.format(sum("export_revenue")) })}</div></div>
           ${hasWithout
-            ? html`<div class="tile"><div class="small muted">${t("Ohne PV und Speicher")}</div><div class="value">${euro.format(sum("without_pv_cost"))}</div></div>
-                <div class="tile"><div class="small muted">${t("Ersparnis durch PV und Speicher")}</div><div class="value">${euro.format(sum("savings"))}</div></div>`
+            ? html`<div class="tile"><div class="small muted">${t("Ohne PV und Speicher in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("without_pv_cost"))}</div>
+                  <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("without_pv_cost") / days.length) })}</div></div>
+                <div class="tile"><div class="small muted">${t("Ersparnis in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("savings"))}</div>
+                  <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("savings") / days.length) })}</div></div>`
             : nothing}
         </div>
         <div class="legend">
