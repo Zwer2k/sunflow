@@ -301,14 +301,14 @@ Geräte, die Sunflow nicht von selbst erkennt, legst du in den Einstellungen unt
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am
 Wochenende getrennt); zu sehen unter Analyse → Lernen. Auf die Planung wirkt es noch nicht.
 
-Ist die Leistungsstufe keine Auswahl, sondern eine Zahl, wählst du bei „Leistungsstufen“ die Zahl und
-sagst, was sie bedeutet:
+Ist die Leistungsstufe keine Auswahl, sondern eine Zahl, wählst du bei „Gesteuert über“:
 
-- **Stufe (0, 1, 2 …)**: Sunflow schlägt die Stufen aus dem Bereich der Zahl vor (0 ist „aus“); die
-  Leistung je Stufe trägst du ein. Es wählt die größte Stufe, die in die geplante Leistung passt.
-- **stufenlos**: Du gibst die volle Leistung, den Wert der Zahl bei voller Leistung (z. B. 100 bei
-  Prozent, 3000 bei Watt) und die kleinste Leistung an. Sunflow rechnet die geplante Leistung
-  linear um, 0 W ist 0.
+- **Leistungsstufen (Zahl)**: Du gibst die Anzahl der Stufen an (ohne „aus“; vorgeschlagen aus dem
+  Höchstwert der Zahl) und dann die Leistung je Stufe. 0 ist „aus“. Sunflow schreibt die größte
+  Stufe, die in die geplante Leistung passt.
+- **Leistung stufenlos (Zahl)**: Du gibst die volle Leistung, den Wert der Zahl bei voller Leistung
+  (z. B. 100 bei Prozent, 3000 bei Watt) und die kleinste Leistung an. Sunflow rechnet die geplante
+  Leistung linear um, 0 W ist 0.
 
 ### Heizstab mit Relais je Phase
 
