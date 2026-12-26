@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.82.14
+
+### New
+
+Groundwork for taking the values of PV modules and batteries from data sheets in a device database.
+It is switched off and not visible yet; Sunflow asks no such service.
+
+### Fixed
+
+Own consumers ("Eigene Verbraucher"): next to the save button the form now names what is still missing, for example the power per relay, and errors appear there instead of at the top of the page.
+
 ## 0.82.13
 
 ### Fixed
