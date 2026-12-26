@@ -11,7 +11,7 @@ from sunflow.devices.profiles import ProfileLibrary
 
 ROOT = Path(__file__).resolve().parents[1]
 # Described in their own sections of the docs, not in a table
-IN_PROSE = {"generic/heat_pump", "huawei_solar/optimizer", "tigo_rs485/optimizer", "solaredgeoptimizers/optimizer"}
+IN_PROSE = {"huawei_solar/optimizer", "tigo_rs485/optimizer", "solaredgeoptimizers/optimizer"}
 MARKS = {"✅": "hardware", "🧪": "simulated"}
 
 
@@ -86,7 +86,7 @@ SNAPSHOT = Snapshot(
         pytest.param("peblar/charger", set(), ("loadpoints", "missing", "https://www.home-assistant.io/integrations/peblar"), id="core-missing"),
         # Sunflow connects itself: nothing to install
         pytest.param("modbus/keba_p30", set(), ("loadpoints", "available", None), id="direct"),
-        pytest.param("generic/heat_pump", set(), ("heat_pumps", "available", None), id="heat-pump-by-hand"),
+        pytest.param("daikin_heat_pump_control/rocon", set(), ("heat_pumps", "missing", "https://github.com/wrfz/daikin-heat-pump-control"), id="heat-pump"),
         pytest.param("tesla_fleet/vehicle", set(), ("vehicles", "missing", "https://www.home-assistant.io/integrations/tesla_fleet"), id="vehicle"),
     ],
 )
@@ -113,3 +113,10 @@ def test_why_a_device_is_not_recognized(library: ProfileLibrary, model: str, key
     assert problems is not None
     assert problems["conditions"] == expected["conditions"]
     assert problems["missing_keys"]
+
+
+def test_heat_pump_features(library: ProfileLibrary) -> None:
+    """The heat pump is measured and its flow is controlled."""
+    from sunflow.devices.catalog import features  # noqa: PLC0415
+
+    assert features(library.profiles["daikin_heat_pump_control/rocon"]) == ["measure", "heat_pump_control"]

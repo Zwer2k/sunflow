@@ -10,6 +10,7 @@ minimize   sum(price * import - feed_in * export + wear * discharge
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+import math
 from typing import Any, Literal
 
 import numpy as np
@@ -211,29 +212,49 @@ class FlexLoad:
 class ThermalLoad:
     """A heat pump warming the house, with the room temperature as a heat storage (linear, like EMHASS).
 
-    Per slot with the learned house (K/h): T[t] = T[t-1] + dt·(a·(T_out[t] - T[t-1]) + gains)
-    + b·COP[t]·P[t]·dt/1000, b in K per kWh of heat. Below lower the plan pays cold_cost, above
-    upper warm_cost (sun can push it there without the heat pump), per K and hour.
+    The house model is one store (design/heat_pump.md, 14.1), the room T, in hours, kW and kWh/K:
+        c·dT/dt = Q − u·(T − T_out) + g,   Q = COP·P/1000
+    stepped exactly per slot with the inputs held. Below lower the plan pays cold_cost, above upper
+    warm_cost (sun can push it there without the heat pump), per K and hour. With a target (the room
+    setpoint) every kelvin away from it, up or down, costs deviation_cost per hour: without a saving the
+    plan stays on the target (14.3).
     """
 
     name: str
-    a: float
-    b: float
+    u: float
+    c: float
     gains: float
-    # The model's temperature now and the bounds for it (the reference room's band, shifted)
+    # The room temperature now
     inside: float
     outside: list[float]
     cop: list[float]
     lower: list[float]
     upper: list[float]
     max_power_w: float
-    # What it draws without planning (holding the lower bound); taken out of the house load
+    # What it draws without planning (holding the setpoint); taken out of the house load
     # and added back for the comparison without Sunflow
     baseline_w: list[float]
     cold_cost: float = 50.0
     warm_cost: float = 0.02
     # Reference room minus the model's mean: the plan shows the reference room's temperature
     offset: float = 0.0
+    # The temperature the plan keeps to without a saving (per slot), and € per K and hour away from it
+    target: list[float] | None = None
+    deviation_cost: float = 0.0
+    # Highest heat output (W): the electric power per slot is at most max_heat_w / COP
+    max_heat_w: float | None = None
+
+    def step(self, dt: float) -> tuple[float, float]:
+        """Over dt hours: φ = e^(−u·dt/c) and γ = ∫ e^(−u·s/c) ds, so T' = φ·T + γ·(Q + u·T_out + g)/c."""
+        rate = self.u / self.c
+        phi = math.exp(-rate * dt)
+        return phi, (1 - phi) / rate if rate > 0 else dt
+
+    def power_limit(self, t: int) -> float:
+        """Highest electric power in slot t."""
+        if self.max_heat_w is None:
+            return self.max_power_w
+        return min(self.max_power_w, self.max_heat_w / max(self.cop[t], 1.0))
 
 
 @dataclass(kw_only=True)
@@ -529,9 +550,20 @@ def optimize(
     cold = [index + 2 * n for index in hp]
     warm = [index + 3 * n for index in hp]
     count += 4 * n * len(thermal)
-    # The end temperature that counts for later, at most the upper bound: warmth above it is no saving
+    # The end temperature that counts for later: the room at most the upper bound (warmth above it is no saving)
     kept = [count + k for k in range(len(thermal))]
     count += len(thermal)
+    # Degrees above and below the target per slot (only with a target)
+    above: list[Any] = []
+    below: list[Any] = []
+    for heat in thermal:
+        if heat.target is not None:
+            above.append(count + np.arange(n))
+            below.append(count + n + np.arange(n))
+            count += 2 * n
+        else:
+            above.append(None)
+            below.append(None)
     eta_c = [b.efficiency_charge for b in batteries]
     eta_d = [b.efficiency_discharge for b in batteries]
     eta_g = [b.efficiency_charge_grid or b.efficiency_charge for b in batteries]
@@ -708,8 +740,10 @@ def optimize(
         for t in range(n):
             cost[cold[k][t]] = heat.cold_cost * dts[t]
             cost[warm[k][t]] = heat.warm_cost * dts[t]
-        # Warmth left at the end saves heat pump power later: worth it at the mean price and COP
-        cost[kept[k]] -= mean_price / heat.b / max(float(np.mean(heat.cop)), 1.0)
+            if above[k] is not None:
+                cost[above[k][t]] = cost[below[k][t]] = heat.deviation_cost * dts[t]
+        # Warmth left at the end in the house saves heat pump power later: worth it at the mean price and COP
+        cost[kept[k]] -= mean_price * heat.c / max(float(np.mean(heat.cop)), 1.0)
 
     rows = n + m * n + sum(len(x) for x in u) + n * len(thermal)
     a_eq = lil_matrix((rows, count))
@@ -755,15 +789,17 @@ def optimize(
             b_eq[row] = energy
             row += 1
     for k, heat in enumerate(thermal):
+        steps = {dt: heat.step(dt) for dt in set(dts)}
         for t in range(n):
-            # T[t] - (1 - a·dt)·T[t-1] - b·COP·dt/1000·P[t] = dt·(a·T_out + gains)
+            # T[t] − φ·T[t−1] − γ·COP·P/1000/c = γ·(u·T_out + gains)/c
+            phi, gamma = steps[dts[t]]
             a_eq[row, room[k][t]] = 1
-            a_eq[row, hp[k][t]] = -heat.b * heat.cop[t] * dts[t] / 1000
-            b_eq[row] = dts[t] * (heat.a * heat.outside[t] + heat.gains)
+            a_eq[row, hp[k][t]] = -gamma * heat.cop[t] / 1000 / heat.c
+            b_eq[row] = gamma * (heat.u * heat.outside[t] + heat.gains) / heat.c
             if t == 0:
-                b_eq[row] += (1 - heat.a * dts[t]) * heat.inside
+                b_eq[row] += phi * heat.inside
             else:
-                a_eq[row, room[k][t - 1]] = -(1 - heat.a * dts[t])
+                a_eq[row, room[k][t - 1]] = -phi
             row += 1
 
     soc_upper: list[float] = []
@@ -821,7 +857,7 @@ def optimize(
                 limit = min(limit, max(pv_rest[t], 0.0))
             upper[f[k][t]] = limit
         for k, heat in enumerate(thermal):
-            upper[hp[k][t]] = heat.max_power_w
+            upper[hp[k][t]] = heat.power_limit(t)
             lower[room[k][t]], upper[room[k][t]] = -np.inf, np.inf
     for k, heat in enumerate(thermal):
         lower[kept[k]], upper[kept[k]] = -np.inf, heat.upper[-1]
@@ -991,6 +1027,10 @@ def optimize(
             # T + cold >= lower and T - warm <= upper: only the degrees outside the band cost
             gate_rows.append(({room[k][t]: -1, cold[k][t]: -1}, -heat.lower[t]))
             gate_rows.append(({room[k][t]: 1, warm[k][t]: -1}, heat.upper[t]))
+            if heat.target is not None:
+                # T - above <= target and T + below >= target: only the degrees away from it cost
+                gate_rows.append(({room[k][t]: 1, above[k][t]: -1}, heat.target[t]))
+                gate_rows.append(({room[k][t]: -1, below[k][t]: -1}, -heat.target[t]))
         # kept <= T at the end
         gate_rows.append(({kept[k]: 1, room[k][-1]: -1}, 0.0))
     for k in range(m):

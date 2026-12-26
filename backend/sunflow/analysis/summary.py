@@ -45,9 +45,17 @@ class SetupSummary:
 
 
 def build_summary(
-    config: SunflowConfig, profiles: dict[str, dict[str, Any]]
+    config: SunflowConfig,
+    profiles: dict[str, dict[str, Any]],
+    link_status: dict[str, dict[str, Any]] | None = None,
+    heat_pump_notes: list[str] | None = None,
 ) -> SetupSummary:
-    """Collect configured items and open issues."""
+    """Collect configured items and open issues.
+
+    link_status: whether heat pumps are found, reachable and compatible, by device id
+    (HeatPumpLinks.status); heat_pump_notes: heat pumps whose set value someone else writes
+    (design/heat_pump.md, 12).
+    """
     summary = SetupSummary(
         tariff=config.tariff.import_entity_id,
         fixed_price_ct=config.tariff.fixed_price_ct,
@@ -68,6 +76,19 @@ def build_summary(
             )
             continue
         capabilities = profile["capabilities"]
+        if device.profile_version != profile["version"]:
+            summary.issues.append(
+                Issue(
+                    level="warning",
+                    step=STEP_DEVICES,
+                    message=t(
+                        "{name}: Profil {profile} liegt in Version {current} vor, übernommen wurde Version {stored} – bitte die Rollen prüfen.",
+                        name=device.name, profile=device.profile, current=profile["version"], stored=device.profile_version,
+                    ),
+                )
+            )
+        if (link := (link_status or {}).get(device.id)) is not None:
+            summary.issues.extend(_link_issues(device.name, link))
         summary.devices.append(
             {
                 "id": device.id,
@@ -119,6 +140,19 @@ def build_summary(
                 )
             )
 
+    for device in [d for devices in config.set_aside.values() for d in devices]:
+        summary.issues.append(
+            Issue(
+                level="warning",
+                step=STEP_DEVICES,
+                message=t(
+                    "{name}: Profil {profile} gibt es in dieser Version nicht – das Gerät bleibt unberücksichtigt; bei Bedarf neu übernehmen.",
+                    name=device.name, profile=device.profile,
+                ),
+            )
+        )
+    summary.issues.extend(Issue(level="warning", step=STEP_DEVICES, message=note) for note in heat_pump_notes or [])
+
     if config.tariff.import_entity_id is None and config.tariff.fixed_price_ct is None:
         summary.issues.append(
             Issue(
@@ -149,3 +183,25 @@ def build_summary(
                     Issue(level="warning", step=STEP_SOURCES, message=t("{name}: Keine Prognosefläche zugeordnet.", name=device.name))
                 )
     return summary
+
+
+def _link_issues(name: str, link: dict[str, Any]) -> list[Issue]:
+    """Issues of a heat pump's link (design/heat_pump_device.md, 1.3)."""
+    required = [p["reason"] for p in link["problems"] if not p["optional"]]
+    optional = [p["reason"] for p in link["problems"] if p["optional"]]
+    issues = []
+    match link["status"]:
+        case "incompatible":
+            reasons = "; ".join(required)
+            issues.append(Issue(level="error", step=STEP_DEVICES, message=t("{name}: nicht kompatibel – {reasons}", name=name, reasons=reasons)))
+        case "not_found":
+            issues.append(Issue(level="error", step=STEP_DEVICES, message=t("{name}: Home-Assistant-Gerät nicht gefunden – bitte neu übernehmen.", name=name)))
+        case "unavailable":
+            issues.append(Issue(level="info", step=STEP_DEVICES, message=t("{name}: Gerät nicht erreichbar – wird geprüft, sobald es wieder da ist.", name=name)))
+        case "pending":
+            issues.append(Issue(level="info", step=STEP_DEVICES, message=t("{name}: wird noch geprüft.", name=name)))
+    if optional:
+        issues.append(
+            Issue(level="warning", step=STEP_DEVICES, message=t("{name}: optionale Funktionen fehlen – {reasons}", name=name, reasons="; ".join(optional)))
+        )
+    return issues

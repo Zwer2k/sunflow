@@ -9,6 +9,7 @@ from . import (
     device_test,
     devices,
     direct,
+    heat_pump,
     house,
     integration,
     live,
@@ -27,6 +28,7 @@ for _area in (
     optimizers,
     battery_modules,
     house,
+    heat_pump,
     device_catalog,
 ):
     router.include_router(_area.router)
