@@ -2,14 +2,15 @@
 room setpoint (climate entity "Haus") and the shadow flow control."""
 
 import asyncio
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-import math
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+from sunflow.analysis.heating_stats import heating_days, statistics
 from sunflow.config.models import ClimateSettings, CurvePoint, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.heat_pump.budget import BudgetLimits
@@ -25,7 +26,15 @@ from sunflow.heat_pump.defaults import (
     ROOM_SETPOINT_MIN_C,
 )
 from sunflow.heat_pump.guard import daily_counts
-from sunflow.heat_pump.house import PAST_HOURS, TRANSFER_HOURS, TRANSFER_R2, HouseModel, everyday, outside_hours, predict
+from sunflow.heat_pump.house import (
+    PAST_HOURS,
+    TRANSFER_HOURS,
+    TRANSFER_R2,
+    HouseModel,
+    everyday,
+    outside_hours,
+    predict,
+)
 from sunflow.heat_pump.learned import values as guard_values
 from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
 from sunflow.heat_pump.link import links_heat_pump
@@ -33,7 +42,8 @@ from sunflow.heat_pump.shadow import climate_status
 from sunflow.i18n import t
 from sunflow.planning.house_plan import heat_pump_device, uses_model
 
-from .common import _library, _local_tz, _replan
+from .common import _library, _local_tz, _replan, kept_fresh
+from .consumer_stats import Period, _feed_in_eur, _period_start
 
 router = APIRouter()
 
@@ -239,6 +249,50 @@ async def history(request: Request, device_id: str, hours: int = Query(default=2
         "events": sorted((e for e in events if e.get("kind") in HISTORY_EVENTS and isinstance(e.get("at"), str)), key=lambda e: e["at"]),
         "rooms": [{"entity_id": room.entity_id, "weight": room.weight} for room in config.house.rooms],
     }
+
+
+# The days of the heating statistics are computed again at most this often (a new row every 5 minutes)
+STATS_MAX_AGE = timedelta(minutes=5)
+# Recording read for the statistics (all of it; heat_pump_samples keeps a year)
+STATS_SINCE = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+@router.get("/heat_pump/{device_id}/stats")
+async def heating_stats(request: Request, device_id: str, period: Period = "365d") -> dict[str, Any]:
+    """Heating statistics of a heat pump (design/heat_pump.md 16): per day and month heat and electricity per
+    activity, coefficient of performance, where the electricity came from and what it cost, starts and writes."""
+    _, config, device = _heat_pump(request, device_id)
+    tz = await _local_tz(request)
+    runner = getattr(request.app.state, "runner", None)
+    shadow = getattr(runner, "shadow", None)
+    feed_in = _feed_in_eur(config)
+
+    async def compute() -> Any:
+        def build() -> Any:
+            if shadow is None:
+                return {}, None
+            rows = shadow.heat_pump_samples(device_id, STATS_SINCE)
+            since = datetime.fromisoformat(rows[0]["start"]) if rows else None
+            slots = shadow.rows(since) if since is not None else []
+            first = next((r["start"] for r in rows if r.get("electric_w") is not None), None)
+            return heating_days(rows, slots, tz, feed_in), first
+
+        return await asyncio.to_thread(build)
+
+    days, electric_since = await kept_fresh(request, ("heating_stats", device_id), STATS_MAX_AGE, compute)
+    start, end = _period_start(period, datetime.now(UTC), tz)
+    result = statistics(days, start.astimezone(tz).date() if start else None, end.astimezone(tz).date() if end else None)
+    own = (device.role_overrides.get("electric_power") or None)
+    profile = _library(request).profiles.get(device.profile) or {}
+    result["electric"] = {
+        # entity: chosen by the user (role override); estimate: the profile's (the inverter's primary current)
+        "source": "entity" if own and own.entity_id else "estimate" if "electric_power" in (profile.get("roles") or {}) else None,
+        "entity_id": own.entity_id if own else None,
+        "since": electric_since,
+    }
+    result["feed_in_ct"] = round(feed_in * 100, 2)
+    result["period"] = period
+    return result
 
 
 @router.post("/heat_pump/{device_id}/write_now", status_code=202)

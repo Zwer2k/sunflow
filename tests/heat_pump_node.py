@@ -49,6 +49,7 @@ UART: dict[str, dict[str, Any]] = {
     "tv_bh": {"domain": "sensor", "unit_of_measurement": "°C"},
     "tr": {"domain": "sensor", "unit_of_measurement": "°C"},
     "inv_prim_current": {"domain": "sensor", "unit_of_measurement": "A"},
+    "inverter_power": {"domain": "sensor", "unit_of_measurement": "kW"},
     "inv_freq": {"domain": "sensor", "unit_of_measurement": "rpm"},
     "mode_of_operating": {"domain": "sensor", "options": ["standby", "heating", "cooling", "defrosting", "hot_water"]},
 }

@@ -357,7 +357,8 @@ class SunflowPlan extends LitElement {
     const slots = plan.slots;
     if (!slots.length) {
       return html`${this._renderWarnings(plan.warnings)}
-        <p class="muted">${t("Kein Plan möglich ({status}).", { status: plan.status })}</p>`;
+        <p class="muted">${t("Kein Plan möglich ({status}).", { status: plan.status })}</p>
+        <section><sf-heat-pump part="plan"></sf-heat-pump></section>`;
     }
     const segs = segments(slots, plan.batteries ?? []);
     const now = segs[0];
@@ -676,7 +677,7 @@ class SunflowPlan extends LitElement {
       ? html` <span class="tag" title=${t("Nur Lernen: Der Speicher- und Verbrauchsplan rechnet ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")}>${t("würde vorheizen")}</span>`
       : nothing}</h3>`;
     if (!house.slots?.length) {
-      return html`<section>${head}<p class="small muted">${houseReason(house)}</p></section>`;
+      return html`<section>${head}<p class="small muted">${houseReason(house)}</p><sf-heat-pump part="plan"></sf-heat-pump></section>`;
     }
     const series = (key) => house.slots.map((s) => ({ start: s.start, end: s.end, value: s[key] }));
     const flat = (value) => house.slots.map((s) => ({ start: s.start, end: s.end, value }));
@@ -729,6 +730,7 @@ class SunflowPlan extends LitElement {
             range: this._range,
           },
         )}
+        <sf-heat-pump part="plan"></sf-heat-pump>
       </section>
     `;
   }

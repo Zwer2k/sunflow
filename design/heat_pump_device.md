@@ -163,6 +163,9 @@ roles:
   curve_adaptation: {key: heating_curve_adaptation, domain: [switch], optional: true}
   outdoor_unit: {key: outdoor_unit, domain: [select], optional: true}
   electric_energy: {key: total_electrical_energy, domain: [sensor], unit: kWh, optional: true}
+  # Electric power as the integration takes it for its COP: the inverter's primary current at the mains voltage
+  # (without fan, pump and controller, a little low); an entity of its own is chosen as a role override
+  electric_power: {key: inverter_power, device: uart, domain: [sensor], unit: kW, optional: true}
   # Values of the indoor unit; its Tv is kept with each compressor stop (which Tv the heat pump switches by)
   flow_temperature_uart: {key: tv, device: uart, domain: [sensor], unit: "°C", optional: true}
   compressor_current: {key: inv_prim_current, device: uart, domain: [sensor], unit: A, optional: true}

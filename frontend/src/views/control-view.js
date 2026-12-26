@@ -41,6 +41,7 @@ const LOG_ACTIONS = {
   phases_three: t("auf 3 Phasen"),
   phases_restore: t("Phasenmodus zurückgestellt"),
   warning: t("Warnung"),
+  heat_pump: t("Wärmepumpe"),
 };
 const LOG_HOURS = { 24: t("24 Stunden"), 72: t("3 Tage"), 336: t("14 Tage") };
 // More rows make the page slow and say nothing more
@@ -193,8 +194,20 @@ class SunflowControl extends LitElement {
             : html`<p class="muted">${t("Noch keine Verbraucher eingerichtet (Wallbox, Warmwasser, eigene Geräte).")}</p>`}
           ${data.priorities.length > 1 ? this._renderPriorities(data.priorities, data.condition_sources) : nothing}
         ` : nothing}
-      ${this._takeover?.devices.length && this._log ? this._renderLog(this._log, this._takeover.devices) : nothing}
+      <section class="heat-pump"><sf-heat-pump part="control"></sf-heat-pump></section>
+      ${this._log && (this._takeover?.devices.length || this._log.length || this._logDevice)
+        ? this._renderLog(this._log, this._logDevices(this._takeover?.devices ?? [], this._log)) : nothing}
     `;
+  }
+
+  /** Devices to filter the log by: those Sunflow took over and those with entries (the heat pump among them). */
+  _logDevices(takeover, log) {
+    const devices = takeover.map((d) => ({ device_id: d.device_id, name: d.name }));
+    for (const entry of log) {
+      if (entry.device_id && !devices.some((d) => d.device_id === entry.device_id)) devices.push({ device_id: entry.device_id, name: entry.device });
+    }
+    if (this._logDevice && !devices.some((d) => d.device_id === this._logDevice)) devices.push({ device_id: this._logDevice, name: this._logDevice });
+    return devices;
   }
 
   _renderLog(log, devices) {

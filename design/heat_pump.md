@@ -501,7 +501,7 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
   höchste Heizleistung, in 0,5-K-Schritten ab 20 °C bis −30 °C gesucht); die mittleren Gewinne. Dazu als Bild
   der Raum der nächsten 24 h ab dem Raum-Ist ohne Heizung und mit voller Leistung, außen wie jetzt. Die
   Bedingungen (0 °C, 5 °C, 12 h) sind feste Bezugspunkte der Anzeige, keine Werte einer Anlage.
-- **Anzeige** (Fortgeschritten): die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
+- **Anzeige** (Analyse, Einzelheiten der Regelung): die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
   Güte des Tests, Datenumfang (Stunden, Spanne außen), die letzten 7 Tage gemessen und Modell (alle 24 h ab
   dem gemessenen Raum-Ist neu gestartet).
 - **Verzögerung (zweiter Schritt, 17):** Bei Fußbodenheizung erreicht eine Änderung des Vorlaufs den Raum erst
@@ -548,36 +548,43 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
 ## 16. Home Assistant und UI
 
 **Prinzip:** Was Sunflow rechnet, ist sichtbar: als Thermostat und Sensoren in Home Assistant und im UI. Die
-Seite ist danach geordnet, wie oft man etwas braucht: oben, was gerade passiert und ob der Raum beim Soll ist;
-dann, was gelernt ist, in Sätzen und Bildern statt Kennwerten; jede Zahl der Regelung nur auf Wunsch
-(Fortgeschritten).
+Wärmepumpe steht dort, wo Sunflow auch die anderen Geräte zeigt: bedient unter Steuerung, geplant unter
+Planung, was gelernt ist unter Analyse, was sie verbraucht hat unter Statistik, eingerichtet unter
+Einstellungen. Was gelernt ist, steht in Sätzen und Bildern statt Kennwerten; jede Zahl der Regelung nur auf
+Wunsch (zugeklappt).
 
 - Thermostat „Haus“: Raum-Soll, Raum-Ist, Aus/Heizen; Attribute Vorlauf-Ziel, Stellwert, Planziel, Grund.
 - Sensoren je WP: Vorlauf-Ziel, Stellwert, Schreibvorgänge heute.
-- UI (Einstellungen → Wärmepumpe), Erklärtexte über „?“:
-  - **Übersicht** (immer sichtbar): ein Satz, was gerade passiert, was geschrieben ist und worauf der
-    Stellwert wartet; Modus, Raum-Soll, Raum-Ist, Außen, Vorlauf. Als Hinweis nur, was Aufmerksamkeit braucht
-    (eine Grenze erreicht, „lernt noch“).
-  - **Verlauf** (je WP, offen): oben Raum-Ist, einzelne Räume und Raum-Soll (Skala nach Raum-Ist und Soll, ein
-    Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf, Vorlauf-Ziel, Stellwert in der WP (Max
-    T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll, 5.1) mit Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
-    Warmwasser, Abtauen, Sperre, schnelle Änderung, Kompressor.
-  - **Gelernt** (je WP): Heizkurve als Diagramm (unten); bei der ersten WP „Dein Haus“: das Hausmodell in
-    Sätzen mit dem Bild der nächsten 24 h (14.1) und ob die Planung es nutzt.
-  - **Fortgeschritten** (je WP, zu): „Wie weit Sunflow absenkt“ – die gelernten Abstände (11) als Maßstab über
-    dem Stellwert (Schwankung, erlaubter Abstand, Überstanden, Gestoppt, Vorlauf jetzt), der Satz zum
-    Wiederanlauf und die Tabelle mit Grundlage; Regelkette (Raum-Ist und Raum-Soll → Korrektur, Raum-Soll und Außen → Heizkurve;
-    ein Klick auf einen Block zeigt darunter Einzelheiten, bei Außen gemessen und Prognose-Änderung, beim
-    Schutz Stellwert → Vorlauf-Ziel mit Wartegrund, bei der Wärmepumpe „Witterungsgeführt“ ihre Heizkurve,
-    Raumsoll 1, ihre Außentemperatur, den Vorlauf-Soll ihrer Kurve und Max T-Vorlauf als Obergrenze), Anlage,
-    Schreiben und Schutz, Abschaltungen des
-    Kompressors (zugeklappt mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam);
-    bei der ersten WP „Kennwerte des Hauses“ (14.1) mit dem Schalter für die Planung; „Heizkurve: Einzelheiten
-    und Startwerte“ (Trägheit, Anteil Heizbetrieb, „Raum zuletzt“ = Drift der letzten Beobachtung über 12 h und
-    wie weit der Vorlauf über oder unter dem lag, was den Raum hält; Startwerte, darunter die Vorschau, sobald das
-    Hausmodell nutzbar ist).
-  - **Einstellungen** (zu): Räume, schnelle Änderung, Haus (mit Personen und Gästen, 6.1), Grenzen des
-    Stellwerts, Spielraum der Planung.
+- UI, Erklärtexte über „?“ (eine Komponente `sf-heat-pump`, deren Teil das Attribut `part` wählt):
+  - **Steuerung → Wärmepumpe:** ein Satz, was gerade passiert, was geschrieben ist und worauf der Stellwert
+    wartet; Modus, Raum-Soll, Raum-Ist, Außen, Vorlauf. Als Hinweis nur, was Aufmerksamkeit braucht (eine
+    Grenze erreicht, „lernt noch“). Je WP der **Verlauf** (offen): oben Raum-Ist, einzelne Räume und Raum-Soll
+    (Skala nach Raum-Ist und Soll, ein Raum weit daneben wird abgeschnitten); unten Vorlauf, Rücklauf,
+    Vorlauf-Ziel, Stellwert in der WP (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll, 5.1) mit
+    Schreibvorgängen (Skala nach dem Heizkreis: Warmwasser und Abtauen gehen darüber hinaus); Bänder für
+    Warmwasser, Abtauen, Sperre, schnelle Änderung, Kompressor. Darunter die Schreibvorgänge heute im Budget.
+    Jeder Schreibvorgang steht im Protokoll der Steuerung (Aktion „Wärmepumpe“, Gerätefilter auch für Geräte,
+    die Sunflow nicht übernommen hat).
+  - **Planung → Raumheizung:** Spielraum (Vorheizen bis, Absenken bis), Schalter „Hausmodell in der Planung“
+    und ob die Planung es nutzt; auch, wenn kein Plan möglich ist.
+  - **Analyse → Wärmepumpe** (bei den anderen gelernten Größen):
+    - **Gelernt** (je WP, offen): Heizkurve als Diagramm (unten), zugeklappt darunter Startwerte und
+      Einzelheiten (Trägheit, Anteil Heizbetrieb, „Raum zuletzt“ = Drift der letzten Beobachtung über 12 h und
+      wie weit der Vorlauf über oder unter dem lag, was den Raum hält; Startwerte mit Herkunft, darunter die
+      Vorschau, sobald das Hausmodell nutzbar ist); bei der ersten WP „Dein Haus“: das Hausmodell in Sätzen mit
+      dem Bild der nächsten 24 h (14.1) und ob die Planung es nutzt.
+    - **Einzelheiten der Regelung** (je WP, zu): „Wie weit Sunflow absenkt“ – die gelernten Abstände (11) als
+      Maßstab über dem Stellwert (Schwankung, erlaubter Abstand, Überstanden, Gestoppt, Vorlauf jetzt), der
+      Satz zum Wiederanlauf und die Tabelle mit Grundlage; Regelkette (Raum-Ist und Raum-Soll → Korrektur,
+      Raum-Soll und Außen → Heizkurve; ein Klick auf einen Block zeigt darunter Einzelheiten, bei Außen
+      gemessen und Prognose-Änderung, beim Schutz Stellwert → Vorlauf-Ziel mit Wartegrund, bei der Wärmepumpe
+      „Witterungsgeführt“ ihre Heizkurve, Raumsoll 1, ihre Außentemperatur, den Vorlauf-Soll ihrer Kurve und
+      Max T-Vorlauf als Obergrenze), Anlage, Schreiben und Schutz, Abschaltungen des Kompressors (zugeklappt
+      mit der Zahl von heute und ob unter den letzten eine durch die Abschaltregel kam); bei der ersten WP
+      „Kennwerte des Hauses“ (14.1).
+  - **Statistik → Heizen:** siehe unten.
+  - **Einstellungen → Wärmepumpe:** Räume, schnelle Änderung, Haus (mit Personen und Gästen, 6.1), Grenzen
+    des Stellwerts; dazu ein Satz, wo der Rest steht.
 - **Diagramm der Heizkurve** (Gelernt): Vorlauf im Heizbetrieb über der Außentemperatur beim Raum-Soll – die
   Kurve, die Startkurve, je Beobachtung der Vorlauf, der den Raum gehalten hätte, die Grenzen des Stellwerts,
   „jetzt“. Je Bereich der Außentemperatur ein Griff (mit Messungen, ohne, vom Nutzer gesetzt), nach oben oder
@@ -585,6 +592,28 @@ dann, was gelernt ist, in Sätzen und Bildern statt Kennwerten; jede Zahl der Re
   Dazu der Satz, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist (Bereiche mit
   Messungen; sonst gilt die Startkurve) und seit wann, „Eigene Punkte
   entfernen“, „Lernen neu beginnen“ (mit Bestätigung).
+
+### Statistik „Heizen“
+
+Je WP und Zeitraum der Statistik-Seite (30 Tage, 12 Monate, dieses/letztes Jahr, gesamt), je Tag und Monat,
+aus `heat_pump_samples` (`GET /api/v1/heat_pump/<id>/stats?period=`):
+
+- **Wärme** je Tätigkeit (Raumheizung, Warmwasser, Abtauen – beim Abtauen negativ –, sonst „other“) aus der
+  Wärme der Zeile (13).
+- **Strom:** die Rolle `electric_power` des Profils, wie die Integration ihn für ihre Arbeitszahl nimmt: eine
+  eigene Entity, die der Nutzer in der Einrichtung der WP unter „Erweitert“ wählt (Rollen-Override), sonst die
+  Inverter-Leistung des UART-Geräts (Primärstrom × Netzspannung; ohne Lüfter, Pumpe und Regelung, etwas zu
+  niedrig; als „geschätzt“ angezeigt). Aufgezeichnet je Zeile als Mittel `electric_w`; Zeilen davor haben
+  keinen Strom (keine nachträgliche Rechnung).
+- **Arbeitszahl** = Wärme ÷ Strom über die Zeilen mit Strom, Abtauen und Starts eingeschlossen; dazu je
+  Raumheizung und Warmwasser.
+- **Herkunft und Kosten** je 15-min-Slot der Aufzeichnung wie bei den Ladevorgängen (`consumer_stats`): die WP
+  ist ein Verbraucher neben denen des Slots und bekommt ihren Anteil am PV- und Speicherüberschuss nach ihrer
+  Leistung; Netz zum Preis des Slots, eigene Energie zur entgangenen Einspeisung; „gespart“ gegenüber allem
+  aus dem Netz. Ein Slot ohne Aufzeichnung zählt als Netz ohne Preis.
+- **Kompressorstarts** (Ereignisse `start`), **Schreibvorgänge** (echte `write`, ohne „Nur Lernen“),
+  Kompressor-Stunden, mittlere Außentemperatur.
+- Tage nach der Zeitzone von Home Assistant; neu gerechnet höchstens alle 5 min.
 
 ### Vorschau der Heizkurve
 

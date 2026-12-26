@@ -476,6 +476,7 @@ export default {
   "Ladevorgang freigegeben": "Charging session authorized",
   "Ladevorgänge": "Sessions",
   "Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde.": "Sessions and runs of the loads: how much energy, where it came from and what it cost. PV counts as own energy and costs the feed-in not earned; energy from the home battery counts by what filled it.",
+  "Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde. Die Wärmepumpe steht unter „Heizen“.": "Charging sessions and runs of the consumers: how much energy, where it came from and what it cost. PV counts as own energy and costs the feed-in tariff it did not earn; energy from the home battery counts by what charged it. The heat pump is under \"Heating\".",
   "Lage und Größe": "Position and size",
   "Landhaus": "Country house",
   "Langzeitstatistik (Stundenwerte)": "Long-term statistics (hourly)",

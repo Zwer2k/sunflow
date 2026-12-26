@@ -381,3 +381,22 @@ async def test_stop_event_carries_the_uart_tv(tmp_path: Path, library: ProfileLi
 
     [event] = [e for e in rows[0]["events"] if e["kind"] == "stop"]
     assert (event["tv_uart_c"], event["tvbh_c"], event["activity"], event["blocked"]) == (33.1, 30.2, "heating", False)
+
+
+async def test_row_records_the_electric_power_of_the_uart_device(tmp_path: Path, library: ProfileLibrary) -> None:
+    """The inverter power of the UART device (kW) is recorded as the electric power in W (16, statistics)."""
+    pump = Pump(tmp_path, library, uart=True)
+    pump.extra[pump.node.entity_id("inverter_power", "uart")] = pump._state("0.6", "kW")
+    try:
+        await pump.minutes(NOW, 6)
+        rows = pump.rows()
+    finally:
+        pump.store.close()
+
+    assert rows[0]["electric_w"] == pytest.approx(600.0)
+
+
+async def test_row_without_an_electric_power(pump: Pump) -> None:
+    await pump.minutes(NOW, 6)
+
+    assert pump.rows()[0]["electric_w"] is None

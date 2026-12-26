@@ -75,46 +75,40 @@ Per wallbox:
 
 ## Heat pump
 
-**Layout of the page:** the page is ordered by how often something is needed. At the top one sentence says
-what is happening now (e.g. "Hot water running – room control paused."), what Sunflow wrote or would write
-and, while the set value is not at the flow target yet, what it waits for; next to it mode, room setpoint,
-room temperature, outside temperature and flow. Then per heat pump three collapsible sections (the browser
-remembers open or closed):
+**Where things are:** the heat pump shows where Sunflow shows the other devices too. Explanations are help
+texts: the "?" in the menu bar shows all of them, the "?" after a heading or a field only that one; the
+browser remembers open or closed.
 
-- **History** (open): the last 6 hours, 24 hours or 3 days as 5 minute means. Above the room temperature, the
-  single rooms and the room setpoint – the answer to "does it run well?". Below flow, return, flow target and
-  the set value in the heat pump (Max T-Vorlauf; with "weather dependent" its flow setpoint; a dot per write; with "Nur Lernen" dashed what Sunflow would have written).
-  The flow's scale follows the heating circuit; hot water and defrosting go beyond it and are marked as bands,
-  as are block, fast changes and compressor runs.
-- **Learned:** what Sunflow knows about house and heat pump. First the heating curve as a chart (flow over
-  outside, start curve dashed, the observed hours as dots) with handles to drag and the sentence from how many
-  hours and in which weather it was learned, with "Begin learning anew". Below **Your house**: what the house
-  model says, in sentences – how much colder the house gets without heating at 0 °C outside in 12 hours, how
-  long 1 K warmer takes at 5 °C outside at full power, down to which outside temperature the heat pump
-  suffices and how much heat people, appliances and sun bring on average. The chart below shows the room of
-  the next 24 hours if the heating stayed off or ran at full power – that shows how sluggish the house is.
-- **Advanced:** every detail of the control, to look up when something is unclear.
-  - **How far Sunflow lowers:** a scale of how far the flow may be above the set value: the normal swing, how
-    far Sunflow lowers, what the heat pump already ran through without stopping and where it stops, with the
-    flow now. Below, when and with what Sunflow restarts it after a stop, and the table of the learned values
-    (swing, the distances the compressor ran through and stopped at, start margin, wait, output).
-  - **Control chain:** a diagram of how the set value comes about – room setpoint and room temperature into
-    the correction, room setpoint and outside temperature into the heating curve, both to the flow target,
-    then limits, protection, writing and the heat pump. Each block shows its value; held blocks are dashed,
-    acting ones yellow. A click on a block shows its details below.
-  - **Plant:** outdoor unit, indoor unit, tank and rooms as a picture of where the heat flows now, with the
-    states of the heat pump.
-  - **Writing and protection:** budget, pending value, latest writes and the counts per day.
-  - **Compressor stops:** in the heading how many there were today and whether one of the latest came from
-    the heat pump's shutdown rule; opened, the table of the latest stops.
-  - **Values of the house:** the **house model** in values with origin and test, with the switch for the
-    planning.
-  - **Heating curve: details and start values:** inertia, share of heating, "Room lately" and the start values
-    of the heating curve with the preview.
-
-At the end the **Settings**: rooms, fast change, house, presence, limits of the set value and the margin of the
-planning. Explanations are help texts: the "?" in the menu bar shows all of them,
-the "?" after a heading or a field only that one.
+- **Control → Heat pump:** one sentence says what is happening now (e.g. "Hot water running – room control
+  paused."), what Sunflow wrote or would write and, while the set value is not at the flow target yet, what
+  it waits for; next to it **mode**, **room setpoint**, room temperature, outside temperature and flow. Below,
+  per heat pump, the **history**: the last 6 hours, 24 hours or 3 days as 5 minute means. Above the room
+  temperature, the single rooms and the room setpoint – the answer to "does it run well?". Below flow, return,
+  flow target and the set value in the heat pump (Max T-Vorlauf; with "weather dependent" its flow setpoint; a
+  dot per write; with "Nur Lernen" dashed what Sunflow would have written). The flow's scale follows the
+  heating circuit; hot water and defrosting go beyond it and are marked as bands, as are block, fast changes
+  and compressor runs. Every write is in the **log** of Control.
+- **Planning → Room heating:** the **margin** (preheat up to, lower down to) and the switch "House model in
+  the planning".
+- **Analysis → Heat pump:**
+  - **Learned:** first the heating curve as a chart (flow over outside, start curve dashed, the observed hours
+    as dots) with handles to drag and the sentence from how many hours and in which weather it was learned,
+    with "Begin learning anew"; collapsed below, start values and details (inertia, share of heating, "Room
+    lately", start values with the preview). Then **Your house**: what the house model says, in sentences –
+    how much colder the house gets without heating at 0 °C outside in 12 hours, how long 1 K warmer takes at
+    5 °C outside at full power, down to which outside temperature the heat pump suffices and how much heat
+    people, appliances and sun bring on average. The chart below shows the room of the next 24 hours if the
+    heating stayed off or ran at full power – that shows how sluggish the house is.
+  - **Details of the control**, to look up when something is unclear: **How far Sunflow lowers** (a scale of
+    how far the flow may be above the set value: the normal swing, how far Sunflow lowers, what the heat pump
+    already ran through without stopping and where it stops, with the flow now; below, when and with what
+    Sunflow restarts it after a stop, and the table of the learned values), **control chain** (how the set
+    value comes about; a click on a block shows its details), **plant** (where the heat flows now), **writing
+    and protection** (budget, pending value, latest writes, counts per day), **compressor stops** and
+    **values of the house** (the house model with origin and test).
+- **Statistics → Heating:** see [User interface](user-interface.md#statistics).
+- **Settings → Heat pump:** only what is set up once: rooms, fast change, house, presence and the limits of
+  the set value.
 
 **Mode** (at the top with the room setpoint), three levels:
 
@@ -215,8 +209,8 @@ until new measurements of that range replace it (it counts like 24 measured hour
 them back, "Begin learning anew" drops everything learned with the points; the recording stays. The tile "Room
 lately" tells how the room drifted over the last 12 hours and how far the flow was above or below what holds it.
 
-The **start values of the heating curve** are under "Advanced"; the slope within the heat pump's range
-(HPSU 0–2.55). The block "Heating curve" of the control chain (Advanced) shows the current numbers. While none are set, Sunflow reads
+The **start values of the heating curve** are under Analysis → Heat pump → Learned, below the chart; the slope within the heat pump's range
+(HPSU 0–2.55). The block "Heating curve" of the control chain (Details of the control) shows the current numbers. While none are set, Sunflow reads
 the slope once from the heat pump (HPSU: "Heizkurve") and keeps it; the shift is then 0 (the HPSU has none).
 Without a value from the heat pump the start value of the **heating surface type** applies (underfloor 0.6,
 mixed 1.0, radiators 1.4). "Read again from the heat pump" fetches the slope anew, "Take over learned" makes

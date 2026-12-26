@@ -577,6 +577,7 @@ export default {
   "String A ist dessen String 1, B String 2 usw.": "String A is its string 1, B string 2, and so on.",
   "String von {label}": "String of {label}",
   "Strom für Elektronik und Akkuheizung, solange das Auto lädt, egal mit welcher Leistung: langsames Laden verliert davon mehr.": "Power for the electronics and battery heating for as long as the car charges, whatever the power: slow charging loses more of it.",
+  "Stromaufnahme": "Electric power",
   "Stromstärke": "Current",
   "Stromverbrauch (Zähler)": "Electricity use (meter)",
   "Störung": "fault",

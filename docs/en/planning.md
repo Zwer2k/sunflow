@@ -187,7 +187,7 @@ action `sunflow_ems.plan_load` (see [Sunflow integration](integration.md)).
 
 With a heat pump and a learned house model the house itself becomes a heat storage: with PV surplus or
 cheap electricity Sunflow preheats, with dear electricity it lets the house cool a little – within the
-**margin** around the room setpoint (Settings → Heat pump, start: preheat up to +1 K, no lowering).
+**margin** around the room setpoint (set here under Room heating, start: preheat up to +1 K, no lowering).
 
 - Per 15 minutes Sunflow computes the room temperature ahead with the house model (heating surface and house
   as two heat stores, heat loss to outside, internal gains, heat of the heat pump); heat that goes into the
@@ -208,13 +208,14 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
   second calculation only shows how Sunflow would preheat. **Aus** (off): no preheating plan.
 - Only the first heat pump is planned, only in the heating program, with a house model the setting "House
   model in the planning" allows (automatic: at least 48 hours of data, plausible, better than "temperature
-  stays" in the test; see Settings → Heat pump), with the room temperature and a current reading of the
+  stays" in the test; see Analysis → Heat pump), with the room temperature and a current reading of the
   heat pump – otherwise the plan target is the room setpoint and the plan says why. Without a controllable
   battery Sunflow computes no plan and so no preheating plan either.
 - A change of room setpoint, margin, mode, "House model in the planning" or "Lernen + Regeln" replans at
   once.
 - Shown in the plan under **Room heating**: the planned room temperature within the margin and the heat
-  pump's power draw, planned and without planning. The flow controller still works towards the room
+  pump's power draw, planned and without planning; below, margin and "House model in the planning" to set
+  (also when no plan is possible). The flow controller still works towards the room
   setpoint; it takes the plan target over in one of the next versions.
 
 ## Learning

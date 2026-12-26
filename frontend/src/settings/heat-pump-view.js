@@ -204,12 +204,17 @@ const WRITING_REFUSED = () => ({
   strategy: t("HK Funktion nicht auf Fest"),
 });
 
-/** Settings area "Wärmepumpe", ordered by how often something is needed: on top what happens now, mode and room
- * setpoint; then per heat pump the history (open), what was learned (heating curve, behaviour of the heat pump,
- * house model) and the diagnosis (control chain, plant, writing and protection, compressor stops); the settings
- * at the end. Explanations carry the class "help" (shown or hidden with the "?" of the menu bar). */
+/** The heat pump, shown in parts on the pages where they belong (design/heat_pump.md 16); the attribute "part"
+ * picks one:
+ * - "control" (Steuerung): what happens now, mode, room setpoint and the history per heat pump;
+ * - "plan" (Planung, room heating): the margin of the planning and whether it uses the house model;
+ * - "analysis" (Analyse, learning): heating curve, the house in sentences, how far Sunflow lowers, control chain,
+ *   plant, writing and protection, compressor stops, values of the house, details and start values of the curve;
+ * - "settings" (Einstellungen, default): rooms, fast change, house, presence and the limits of the set value.
+ * Explanations carry the class "help" (shown or hidden with the "?" of the menu bar). */
 class SunflowHeatPump extends LitElement {
   static properties = {
+    part: { type: String },
     _candidates: { state: true },
     _house: { state: true },
     _houseEdit: { state: true },
@@ -234,6 +239,7 @@ class SunflowHeatPump extends LitElement {
 
   constructor() {
     super();
+    this.part = "settings";
     this._candidates = null;
     this._house = null;
     this._houseEdit = null;
@@ -290,10 +296,21 @@ class SunflowHeatPump extends LitElement {
     } catch (err) {
       this._status = { error: err.message, devices: [], house: null };
     }
-    if (this._houseModel === null) this._loadHouseModel();
-    this._loadWrites();
-    this._loadHistory();
-    this._loadCurves();
+    if (this._houseModel === null && this._needs("house_model")) this._loadHouseModel();
+    if (this._needs("writes")) this._loadWrites();
+    if (this._needs("history")) this._loadHistory();
+    if (this._needs("curves")) this._loadCurves();
+  }
+
+  /** What the shown part reads besides the status. */
+  _needs(what) {
+    return {
+      house_model: ["plan", "analysis"],
+      writes: ["analysis"],
+      history: ["control", "analysis"],
+      curves: ["analysis"],
+      candidates: ["control", "analysis", "settings"],
+    }[what].includes(this.part);
   }
 
   /** The hold curve of every heat pump for its chart; read again every HISTORY_EVERY_MS (it is learned hourly). */
@@ -347,7 +364,7 @@ class SunflowHeatPump extends LitElement {
     } catch (err) {
       this._error = t("Einstellungen nicht verfügbar: {error}", { error: err.message });
     }
-    this._loadCandidates();
+    if (this._needs("candidates")) this._loadCandidates();
     this._loadStatus();
   }
 
@@ -375,24 +392,52 @@ class SunflowHeatPump extends LitElement {
   }
 
   render() {
+    if (this.part === "settings") return this._renderSettingsPage();
+    // Elsewhere the heat pump shows only once it is set up: without rooms and heat pump nothing
+    if (this._status === null) return nothing;
+    const devices = this._status.devices ?? [];
+    if (!devices.length && !this._status.house) return nothing;
+    const error = html`
+      ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${this._status.error ? html`<div class="alert error" role="alert">${t("Status nicht verfügbar: {error}", { error: this._status.error })}</div>` : nothing}`;
+    if (this.part === "control") {
+      return html`
+        <div class="title-row"><h2>${t("Wärmepumpe")}</h2>${this._renderLink(devices)}</div>
+        <p class="help small">${t("Sunflow lernt aus den Messwerten, wie Haus und Wärmepumpe reagieren, und regelt den Vorlauf, wenn du „Lernen + Regeln“ einschaltest. Was gelernt ist, steht unter Analyse → Lernen, die Statistik unter Statistik → Heizen, Räume und Grenzen unter Einstellungen → Wärmepumpe.")}</p>
+        ${error}
+        ${this._renderControls(devices)}
+        ${devices.map((device) => this._renderControlDevice(device, devices.length > 1))}`;
+    }
+    if (this.part === "plan") return html`${error}${this._renderPlanPart()}`;
+    return html`
+      <div class="title-row"><h2>${t("Wärmepumpe")}</h2>${this._renderLink(devices)}</div>
+      <p class="help small">${t("Was Sunflow über Haus und Wärmepumpe gelernt hat, und jede Einzelheit der Regelung, zum Nachsehen, wenn etwas unklar ist.")}</p>
+      ${error}
+      ${devices.map((device, index) => this._renderAnalysisDevice(device, devices.length > 1, index === 0))}`;
+  }
+
+  /** With one heat pump: its name and the state of its link. */
+  _renderLink(devices) {
+    const single = devices.length === 1 ? devices[0] : null;
+    return single
+      ? html`<span class="small ${single.status === "compatible" ? "muted" : "warn-text"}">${single.name} · ${LINK()[single.status] ?? single.status}</span>`
+      : nothing;
+  }
+
+  /** Settings → Wärmepumpe: only what is set up once. */
+  _renderSettingsPage() {
     if (this._house === null) {
       return html`<h1>${t("Wärmepumpe")}</h1>${this._error
         ? html`<div class="alert error" role="alert">${this._error}</div>`
         : html`<p class="muted">${t("Lade …")}</p>`}`;
     }
     const devices = this._status?.devices ?? [];
-    const single = devices.length === 1 ? devices[0] : null;
     return html`
-      <div class="title-row">
-        <h1>${t("Wärmepumpe")}</h1>
-        ${single ? html`<span class="small ${single.status === "compatible" ? "muted" : "warn-text"}">${single.name} · ${LINK()[single.status] ?? single.status}</span>` : nothing}
-      </div>
-      <p class="help small">${t("Sunflow lernt aus den Messwerten, wie Haus und Wärmepumpe reagieren, und regelt den Vorlauf, wenn du „Lernen + Regeln“ einschaltest. Oben steht, was gerade passiert; „Gelernt“ zeigt die Heizkurve und was sie über das Haus sagt, „Fortgeschritten“ jede Einzelheit der Regelung. Erklärungen blendest du oben mit „?“ ein, einzeln mit dem „?“ hinter einer Überschrift.")}</p>
+      <div class="title-row"><h1>${t("Wärmepumpe")}</h1>${this._renderLink(devices)}</div>
+      <p class="help small">${t("Räume, Haus und Grenzen der Vorlaufregelung, meist einmal eingerichtet.")}</p>
+      <p class="small muted">${t("Modus, Raum-Soll und Verlauf: Steuerung. Heizkurve, Haus und Einzelheiten der Regelung: Analyse → Lernen. Spielraum der Planung: Planung → Raumheizung. Wärme, Strom und Kosten: Statistik → Heizen.")}</p>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
-      ${this._status?.error ? html`<div class="alert error" role="alert">${t("Status nicht verfügbar: {error}", { error: this._status.error })}</div>` : nothing}
-      ${this._renderControls(devices)}
-      ${devices.map((device, index) => this._renderDevice(device, devices.length > 1, index === 0))}
-      ${this._section("settings", t("Einstellungen"), t("Räume, Heizflächen, Grenzen"), null, () => this._renderSettings(), false)}
+      ${this._renderSettings()}
     `;
   }
 
@@ -665,29 +710,58 @@ class SunflowHeatPump extends LitElement {
 
   /** A heat pump: problems, then the history, what was learned and the diagnosis. first: the heat pump the
    * house model learns from. */
-  _renderDevice(device, named, first) {
-    const state = device.state;
-    const flow = state?.flow;
+  /** Steuerung: the history of one heat pump and the writes of today. */
+  _renderControlDevice(device, named) {
     const id = device.id;
-    const guard = flow?.guard;
+    const budget = device.state?.flow?.guard?.budget;
     return html`
-      ${named ? html`<div class="title-row device-name"><h2>${device.name}</h2>
+      ${named ? html`<div class="title-row device-name"><h3>${device.name}</h3>
         <span class="small ${device.status === "compatible" ? "muted" : "warn-text"}">${LINK()[device.status] ?? device.status}</span></div>` : nothing}
       ${(device.problems ?? []).length
         ? html`<ul class="small warn-text">${device.problems.map((p) => html`<li>${p.reason}${p.optional ? ` (${t("optional")})` : ""}</li>`)}</ul>`
         : nothing}
-      ${!state
+      ${!device.state
+        ? html`<p class="small muted">${t("Noch keine Messwerte.")}</p>`
+        : this._section(`history:${id}`, t("Verlauf"), t("letzte {hours} h", { hours: this._hours }),
+          t("Oben die Räume mit dem Raum-Soll, unten Vorlauf, Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll), als 5-Minuten-Mittel. Bei Warmwasser und Abtauen springt der Vorlauf über den gezeigten Bereich hinaus; das zählt nicht für die Regelung. Ein Punkt ist ein Schreibvorgang; bei „Nur Lernen“ zeigt die gestrichelte Linie, was Sunflow schreiben würde."),
+          () => this._renderHistory(device))}
+      ${budget
+        ? html`<p class="small muted">${t("{used} von {per_day} Schreibvorgängen heute{shadow}. Jeder Schreibvorgang steht unten im Protokoll.", {
+          used: budget.used_today, per_day: budget.per_day, shadow: device.state?.flow?.shadow !== false ? t(" (virtuell, bei „Nur Lernen“)") : "",
+        })}</p>`
+        : nothing}`;
+  }
+
+  /** Analyse → Lernen: what was learned and every detail of the control of one heat pump. */
+  _renderAnalysisDevice(device, named, first) {
+    const flow = device.state?.flow;
+    return html`
+      ${named ? html`<div class="title-row device-name"><h3>${device.name}</h3>
+        <span class="small ${device.status === "compatible" ? "muted" : "warn-text"}">${LINK()[device.status] ?? device.status}</span></div>` : nothing}
+      ${!flow
         ? html`<p class="small muted">${t("Noch keine Messwerte.")}</p>`
         : html`
-          ${this._section(`history:${id}`, t("Verlauf"), t("letzte {hours} h", { hours: this._hours }),
-            t("Oben die Räume mit dem Raum-Soll, unten Vorlauf, Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll), als 5-Minuten-Mittel. Bei Warmwasser und Abtauen springt der Vorlauf über den gezeigten Bereich hinaus; das zählt nicht für die Regelung. Ein Punkt ist ein Schreibvorgang; bei „Nur Lernen“ zeigt die gestrichelte Linie, was Sunflow schreiben würde."),
-            () => this._renderHistory(device))}
-          ${flow ? this._section(`learned:${id}`, t("Gelernt"), this._learnedSummary(device),
-            null, () => this._renderLearned(device, first), false) : nothing}
-          ${flow ? this._section(`diagnosis:${id}`, t("Fortgeschritten"), this._diagnosisSummary(device),
-            t("Jede Einzelheit der Regelung, zum Nachsehen, wenn etwas unklar ist: wie weit Sunflow absenkt, wie der Stellwert entsteht, was die Wärmepumpe gerade tut, was Sunflow geschrieben hat, wann der Kompressor ausging, die Kennwerte des Hauses und die Startwerte der Heizkurve."),
-            () => this._renderDiagnosis(device, first), false) : nothing}`}
-    `;
+          ${this._section(`learned:${device.id}`, t("Gelernt"), this._learnedSummary(device), null, () => this._renderLearned(device, first))}
+          ${this._section(`diagnosis:${device.id}`, t("Einzelheiten der Regelung"), this._diagnosisSummary(device),
+            t("Wie weit Sunflow absenkt, wie der Stellwert entsteht, was die Wärmepumpe gerade tut, was Sunflow geschrieben hat, wann der Kompressor ausging und die Kennwerte des Hauses."),
+            () => this._renderDiagnosis(device, first), false)}`}`;
+  }
+
+  /** Planung → Raumheizung: the margin of the planning and whether it uses the house model. */
+  _renderPlanPart() {
+    const house = this._status?.house;
+    const result = this._houseModel;
+    if (house?.preheat_k == null || house?.lower_k == null) return nothing;
+    return html`
+      <div class="group">
+        <div class="title-row"><h3>${t("Spielraum der Raumheizung")}</h3></div>
+        <p class="help small">${t("Bei PV-Überschuss oder günstigem Strom darf Sunflow das Haus bis zu so viel über den Raum-Soll heizen bzw. es bei teurem Strom so weit darunter fallen lassen. Ohne Ersparnis bleibt es beim Raum-Soll.")}</p>
+        <div class="fields">${this._renderMargin(house)}</div>
+        ${result && result.state !== "pending" ? this._renderPlanModel(result) : nothing}
+        <p class="small ${result?.used ? "muted" : "warn-text"}">${result?.used
+          ? t("Die Planung nutzt das Hausmodell.")
+          : t("Wirkt noch nicht: Die Planung nutzt das Hausmodell nicht ({reason}; siehe Analyse → Lernen → Kennwerte des Hauses).", { reason: this._houseModelSummary() || "–" })}</p>
+      </div>`;
   }
 
   /** What the heating curve rests on: hours observed and the outside temperatures they cover (from the handles
@@ -761,10 +835,6 @@ class SunflowHeatPump extends LitElement {
       ${first ? this._sub("house_model", t("Kennwerte des Hauses"), this._houseModelSummary(),
         html`${t("Das Hausmodell ist die Heizkurve in Kennwerten des Hauses: ein Wärmespeicher (Haus samt Estrich), sein Wärmeverlust nach außen und die Wärme, die die Heizung hineinbringt. Gemessen wird nur, wie viel Wärme je Kelvin Vorlauf über dem Raum ins Haus geht; alles andere kommt aus der Heizkurve. So können sich Heizkurve und Hausmodell nicht widersprechen.")} ${t("Die Planung (Vorheizen) und die Vorschau der Heizkurve nutzen das Modell; die Regelung arbeitet mit der Heizkurve selbst.")}`,
         () => this._renderHouseModel()) : nothing}
-      ${flow.curve ? this._sub(`curve_start:${id}`, t("Heizkurve: Einzelheiten und Startwerte"), this._curveStartSummary(flow.curve), null,
-        () => html`${this._renderCurveTiles(device)}
-          ${this._renderCurveStart(device, flow.curve)}
-          ${this._houseModel?.model?.usable ? this._renderPreview(device) : nothing}`) : nothing}
     `;
   }
 
@@ -918,7 +988,7 @@ class SunflowHeatPump extends LitElement {
       case "soll": {
         const setpoint = Number(house.setpoint_c);
         return {
-          help: t("Gewünschte mittlere Raumtemperatur. Den Spielraum nutzt die Planung: bei PV-Überschuss oder günstigem Strom bis „Vorheizen bis“ über den Raum-Soll heizen, bei teurem Strom bis „Absenken bis“ darunter fallen lassen. Ohne Ersparnis bleibt es beim Raum-Soll. Einstellbar unter „Einstellungen“."),
+          help: t("Gewünschte mittlere Raumtemperatur. Den Spielraum nutzt die Planung: bei PV-Überschuss oder günstigem Strom bis „Vorheizen bis“ über den Raum-Soll heizen, bei teurem Strom bis „Absenken bis“ darunter fallen lassen. Ohne Ersparnis bleibt es beim Raum-Soll. Einstellbar unter Planung → Raumheizung."),
           tiles: [
             tile(t("Raum-Soll"), `${one(setpoint)} °C`),
             house.preheat_k != null ? tile(t("Vorheizen bis"), `+${one(house.preheat_k)} K`, `= ${one(setpoint + Number(house.preheat_k))} °C`) : nothing,
@@ -932,7 +1002,7 @@ class SunflowHeatPump extends LitElement {
         const aired = new Set((house.ventilation ?? []).map((e) => e.entity_id));
         const out = new Set([...(house.rooms_missing ?? []), ...(house.rooms_stale ?? [])]);
         return {
-          help: t("Gewichteter Mittelwert der Raumtemperaturen (Gewicht unter „Einstellungen“). Ein Raum mit schneller Änderung (Lüften, Kochen …) zählt bis zu ihrem Ende nicht; ein Raum ohne Meldung seit 2 h fällt heraus. Sunflow regelt keine einzelnen Räume."),
+          help: t("Gewichteter Mittelwert der Raumtemperaturen (Gewicht unter Einstellungen → Wärmepumpe). Ein Raum mit schneller Änderung (Lüften, Kochen …) zählt bis zu ihrem Ende nicht; ein Raum ohne Meldung seit 2 h fällt heraus. Sunflow regelt keine einzelnen Räume."),
           tiles: rooms.map((e) => tile(this._roomName(e), row?.rooms?.[e] != null ? `${one(row.rooms[e])} °C` : "–",
             aired.has(e) ? t("schnelle Änderung, zählt nicht") : out.has(e) ? t("zählt nicht (keine Meldung)") : t("Mittel der letzten 5 min"),
             aired.has(e) || out.has(e) ? "warn" : "")),
@@ -975,7 +1045,7 @@ class SunflowHeatPump extends LitElement {
       case "ff": {
         const c = flow.curve ?? {};
         return {
-          help: t("Der Vorlauf, der den Raum bei diesem Wetter beim Raum-Soll hält. Anfangs die Startwerte (unter „Fortgeschritten“), dann zunehmend das Gelernte: Sunflow lernt aus jeder Stunde, was der gemessene Vorlauf mit dem Raum gemacht hat, getrennt nach Bereichen der Außentemperatur. Kurve ansehen und von Hand anpassen unter „Gelernt“."),
+          help: t("Der Vorlauf, der den Raum bei diesem Wetter beim Raum-Soll hält. Anfangs die Startwerte, dann zunehmend das Gelernte: Sunflow lernt aus jeder Stunde, was der gemessene Vorlauf mit dem Raum gemacht hat, getrennt nach Bereichen der Außentemperatur. Kurve und Startwerte ansehen und von Hand anpassen unter „Gelernt“."),
           tiles: [
             tile(t("Heizkurve"), `${one(flow.curve_c)} °C`, t("bei Raum-Soll {room} °C und außen {outside} °C", { room: one(house.setpoint_c), outside: one(flow.outside_c) })),
             tile(t("Beobachtet"), t("{hours} h", { hours: one(c.hours ?? 0) }), t("Steilheit {slope}, Verschiebung {shift} K", { slope: two(c.slope), shift: signedNumber(c.shift_k) })),
@@ -997,7 +1067,7 @@ class SunflowHeatPump extends LitElement {
         };
       case "limits":
         return {
-          help: t("Der Stellwert bleibt im Bereich, den die Heizflächen vertragen (unter „Einstellungen“ je Wärmepumpe änderbar, eingeengt auf den Bereich der Wärmepumpe)."),
+          help: t("Der Stellwert bleibt im Bereich, den die Heizflächen vertragen (unter Einstellungen → Wärmepumpe änderbar, eingeengt auf den Bereich der Wärmepumpe)."),
           tiles: [
             tile(t("Bereich"), `${one(guard.min_c)}–${one(guard.max_c)} °C`),
             tile(t("Vorlauf-Ziel in Grenzen"), guard.desired_c == null ? "–" : `${one(guard.desired_c)} °C`),
@@ -1299,6 +1369,10 @@ class SunflowHeatPump extends LitElement {
         <div class="title-row"><h3>${t("Heizkurve")}</h3></div>
         <p class="help small">${t("Der Vorlauf im Heizbetrieb, der den Raum beim aktuellen Raum-Soll hält, über der Außentemperatur. Gestrichelt: die Startkurve. Durchgezogen: die gelernte Kurve. Kleine Punkte: was den Raum in den beobachteten Stunden gehalten hat (gemessener Vorlauf, um die Drift des Raums bereinigt). Große Punkte: je Bereich der Außentemperatur ein Griff – nach oben ziehen, wenn es bei diesem Wetter zu kalt wird, nach unten, wenn es zu warm wird (auch mit den Pfeiltasten). Ein gesetzter Punkt gilt, bis neue Messungen aus seinem Bereich ihn ablösen; was bei anderem Wetter gelernt ist, bleibt.")}</p>
         ${!curve ? html`<p class="small muted">${t("Keine Heizkurve.")}</p>` : this._renderHoldCurve(device)}
+        ${curve ? this._sub(`curve_start:${device.id}`, t("Startwerte und Einzelheiten der Heizkurve"), this._curveStartSummary(curve), null,
+          () => html`${this._renderCurveTiles(device)}
+            ${this._renderCurveStart(device, curve)}
+            ${this._houseModel?.model?.usable ? this._renderPreview(device) : nothing}`) : nothing}
       </div>
       ${first ? this._renderHouseEveryday() : nothing}
     `;
@@ -1333,7 +1407,7 @@ class SunflowHeatPump extends LitElement {
             </ul>
             <div class="diagram">${trendChart(e.trend)}</div>
             <p class="help small">${t("Raumtemperatur ab jetzt, wenn die Heizung ganz aus bliebe oder die Wärmepumpe mit voller Leistung liefe – daran sieht man, wie träge das Haus ist. Die Außentemperatur bleibt dabei wie jetzt.")}</p>`}
-        <p class="small muted">${result?.used ? t("Vorheizen in der Planung: aktiv.") : t("Vorheizen in der Planung: noch nicht (siehe „Fortgeschritten“ → „Kennwerte des Hauses“).")}</p>
+        <p class="small muted">${result?.used ? t("Vorheizen in der Planung: aktiv.") : t("Vorheizen in der Planung: noch nicht (siehe „Einzelheiten der Regelung“ → „Kennwerte des Hauses“).")}</p>
       </div>
     `;
   }
@@ -1377,7 +1451,7 @@ class SunflowHeatPump extends LitElement {
         <button class="secondary" ?disabled=${this._busy || !(chart.points ?? []).length} @click=${() => this._clearCurvePoints(device.id)}>${t("Eigene Punkte entfernen")}</button>
         <button class="secondary" ?disabled=${this._busy} @click=${() => this._restartCurve(device.id)}>${t("Lernen neu beginnen")}</button>
       </div>
-      <p class="small muted">${t("Einzelheiten und Startwerte der Heizkurve stehen unter „Fortgeschritten“.")}</p>`;
+      `;
   }
 
   /** Inertia, share of heating and how the room went lately (from the chart of the hold curve). */
@@ -1462,7 +1536,7 @@ class SunflowHeatPump extends LitElement {
       <div class="group">
         <div class="title-row"><h3>${named ? t("Startwerte der Heizkurve ({name})", { name: device.name }) : t("Startwerte der Heizkurve")}</h3>
           <span class="small muted">${SLOPE_SOURCES()[stored.source ?? curve.start_source] ?? ""}</span></div>
-        <p class="help small">${t("Die Gerade, zu der das Lernen hinzieht: Vorlauf = Raum-Soll + Steilheit · (Raum-Soll − Außen) + Verschiebung. Ohne eigene Werte liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU „Heizkurve“; eine Verschiebung kennt sie nicht, dann 0 K). Eine Änderung wirkt sofort; die beobachteten Stunden bleiben und werden neu verrechnet. „Gelerntes übernehmen“ macht die gelernte Gerade zum Start. Die Kurve selbst siehst und verschiebst du unter „Gelernt“.")}</p>
+        <p class="help small">${t("Die Gerade, zu der das Lernen hinzieht: Vorlauf = Raum-Soll + Steilheit · (Raum-Soll − Außen) + Verschiebung. Ohne eigene Werte liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU „Heizkurve“; eine Verschiebung kennt sie nicht, dann 0 K). Eine Änderung wirkt sofort; die beobachteten Stunden bleiben und werden neu verrechnet. „Gelerntes übernehmen“ macht die gelernte Gerade zum Start. Die Kurve selbst verschiebst du im Diagramm darüber.")}</p>
         <div class="fields">
           <label class="field narrow">
             <span class="field-label">${t("Steilheit S")}</span>
@@ -1664,10 +1738,10 @@ class SunflowHeatPump extends LitElement {
     const messages = {
       error: t("Nicht verfügbar: {error}", { error: result.error ?? "" }),
       pending: t("Wird gerade berechnet …"),
-      no_rooms: t("Noch keine Räume: unter „Einstellungen“ hinzufügen."),
+      no_rooms: t("Noch keine Räume: unter Einstellungen → Wärmepumpe hinzufügen."),
       no_heat_pump: t("Keine Wärmepumpe eingerichtet."),
       no_curve: t("Noch keine Heizkurve: das Hausmodell entsteht aus ihr."),
-      no_heat: t("Die Wärmepumpe meldet keine Wärme: ohne Wärmemessung lässt sich der Übergang Wasser → Haus nicht messen und es gibt kein Hausmodell. Ein Wärmemengenzähler lässt sich unter „Einstellungen“ wählen."),
+      no_heat: t("Die Wärmepumpe meldet keine Wärme: ohne Wärmemessung lässt sich der Übergang Wasser → Haus nicht messen und es gibt kein Hausmodell. Ein Wärmemengenzähler lässt sich unter Einstellungen → Wärmepumpe wählen."),
       other_heat_pump: t("Das Hausmodell kommt aus der Heizkurve der ersten Wärmepumpe ({name}).", { name: result.first ?? "" }),
       learning: t("Noch zu wenig Heizbetrieb mit gemessener Wärme ({hours} h), um den Übergang Wasser → Haus zu messen.", { hours: Math.round(result.heating_hours ?? 0) }),
     };
@@ -1676,7 +1750,6 @@ class SunflowHeatPump extends LitElement {
     return html`
       ${m ? this._renderHouseValues(m) : nothing}
       ${m ? this._renderHouseChecks(result, m) : nothing}
-      ${this._renderPlanModel(result)}
       ${result.chart?.length ? this._renderHouseChart(result.chart) : nothing}
     `;
   }
@@ -1696,7 +1769,7 @@ class SunflowHeatPump extends LitElement {
         ? t("Die Planung nutzt das Modell.")
         : result.plan_model === "off"
           ? t("Die Planung nutzt das Modell nicht (ausgeschaltet).")
-          : t("Die Planung nutzt das Modell noch nicht: kein Vorheizen, Planziel ist der Raum-Soll.")}</p>`;
+          : t("Die Planung nutzt das Modell noch nicht: kein Vorheizen, Planziel ist der Raum-Soll.")} ${t("Einstellbar unter Planung → Raumheizung.")}</p>`;
   }
 
   /** The values of the house, each with where it comes from. */
@@ -1770,20 +1843,10 @@ class SunflowHeatPump extends LitElement {
   // ---------- Settings ----------
 
   _renderSettings() {
-    const house = this._status?.house;
     const devices = this._status?.devices ?? [];
     return html`
       ${this._renderHouse()}
       ${devices.filter((d) => d.flow_limits).map((d) => this._renderLimits(d, devices.length > 1))}
-      ${house?.preheat_k != null && house?.lower_k != null
-        ? html`<fieldset class="group">
-            <legend>${t("Spielraum der Planung")}</legend>
-            <p class="help small">${t("Bei PV-Überschuss oder günstigem Strom darf Sunflow das Haus bis zu so viel über den Raum-Soll heizen bzw. es bei teurem Strom so weit darunter fallen lassen. Ohne Ersparnis bleibt es beim Raum-Soll.")}</p>
-            <div class="fields">${this._renderMargin(house)}</div>
-            ${this._houseModel?.used ? nothing
-              : html`<p class="small muted">${t("Wirkt noch nicht: Die Planung nutzt das Hausmodell nicht (siehe „Fortgeschritten“ → „Kennwerte des Hauses“).")}</p>`}
-          </fieldset>`
-        : nothing}
     `;
   }
 

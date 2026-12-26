@@ -170,6 +170,7 @@ export const api = {
   houseModel: (deviceId) => request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/house_model`),
   setClimate: (body) => request("PUT", "/house/climate", body),
   heatPumpStatus: () => request("GET", "/heat_pump/status"),
+  heatingStats: (deviceId, period) => request("GET", `/heat_pump/${encodeURIComponent(deviceId)}/stats?period=${encodeURIComponent(period)}`),
   setHeatPumpFlowLimits: (deviceId, body) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/flow_limits`, body),
   heatPumpWriteNow: (deviceId) => request("POST", `/heat_pump/${encodeURIComponent(deviceId)}/write_now`),
   setHeatPumpWriting: (deviceId, active) => request("PUT", `/heat_pump/${encodeURIComponent(deviceId)}/writing`, { active }),

@@ -76,48 +76,43 @@ Je Wallbox:
 
 ## Wärmepumpe
 
-**Aufbau der Seite:** Die Seite ist danach geordnet, wie oft man etwas braucht. Oben steht in einem Satz, was
-gerade passiert (z. B. „Warmwasser läuft – die Raumregelung pausiert.“), was Sunflow geschrieben hat oder
-schreiben würde und, falls der Stellwert noch nicht beim Vorlauf-Ziel ist, worauf es wartet; daneben Modus,
-Raum-Soll, Raum-Ist, Außentemperatur und Vorlauf. Danach je Wärmepumpe drei aufklappbare Abschnitte (offen
-oder zu merkt sich der Browser):
+**Wo was steht:** Die Wärmepumpe steht dort, wo Sunflow auch die anderen Geräte zeigt. Erklärungen sind
+Hilfetexte: Das „?“ in der Menüleiste blendet alle ein, das „?“ hinter einer Überschrift oder einem Feld nur
+diesen; offen oder zu merkt sich der Browser.
 
-- **Verlauf** (offen): die letzten 6 Stunden, 24 Stunden oder 3 Tage als 5-Minuten-Mittel. Oben Raum-Ist, die
-  einzelnen Räume und der Raum-Soll – die Antwort auf „läuft es gut?“. Darunter Vorlauf, Rücklauf,
-  Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei „Witterungsgeführt“ ihr Vorlauf-Soll; ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt,
-  was Sunflow geschrieben hätte). Die Skala des Vorlaufs folgt dem Heizkreis; Warmwasser und Abtauen gehen
-  darüber hinaus und sind als Bänder markiert, ebenso Sperre, schnelle Änderungen und Kompressorlauf.
-- **Gelernt:** was Sunflow über Haus und Wärmepumpe weiß. Zuerst die Heizkurve als Diagramm (Vorlauf über
-  Außen, Startkurve gestrichelt, die beobachteten Stunden als Punkte) mit Griffen zum Ziehen und dem Satz,
-  aus wie vielen Stunden und bei welchem Wetter sie gelernt ist, dazu „Lernen neu beginnen“. Darunter
-  **Dein Haus**: was das Hausmodell sagt, in Sätzen – wie viel kälter das Haus ohne Heizung bei 0 °C außen in
-  12 Stunden wird, wie lange 1 K wärmer bei 5 °C außen mit voller Leistung dauert, bis zu welcher
-  Außentemperatur die Wärmepumpe reicht und wie viel Wärme Personen, Geräte und Sonne im Mittel bringen. Das
-  Bild darunter zeigt den Raum der nächsten 24 Stunden, wenn die Heizung aus bliebe oder mit voller Leistung
-  liefe – so sieht man, wie träge das Haus ist.
-- **Fortgeschritten:** jede Einzelheit der Regelung, zum Nachsehen, wenn etwas unklar ist.
-  - **Wie weit Sunflow absenkt:** ein Maßstab, wie weit der Vorlauf über dem Stellwert liegen darf: das
-    normale Schwanken, bis wohin Sunflow absenkt, was die Wärmepumpe schon ohne Abschalten überstanden hat
-    und wo sie abschaltet, dazu der Vorlauf jetzt. Darunter, wann und womit Sunflow sie nach einem Stopp neu
-    startet, und die Tabelle der gelernten Werte (Schwankung, überstandener und gestoppter Abstand,
-    Einschaltabstand, Wartezeit, Leistung).
-  - **Regelkette:** ein Schaubild, wie der Stellwert entsteht – Raum-Soll und Raum-Ist in die Korrektur,
-    Raum-Soll und Außentemperatur in die Heizkurve, beides zum Vorlauf-Ziel, dann Grenzen, Schutz, Schreiben
-    und die Wärmepumpe. Jeder Block zeigt seinen Wert; angehaltene Blöcke sind gestrichelt, eingreifende gelb.
-    Ein Klick auf einen Block zeigt darunter seine Einzelheiten.
-  - **Anlage:** Außengerät, Innengerät, Speicher und Räume als Bild, wohin die Wärme gerade fließt, mit den
-    Zuständen der Wärmepumpe.
-  - **Schreiben und Schutz:** Budget, ausstehender Wert, letzte Schreibvorgänge und die Zählung je Tag.
-  - **Abschaltungen des Kompressors:** in der Überschrift, wie viele es heute waren und ob unter den letzten
-    eine durch die Abschaltregel der Wärmepumpe kam; aufgeklappt die Tabelle der letzten Stopps.
-  - **Kennwerte des Hauses:** das **Hausmodell** in Kennwerten mit Herkunft und Test, mit dem Schalter für die
-    Planung.
-  - **Heizkurve: Einzelheiten und Startwerte:** Trägheit, Anteil Heizbetrieb, „Raum zuletzt“ und die
-    Startwerte der Heizkurve mit der Vorschau.
-
-Am Ende die **Einstellungen**: Räume, schnelle Änderung, Haus, Anwesenheit, Grenzen des Stellwerts und der
-Spielraum der Planung. Erklärungen sind Hilfetexte: Das „?“ in der Menüleiste blendet alle
-ein, das „?“ hinter einer Überschrift oder einem Feld nur diesen.
+- **Steuerung → Wärmepumpe:** in einem Satz, was gerade passiert (z. B. „Warmwasser läuft – die Raumregelung
+  pausiert.“), was Sunflow geschrieben hat oder schreiben würde und, falls der Stellwert noch nicht beim
+  Vorlauf-Ziel ist, worauf es wartet; daneben **Modus**, **Raum-Soll**, Raum-Ist, Außentemperatur und
+  Vorlauf. Darunter je Wärmepumpe der **Verlauf**: die letzten 6 Stunden, 24 Stunden oder 3 Tage als
+  5-Minuten-Mittel. Oben Raum-Ist, die einzelnen Räume und der Raum-Soll – die Antwort auf „läuft es gut?“.
+  Darunter Vorlauf, Rücklauf, Vorlauf-Ziel und Stellwert in der Wärmepumpe (Max T-Vorlauf, bei
+  „Witterungsgeführt“ ihr Vorlauf-Soll; ein Punkt je Schreibvorgang; bei „Nur Lernen“ gestrichelt, was
+  Sunflow geschrieben hätte). Die Skala des Vorlaufs folgt dem Heizkreis; Warmwasser und Abtauen gehen
+  darüber hinaus und sind als Bänder markiert, ebenso Sperre, schnelle Änderungen und Kompressorlauf. Jeder
+  Schreibvorgang steht im **Protokoll** der Steuerung.
+- **Planung → Raumheizung:** der **Spielraum** (Vorheizen bis, Absenken bis) und der Schalter „Hausmodell in
+  der Planung“.
+- **Analyse → Wärmepumpe:**
+  - **Gelernt:** zuerst die Heizkurve als Diagramm (Vorlauf über Außen, Startkurve gestrichelt, die
+    beobachteten Stunden als Punkte) mit Griffen zum Ziehen und dem Satz, aus wie vielen Stunden und bei
+    welchem Wetter sie gelernt ist, dazu „Lernen neu beginnen“; zugeklappt darunter Startwerte und
+    Einzelheiten (Trägheit, Anteil Heizbetrieb, „Raum zuletzt“, Startwerte mit Vorschau). Dann **Dein Haus**:
+    was das Hausmodell sagt, in Sätzen – wie viel kälter das Haus ohne Heizung bei 0 °C außen in 12 Stunden
+    wird, wie lange 1 K wärmer bei 5 °C außen mit voller Leistung dauert, bis zu welcher Außentemperatur die
+    Wärmepumpe reicht und wie viel Wärme Personen, Geräte und Sonne im Mittel bringen. Das Bild darunter
+    zeigt den Raum der nächsten 24 Stunden, wenn die Heizung aus bliebe oder mit voller Leistung liefe – so
+    sieht man, wie träge das Haus ist.
+  - **Einzelheiten der Regelung**, zum Nachsehen, wenn etwas unklar ist: **Wie weit Sunflow absenkt** (ein
+    Maßstab, wie weit der Vorlauf über dem Stellwert liegen darf: das normale Schwanken, bis wohin Sunflow
+    absenkt, was die Wärmepumpe schon ohne Abschalten überstanden hat und wo sie abschaltet, dazu der Vorlauf
+    jetzt; darunter, wann und womit Sunflow sie nach einem Stopp neu startet, und die Tabelle der gelernten
+    Werte), **Regelkette** (wie der Stellwert entsteht; ein Klick auf einen Block zeigt seine Einzelheiten),
+    **Anlage** (wohin die Wärme gerade fließt), **Schreiben und Schutz** (Budget, ausstehender Wert, letzte
+    Schreibvorgänge, Zählung je Tag), **Abschaltungen des Kompressors** und **Kennwerte des Hauses** (das
+    Hausmodell mit Herkunft und Test).
+- **Statistik → Heizen:** siehe [Bedienung](bedienung.md#statistik).
+- **Einstellungen → Wärmepumpe:** nur, was man einmal einrichtet: Räume, schnelle Änderung, Haus,
+  Anwesenheit und die Grenzen des Stellwerts.
 
 **Modus** (oben beim Raum-Soll), drei Stufen:
 
@@ -224,8 +219,8 @@ gemessene Stunden). „Eigene Punkte entfernen“ nimmt sie zurück, „Lernen n
 samt Punkten; die Aufzeichnung bleibt. Die Kachel „Raum zuletzt“ sagt, wie der Raum in den letzten 12 Stunden
 gedriftet ist und wie weit der Vorlauf über oder unter dem lag, was ihn hält.
 
-Die **Startwerte der Heizkurve** stehen unter „Fortgeschritten“; die Steilheit im Bereich der Wärmepumpe
-(HPSU 0–2,55). Der Block „Heizkurve“ der Regelkette (Fortgeschritten) zeigt die aktuellen Zahlen. Solange keine Startwerte
+Die **Startwerte der Heizkurve** stehen unter Analyse → Wärmepumpe → Gelernt, unter dem Diagramm; die Steilheit im Bereich der Wärmepumpe
+(HPSU 0–2,55). Der Block „Heizkurve“ der Regelkette (Einzelheiten der Regelung) zeigt die aktuellen Zahlen. Solange keine Startwerte
 gesetzt sind, liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU: „Heizkurve“) und merkt sie sich;
 die Verschiebung ist dann 0 (die HPSU kennt keine). Ohne Wert der Wärmepumpe gilt der Startwert des
 **Heizflächentyps** (Fußboden 0,6, gemischt 1,0, Heizkörper 1,4). „Aus der Wärmepumpe neu einlesen“ holt die

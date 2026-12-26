@@ -53,6 +53,8 @@ NUMERIC = {
     "setpoint_c": "flow_setpoint",
     "max_setpoint_c": "max_flow_setpoint",
     "bypass_pct": "bypass_valve",
+    # Electric power of the heat pump (W), for the heating statistics
+    "electric_w": "electric_power",
 }
 PEAK_ROLE = "flow_temperature_max"
 # Tv of the UART device (profile devices), kept with each compressor stop (11)

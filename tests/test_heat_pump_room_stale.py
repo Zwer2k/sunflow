@@ -13,7 +13,7 @@ from sunflow.api.heat_pump import history_rows
 from sunflow.config.models import Room
 from sunflow.heat_pump.curve import left_out, row_values
 from sunflow.heat_pump.rooms import ReturnWatch, room_temperature
-from sunflow.shadow.store import SCHEMA_VERSION, ShadowStore, returned_rooms
+from sunflow.shadow.store import ShadowStore, returned_rooms
 
 NOW = datetime(2026, 12, 21, 11, tzinfo=UTC)
 MIN = timedelta(minutes=1)
@@ -95,7 +95,8 @@ def test_database_step_marks_the_rows_once(tmp_path: Path) -> None:
     ])
     store.close()
     db = sqlite3.connect(tmp_path / "shadow.db")
-    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION - 1}")
+    # From version 14 on the step that marks the rows runs (SCHEMA_STEPS[14])
+    db.execute("PRAGMA user_version = 14")
     db.commit()
     db.close()
 

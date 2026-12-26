@@ -6,6 +6,7 @@ import { confirmDialog } from "../components/dialog.js";
 import { formatValue } from "../lib/format.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import "../components/heating-stats.js";
 
 const PERIODS = [
   ["30d", t("30 Tage")],
@@ -107,12 +108,13 @@ class SunflowStats extends LitElement {
           <h1>${t("Statistik")}</h1>
           <sf-display-toggles placement="title" help></sf-display-toggles>
         </div>
-        <p class="muted help">${t("Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde.")}</p>
+        <p class="muted help">${t("Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde. Die Wärmepumpe steht unter „Heizen“.")}</p>
       </div>
       ${this._renderFilters()}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${data === null && !this._error ? html`<p class="muted" role="status">${t("Lade …")}</p>` : nothing}
       ${data ? this._renderData(data) : nothing}
+      <sf-heating-stats .period=${this._period}></sf-heating-stats>
       ${this._renderImport()}
     `;
   }

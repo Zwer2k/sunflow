@@ -191,7 +191,7 @@ zum günstigsten Zeitpunkt ein (siehe [Sunflow-Integration](integration.md)).
 
 Mit einer Wärmepumpe und gelerntem Hausmodell wird das Haus selbst zum Wärmespeicher: Bei PV-Überschuss
 oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas auskühlen – innerhalb des
-**Spielraums** um den Raum-Soll (Einstellungen → Wärmepumpe, Start: bis +1 K vorheizen, nicht absenken).
+**Spielraums** um den Raum-Soll (einstellbar hier unter Raumheizung, Start: bis +1 K vorheizen, nicht absenken).
 
 - Je 15 Minuten rechnet Sunflow mit dem Hausmodell (Heizfläche und Haus als zwei Wärmespeicher,
   Wärmeverlust nach außen, innere Gewinne, Wärme der Wärmepumpe) die Raumtemperatur voraus; Wärme, die in den
@@ -212,13 +212,14 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
   wie Sunflow vorheizen würde. **Aus**: kein Vorheiz-Plan.
 - Geplant wird nur mit der ersten Wärmepumpe, nur im Programm Heizen, mit einem Hausmodell, das die
   Einstellung „Hausmodell in der Planung“ zulässt (Automatisch: mindestens 48 Stunden Daten, plausibel, im
-  Test besser als „Temperatur bleibt“; siehe Einstellungen → Wärmepumpe), mit Raumtemperatur und einem aktuellen Messwert der
+  Test besser als „Temperatur bleibt“; siehe Analyse → Wärmepumpe), mit Raumtemperatur und einem aktuellen Messwert der
   Wärmepumpe – sonst ist das Planziel der Raum-Soll, der Grund steht im Plan. Ohne steuerbaren Speicher
   rechnet Sunflow keinen Plan und damit auch keinen Vorheiz-Plan.
 - Eine Änderung von Raum-Soll, Spielraum, Modus, „Hausmodell in der Planung“ oder „Lernen + Regeln“ plant
   sofort neu.
 - Angezeigt im Plan unter **Raumheizung**: Planziel der Raumtemperatur im Spielraum und die
-  Stromaufnahme der Wärmepumpe, geplant und ohne Planung. Der Vorlauf-Regler arbeitet noch gegen den
+  Stromaufnahme der Wärmepumpe, geplant und ohne Planung; darunter Spielraum und „Hausmodell in der Planung“
+  zum Einstellen (auch, wenn kein Plan möglich ist). Der Vorlauf-Regler arbeitet noch gegen den
   Raum-Soll; das Planziel übernimmt er in einer der nächsten Versionen.
 
 ## Lernen

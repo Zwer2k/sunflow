@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
@@ -115,6 +115,8 @@ SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     # Heat pump rows from before flags.stale: rooms back from unavailable with a value an integration only sent
     # again count as stale until that value changes (design/heat_pump.md 6)
     14: [lambda db: _mark_returned_rooms(db)],
+    # Electric power of the heat pump per row (mean W), for the heating statistics
+    15: ["ALTER TABLE heat_pump_samples ADD COLUMN electric_w REAL"],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -131,7 +133,7 @@ IMPORT_TABLES: dict[str, bool] = {
 HEAT_PUMP_COLUMNS = (
     "device_id", "start", "samples", "tv_c", "tr_c", "tvbh_c", "tv_max_c", "heat_w", "heat_source", "outside_c",
     "bypass_pct", "setpoint_c", "max_setpoint_c", "written_c", "compressor", "program", "activity", "strategy",
-    "error", "rooms", "events", "flags", "target_c", "room_setpoint_c", "persons", "guests", "pv",
+    "error", "rooms", "events", "flags", "target_c", "room_setpoint_c", "persons", "guests", "pv", "electric_w",
 )  # fmt: skip
 HEAT_PUMP_JSON = ("rooms", "events", "flags", "pv")
 # Heat pump samples are kept this long; older ones are deleted in blocks of this many rows

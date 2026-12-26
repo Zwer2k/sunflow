@@ -61,6 +61,7 @@ const ROLE_LABELS = {
   max_flow_setpoint: t("Max T-Vorlauf"),
   outdoor_unit: t("Außengerät"),
   electric_energy: t("Stromverbrauch (Zähler)"),
+  electric_power: t("Stromaufnahme"),
 };
 
 const number1 = new Intl.NumberFormat(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 });

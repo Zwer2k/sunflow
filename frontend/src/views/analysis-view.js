@@ -427,6 +427,7 @@ class SunflowAnalysis extends LitElement {
       ${this._renderPvPlanes()}
       ${this._renderPvLearning()}
       ${this._renderPvSun()}
+      <section><sf-heat-pump part="analysis"></sf-heat-pump></section>
       ${this._renderInventory()}
       ${this._renderTiming()}
       ${this._shadow === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
