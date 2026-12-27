@@ -17,7 +17,7 @@ const CLASSES = {
   optimizers: "Optimierer",
   battery_modules: "Speichermodule",
 };
-const SOURCES = {
+export const SOURCES = {
   core: "Home Assistant",
   hacs: "HACS",
   modbus: "direkt, Modbus TCP",
@@ -25,7 +25,7 @@ const SOURCES = {
   eebus: "EEBUS (App „Sunflow EEBUS“)",
   manual: "Entitäten von Hand",
 };
-const STATUS = {
+export const STATUS = {
   used: ["genutzt", "ok"],
   installed: ["installiert", "neutral"],
   missing: ["nicht installiert", "muted"],
