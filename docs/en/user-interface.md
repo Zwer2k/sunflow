@@ -181,8 +181,8 @@ Left of "now" are measured values, right of it forecast and plan.
 - **Controllable loads**: target, deadline and what is planned per load,
   or why not.
 - **Room heating** (with a heat pump): the planned room temperature within the margin around the room
-  setpoint and the heat pump's power draw, planned and without planning; with "Nur Lernen" (learning only)
-  marked "would preheat", otherwise why it is not planned (see [Planning](planning.md#room-heating)).
+  setpoint and the heat pump's power draw, planned and without planning; marked "would preheat" (always, for
+  now), otherwise why it is not planned (see [Planning](planning.md#room-heating)).
 - **Why does Sunflow charge from the grid?** Below the state of charge chart, for each planned grid
   charge:
   - what a kWh charged this way costs with losses and wear, and what grid power costs until the next

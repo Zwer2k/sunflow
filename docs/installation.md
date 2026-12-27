@@ -192,4 +192,5 @@ deren Verlauf der letzten 7 Tage – keine anderen Geräte von Home Assistant.
 
 Ändert ein Update den Aufbau der Aufzeichnung, legt Sunflow vorher eine Kopie `shadow.v<n>.db` im
 Datenordner der App an (wie `config.v<n>.json` für die Konfiguration). Mit ihr lässt sich zu der
-älteren Version zurückkehren.
+älteren Version zurückkehren. Sunflow behält nur die Kopie des letzten Updates. Lässt sich keine Kopie
+anlegen (z. B. Speicher voll), stellt Sunflow trotzdem um und meldet es in der Einrichtungs-Zusammenfassung.

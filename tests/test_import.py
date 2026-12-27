@@ -15,12 +15,12 @@ from sunflow.shadow.store import ShadowStore
 
 
 def _export(tmp_path: Path) -> bytes:
-    """An export of another installation with control switched on."""
+    """An export of another installation with control and writing to its heat pump switched on."""
     source = tmp_path / "source"
     ShadowStore(source).close()
     ConfigStore(source).save(
         SunflowConfig(
-            devices=[DeviceConfig(id="d", ha_device_id="x", profile="p", profile_version=1, name="Sofar")],
+            devices=[DeviceConfig(id="d", ha_device_id="x", profile="p", profile_version=1, name="Sofar", flow_active=True)],
             control=ControlSettings(enabled=True, devices={"d": True}),
         )
     )
@@ -49,7 +49,8 @@ def target(tmp_path: Path) -> tuple[TestClient, SimpleNamespace]:
 def test_import(
     tmp_path: Path, target: tuple[TestClient, SimpleNamespace], config: bool, devices: list[str]
 ) -> None:
-    """Without the flag only the recording is merged; with it the configuration follows, control off."""
+    """Without the flag only the recording is merged; with it the configuration follows, control off and nothing
+    written to a heat pump (the old App may still be running)."""
     client, runner = target
     response = client.post(
         f"/api/v1/import?config={str(config).lower()}", files={"file": ("export.zip", _export(tmp_path))}
@@ -65,5 +66,6 @@ def test_import(
     stored = client.app.state.store.load()
     assert [d.name for d in stored.devices] == devices
     assert stored.control.enabled is False
+    assert all(d.flow_active is False for d in stored.devices)
     assert (tmp_path / "target" / "eeprom_writes.json").exists() is config
     assert runner.request_replan.called is config

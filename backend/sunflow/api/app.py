@@ -166,6 +166,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             shadow, lambda: app.state.profiles.profiles, HeatPumpLinks(app.state.controller.journal), app.state.controller.journal
         )
         app.state.runner.heat_pump.flow = FlowShadow(HeatPumpStateStore(settings.data_dir), app.state.ha, settings.data_dir)
+        # Another Sunflow App running: the heat pump is not written to either
+        app.state.runner.heat_pump.flow.halt = lambda: app.state.controller.blocked
         app.state.snapshots.add_state_listener(app.state.runner.heat_pump.on_state_changed)
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
@@ -203,6 +205,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Without Sunflow running no plan is followed: leave the batteries in self-consumption
             with suppress(Exception):
                 await asyncio.wait_for(app.state.controller.release_all(app.state.store.load()), 15)
+            # A heat pump Sunflow switched off gets back to heating (design/heat_pump.md 11)
+            with suppress(Exception):
+                flow = getattr(app.state.runner.heat_pump, "flow", None)
+                if flow is not None and not app.state.controller.blocked:
+                    await asyncio.wait_for(flow.hand_back_all(datetime.now(UTC)), 15)
             shadow.close()
             # A running device test restores self-consumption when cancelled
             for _, task in app.state.device_tests.values():

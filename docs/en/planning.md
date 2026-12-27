@@ -203,9 +203,10 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
   COP) Sunflow takes out of the load
   forecast (which learned it), at most 70 % of it per quarter hour, and plans it anew; in the comparison
   without Sunflow it counts again.
-- **Lernen + Regeln** (learning + control): battery and loads are planned with the heat pump. **Nur Lernen**
-  (learning only): the plan stays as without room heating (the heat pump is part of the load forecast); a
-  second calculation only shows how Sunflow would preheat. **Aus** (off): no preheating plan.
+- For now, with **Nur Lernen** (learning only) as with **Lernen + Regeln** (learning + control): the plan
+  stays as without room heating (the heat pump is part of the load forecast); a second calculation only shows
+  how Sunflow would preheat – the controller still follows the room setpoint, not the plan target. **Aus**
+  (off): no preheating plan.
 - Only the first heat pump is planned, only in the heating program, with a house model the setting "House
   model in the planning" allows (automatic: at least 48 hours of data, plausible, better than "temperature
   stays" in the test; see Analysis → Heat pump), with the room temperature and a current reading of the

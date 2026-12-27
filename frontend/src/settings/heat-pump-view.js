@@ -595,7 +595,7 @@ class SunflowHeatPump extends LitElement {
     const modeHelp = {
       off: t("Sunflow regelt nicht, lernt nicht und zeichnet keine Messwerte der Wärmepumpe auf; das Gelernte bleibt erhalten."),
       learn: t("Sunflow zeichnet auf und lernt, zeigt an, was es schreiben würde, schreibt aber nichts an die Wärmepumpe."),
-      control: t("Sunflow schreibt den Stellwert (EEPROM, im Budget) und die Raumthermostat-Sperre, wenn die Regeln es verlangen: bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“ als Heizkurve der Wärmepumpe (dazu Raumsoll 1 = Raum-Soll und Max T-Vorlauf = Obergrenze; geregelt nur in der Betriebsart „Heizen“). Zurückschalten stellt nichts zurück: Was zuletzt geschrieben wurde und eine gesetzte Sperre bleiben stehen."),
+      control: t("Sunflow schreibt den Stellwert (EEPROM, im Budget) und die Raumthermostat-Sperre, wenn die Regeln es verlangen: bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“ als Heizkurve der Wärmepumpe (dazu Raumsoll 1 = Raum-Soll und Max T-Vorlauf = Obergrenze; geregelt nur in der Betriebsart „Heizen“). Zurückschalten stellt nichts zurück: Was zuletzt geschrieben wurde, bleibt; hatte Sunflow die Wärmepumpe ausgeschaltet, gibt es sie wieder frei."),
     }[current];
     const mode = (value, label) => html`<button class=${current === value ? "on" : ""} aria-pressed=${current === value}
       ?disabled=${this._climateBusy || this._busy || (value === "control" && refused != null && current !== "control")}
@@ -677,7 +677,7 @@ class SunflowHeatPump extends LitElement {
     if (value === current) return;
     if (value === "control" && !(await confirmDialog({
       title: t("„Lernen + Regeln“ einschalten?"),
-      text: t("Sunflow schreibt dann den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf) und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück."),
+      text: t("Sunflow schreibt dann den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf) und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück, außer dass Sunflow eine von ihm ausgeschaltete Wärmepumpe wieder freigibt."),
       confirm: t("Einschalten"),
     }))) {
       return;
@@ -1116,7 +1116,7 @@ class SunflowHeatPump extends LitElement {
       case "hp":
       default:
         return {
-          help: t("Sunflow stellt nur den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve und Raumsoll 1) und bei Bedarf die Raumthermostat-Sperre; den Kompressor regelt die Wärmepumpe selbst. Zurückschalten auf „Nur Lernen“ stellt nichts zurück."),
+          help: t("Sunflow stellt nur den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve und Raumsoll 1) und bei Bedarf die Raumthermostat-Sperre; den Kompressor regelt die Wärmepumpe selbst. Zurückschalten auf „Nur Lernen“ stellt nichts zurück, außer dass Sunflow eine von ihm ausgeschaltete Wärmepumpe wieder freigibt."),
           tiles: [
             ...(flow.setpoint?.curve ? this._curveTiles(flow.setpoint.curve) : []),
             tile(label(device), `${one(values.max_flow_setpoint)} °C`, flow.setpoint?.curve ? t("Obergrenze") : shadow
@@ -1411,7 +1411,7 @@ class SunflowHeatPump extends LitElement {
             </ul>
             <div class="diagram">${trendChart(e.trend)}</div>
             <p class="help small">${t("Raumtemperatur ab jetzt, wenn die Heizung ganz aus bliebe oder die Wärmepumpe mit voller Leistung liefe – daran sieht man, wie träge das Haus ist. Die Außentemperatur bleibt dabei wie jetzt.")}</p>`}
-        <p class="small muted">${result?.used ? t("Vorheizen in der Planung: aktiv.") : t("Vorheizen in der Planung: noch nicht (siehe „Einzelheiten der Regelung“ → „Kennwerte des Hauses“).")}</p>
+        <p class="small muted">${result?.used ? t("Vorheizen in der Planung: angezeigt (Sunflow plant es noch nicht ein).") : t("Vorheizen in der Planung: noch nicht (siehe „Einzelheiten der Regelung“ → „Kennwerte des Hauses“).")}</p>
       </div>
     `;
   }

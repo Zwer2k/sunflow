@@ -20,7 +20,6 @@ from sunflow.heat_pump.learned import Learned
 from sunflow.heat_pump.limits import ControlSettings
 from sunflow.heat_pump.states import Reading
 from sunflow.planning.house_plan import (
-    ACTIVE,
     FAILED,
     MODE_OFF,
     MODEL_OFF,
@@ -216,7 +215,7 @@ def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecas
         pytest.param(_config(plan_model="on"), _input(model=house_model(implausible=("loss",))), MODEL_UNUSABLE, SHADOW, id="model_implausible"),
         pytest.param(_config(), _input(program=None), NO_SAMPLE, SHADOW, id="no_sample"),
         pytest.param(_config(), _input(program="summer"), PROGRAM, SHADOW, id="program_summer"),
-        pytest.param(_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, ACTIVE, id="no_room"),
+        pytest.param(_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, SHADOW, id="no_room"),
         pytest.param(_config(), _input(outside_c=None), NO_OUTSIDE, SHADOW, id="no_outside"),
     ],
 )
@@ -295,13 +294,14 @@ async def _optimize(config: SunflowConfig, house: HouseInput) -> tuple[Plan, Any
     return plan, heating, inputs
 
 
-async def test_learning_and_control_plans_the_battery_with_the_heat_pump() -> None:
-    plan, heating, inputs = await _optimize(_config(writing=True), _input(writing=True))
+@pytest.mark.parametrize(("writing"), [pytest.param(False, id="learning_only"), pytest.param(True, id="learning_and_control")])
+async def test_preheating_is_shown_only(writing: bool) -> None:
+    """Until the flow control takes the plan target over (14.3) the battery plan never counts on preheating."""
+    plan, heating, inputs = await _optimize(_config(writing=writing), _input(writing=writing))
 
-    assert heating.mode == ACTIVE and heating.reason is None
-    assert all("hp" in s.heat_w for s in plan.slots)
-    # The house load without the heat pump's usual draw, the heat pump planned on its own
-    assert plan.slots[0].load_w < inputs[0].load_w
+    assert heating.mode == SHADOW and heating.reason is None
+    assert all(s.heat_w == {} for s in plan.slots)
+    assert [s.load_w for s in plan.slots] == [s.load_w for s in inputs]
     assert len(heating.slots) == len(plan.slots)
     assert heating.slots[0]["target_c"] is not None and heating.slots[0]["heat_w"] >= heating.slots[0]["power_w"]
     assert max(s["target_c"] for s in heating.slots) > 21.5
@@ -358,7 +358,7 @@ async def test_plan_response_has_the_room_heating() -> None:
     response = plan_response(PlanResult(plan=plan, house=heating), SunflowConfig())
 
     house = response["house"]
-    assert house["mode"] == ACTIVE and house["device_id"] == "hp" and len(house["slots"]) == len(plan.slots)
+    assert house["mode"] == SHADOW and house["device_id"] == "hp" and len(house["slots"]) == len(plan.slots)
     assert set(house["slots"][0]) == {"start", "end", "target_c", "power_w", "heat_w", "baseline_w", "outside_c", "cop"}
     assert plan_response(PlanResult(plan=plan), SunflowConfig())["house"] is None
 

@@ -304,11 +304,16 @@ def test_old_heat_pump_removed_with_its_references(tmp_path: Path, caplog: pytes
     assert {k: [c.device_id for c in v] for k, v in config.priority_conditions.items()} == {"rod": []}
     assert config.measured_by == {}
     assert config.measurement_sources == {"grid": "pv"}
-    assert config.control.devices == {"rod": True}
+    # The rod followed the old heat pump's season modes: its control is off until the user checks it
+    assert config.control.devices == {"rod": False}
+    assert config.migration_notes.paused_rods == ["rod"]
+    assert config.migration_notes.removed_heat_pumps == ["hp", "hp2"]
     assert config.display.live_controls == ["rod"]
     assert config.display.scene.consumers == {"rod": "tank"}
     assert config.feed_in == {}
-    assert "hp" not in (tmp_path / "config.json").read_text()
+    saved = json.loads((tmp_path / "config.json").read_text())
+    # Only the note for the user still names it
+    assert '"hp"' not in json.dumps({k: v for k, v in saved.items() if k != "migration_notes"})
     assert json.loads((tmp_path / "config.v4.json").read_text()) == stored
     assert "Heat pump 'hp' removed" in caplog.text
 

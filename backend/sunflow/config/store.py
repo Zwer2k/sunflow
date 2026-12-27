@@ -148,8 +148,30 @@ def _devices_removed(raw: dict[str, Any], profile: str, reason: str) -> dict[str
 
 
 def _old_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:
-    """The former heat pump devices go, with everything that refers to them; they are added anew."""
-    return _devices_removed(raw, OLD_HEAT_PUMP, "new heat pump control")
+    """The former heat pump devices go, with everything that refers to them; they are added anew.
+
+    A heating rod linked to one followed its season modes, which go with it: it would run on its base strategy
+    all year (in winter possibly from the grid), so its control is switched off until the user checks it. Both
+    are noted for the setup summary."""
+    old = [
+        d for section in ("devices", "disabled_devices") for d in raw.get(section) or []
+        if isinstance(d, dict) and d.get("profile") == OLD_HEAT_PUMP
+    ]
+    rods = sorted({
+        rod for d in old if isinstance(d.get("heat_pump"), dict) and isinstance(rod := d["heat_pump"].get("rod_id"), str)
+    })
+    raw = _devices_removed(raw, OLD_HEAT_PUMP, "new heat pump control")
+    if not old:
+        return raw
+    control = raw.setdefault("control", {}) if isinstance(raw.get("control", {}), dict) else {}
+    switches = control.setdefault("devices", {}) if isinstance(control.get("devices", {}), dict) else {}
+    for rod in rods:
+        switches[rod] = False
+    raw["migration_notes"] = {
+        "removed_heat_pumps": [str(d.get("name") or d.get("id")) for d in old],
+        "paused_rods": rods,
+    }
+    return raw
 
 
 def _esphome_heat_pumps_removed(raw: dict[str, Any]) -> dict[str, Any]:

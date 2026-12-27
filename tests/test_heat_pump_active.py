@@ -21,6 +21,7 @@ from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, HouseSettings, Room, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.executor import EepromGuard
+from sunflow.ha import HATimeout
 from sunflow.heat_pump.active import ADOPTED, LIMITED, MISSING, AdoptCheck, WriteTargets, Written, write_targets
 from sunflow.heat_pump.budget import EepromLog, VirtualLog
 from sunflow.heat_pump.guard import FOREIGN
@@ -63,6 +64,10 @@ class Hpsu:
     shown_setpoint: float | None = None
     # Writes the heat pump ignores (lost on the bus)
     lose_writes: bool = False
+    # Shows an error code of a fault
+    fault: bool = False
+    # Has a block input Sunflow can switch
+    has_block: bool = True
 
     @property
     def effective(self) -> float:
@@ -93,8 +98,9 @@ class Hpsu:
 
     def reading(self) -> Reading:
         return Reading(
-            program="heating", activity="heating" if self.compressor else "idle", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint", blocked=self.blocked,
-            error="err_0", compressor=self.compressor, compressor_since=NOW - timedelta(hours=1), activity_since=NOW - timedelta(hours=1),
+            program="heating", activity="heating" if self.compressor else "idle", strategy="fixed", setpoint_kind="direct", setpoint_role="max_flow_setpoint",
+            blocked=self.blocked and self.has_block,
+            error="e9001" if self.fault else "err_0", fault=self.fault, compressor=self.compressor, compressor_since=NOW - timedelta(hours=1), activity_since=NOW - timedelta(hours=1),
             values={
                 "flow_temperature": round(self.tv, 1), "flow_setpoint": self.effective,
                 "max_flow_setpoint": self.max_setpoint if self.shown_setpoint is None else self.shown_setpoint, "bypass_valve": 0.0,
@@ -111,6 +117,9 @@ class FakeHA:
         self.hpsu = hpsu
         self.calls: list[tuple[str, str, dict[str, Any], str]] = []
         self.fail = False
+        # No answer in time: the write may have gone through or not
+        self.timeout = False
+        self.attempts = 0
         self.now = NOW
 
     async def get_state(self, entity_id: str) -> dict[str, Any] | None:
@@ -118,6 +127,9 @@ class FakeHA:
 
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None,
                            target: dict[str, Any] | None = None, return_response: bool = False) -> None:
+        self.attempts += 1
+        if self.timeout:
+            raise HATimeout("No answer to call_service within 30 s")
         if self.fail:
             raise RuntimeError("node away")
         entity = (target or {})["entity_id"]
@@ -131,12 +143,18 @@ class FakeHA:
 class Plant:
     """FlowShadow on one heat pump with the HPSU behind a fake Home Assistant, minute by minute."""
 
-    def __init__(self, tmp_path: Path, hpsu: Hpsu | None = None, room: float = 21.0) -> None:
-        self.hpsu = hpsu or Hpsu()
+    def __init__(self, tmp_path: Path, hpsu: Hpsu | None = None, room: float = 21.0, block: bool = True) -> None:
+        self.hpsu = hpsu or Hpsu(has_block=block)
+        # Without a block (other makes): switched off by the lowest set value
+        self.targets = TARGETS if block else WriteTargets(setpoint_entity=SETPOINT_ENTITY)
+        # (its lowest value 15 °C + the learned restart margin 3.5 K stay below the room)
+        self.settings = SETTINGS if block else replace(SETTINGS, has_block=False, entity_min=15.0)
         self.ha = FakeHA(self.hpsu)
         self.tmp_path = tmp_path
         self.device = DeviceConfig(id="hp", ha_device_id="dev", profile=PROFILE, profile_version=3, name="HPSU CAN")
         self.config = SunflowConfig(devices=[self.device], house=HouseSettings(rooms=[Room(entity_id=ROOM)]))
+        # Sunflow controls (main switch); writing to the heat pump also needs the device's switch
+        self.config.control.enabled = True
         self.flow = FlowShadow(HeatPumpStateStore(tmp_path), self.ha, tmp_path)
         # What the HPSU has shown: Tv swings 0.5 K, the compressor ran through 2 K above the setpoint and stopped
         # at 3 K; it started with the set value 3.5 K above the colder of flow and return
@@ -160,7 +178,7 @@ class Plant:
         reading = self.hpsu.reading()
         evaluation = self.tracker.evaluate(reading, self.now, True)
         minute = Minute(at=self.now, reading=reading, evaluation=evaluation, heat_w=None, heat_source=None, outside_c=self.outside,
-                        rooms={}, control=SETTINGS, targets=TARGETS)
+                        rooms={}, control=self.settings, targets=self.targets)
         states = {ROOM: {"state": str(self.room), "last_updated": self.now.isoformat()}}
         await self.flow.tick(self.config, states, {"hp": (self.device, minute)}, self.now)
         self.notes += [m for _, m, _ in self.flow.notes]
@@ -325,13 +343,43 @@ async def test_a_failed_write_is_taken_back_and_tried_again(tmp_path: Path) -> N
     assert status["setpoint"]["written_c"] == 31.0
     assert not any(n.startswith("Max T-Vorlauf geschrieben") for n in plant.notes)
     assert any(n.startswith("Max T-Vorlauf nicht geschrieben (node away)") for n in plant.notes)
-    # Still failing: tried each minute, noted once
+    # Not tried again before the minimum spacing (5 min), noted once
     await plant.run(3)
-    assert sum("nicht geschrieben" in n for n in plant.notes) == 1
-    # Back: written with the next minute (no spacing from the failed write)
+    assert plant.ha.attempts == 1 and sum("nicht geschrieben" in n for n in plant.notes) == 1
+    # Back: written once the spacing from the failure has passed
     plant.ha.fail = False
     await plant.minute()
+    assert plant.writes() == []
+    await plant.minute()
     assert plant.writes() == [("normal", 33.0)] and len(plant.eeprom_times()) == 1
+
+
+async def test_failing_writes_are_tried_with_growing_spacing(tmp_path: Path) -> None:
+    """5, then 10, then 20 minutes between tries while the heat pump keeps failing."""
+    plant = Plant(tmp_path)
+    await plant.run(3)
+    plant.device.flow_active = True
+    await plant.run(6)
+    plant.target(33.0)
+    plant.ha.fail = True
+
+    await plant.run(36)
+
+    assert plant.ha.attempts == 4 and plant.writes() == []
+
+
+async def test_a_write_without_answer_counts_in_the_eeprom_count(tmp_path: Path) -> None:
+    """No answer in time: the value may have been stored, so it counts, and the next try waits."""
+    plant = Plant(tmp_path)
+    await plant.run(3)
+    plant.device.flow_active = True
+    await plant.run(6)
+    plant.target(33.0)
+    plant.ha.timeout = True
+
+    await plant.run(4)
+
+    assert plant.ha.attempts == 1 and len(plant.eeprom_times()) == 1 and plant.writes() == []
 
 
 async def test_eeprom_limit_refuses_the_write(tmp_path: Path) -> None:
@@ -451,22 +499,102 @@ async def test_own_block_released_by_someone_else(tmp_path: Path) -> None:
 # Switching off, mode off
 
 
-async def test_switching_off_resets_nothing(tmp_path: Path) -> None:
+async def test_switching_off_gives_the_own_block_back_and_resets_nothing_else(tmp_path: Path) -> None:
     plant = Plant(tmp_path)
     await _warm_until_blocked(plant)
     plant.target(33.0)
     calls = len(plant.ha.calls)
+    written = plant.hpsu.max_setpoint
     plant.device.flow_active = False
     status = await plant.run(30)
 
-    # Nothing written any more, the block stays set at the heat pump and is someone else's now
-    assert len(plant.ha.calls) == calls
-    assert plant.hpsu.blocked
-    assert plant.flow.guard("hp").block_reason == FOREIGN
+    # Only the block is released (the house would not be heated otherwise); Max T-Vorlauf stays as written
+    assert plant.ha.calls[calls:] == [("switch", "turn_off", {}, BLOCK_ENTITY)]
+    assert not plant.hpsu.blocked and plant.hpsu.max_setpoint == written
+    assert plant.flow.guard("hp").off_real is False
     assert status["setpoint"]["mode"] == "shadow"
-    assert any("Regeln ausgeschaltet" in n and "Sperre bleibt gesetzt" in n for n in plant.notes)
+    assert any("Regeln ausgeschaltet" in n for n in plant.notes)
+    assert any("wieder freigegeben" in n for n in plant.notes)
     assert isinstance(plant.flow.budget("hp").log, VirtualLog)
     assert HeatPumpStateStore(tmp_path).devices["hp"]["active"] is False
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [
+        pytest.param("mode_off", id="mode_off"),
+        pytest.param("main_switch", id="main_switch"),
+        pytest.param("other_app", id="other_app"),
+        pytest.param("fault", id="fault"),
+    ],
+)
+async def test_own_block_is_given_back_when_sunflow_stops_controlling(tmp_path: Path, stop: str) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    assert plant.hpsu.blocked
+    calls = len(plant.ha.calls)
+    if stop == "mode_off":
+        plant.config.house.climate.mode = "off"
+    elif stop == "main_switch":
+        plant.config.control.enabled = False
+    elif stop == "other_app":
+        plant.flow.halt = lambda: "Die App „Sunflow“ läuft ebenfalls."
+    else:
+        plant.hpsu.fault = True
+
+    await plant.run(3)
+
+    assert plant.ha.calls[calls:] == [("switch", "turn_off", {}, BLOCK_ENTITY)] and not plant.hpsu.blocked
+
+
+async def test_main_switch_or_other_app_stop_every_write(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    plant.config.control.enabled = False
+    plant.device.flow_active = True
+    plant.target(33.0)
+    status = await plant.run(10)
+
+    assert plant.ha.calls == [] and status["setpoint"]["mode"] == "shadow"
+    assert any("pausiert" in n and "Sunflow steuert" in n for n in plant.notes)
+    plant.config.control.enabled = True
+    plant.flow.halt = lambda: "Die App „Sunflow“ läuft ebenfalls."
+    await plant.run(10)
+    assert plant.ha.calls == []
+    plant.flow.halt = None
+    await plant.run(3)
+    assert plant.ha.calls and any("läuft wieder" in n for n in plant.notes)
+
+
+async def test_own_block_is_given_back_when_sunflow_stops_or_the_device_goes(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+
+    await plant.flow.hand_back_all(plant.now)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+    # Blocked again, then the heat pump removed from the configuration
+    plant.flow.guard("hp").block = None
+    await plant.run(25)
+    assert plant.hpsu.blocked
+    plant.config.devices = []
+    await plant.flow.tick(plant.config, {ROOM: {"state": str(plant.room), "last_updated": plant.now.isoformat()}}, {}, plant.now)
+    assert not plant.hpsu.blocked
+
+
+async def test_own_block_stays_own_after_a_restart(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    # Sunflow restarts: a new FlowShadow from the stored state
+    plant.flow = FlowShadow(HeatPumpStateStore(tmp_path), plant.ha, tmp_path)
+    plant.flow.set_learned("hp", LEARNED)
+
+    await plant.run(2)
+
+    guard = plant.flow.guard("hp")
+    assert guard.block is True and guard.block_reason != FOREIGN and guard.off_real
+    plant.room = 21.0
+    await plant.run(25)
+    assert not plant.hpsu.blocked
 
 
 async def test_mode_off_writes_nothing_and_takes_over_anew(tmp_path: Path) -> None:
@@ -621,3 +749,44 @@ def test_api_takes_over_the_rows_of_a_former_device(tmp_path: Path, library: Any
     assert refused.status_code == 409
     assert taken == {"moved": 1} and [r["tv_c"] for r in rows] == [30.0]
     assert runner.relearned == 1
+
+
+# Without a block: off by the lowest set value (11)
+
+
+async def test_without_a_block_the_lowest_set_value_switches_off_and_the_restart_value_on(tmp_path: Path) -> None:
+    plant = Plant(tmp_path, block=False)
+    await _warm_until_blocked(plant)
+
+    # The entity's lowest value: the heat pump stops and stays off (water cannot cool below the room)
+    assert ("block_on", 15.0) in plant.writes() and plant.hpsu.max_setpoint == 15.0
+    assert not plant.hpsu.compressor and not plant.hpsu.blocked
+    assert any("ausgeschaltet" in n and "15" in n for n in plant.notes)
+    assert plant.flow.guard("hp").off_real
+    # Back near the target: the restart value, the colder of flow and return + the learned margin
+    plant.room = 21.0
+    await plant.run(25)
+    back = [v for r, v in plant.writes() if r == "block_off"]
+    assert back and back[0] > 15.0 and plant.flow.guard("hp").off_real is False
+    await plant.run(5)
+    assert plant.hpsu.compressor
+
+
+async def test_without_a_block_switching_off_writes_the_flow_target_back(tmp_path: Path) -> None:
+    plant = Plant(tmp_path, block=False)
+    await _warm_until_blocked(plant)
+    plant.device.flow_active = False
+
+    await plant.run(3)
+
+    assert plant.hpsu.max_setpoint > 15.0 and plant.flow.guard("hp").off_real is False
+    assert any("wieder freigegeben" in n for n in plant.notes)
+
+
+async def test_without_a_block_and_a_too_high_lowest_value_sunflow_does_not_switch_off(tmp_path: Path) -> None:
+    """Lowest value 20 °C + restart margin 3.5 K above the room: the heat pump could start by itself, so no off."""
+    plant = Plant(tmp_path, block=False)
+    plant.settings = replace(plant.settings, entity_min=20.0)
+    await _warm_until_blocked(plant)
+
+    assert not any(r == "block_on" for r, _ in plant.writes()) and not plant.flow.guard("hp").off_real

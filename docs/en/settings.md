@@ -119,7 +119,9 @@ browser remembers open or closed.
   the heat pump.
 - **Learning + control:** Sunflow writes the set value (stored in the heat pump's EEPROM, within the budget)
   and the room thermostat block to the heat pump – with heating circuit function "fixed" as Max T-Vorlauf, with
-  "weather dependent" through the heat pump's heating curve (see below).
+  "weather dependent" through the heat pump's heating curve (see below). It writes only while **Sunflow
+  controls** (the main switch under Control) is on and no second Sunflow App runs; otherwise it pauses
+  (journal). An import with configuration sets every heat pump to learning only.
 
 The thermostat "Haus" in Home Assistant knows only heat/off: off there is **Off**, heat there returns to the
 level that applied last (learning only or learning + control). **Learning + control** is switched on only in
@@ -131,13 +133,16 @@ heating curve plus room difference from the first minute, whatever the heat pump
 heating circuit function changes, Sunflow takes the heat pump over anew. When it
 differs from the set value by more than the deadband (the measured swing of the flow), Sunflow writes it as soon
 as the rules allow; every write is in
-the journal with its reason. A write that fails is taken back (journal) and tried again when the rules ask for it. About a minute
+the journal with its reason. A write that fails is taken back (journal) and tried again after the minimum
+spacing, each further failure twice as late (at most after an hour); a try without an answer counts in the
+budget, as the value may have been stored. About a minute
 after a write Sunflow checks that the heat pump took the value over: if it does not show it, Sunflow goes on
 from the value shown; if the effective flow setpoint stays below it while heating, the heat pump limits it
 itself (e.g. flow temperature day) – then set the upper limit of the set value to that value at most (both a
 warning in the journal). After **Off** Sunflow takes over again as when switched on. **Switching back**
-resets nothing: what was written last stays, a block Sunflow set stays set (the heat pump then does
-not heat until it is released).
+resets nothing: what was written last stays. Only if Sunflow had switched the heat pump off itself does it
+release it (block released, or the flow target written) – also in mode off, with a fault, with "Sunflow
+controls" off, when the App stops and when the heat pump is removed.
 
 **Heating circuit function "weather dependent":** the heat pump works out its flow setpoint itself from its
 heating curve and its outside temperature. Sunflow sets that curve so that its flow setpoint is the set value:
@@ -164,10 +169,10 @@ history as well, as when airing.
 0–3 K (start: preheat up to +1.0 K, lower down to 0 K). With PV surplus or cheap electricity Sunflow may heat
 the house up to setpoint + preheat and let it fall to setpoint − lower when electricity is dear; every
 departure costs something in the planning (0.05 € per kelvin and hour), so without a saving it stays at the
-room setpoint. Stored with the room setpoint; a change replans at once. With **Lernen + Regeln** (learning +
-control) the battery and consumer plan includes the heat pump, with **Nur Lernen** (learning only) the plan
-only shows how Sunflow would preheat (see [Planning](planning.md#room-heating)). The controller still works
-towards the room setpoint, not the plan target. Set only in Sunflow, not in the thermostat "Haus".
+room setpoint. Stored with the room setpoint; a change replans at once. For now the planning only shows how
+Sunflow would preheat, also with **Lernen + Regeln** (learning + control; see [Planning](planning.md#room-heating)):
+the controller still works towards the room setpoint, not the plan target, and the battery and consumer plan
+does not count on preheating the heat pump does not do. Set only in Sunflow, not in the thermostat "Haus".
 
 **Fast change (airing, cooking …):** when a room changes by at least 0.8 K within 20 minutes – down as
 when airing or up as when cooking – it does not count for the room temperature for now. The room temperature
@@ -305,8 +310,9 @@ heating: after-run of defrosting)"); a click shows the tile "Set value → flow 
 
 When the room is too warm, Sunflow lowers first (see Correction). Only when the room is 0.5 K above the
 setpoint, the flow target is at the lower limit and the set value cannot go lower (lower limit or allowed distance
-reached, or the compressor is off) does Sunflow set the room thermostat block; it is released at 0.2 K above
-the setpoint – each state for at least 20 minutes. A room thermostat block Sunflow did not set (by hand, an automation,
+reached, or the compressor is off) does Sunflow switch the heat pump off: by the room thermostat block, or –
+for a heat pump without a block and with a fixed flow – by the lowest set value, if that is low enough for it
+to stay off for sure. It is released at 0.2 K above the setpoint – each state for at least 20 minutes. A room thermostat block Sunflow did not set (by hand, an automation,
 another controller) is not released by Sunflow: it is shown prominently in the heat pump section and noted
 in the journal, and Sunflow controls again only once it is released. The heat pump's output range is learned
 from the recording as well. The table **Writes per day**

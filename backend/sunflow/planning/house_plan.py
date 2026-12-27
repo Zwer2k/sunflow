@@ -156,7 +156,9 @@ def house_setup(
         return HouseSetup(mode=None, reason=NO_HEAT_PUMP)
     if climate.mode == "off":
         return HouseSetup(mode=None, reason=MODE_OFF)
-    mode = ACTIVE if house.writing else SHADOW
+    # Shown only, also with "Lernen + Regeln", until the flow control takes the plan target over (heat_pump.md 14.3):
+    # a battery plan with preheating the heat pump does not do would keep the wrong reserve
+    mode = SHADOW
     model = house.model
     if climate.plan_model == "off":
         return HouseSetup(mode=mode, reason=MODEL_OFF)

@@ -7,7 +7,7 @@ import sqlite3
 
 import pytest
 from sunflow.shadow import store as shadow
-from sunflow.shadow.store import IMPORT_TABLES, SCHEMA_VERSION, ShadowBackupError, ShadowStore
+from sunflow.shadow.store import IMPORT_TABLES, SCHEMA_VERSION, ShadowStore
 
 START = datetime(2026, 10, 25, 10, 0, tzinfo=UTC)
 PLANNED = {"action": "auto", "power": None, "soc": 1, "pv": 0, "load": 0, "price": 0.3}
@@ -100,17 +100,32 @@ def test_newer_database_is_not_copied(tmp_path: Path) -> None:
     assert _version(path) == 99
 
 
-def test_failed_backup_stops_the_migration(tmp_path: Path) -> None:
-    """Without a copy (here: its path is taken by a directory) the database stays at its version."""
+def test_failed_backup_is_noted_and_the_database_migrated_all_the_same(tmp_path: Path) -> None:
+    """Without a copy (here: its path is taken by a directory) the database is migrated all the same: otherwise
+    Sunflow would not start; why there is no copy is kept for the setup summary."""
     path = _filled(tmp_path)
     _sql(path, f"PRAGMA user_version = {SCHEMA_VERSION - 1}")
     (tmp_path / f"shadow.v{SCHEMA_VERSION - 1}.db.tmp").mkdir()
 
-    with pytest.raises(ShadowBackupError):
-        ShadowStore(tmp_path)
+    store = ShadowStore(tmp_path)
+    store.close()
 
-    assert _version(path) == SCHEMA_VERSION - 1
+    assert _version(path) == SCHEMA_VERSION
     assert not (tmp_path / f"shadow.v{SCHEMA_VERSION - 1}.db").exists()
+    assert store.backup_error is not None and f"shadow.v{SCHEMA_VERSION - 1}.db" in store.backup_error
+
+
+def test_only_the_copy_of_the_latest_migration_is_kept(tmp_path: Path) -> None:
+    """Copies of earlier migrations are removed; the database itself and other files stay."""
+    path = _filled(tmp_path)
+    _sql(path, f"PRAGMA user_version = {SCHEMA_VERSION - 1}")
+    for old in (SCHEMA_VERSION - 3, SCHEMA_VERSION - 2):
+        (tmp_path / f"shadow.v{old}.db").write_bytes(b"old")
+    (tmp_path / "other.v1.db").write_bytes(b"other")
+
+    ShadowStore(tmp_path).close()
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["shadow.db", f"shadow.v{SCHEMA_VERSION - 1}.db", "other.v1.db"])
 
 
 def test_old_database_without_version_is_copied(tmp_path: Path) -> None:

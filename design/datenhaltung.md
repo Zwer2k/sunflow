@@ -61,7 +61,9 @@ Deshalb sind Änderungen am Schema **additiv**.
    SQLite-Backup-API, wie `config.v<n>.json`. Nur wenn tatsächlich migriert wird (`user_version` <
    `SCHEMA_VERSION`), nicht bei jedem Start; eine vorhandene Kopie gleichen Namens wird nicht
    überschrieben; eine neue, leere Datenbank wird nicht kopiert. Schlägt das Backup fehl (z. B. Platte
-   voll), wird nicht migriert und der Fehler gemeldet (`ShadowBackupError`, die App startet nicht).
+   voll), wird trotzdem migriert (sonst startete die App nicht und steuerte gar nichts); der Grund steht in
+   der Einrichtungs-Zusammenfassung, zurück zur vorigen Version geht dann nicht. Es bleibt nur die Kopie der
+   letzten Migration, ältere `<name>.v*.db` werden gelöscht.
    Die Kopie entsteht unter `<name>.v<n>.db.tmp` und wird erst vollständig umbenannt. Umgesetzt in
    `shadow/store.py` (`backup_before_migration`); Export-Dateien beim Import brauchen keine Kopie, sie
    werden ohnehin in einem temporären Verzeichnis migriert.

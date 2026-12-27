@@ -49,6 +49,7 @@ def build_summary(
     profiles: dict[str, dict[str, Any]],
     link_status: dict[str, dict[str, Any]] | None = None,
     heat_pump_notes: list[str] | None = None,
+    backup_error: str | None = None,
 ) -> SetupSummary:
     """Collect configured items and open issues.
 
@@ -152,6 +153,23 @@ def build_summary(
             )
         )
     summary.issues.extend(Issue(level="warning", step=STEP_DEVICES, message=note) for note in heat_pump_notes or [])
+    if backup_error:
+        summary.issues.append(Issue(level="warning", step=STEP_DEVICES, message=t(
+            "Vor dem Update ließ sich keine Kopie der Aufzeichnung anlegen ({error}); umgestellt wurde trotzdem. Zur vorigen Version zurück geht deshalb nicht.",
+            error=backup_error,
+        )))
+    notes = config.migration_notes
+    if notes.removed_heat_pumps and not any("heat_pump" in (profiles.get(d.profile) or {}).get("capabilities", []) for d in config.devices):
+        summary.issues.append(Issue(level="warning", step=STEP_DEVICES, message=t(
+            "Die frühere Wärmepumpen-Steuerung gibt es nicht mehr: {names} wurde entfernt. Die Wärmepumpe bitte neu übernehmen; die vorige Konfiguration liegt in config.v4.json.",
+            names=", ".join(notes.removed_heat_pumps),
+        )))
+    for rod in notes.paused_rods:
+        if rod in names and config.control.devices.get(rod) is False:
+            summary.issues.append(Issue(level="warning", step=STEP_DEVICES, message=t(
+                "{name}: Sunflow steuert den Heizstab nicht mehr, weil seine Jahreszeit-Modi mit der früheren Wärmepumpen-Steuerung entfallen sind. Bitte seine Strategie prüfen und unter Steuerung wieder einschalten.",
+                name=names[rod],
+            )))
 
     if config.tariff.import_entity_id is None and config.tariff.fixed_price_ct is None:
         summary.issues.append(

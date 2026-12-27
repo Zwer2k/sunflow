@@ -674,7 +674,7 @@ class SunflowPlan extends LitElement {
     if (!house) return nothing;
     const shadow = house.mode === "shadow";
     const head = html`<h3>${t("Raumheizung")}${shadow
-      ? html` <span class="tag" title=${t("Nur Lernen: Der Speicher- und Verbrauchsplan rechnet ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")}>${t("würde vorheizen")}</span>`
+      ? html` <span class="tag" title=${t("Der Speicher- und Verbrauchsplan rechnet noch ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")}>${t("würde vorheizen")}</span>`
       : nothing}</h3>`;
     if (!house.slots?.length) {
       return html`<section>${head}<p class="small muted">${houseReason(house)}</p><sf-heat-pump part="plan"></sf-heat-pump></section>`;
@@ -688,7 +688,7 @@ class SunflowPlan extends LitElement {
       <section>
         ${head}
         <p class="small muted help">${shadow
-          ? t("Nur Lernen: Der Speicher- und Verbrauchsplan rechnet ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")
+          ? t("Der Speicher- und Verbrauchsplan rechnet noch ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")
           : t("Lernen + Regeln: Speicher- und Verbrauchsplan rechnen mit der Wärmepumpe.")}
           ${t("Abweichung vom Raum-Soll kostet in der Planung – ohne Ersparnis bleibt das Planziel auf dem Soll.")}</p>
         <div class="legend">

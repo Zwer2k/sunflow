@@ -189,4 +189,5 @@ other devices of Home Assistant.
 
 When an update changes the structure of the recording, Sunflow first keeps a copy `shadow.v<n>.db` in
 the App's data folder (like `config.v<n>.json` for the configuration). It allows going back to the
-older version.
+older version. Sunflow keeps only the copy of the latest update. If no copy can be made (e.g. storage
+full), Sunflow converts the recording all the same and says so in the setup summary.

@@ -49,6 +49,13 @@ def _reading(profile: dict[str, Any], node: EbusdNode) -> Any:
     return read(profile, infos, {r: snap.states.get(e) if e else None for r, e in entities.items()}, {v.role: v.value for v in values})
 
 
+def test_without_a_block_the_heat_pump_is_never_blocked(profile: dict[str, Any]) -> None:
+    """No block in the profile: not "unknown", which would leave no minute of valid heating."""
+    reading = _reading(profile, EbusdNode())
+
+    assert reading.blocked is False
+
+
 def test_roles_are_found_on_both_devices(profile: dict[str, Any]) -> None:
     node = EbusdNode()
 

@@ -1000,6 +1000,17 @@ class ControlSettings(BaseModel):
     devices: dict[str, bool] = Field(default_factory=dict)
 
 
+class MigrationNotes(BaseModel):
+    """What an update changed that the user has to look at (shown in the setup summary)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    # Names of the former heat pump devices removed with the old heat pump control (config.v4.json keeps them)
+    removed_heat_pumps: list[str] = Field(default_factory=list, max_length=20)
+    # Heating rods that followed the former heat pump's season modes: their control was switched off
+    paused_rods: list[str] = Field(default_factory=list, max_length=20)
+
+
 class SunflowConfig(BaseModel):
     """The complete configuration."""
 
@@ -1054,6 +1065,7 @@ class SunflowConfig(BaseModel):
     # Wallbox id -> vehicle chosen in the control tab (until the car is unplugged)
     selected_vehicles: dict[str, str] = Field(default_factory=dict)
     house: HouseSettings = Field(default_factory=HouseSettings)
+    migration_notes: MigrationNotes = Field(default_factory=MigrationNotes)
     # Devices left out when loading because their profile is unknown (config/store.py); saved again
     _set_aside: dict[str, list[DeviceConfig]] = PrivateAttr(default_factory=dict)
 

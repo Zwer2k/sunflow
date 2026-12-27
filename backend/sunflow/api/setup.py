@@ -29,6 +29,7 @@ def _build(request: Request, config: SunflowConfig) -> SetupSummary:
     return build_summary(
         config, _library(request).profiles, link_status=link_status(request),
         heat_pump_notes=heat_pump_notes(request, config),
+        backup_error=getattr(getattr(getattr(request.app.state, "runner", None), "shadow", None), "backup_error", None),
     )
 
 

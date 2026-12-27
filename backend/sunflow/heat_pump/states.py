@@ -196,7 +196,8 @@ def read(
     )
     spec = flow.get("strategies", {}).get(strategy) or {}
     block = flow.get("heating_block") or {}
-    blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else None
+    # Without a block in the profile the heat pump is never blocked; with one, None while its state is unknown
+    blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else False
     error_key, error_raw = keys.get("error"), raws.get("error")
     fault_key = re.compile(flow["fault"]) if flow.get("fault") else FAULT_KEY
     fault = bool(error_key and fault_key.match(error_key))

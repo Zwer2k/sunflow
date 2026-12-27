@@ -259,7 +259,7 @@ def actual_action(grid: float | None, battery: float | None) -> str | None:
 
 
 class ShadowBackupError(Exception):
-    """The copy before a migration could not be written; the database was not migrated."""
+    """The copy before a migration could not be written (the database is migrated all the same)."""
 
 
 def backup_before_migration(db: sqlite3.Connection, path: Path) -> Path | None:
@@ -273,6 +273,7 @@ def backup_before_migration(db: sqlite3.Connection, path: Path) -> Path | None:
         return None
     kept = path.with_name(f"{path.stem}.v{version}.db")
     if kept.exists():
+        _drop_older_copies(path, kept)
         return kept
     # Written under a temporary name: a copy cut short (disk full) must not pass for a complete one
     partial = kept.with_name(f"{kept.name}.tmp")
@@ -288,7 +289,17 @@ def backup_before_migration(db: sqlite3.Connection, path: Path) -> Path | None:
             partial.unlink(missing_ok=True)
         raise ShadowBackupError(f"Could not back up {path.name} to {kept.name} before migrating it: {err}") from err
     _LOGGER.info("Shadow database backed up to %s before migrating it from version %s", kept.name, version)
+    _drop_older_copies(path, kept)
     return kept
+
+
+def _drop_older_copies(path: Path, kept: Path) -> None:
+    """Only the copy of the latest migration is kept: the way back to the release before it."""
+    for other in path.parent.glob(f"{path.stem}.v*.db"):
+        if other != kept:
+            with suppress(OSError):
+                other.unlink()
+                _LOGGER.info("Older copy %s of the shadow database removed", other.name)
 
 
 def migrate(db: sqlite3.Connection) -> None:
@@ -413,9 +424,16 @@ class ShadowStore:
         # The connection is shared by worker threads (runner, export, import); sqlite3
         # leaves serializing writes to the caller
         self._lock = threading.Lock()
+        # Why no copy was kept before the migration (no room, no permission); shown in the setup summary
+        self.backup_error: str | None = None
         try:
-            # Without a copy the database stays unmigrated: better not to start than to lose the way back
-            backup_before_migration(self._db, path)
+            try:
+                backup_before_migration(self._db, path)
+            except ShadowBackupError as err:
+                # Migrated all the same: without it Sunflow would not start and control nothing at all; only going
+                # back to the release before is not possible then
+                _LOGGER.warning("%s; migrated without it", err)
+                self.backup_error = str(err)
             migrate(self._db)
         except BaseException:
             self._db.close()

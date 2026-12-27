@@ -207,9 +207,9 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
   den COP), nimmt Sunflow aus der
   Lastprognose (die es mitgelernt hat), je Viertelstunde höchstens 70 % davon, und plant es neu; im
   Vergleich ohne Sunflow zählt es wieder mit.
-- **Lernen + Regeln**: Speicher und Verbraucher werden mit der Wärmepumpe geplant. **Nur Lernen**: der Plan
-  bleibt wie ohne Raumheizung (die Wärmepumpe steckt in der Lastprognose); eine zweite Rechnung zeigt nur,
-  wie Sunflow vorheizen würde. **Aus**: kein Vorheiz-Plan.
+- Vorerst, bei **Nur Lernen** wie bei **Lernen + Regeln**: Der Plan bleibt wie ohne Raumheizung (die
+  Wärmepumpe steckt in der Lastprognose); eine zweite Rechnung zeigt nur, wie Sunflow vorheizen würde – der
+  Regler folgt noch dem Raum-Soll, nicht dem Planziel. **Aus**: kein Vorheiz-Plan.
 - Geplant wird nur mit der ersten Wärmepumpe, nur im Programm Heizen, mit einem Hausmodell, das die
   Einstellung „Hausmodell in der Planung“ zulässt (Automatisch: mindestens 48 Stunden Daten, plausibel, im
   Test besser als „Temperatur bleibt“; siehe Analyse → Wärmepumpe), mit Raumtemperatur und einem aktuellen Messwert der

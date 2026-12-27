@@ -99,7 +99,12 @@ ihre HK-Funktion geregelt werden kann (5). Beim Einschalten und bei jedem Wechse
 übernimmt Sunflow die WP: Stellwert in der WP und Sperre, wie sie sind (bei „Witterungsgeführt“ schreibt es
 dabei Max T-Vorlauf und den Raumsoll der Kurve, 5.1); der langsame Anteil der Korrektur beginnt bei 0 (9),
 geschrieben wird nach den Regeln in 11 und 12 – von selbst erst, sobald die Anlage genug gezeigt hat (11:
-Schwankung und überstandener Abstand; bis dahin „lernt noch“). Ausschalten stellt nichts zurück.
+Schwankung und überstandener Abstand; bis dahin „lernt noch“). Ausschalten stellt nichts zurück, außer einem
+eigenen Aus (11).
+
+Geschrieben wird nur, solange „Sunflow steuert“ (der Hauptschalter der Steuerung) an ist und keine zweite
+Sunflow-App läuft; sonst pausiert „Lernen + Regeln“ (Journal beim Pausieren und Weiterlaufen), ein eigenes Aus
+wird zurückgegeben. Ein Import mit Konfiguration schaltet jede WP auf „Nur Lernen“.
 
 **Zustände** (über das Profil auf kanonische Werte abgebildet):
 - Programm: `heating` (Heizen, Absenken, Automatik), `summer`, `standby`, `cooling`, `unknown`. Nur bei
@@ -397,11 +402,18 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   Rücklauf zeigt den Heizkreis. Ist der Kompressor 5 min, nachdem der Wert gilt, noch aus, wird er neu
   gebildet, jedes Mal mit 2 s mehr Abstand. Der Grund des Aus spielt keine Rolle.
 - Während Warmwasser und Abtauen wird nichts geschrieben.
-- **Gewollt aus** nur über die Raumthermostat-Sperre: Raum-Ist ≥ Soll + 0,5 K, das Vorlauf-Ziel an der
-  unteren Grenze des Stellwerts (oder es gibt keines) und nichts mehr zu senken – der Kompressor ist aus, oder
-  der Stellwert liegt im Dauerlauf höchstens die Totzone über max(Vorlauf-Ziel in Grenzen, Untergrenze).
-  Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum; jeder Zustand mindestens 20 min. Eine Sperre, die
-  Sunflow nicht gesetzt hat, hebt es nie auf; es zeigt sie an und regelt erst danach wieder.
+- **Gewollt aus:** Raum-Ist ≥ Soll + 0,5 K, das Vorlauf-Ziel an der unteren Grenze des Stellwerts (oder es
+  gibt keines) und nichts mehr zu senken – der Kompressor ist aus, oder der Stellwert liegt im Dauerlauf
+  höchstens die Totzone über max(Vorlauf-Ziel in Grenzen, Untergrenze). Über die Raumthermostat-Sperre, wenn
+  das Profil eine hat; sonst (fester Vorlauf) über den kleinsten Stellwert der Entity, aber nur, wenn dieser +
+  der gelernte Einschaltabstand E nicht über dem Raum liegt (der Heizkreis kühlt nicht unter den Raum, die WP
+  bleibt also aus); sonst gar nicht. Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum – über den Stellwert
+  mit dem Wert des Wiederanlaufs; jeder Zustand mindestens 20 min. Eine Sperre, die Sunflow nicht gesetzt hat,
+  hebt es nie auf; es zeigt sie an und regelt erst danach wieder.
+- **Rückgabe:** Ein eigenes Aus (gemerkt, übersteht Neustarts) gibt Sunflow zurück, sobald es nicht mehr regelt:
+  Modus Aus, „Nur Lernen“, Hauptschalter aus oder pausiert, inaktiv (z. B. Störung), Herunterfahren der App,
+  WP aus der Konfiguration entfernt. Die Sperre wird gelöst, beim Aus über den Stellwert das Vorlauf-Ziel
+  geschrieben (sonst der Stellwert vor dem Aus). Gelingt das nicht, versucht es Sunflow erneut (12).
 
 **Fest** (1, Verfahren) sind nur Zeiten, die Schreibvorgänge sparen: 10 min bis zum Dauerlauf, 5 min als
 längste Wartezeit und zwischen zwei Versuchen des Wiederanlaufs, 5 min für die Spitze, 2 min als „kurz
@@ -423,8 +435,13 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   Start + 10 min, Mindestabstand).
 - Budget (Profil): 48 je Tag, dazu 24 nur für Wiederanlauf/Nachführen, höchstens 6 je Stunde; Tag in der
   Zeitzone von HA. Ist es erschöpft, wartet der Wert (Journal einmal). Die Sperre zählt nicht (kein EEPROM).
-  Bei „Witterungsgeführt“ zählen Steilheit, Raumsoll der Kurve und Max T-Vorlauf in dasselbe Budget; Raumsoll
-  und Max T-Vorlauf (selten, 5.1) hält es nicht zurück.
+  Bei „Witterungsgeführt“ zählen Steilheit, Raumsoll der Kurve und Max T-Vorlauf in dasselbe Budget; auch
+  Raumsoll und Max T-Vorlauf schreibt Sunflow nur mit Mindestabstand, im Budget und nur, solange es regelt
+  (nicht bei Modus Aus, Störung, fehlenden Werten).
+- **Fehlschlag:** Geht ein Schreibvorgang nicht durch, wird er zurückgenommen und einmal ins Journal
+  geschrieben; der nächste Versuch für dieselbe Entity folgt nach dem Mindestabstand, mit jedem weiteren
+  Fehlschlag doppelt so spät (höchstens 1 h). Kommt keine Antwort in der Zeit (der Wert kann gespeichert
+  sein), zählt der Versuch im EEPROM-Zähler.
 - „Jetzt schreiben“ (UI) überspringt den Mindestabstand, nicht das Budget.
 - Nicht geschrieben bei Programm ≠ Heizen (bei „Witterungsgeführt“ Betriebsart ≠ „Heizen“, 5.1), einer
   HK-Funktion, die nicht geregelt werden kann, Störung, unbekannten Werten, Gerät nicht nutzbar.
@@ -435,7 +452,7 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
 - Nach dem Schreiben prüft Sunflow, ob die WP den Wert übernommen hat (Warnung sonst): den geschriebenen
   Parameter und, im Heizbetrieb, ob ihr Vorlauf-Soll nicht unter dem geschriebenen Wert bzw. dem Wert ihrer
   Kurve bleibt.
-- Ende der Steuerung oder Ausfall: nichts wird zurückgestellt.
+- Ende der Steuerung oder Ausfall: nichts wird zurückgestellt, außer einem eigenen Aus (Rückgabe, 11).
 
 ## 13. Lernen – Übersicht
 
@@ -519,6 +536,9 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
 
 ### 14.3 Planung
 
+- **Vorerst nur angezeigt**, auch bei „Lernen + Regeln“: Der Regler folgt dem Raum-Soll, nicht dem Planziel
+  (17). Ein Batterieplan mit einem Vorheizen, das die WP nicht macht, hielte die falsche Reserve. Die
+  Beschreibung unten gilt für die Anzeige und, sobald der Regler das Planziel übernimmt, für den Plan.
 - Die Batterie- und Verbrauchsplanung plant die WP mit, je Viertelstunde mit dem Modell ab dem Raum-Ist jetzt
   (für den linearen Optimierer U und G als Gerade durch Kf · H am mittleren Raum − Außen des Plans):
   bei PV-Überschuss oder billigem Strom bis „Vorheizen bis“ über den Soll, bei teurem Strom bis „Absenken bis“
@@ -528,7 +548,7 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
 - Wärme, die am Ende des Plans im Haus bleibt (höchstens bis „Vorheizen bis“), zählt mit dem mittleren Preis
   und COP.
 - Das Planziel je Viertelstunde ist der Eingang R der Heizkurve (8) und der Sollwert der Korrektur (9).
-- Bei „Nur Lernen“ wird der Vorheiz-Plan nur angezeigt.
+
 
 ## 15. Speicherung
 

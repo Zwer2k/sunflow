@@ -123,7 +123,9 @@ diesen; offen oder zu merkt sich der Browser.
   nichts an die Wärmepumpe.
 - **Lernen + Regeln:** Sunflow schreibt den Stellwert (im EEPROM der Wärmepumpe, im Budget) und die
   Raumthermostat-Sperre an die Wärmepumpe – bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“
-  über die Heizkurve der Wärmepumpe (siehe unten).
+  über die Heizkurve der Wärmepumpe (siehe unten). Geschrieben wird nur, solange **Sunflow steuert** (der
+  Hauptschalter unter Steuerung) an ist und keine zweite Sunflow-App läuft; sonst pausiert es (Journal). Ein
+  Import mit Konfiguration stellt jede Wärmepumpe auf Nur Lernen.
 
 Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
 zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in
@@ -135,13 +137,15 @@ Das Vorlauf-Ziel ist von der ersten Minute an Heizkurve plus Raum-Abweichung, eg
 stand. Wechselt die HK-Funktion, übernimmt Sunflow die Wärmepumpe neu. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs) vom Stellwert ab, schreibt
 Sunflow es, sobald die Regeln es erlauben; jeder
 Schreibvorgang steht mit Grund im Journal. Schlägt ein Schreibvorgang fehl, nimmt Sunflow ihn zurück
-(Journal) und versucht es wieder, wenn die Regeln es verlangen. Etwa eine Minute nach dem Schreiben prüft
+(Journal) und versucht es nach dem Mindestabstand wieder, bei weiteren Fehlschlägen jeweils doppelt so spät
+(höchstens nach einer Stunde); ein Versuch ohne Antwort zählt im Budget, weil der Wert gespeichert sein kann. Etwa eine Minute nach dem Schreiben prüft
 Sunflow, ob die Wärmepumpe den Wert übernommen hat: zeigt sie ihn nicht, geht Sunflow vom angezeigten Wert
 aus; bleibt der wirksame Vorlauf-Soll im Heizbetrieb darunter, begrenzt die Wärmepumpe selbst (z. B.
 T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert stellen (beides Warnung im
 Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
-zurück: Was zuletzt geschrieben wurde, bleibt, eine von Sunflow gesetzte Sperre bleibt gesetzt (die
-Wärmepumpe heizt dann nicht, bis sie aufgehoben wird).
+zurück: Was zuletzt geschrieben wurde, bleibt. Nur wenn Sunflow die Wärmepumpe selbst ausgeschaltet hatte,
+gibt es sie wieder frei (Sperre aufgehoben bzw. Vorlauf-Ziel geschrieben) – ebenso bei Modus Aus, einer
+Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird.
 
 **HK-Funktion „Witterungsgeführt“:** Die Wärmepumpe rechnet ihren Vorlauf-Soll selbst aus ihrer Heizkurve und
 ihrer Außentemperatur. Sunflow stellt diese Kurve so, dass ihr Vorlauf-Soll dem Stellwert entspricht: Raumsoll 1
@@ -168,10 +172,10 @@ auch Heizkurve, Hausmodell und Verlauf weg, wie beim Lüften.
 (Start: Vorheizen bis +1,0 K, Absenken bis 0 K). Bei PV-Überschuss oder günstigem Strom darf Sunflow das Haus
 bis Raum-Soll + Vorheizen heizen und es bei teurem Strom bis Raum-Soll − Absenken fallen lassen; jede
 Abweichung kostet in der Planung etwas (0,05 € je Kelvin und Stunde), ohne Ersparnis bleibt es beim
-Raum-Soll. Gespeichert mit dem Raum-Soll; eine Änderung plant sofort neu. Bei **Lernen + Regeln** plant der
-Speicher- und Verbrauchsplan mit der Wärmepumpe, bei **Nur Lernen** zeigt die Planung nur, wie Sunflow
-vorheizen würde (siehe [Planung](planung.md#raumheizung)). Der Regler arbeitet noch gegen den Raum-Soll,
-nicht gegen das Planziel. Nur in Sunflow einstellbar, nicht im Thermostat „Haus“.
+Raum-Soll. Gespeichert mit dem Raum-Soll; eine Änderung plant sofort neu. Vorerst zeigt die Planung nur, wie
+Sunflow vorheizen würde, auch bei **Lernen + Regeln** (siehe [Planung](planung.md#raumheizung)): Der Regler
+arbeitet noch gegen den Raum-Soll, nicht gegen das Planziel, und der Speicher- und Verbrauchsplan rechnet nicht
+mit einem Vorheizen, das die Wärmepumpe nicht macht. Nur in Sunflow einstellbar, nicht im Thermostat „Haus“.
 
 **Schnelle Änderung (Lüften, Kochen …):** Ändert sich ein Raum innerhalb von 20 Minuten um mindestens
 0,8 K – nach unten wie beim Lüften oder nach oben wie beim Kochen –, zählt er vorerst nicht für das
@@ -318,8 +322,10 @@ Gründen.
 
 Ist der Raum zu warm, senkt Sunflow zuerst (siehe Korrektur). Erst wenn der Raum 0,5 K über dem Raum-Soll
 liegt, das Vorlauf-Ziel an der Untergrenze ist und der Stellwert nicht weiter herunter kann (untere Grenze oder
-erlaubter Abstand erreicht, oder der Kompressor ist aus), setzt Sunflow die Raumthermostat-Sperre; aufgehoben
-wird sie bei 0,2 K über dem Raum-Soll – jeder Zustand mindestens 20 Minuten. Eine Raumthermostat-Sperre, die nicht
+erlaubter Abstand erreicht, oder der Kompressor ist aus), schaltet Sunflow die Wärmepumpe aus: über die
+Raumthermostat-Sperre, oder – bei einer Wärmepumpe ohne Sperre und mit festem Vorlauf – über den kleinsten
+Stellwert, wenn dieser so tief liegt, dass sie sicher aus bleibt. Wieder frei ist sie bei 0,2 K über dem
+Raum-Soll – jeder Zustand mindestens 20 Minuten. Eine Raumthermostat-Sperre, die nicht
 Sunflow gesetzt hat (von Hand, eine Automation, ein anderer Regler), hebt Sunflow nicht auf: Sie wird im
 Bereich Wärmepumpe deutlich angezeigt und im Journal vermerkt, und Sunflow regelt erst wieder, wenn sie
 aufgehoben ist. Der Leistungsbereich der Wärmepumpe wird ebenfalls aus der Aufzeichnung gelernt. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7

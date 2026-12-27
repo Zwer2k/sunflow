@@ -246,6 +246,9 @@ async def import_data(request: Request, file: UploadFile, config: bool = False) 
         if config:
             # Never control right after moving: the old App may still be running
             imported.control.enabled = False
+            for device in [*imported.devices, *imported.disabled_devices]:
+                # Nor write to a heat pump (design/heat_pump.md 4): switched on again by the user
+                device.flow_active = False
             request.app.state.store.save(imported)
             eeprom = Path(tmp) / "eeprom_writes.json"
             if eeprom.exists():

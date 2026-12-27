@@ -2,7 +2,7 @@
 of its own curve to the room setpoint and writes the slope that makes its flow setpoint the set value; Max
 T-Vorlauf stands at the upper limit. An HPSU in that mode behind a fake Home Assistant, minute by minute."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,6 +128,8 @@ class Plant:
             curve_slope_start=1.0, curve_shift_start=0.0, curve_start_source="user",
         )
         self.config = SunflowConfig(devices=[self.device], house=HouseSettings(rooms=[Room(entity_id=ROOM)]))
+        # Sunflow controls (main switch); writing to the heat pump also needs the device's switch
+        self.config.control.enabled = True
         self.flow = FlowShadow(HeatPumpStateStore(tmp_path), self.ha, tmp_path)
         self.flow.set_learned("hp", LEARNED)
         self.tracker = HeatingTracker(StateSettings(
@@ -301,6 +303,44 @@ async def test_the_set_value_follows_the_heat_pumps_outside_temperature_without_
 
 
 # Where Sunflow writes nothing
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [pytest.param("mode_off", id="mode_off"), pytest.param("fault", id="fault"), pytest.param("main_switch", id="main_switch")],
+)
+async def test_room_setpoint_and_upper_limit_are_not_written_while_sunflow_does_not_control(
+    tmp_path: Path, library: Any, stop: str,
+) -> None:
+    plant = Plant(tmp_path, library)
+    await _take_over(plant)
+    await plant.run(10)
+    calls = len(plant.ha.calls)
+    if stop == "mode_off":
+        plant.config.house.climate.mode = "off"
+    elif stop == "fault":
+        plant.reading = lambda: replace(Plant.reading(plant), fault=True, error="e9001")
+    else:
+        plant.config.control.enabled = False
+    plant.config.house.climate.setpoint_c = 22.0
+    plant.config.house.heating_surface = "radiator"
+
+    await plant.run(10)
+
+    assert plant.ha.calls[calls:] == []
+
+
+async def test_room_setpoint_changed_by_someone_else_is_written_back_only_with_spacing(tmp_path: Path, library: Any) -> None:
+    plant = Plant(tmp_path, library)
+    await _take_over(plant)
+    await plant.run(10)
+    # Someone else sets Raumsoll 1 again and again
+    for _ in range(10):
+        plant.hpsu.room1 = 23.0
+        await plant.minute()
+
+    # Sunflow answers at most once per minimum spacing (5 min)
+    assert plant.calls(ROOM1_ENTITY)[1:] == [21.0, 21.0]
 
 
 async def test_automatic_program_writes_nothing(tmp_path: Path, library: Any) -> None:
