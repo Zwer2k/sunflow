@@ -403,8 +403,8 @@
           "enum": ["vehicle", "heater"]
         },
         "learn": {
-          "description": "Suggest the value Sunflow learns from the measurements (standby: the battery's own draw from its energy counters).",
-          "enum": ["standby"]
+          "description": "Suggest the value Sunflow learns from the measurements (standby: the battery's own draw from its energy counters; charge_overhead: its fixed loss while charging from the recorded slots).",
+          "enum": ["standby", "charge_overhead"]
         },
         "derive": {
           "description": "Suggest a value from sensors: sum of all entities (device and sub-devices) with this key, times factor.",

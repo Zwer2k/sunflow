@@ -394,7 +394,7 @@ export default {
   "Verschleiß (optional, sonst aus Preis)": "Wear (optional, else from the price)",
   "Viertelstunde": "Quarter hour",
   "voll · {energy}": "full · {energy}",
-  "Vorbereitung (Sprache, Eigenverbrauch des Speichers)": "Preparation (language, battery standby)",
+  "Vorbereitung (Sprache, Verluste des Speichers)": "Preparation (language, battery losses)",
   "Vorhandenen Speicher übernehmen": "Use the existing battery",
   "Wandlung und Leerlauf der Wechselrichter: {value}": "Conversion and idle use of the inverters: {value}",
   "Warmwasser": "Hot water",

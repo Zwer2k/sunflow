@@ -144,6 +144,12 @@ Preisunterschieden nicht aus dem Netz. Das ist Absicht und kein Fehler.
   selben Tag sicher wieder in den Speicher bringt. Wo die PV das Haus nicht deckt, hält der Plan den
   Speicher, damit der Überschuss reicht. Abends, nachts und ohne P10-Prognose bleibt die Reserve
   fest. Der Plan zeigt einen Hinweis, solange er einen Teil der Reserve nutzt.
+- **Fester Ladeverlust**: Solange ein Speicher lädt, verbrauchen seine Wandler etwas, egal wie stark
+  er lädt. Bei 70 W geht von 300 W Überschuss fast ein Viertel verloren, von 3 kW nur gut 2 %.
+  Sunflow lernt ihn aus den Aufzeichnungen (nach einigen Wochen) oder nimmt den Wert aus den
+  Kenndaten. Der Plan lädt dann nachts gebündelt statt stundenlang mit kleiner Leistung, möglichst
+  mit höchstens einem Viertel der Kapazität je Stunde (bei 20 kWh: 5 kW), und bewertet kleinen
+  PV-Überschuss entsprechend geringer.
 
 ## Mehrere Speicher
 
@@ -311,7 +317,9 @@ Mit festem Tarif wirkt Netzdienlich so vor allem auf den Zeitpunkt; es lädt nie
 weil der Börsenpreis niedrig ist. Den reinen Börsenpreis wählst du unter Einstellungen → Tarif &
 Prognose (siehe [Strompreise](strompreise.md#börsenpreis-von-energy-charts)).
 Die Planansicht zeigt in der Grafik „Preise“ den Bezugspreis und den Börsenpreis, auch für die
-vergangenen Stunden; geschätzte Preise sind gestrichelt. Den vergangenen Börsenpreis liest Sunflow
+vergangenen Stunden; geschätzte Preise sind gestrichelt. Die
+Schätzung beginnt auf dem Niveau der letzten veröffentlichten Preise und nähert sich über etwa zwei
+Tage dem üblichen Preis der jeweiligen Stunde (Mittel der letzten 14 Tage). Den vergangenen Börsenpreis liest Sunflow
 aus derselben Quelle wie die Planung: bei einer Entität aus ihren Stundenwerten in Home Assistant,
-bei Energy-Charts aus den schon geladenen Preisen der letzten 8 Tage. Die Erklärung einer
+bei Energy-Charts aus den schon geladenen Preisen der letzten 14 Tage. Die Erklärung einer
 Netzladung nennt den Aufschlag.

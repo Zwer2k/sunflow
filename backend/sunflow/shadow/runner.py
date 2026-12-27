@@ -35,7 +35,7 @@ from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
 from sunflow.log_state import Conditions
-from sunflow.planning import battery_standby
+from sunflow.planning import battery_overhead, battery_standby
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.load_forecast import HISTORY_DAYS
@@ -437,6 +437,7 @@ class ShadowRunner:
         self._plugs: dict[str, tuple[str | None, str | None]] | None = None
         self._house_at: datetime | None = None
         self._standby_at: datetime | None = None
+        self._overhead_at: datetime | None = None
         self._house_task: asyncio.Task[None] | None = None
         # The heat pump whose house model waits for the observations of its hold curve (just started), else None
         self._house_waits_curve: str | None = None
@@ -1157,6 +1158,29 @@ class ShadowRunner:
             _LOGGER.info("Learned battery standby draw: %s", values)
             self._store.save(config)
 
+    async def _update_learned_overhead(self) -> None:
+        """Learn each battery's fixed loss while charging from the recorded slots, once a day."""
+        now = datetime.now(UTC)
+        if self._overhead_at is not None and now - self._overhead_at < battery_overhead.REFRESH:
+            return
+        self._overhead_at = now
+        config = self._store.load()
+        batteries = [d for d in config.devices if battery_overhead.learns_overhead(self._library.profiles[d.profile])]
+        if not batteries:
+            return
+        rows = await asyncio.to_thread(self.shadow.rows, now - battery_overhead.HISTORY)
+        changed = False
+        for device in batteries:
+            result = await asyncio.to_thread(battery_overhead.learn, battery_overhead.battery_series(rows, device.id))
+            if result is not None and battery_overhead.store_learned(device.learned, result):
+                changed = True
+                _LOGGER.info(
+                    "Learned fixed charging loss of %s: %.0f W (mean charging power %.0f W)",
+                    device.name, result.overhead_w, result.typical_w,
+                )
+        if changed:
+            self._store.save(config)
+
     async def _replan(self, start: datetime, trigger: str = "slot") -> None:
         """Plan, measuring how long each part takes (trigger: slot, request after a change, deviation)."""
         timing: PlanTiming | None = None
@@ -1182,6 +1206,7 @@ class ShadowRunner:
         with phase("setup"):
             await i18n.update_language(self._client, self._store.load().display.language)
             await self._update_learned_standby()
+            await self._update_learned_overhead()
         with phase("learning"):
             self.learn_house()
             correction = await self.pv_correction()

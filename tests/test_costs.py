@@ -5,7 +5,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from sunflow.analysis.costs import PriceSource, cost_history
+from sunflow.analysis.costs import PriceSource, cost_history, grid_without_battery
 from sunflow.analysis.energy import EnergySources
 from sunflow.planning.sources import price_converter
 
@@ -43,6 +43,8 @@ async def test_daily_costs_and_savings() -> None:
     assert day["net_cost"] == pytest.approx(1.04)
     assert day["without_pv_cost"] == pytest.approx(3.00)
     assert day["savings"] == pytest.approx(1.96)
+    # No battery counters
+    assert day["without_battery_cost"] is None
     assert (day["complete"], day["unpriced_hours"]) == (True, 0)
 
 
@@ -129,3 +131,20 @@ async def test_without_pv_from_the_balance_without_a_load_counter() -> None:
     # 9 + 4 − 2 + 2 − 3 = 10 kWh in the house at 30 ct
     assert day["without_pv_cost"] == pytest.approx(3.00)
     assert day["savings"] == pytest.approx(1.96)
+    # Per hour the battery took more than it gave: 4 − 2 + 2 − 3 = 1 kWh net, on top of the 2 kWh both ways
+    assert day["without_battery_cost"] == pytest.approx(3 * 0.30 - 2 * 0.08)
+
+
+@pytest.mark.parametrize(
+    ("grid_import", "grid_export", "charge", "discharge", "expected"),
+    [
+        pytest.param(500, 200, 0, 0, (500, 200), id="idle-changes-nothing"),
+        pytest.param(0, 0, 0, 800, (800, 0), id="house-from-the-battery"),
+        pytest.param(0, 100, 900, 0, (0, 1000), id="charged-from-pv"),
+        pytest.param(5000, 0, 4500, 0, (500, 0), id="charged-from-the-grid"),
+        pytest.param(0, 3000, 0, 3500, (500, 0), id="discharged-into-the-grid"),
+    ],
+)
+def test_grid_without_battery(grid_import: float, grid_export: float, charge: float, discharge: float, expected: tuple[float, float]) -> None:
+    """What the grid would have seen in an hour had the battery been idle."""
+    assert grid_without_battery(grid_import, grid_export, charge, discharge) == expected
