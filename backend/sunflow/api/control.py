@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from sunflow.config.changes import KEEP
 from sunflow.config.models import (
     BATTERY_PRIORITY_ID,
     BatteryOverride,
@@ -193,6 +194,14 @@ async def control_log(request: Request, hours: int = 24, device_id: str | None =
         return {"entries": []}
     since = datetime.now(UTC) - timedelta(hours=min(max(hours, 1), 14 * 24))
     return {"entries": controller.journal.entries(since, device_id)}
+
+
+@router.get("/settings/log")
+async def settings_log(request: Request, days: int = 14) -> dict[str, Any]:
+    """Changed settings with time, source, old and new value."""
+    store: ConfigStore = request.app.state.store
+    since = datetime.now(UTC) - timedelta(days=min(max(days, 1), KEEP.days))
+    return {"entries": store.log.entries(since)}
 
 
 def _default_target(

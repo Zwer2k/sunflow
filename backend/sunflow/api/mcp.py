@@ -148,6 +148,12 @@ TOOLS = [
     ),
     Tool(name="get_recommendations", area="live", description="Empfehlungen von Sunflow.", path="/recommendations"),
     Tool(name="get_config", area="config", description="Konfiguration: Geräte, Tarif, Prognose, Fahrzeuge, Steuerung.", path="/config"),
+    Tool(
+        name="get_settings_log", area="config",
+        description="Geänderte Einstellungen mit Zeit, altem und neuem Wert (bis 90 Tage); source: user = Oberfläche, integration = Aktion in Home Assistant, mcp = KI-Assistent, sunflow = Sunflow selbst (gelernt, abgelaufen).",
+        path="/settings/log",
+        params={"days": DAYS},
+    ),
     Tool(name="get_sources", area="live", description="Preis- und Prognosequellen mit ihrem Zustand.", path="/sources"),
     Tool(
         name="get_tariff_series", area="live",
@@ -252,7 +258,7 @@ TOOLS = [
     ),
     Tool(
         name="get_battery_capacity", area="config",
-        description="Nutzbare Kapazität eines Speichers je Monat aus Lade- und Entladezählern (Schattenbetrieb): aus Läufen über mindestens 30 % Ladestand, als geometrisches Mittel aus Laden und Entladen; health_pct = Anteil der eingestellten Kapazität, efficiency = Wirkungsgrad eine Richtung. null ohne Zähler.",
+        description="Nutzbare Kapazität eines Speichers je Monat aus Lade- und Entladezählern (Schattenbetrieb): aus Läufen über mindestens 30 % Ladestand, als geometrisches Mittel aus Laden und Entladen, ohne den Eigenverbrauch (standby_w); health_pct = Anteil der eingestellten Kapazität, efficiency = Wirkungsgrad eine Richtung. null ohne Zähler.",
         path="/config/devices/{device_id}/capacity",
         params={"device_id": DEVICE},
         required=("device_id",),

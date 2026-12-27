@@ -663,7 +663,8 @@ async def get_capacity(request: Request, device_id: str) -> dict[str, Any] | Non
         return None
     try:
         return await capacity_history(
-            request.app.state.ha, charge.entity_id, discharge.entity_id, soc.entity_id, params["capacity_wh"], await _local_tz(request)
+            request.app.state.ha, charge.entity_id, discharge.entity_id, soc.entity_id, params["capacity_wh"], await _local_tz(request),
+            standby_w=params.get("standby_w") or 0.0,
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err

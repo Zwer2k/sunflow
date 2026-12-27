@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sunflow.heat_pump.defaults import ROOM_SETPOINT_DEFAULT_C, ROOM_SETPOINT_MAX_C, ROOM_SETPOINT_MIN_C
 from sunflow.i18n import t
 
+from .changes import SettingsLog
 from .models import CONFIG_VERSION, DeviceConfig, FlexSettings, SunflowConfig, VehicleDetection
 
 _LOGGER = logging.getLogger(__name__)
@@ -284,6 +285,7 @@ class ConfigStore:
         self.data_dir = data_dir
         self._path = data_dir / "config.json"
         self.known_profiles = known_profiles
+        self.log = SettingsLog(data_dir)
 
     def load(self) -> SunflowConfig:
         """Return the stored configuration or an empty one, migrated to the current version."""
@@ -355,9 +357,13 @@ class ConfigStore:
             file.flush()
             # Without fsync a power loss on SD cards can leave an empty config.json
             os.fsync(file.fileno())
+        stored = None
         if self._path.exists():
+            stored = self._path.read_text(errors="replace")
             shutil.copy2(self._path, self._backup)
         tmp.replace(self._path)
+        if stored is not None:
+            self.log.compare(stored, config)
         directory = os.open(self._path.parent, os.O_RDONLY)
         try:
             os.fsync(directory)

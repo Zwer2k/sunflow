@@ -171,6 +171,8 @@ dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
 - **Protokoll**: was Sunflow an Geräte geschrieben hat, mit Grund und Fehlern, und Änderungen
   von anderer Seite mit ihrem Auslöser. Filter nach Gerät, Zeitraum, „nur fremde Änderungen“
   und „nur Fehler und Warnungen“.
+- **Geänderte Einstellungen**: wann welche Einstellung oder welcher Eingriff geändert wurde, mit
+  altem und neuem Wert ([mehr](steuerung.md#geänderte-einstellungen)).
 
 <img src="images/control-mobile.png" alt="Steuerung auf dem Handy" width="300">
 
@@ -303,6 +305,7 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
 - **Kapazität der Speicher (Test)**: für Speicher mit Lade- und Entladezählern die nutzbare
   Kapazität je Monat, aus Läufen über mindestens 30 % Ladestand. Laden zählt die Energie vor den
   Verlusten, Entladen danach; das Mittel aus beiden ist die Kapazität, unabhängig vom Wirkungsgrad.
+  Der Eigenverbrauch des Speichers ist herausgerechnet, sonst wirkte er bei langsamem Entladen kleiner.
   Daneben der Anteil an der eingestellten Kapazität (Alterung) und der Wirkungsgrad je Richtung.
   Die Planung rechnet weiter mit der eingestellten Kapazität.
 - **Lernen**: wie gut die PV-Prognose ankommt (gesamt, je Bewölkung, je Stunde, je Fläche) und

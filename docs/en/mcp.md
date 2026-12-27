@@ -40,6 +40,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_live` | current power values |
 | `get_plan` | current plan with slots, prices, forecasts, loads, warnings |
 | `get_control`, `get_control_log` | control and what Sunflow wrote to devices (with errors) |
+| `get_settings_log` | changed settings with old and new value (up to 90 days) |
 | `get_history` | measured values from Home Assistant's statistics |
 | `get_shadow`, `query_shadow_db` | recording planned vs. actual; free SQL query on it |
 | `get_energy`, `get_costs`, `get_efficiency` | balances, costs, efficiency |

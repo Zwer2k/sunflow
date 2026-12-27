@@ -161,6 +161,8 @@ Sunflow replans immediately after every change.
 - **Log**: what Sunflow wrote to devices, with reason and errors, and changes made by
   others with their trigger. Filters by device, period, "only external changes" and "only errors
   and warnings".
+- **Changed settings**: when which setting or override was changed, with the old and the new value
+  ([more](control.md#changed-settings)).
 
 <img src="../images/en/control-mobile.png" alt="Control on a phone" width="300">
 
@@ -290,7 +292,8 @@ How well do forecasts and decisions match reality?
 - **Capacity of the batteries (test)**: for batteries with charge and discharge counters the usable
   capacity per month, from runs over at least 30 % state of charge. Charging counts the energy
   before the losses, discharging after them; the mean of both is the capacity, whatever the
-  efficiency. Beside it the share of the capacity set (ageing) and the efficiency each way.
+  efficiency. The battery's standby use is taken out, or it would look smaller where it discharges
+  slowly. Beside it the share of the capacity set (ageing) and the efficiency each way.
   Planning keeps reckoning with the capacity set.
 - **Learning**: how much of the PV forecast actually arrives (overall, per cloud cover,
   per hour, per plane) and how far the house consumption model is. Per roof plane, "Relearn from

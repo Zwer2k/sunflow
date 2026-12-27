@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
 
 from sunflow import API_VERSION, __version__
+from sunflow.config.changes import SETTINGS_LOG_FILE
 from sunflow.config.models import McpSettings
 from sunflow.config.store import ConfigStore
 from sunflow.control.journal import JOURNAL_FILE
@@ -186,7 +187,7 @@ async def export_data(request: Request) -> Response:
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.write(copy, "shadow.db")
                 # heat_pump_state.json: for analysis only, not imported (discardable, design/heat_pump.md 15)
-                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, "heat_pump_state.json"):
+                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, SETTINGS_LOG_FILE, "heat_pump_state.json"):
                     if (data_dir / name).exists():
                         archive.write(data_dir / name, name)
                 # Heat pumps of every make: devices, entities, history, binding (heat_pump_device.md 4); not imported

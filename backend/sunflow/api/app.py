@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from sunflow import __version__
+from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig
 from sunflow.config.store import ConfigError, ConfigStore
 from sunflow.control.controller import (
@@ -249,6 +250,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if request.url.path == "/mcp":
                 return JSONResponse({"detail": "MCP token required"}, status_code=401)
             return JSONResponse({"detail": "The MCP token is only valid for /mcp"}, status_code=403)
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def note_source(request: Request, call_next: Any) -> Any:
+        # For the log of changed settings; a tool's own request inside the process keeps "mcp"
+        if request.url.path == "/mcp":
+            changed_by.set("mcp")
+        elif secrets.compare_digest(
+            request.headers.get("authorization", "").encode(), f"Bearer {getattr(app.state, 'integration_token', None)}".encode()
+        ):
+            changed_by.set("integration")
         return await call_next(request)
 
     if settings is not None and settings.ingress_only:
