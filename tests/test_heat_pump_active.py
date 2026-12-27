@@ -119,6 +119,8 @@ class FakeHA:
         self.fail = False
         # No answer in time: the write may have gone through or not
         self.timeout = False
+        # Setting the block arrives, but the answer does not
+        self.block_on_unanswered = False
         self.attempts = 0
         self.now = NOW
 
@@ -138,6 +140,8 @@ class FakeHA:
             self.hpsu.write(float((data or {})["value"]), self.now)
         elif entity == BLOCK_ENTITY:
             self.hpsu.blocked = service == "turn_on"
+            if self.block_on_unanswered and service == "turn_on":
+                raise HATimeout("No answer to call_service within 30 s")
 
 
 class Plant:
@@ -790,3 +794,111 @@ async def test_without_a_block_and_a_too_high_lowest_value_sunflow_does_not_swit
     await _warm_until_blocked(plant)
 
     assert not any(r == "block_on" for r, _ in plant.writes()) and not plant.flow.guard("hp").off_real
+
+
+# Giving the own off back in every way Sunflow stops controlling (11)
+
+
+@pytest.mark.parametrize("stop", [pytest.param("learning_only", id="learning_only"), pytest.param("main_switch", id="main_switch")])
+async def test_own_block_is_given_back_when_switched_off_in_the_minute_it_should_end(tmp_path: Path, stop: str) -> None:
+    """The room setpoint rises and Sunflow stops controlling in the same minute: the shadow step would release
+    the block only virtually, the real one is given back all the same."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    plant.config.house.climate.setpoint_c = 23.0
+    if stop == "learning_only":
+        plant.device.flow_active = False
+    else:
+        plant.config.control.enabled = False
+
+    await plant.run(3)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+    assert plant.flow.guard("hp").block_reason != FOREIGN
+
+
+async def test_own_block_is_given_back_after_a_failed_release_and_switching_off(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    # The room is back near its target, releasing fails
+    plant.room = 21.0
+    plant.ha.fail = True
+    await plant.run(25)
+    assert plant.hpsu.blocked
+    plant.device.flow_active = False
+    plant.ha.fail = False
+
+    await plant.run(30)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+
+
+async def test_block_set_without_answer_stays_own_and_is_released(tmp_path: Path) -> None:
+    """Setting the block arrives at the heat pump, but no answer: still Sunflow's own off, released once the
+    room is below its target again."""
+    plant = Plant(tmp_path)
+    plant.ha.block_on_unanswered = True
+    await _warm_until_blocked(plant)
+    assert plant.hpsu.blocked
+    guard = plant.flow.guard("hp")
+    assert guard.off_real and guard.block_reason != FOREIGN
+
+    plant.room = 20.0
+    await plant.run(30)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+
+
+async def test_block_set_without_answer_that_did_not_arrive_is_no_own_off(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    plant.ha.timeout = True
+    await _warm_until_blocked(plant)
+    assert not plant.hpsu.blocked
+
+    await plant.run(15)
+
+    assert plant.flow.guard("hp").off_real is False
+
+
+async def test_removed_heat_pump_is_given_back_once_the_release_goes_through(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    plant.ha.fail = True
+    plant.config.devices = []
+    states = {ROOM: {"state": str(plant.room), "last_updated": plant.now.isoformat()}}
+
+    await plant.flow.tick(plant.config, states, {}, plant.now)
+    assert plant.hpsu.blocked and "hp" in HeatPumpStateStore(tmp_path).devices
+    plant.ha.fail = False
+    for minute in range(1, 7):
+        await plant.flow.tick(plant.config, states, {}, plant.now + minute * MIN)
+
+    assert not plant.hpsu.blocked and "hp" not in HeatPumpStateStore(tmp_path).devices
+
+
+async def test_removed_heat_pump_is_given_back_after_a_restart(tmp_path: Path) -> None:
+    """Removed while Sunflow was not running: the first step after the start gives the block back from the
+    stored state."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    flow = FlowShadow(HeatPumpStateStore(tmp_path), plant.ha, tmp_path)
+    plant.config.devices = []
+
+    await flow.tick(plant.config, {ROOM: {"state": str(plant.room), "last_updated": plant.now.isoformat()}}, {}, plant.now)
+
+    assert not plant.hpsu.blocked and "hp" not in HeatPumpStateStore(tmp_path).devices
+
+
+async def test_stopping_gives_back_at_once_also_after_a_failure(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    plant.ha.fail = True
+    plant.device.flow_active = False
+    await plant.minute()
+    assert plant.hpsu.blocked
+    # Home Assistant is back, the next try would wait for the spacing; the App stops now
+    plant.ha.fail = False
+
+    await plant.flow.hand_back_all(plant.now)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False

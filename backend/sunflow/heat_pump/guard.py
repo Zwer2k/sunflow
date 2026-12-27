@@ -441,8 +441,23 @@ class Guard:
         if reading.blocked is None or self.off_via == OFF_SETPOINT:
             # Off by the lowest set value: no block at the heat pump to compare with
             return
-        if self.off_real and self.block is True and reading.blocked and self.block_reason != FOREIGN:
-            # Sunflow's own block, also while it does not write (given back by shadow.py)
+        if self.off_real:
+            if reading.blocked:
+                # Sunflow's own block (off_real decides, not the virtual state of the shadow): its own until given
+                # back (shadow.py), also when the switch went through without an answer; in the shadow the virtual
+                # state stays as it is
+                if self._writing and (self.block is not True or self.block_reason in (None, FOREIGN)):
+                    self.block, self.block_at = True, self.block_at or now
+                    self.block_reason = self.block_reason if self.block_reason not in (None, FOREIGN) else ROOM_WARM
+                return
+            if self.block_written_at is not None and timedelta(0) <= now - self.block_written_at <= BLOCK_CONFIRM:
+                # Sunflow's own switch not shown yet
+                return
+            # Not at the heat pump (released by someone else, or a switch without answer that did not arrive)
+            if self.block is True:
+                result.notes.append((t("Raumthermostat-Sperre von außen aufgehoben, nicht von Sunflow."), True))
+            self.off_real, self.off_via, self.off_from_c = False, None, None
+            self.block, self.block_at, self.block_reason = False, now, None
             return
         if self._writing and self.block_reason != FOREIGN and self.block is not None:
             if reading.blocked == self.block:
@@ -677,9 +692,11 @@ class Guard:
         self.curve_room_c, self.limit_c = reading.curve_room_c, reading.values.get(MAX_FLOW_ROLE)
         self.written_at, self.written_reason = None, None
         blocked = reading.blocked
-        own = self.off_real and self.block is True and self.block_reason not in (None, FOREIGN)
-        if own and (self.off_via == OFF_SETPOINT or blocked is True):
+        if self.off_real and (self.off_via == OFF_SETPOINT or blocked is True):
             # Sunflow's own off (11): still its own, given back when it no longer controls
+            self.block, self.block_at = True, self.block_at or now
+            if self.block_reason in (None, FOREIGN):
+                self.block_reason = ROOM_WARM
             self.block_written_at = None
             self.unprotected = False
             return
@@ -719,8 +736,9 @@ class Guard:
         """Sunflow no longer controls (11: mode off, inactive, writing switched off, stopping, device removed): its
         own off is given back - the block released, or a set value written instead of the lowest one (value:
         the flow target, else the set value before switching off). The event to write; None when there is
-        nothing of Sunflow's to give back or no value to write."""
-        if not self.off_real or self.block is not True or self.block_reason in (None, FOREIGN):
+        nothing of Sunflow's to give back or no value to write. Only off_real decides: in the shadow the virtual
+        block may already be released."""
+        if not self.off_real:
             return None
         event = {"at": _iso(now), "kind": WRITE_EVENT, "reason": BLOCK_OFF, "block": False, "block_reason": HANDED_BACK,
                  "phase": PHASE_INACTIVE, "shadow": False, "via": self.off_via or OFF_SWITCH}
@@ -772,6 +790,17 @@ class Guard:
             if note in result.notes:
                 result.notes.remove(note)
         result.write_notes = [(w, n) for w, n in result.write_notes if w is not event]
+
+    def off_unclear(self, event: dict[str, Any], now: datetime) -> None:
+        """Switching off got no answer (taken back by undo): it may be in force at the heat pump all the same, so it
+        stays Sunflow's own off until the heat pump shows it is not (_follow_block) or it is given back (11)."""
+        self.off_real, self.off_via = True, event.get("via") or OFF_SWITCH
+        self.block_written_at = now
+        if self.off_via == OFF_SETPOINT:
+            self.off_from_c = event.get("from_c")
+            if event.get("value_c") is not None:
+                # Arrived, the lowest set value is Sunflow's, not a foreign write
+                self.foreign.expect(float(event["value_c"]), now)
 
     def not_adopted(self, reading: Reading) -> None:
         """The heat pump does not show the value Sunflow wrote: Sunflow goes on from what it shows."""

@@ -413,7 +413,13 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
 - **Rückgabe:** Ein eigenes Aus (gemerkt, übersteht Neustarts) gibt Sunflow zurück, sobald es nicht mehr regelt:
   Modus Aus, „Nur Lernen“, Hauptschalter aus oder pausiert, inaktiv (z. B. Störung), Herunterfahren der App,
   WP aus der Konfiguration entfernt. Die Sperre wird gelöst, beim Aus über den Stellwert das Vorlauf-Ziel
-  geschrieben (sonst der Stellwert vor dem Aus). Gelingt das nicht, versucht es Sunflow erneut (12).
+  geschrieben (sonst der Stellwert vor dem Aus). Ob das Aus Sunflows ist, entscheidet allein dieser Merker, nicht
+  der Zustand, den „Nur Lernen“ rechnet; zurückgegeben wird vor dieser Rechnung. Was die Rückgabe braucht
+  (Entities, Vorlauf-Ziel), steht mit im Zustand: Sie gelingt auch nach einem Neustart und für eine entfernte WP,
+  deren Zustand bis dahin bleibt. Gelingt sie nicht, versucht es Sunflow mit dem Abstand nach Fehlschlägen erneut
+  (12), beim Herunterfahren sofort.
+- **Aus ohne Antwort:** Kommt beim Ausschalten keine Antwort, gilt das Aus als Sunflows, bis die WP zeigt, dass
+  es nicht angekommen ist (nach der Bestätigungszeit nicht gesperrt).
 
 **Fest** (1, Verfahren) sind nur Zeiten, die Schreibvorgänge sparen: 10 min bis zum Dauerlauf, 5 min als
 längste Wartezeit und zwischen zwei Versuchen des Wiederanlaufs, 5 min für die Spitze, 2 min als „kurz
