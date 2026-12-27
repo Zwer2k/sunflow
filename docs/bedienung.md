@@ -295,6 +295,7 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
 - **Kapazität der Speicher (Test)**: für Speicher mit Lade- und Entladezählern die nutzbare
   Kapazität je Monat, aus Läufen über mindestens 30 % Ladestand. Laden zählt die Energie vor den
   Verlusten, Entladen danach; das Mittel aus beiden ist die Kapazität, unabhängig vom Wirkungsgrad.
+  Der Eigenverbrauch des Speichers ist herausgerechnet, sonst wirkte er bei langsamem Entladen kleiner.
   Daneben der Anteil an der eingestellten Kapazität (Alterung) und der Wirkungsgrad je Richtung.
   Die Planung rechnet weiter mit der eingestellten Kapazität.
 - **Lernen**: wie gut die PV-Prognose ankommt (gesamt, je Bewölkung, je Stunde, je Fläche) und

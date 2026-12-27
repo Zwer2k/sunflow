@@ -1109,7 +1109,7 @@ class SunflowAnalysis extends LitElement {
     return html`
       <section>
         <h2>${t("Kapazität der Speicher (Test)")}</h2>
-        <p class="small muted help">${t("Aus Lade- und Entladeläufen über mindestens {pct} % Ladestand: wie viel Energie je Prozent geladen und entladen wurde. Laden zählt die Energie vor den Verlusten, Entladen danach; das Mittel aus beiden ist die nutzbare Kapazität, unabhängig vom Wirkungsgrad. Ein Monat braucht mindestens zwei Läufe in jede Richtung. Die Planung rechnet weiter mit der eingestellten Kapazität.", { pct: this._capacity[0].min_sweep_pct })}</p>
+        <p class="small muted help">${t("Aus Lade- und Entladeläufen über mindestens {pct} % Ladestand: wie viel Energie je Prozent geladen und entladen wurde. Laden zählt die Energie vor den Verlusten, Entladen danach; das Mittel aus beiden ist die nutzbare Kapazität, unabhängig vom Wirkungsgrad. Der Eigenverbrauch des Speichers ist herausgerechnet. Ein Monat braucht mindestens zwei Läufe in jede Richtung. Die Planung rechnet weiter mit der eingestellten Kapazität.", { pct: this._capacity[0].min_sweep_pct })}</p>
         ${this._capacity.map((battery) => html`
           <h3>${battery.name} · ${t("eingestellt {capacity}", { capacity: formatValue(battery.set_wh, "Wh") })}</h3>
           <div class="table-wrap"><table class="review">

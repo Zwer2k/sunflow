@@ -104,7 +104,7 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Planung nutzt die tatsächliche Kapazität.
    *Erster Schritt umgesetzt im Schattenbetrieb: nutzbare Kapazität je Monat aus Lade- und
    Entladeläufen über mindestens 30 % Ladestand (geometrisches Mittel, unabhängig vom Wirkungsgrad),
-   unter Analyse und per MCP. Offen: in die Planung übernehmen, sobald sie über Monate stabil ist.*
+   unter Analyse und per MCP, ohne den Eigenverbrauch des Speichers. Offen: in die Planung übernehmen, sobald sie über Monate stabil ist.*
 2. **Wirkungsgrad je Leistung**: Bei kleinen Leistungen sind die Verluste anteilig hoch (z. B.
    DC/DC-Wandler je Modul). Sunflow meidet dann sehr kleine Lade- und Entladeleistungen, wo sie sich
    nicht lohnen.
