@@ -1,0 +1,32 @@
+# A consumer that takes its power steplessly as a number (e.g. 0–100 % or 0–3000 W of a
+# heating rod controller), added by hand. Sunflow converts the planned power linearly:
+# max_power is setpoint_full, 0 W is 0.
+profile: generic/setpoint
+name: "Leistung stufenlos (Zahl)"
+name_en: "Stepless power (number)"
+source: {kind: manual}
+verified: {control: simulated}
+version: 1
+match:
+  integration: manual
+
+capabilities: [load]
+
+roles:
+  setpoint: {key: manual_setpoint}
+  power: {key: manual_power, unit: W, optional: true}
+  energy: {key: manual_energy, unit: Wh, optional: true}
+  temperature: {key: manual_temperature, unit: "°C", optional: true}
+
+parameters:
+  max_power: {unit: W, default: 2000, min: 0}
+  min_power: {unit: W, default: 100, min: 0}
+  setpoint_full: {unit: "", default: 100, min: 0}
+  daily_energy_wh: {unit: Wh, min: 0}
+  tank_l: {unit: L, min: 0, kind: heater}
+
+charge_control:
+  charge:
+    - number: {role: setpoint, value: "{{ setpoint }}", write: if_differs}
+  stop:
+    - number: {role: setpoint, value: 0, write: if_differs}

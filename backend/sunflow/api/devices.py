@@ -254,10 +254,12 @@ async def add_device(request: Request, body: AddDevice) -> dict[str, Any]:
 
 
 class ManualDevice(BaseModel):
-    """A consumer added by hand: switched (Shelly …), in power steps (select), by current (number) or only measured."""
+    """A consumer added by hand: switched (Shelly …), in power steps (select or number), by power or current (number) or only measured."""
 
     name: str
-    type: Literal["switch", "stepped", "current", "meter", "relays", "grid_meter", "load_meter"] = "switch"
+    type: Literal[
+        "switch", "stepped", "level_number", "setpoint", "current", "meter", "relays", "grid_meter", "load_meter"
+    ] = "switch"
     switch_entity: str | None = None
     level_entity: str | None = None
     current_entity: str | None = None
@@ -269,8 +271,11 @@ class ManualDevice(BaseModel):
     tank_l: FiniteFloat | None = Field(default=None, gt=0, le=100_000)
     max_power: FiniteFloat | None = Field(default=None, gt=0, le=100_000)
     daily_energy_wh: FiniteFloat | None = Field(default=None, ge=0)
-    # Stepped: option -> watts; None reads them from the option names ("0,7kW")
+    # Stepped: option -> watts; None reads them from the option names ("0,7kW"). Level number: level -> watts
     power_steps: dict[str, FiniteFloat] | None = None
+    # Setpoint: the number's value at max_power (0 W is 0) and the smallest power it runs with
+    setpoint_full: FiniteFloat | None = Field(default=None, gt=0, le=1_000_000)
+    min_power: FiniteFloat | None = Field(default=None, ge=0, le=100_000)
     # Relays: one switch per phase (index 0 is L1; None for a phase without relay) and the power of one
     relay_entities: list[str | None] = Field(default_factory=list, max_length=3)
     relay_power_w: FiniteFloat | None = Field(default=None, gt=0, le=10_000)
@@ -284,6 +289,8 @@ class ManualDevice(BaseModel):
 MANUAL_PROFILES = {
     "switch": "generic/switch",
     "stepped": "generic/stepped",
+    "level_number": "generic/level_number",
+    "setpoint": "generic/setpoint",
     "current": "generic/current",
     "meter": "generic/meter",
     "relays": "generic/relays",
@@ -302,6 +309,14 @@ STEP_POWER = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kw|w)\b", re.IGNORECASE)
 OFF_OPTIONS = {"off", "aus", "0", "none", "stop"}
 # Relays: one per phase, index 0 is L1
 PHASES = ("l1", "l2", "l3")
+
+
+def _numeric(state: dict[str, Any]) -> bool:
+    try:
+        float(state.get("state"))
+    except TypeError, ValueError:
+        return False
+    return True
 
 
 def power_steps_from_options(options: list[str]) -> dict[str, float]:
@@ -376,6 +391,14 @@ def _manual_setup(body: ManualDevice, snapshot: Snapshot) -> tuple[dict[str, Rol
         steps = body.power_steps or power_steps_from_options(options)
         if not any(w > 0 for w in steps.values()) or not any(w <= 0 for w in steps.values()):
             raise HTTPException(status_code=422, detail=t("Leistungsstufen und eine Stufe „aus“ angeben"))
+    elif body.type == "level_number":
+        steps = body.power_steps or {}
+        if not all(_numeric({"state": level}) for level in steps):
+            raise HTTPException(status_code=422, detail=t("Die Stufen einer Zahl müssen Zahlen sein"))
+        if not any(w > 0 for w in steps.values()) or not any(w <= 0 for w in steps.values()):
+            raise HTTPException(status_code=422, detail=t("Leistungsstufen und eine Stufe „aus“ angeben"))
+    if body.type == "setpoint" and (not body.max_power or not body.setpoint_full):
+        raise HTTPException(status_code=422, detail=t("Bitte die Leistung und den Wert bei voller Leistung angeben"))
     parameters: dict[str, float] = {}
     # Relays: their steps say it; stepped: an entered power wins over the largest step
     max_power = body.max_power if body.max_power and body.type != "relays" else max(steps.values()) if steps else None
@@ -385,6 +408,10 @@ def _manual_setup(body: ManualDevice, snapshot: Snapshot) -> tuple[dict[str, Rol
         parameters["daily_energy_wh"] = body.daily_energy_wh
     if body.kind == "heater" and body.tank_l:
         parameters["tank_l"] = body.tank_l
+    if body.type == "setpoint":
+        parameters["setpoint_full"] = body.setpoint_full
+        if body.min_power is not None:
+            parameters["min_power"] = body.min_power
     return overrides, parameters, steps
 
 
@@ -403,6 +430,8 @@ def _control_override(body: ManualDevice) -> dict[str, RoleOverride]:
     controls = {
         "switch": ("switch", body.switch_entity, SWITCH_DOMAINS, N_("Schalter (switch oder input_boolean)")),
         "stepped": ("level", body.level_entity, SELECT_DOMAINS, N_("Auswahl der Leistungsstufe (select)")),
+        "level_number": ("level", body.level_entity, NUMBER_DOMAINS, N_("Leistungsstufe (number)")),
+        "setpoint": ("setpoint", body.level_entity, NUMBER_DOMAINS, N_("Leistung (number)")),
         "current": ("current", body.current_entity, NUMBER_DOMAINS, N_("Stromstärke (number)")),
     }
     role, entity, domains, label = controls[body.type]
@@ -459,7 +488,8 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
         if entity_id.startswith(SELECT_DOMAINS):
             selects.append(item | {"options": attributes.get("options") or []})
         elif entity_id.startswith(NUMBER_DOMAINS):
-            numbers.append(item)
+            # Its range suggests the levels or the value at full power
+            numbers.append(item | {k: attributes.get(k) for k in ("min", "max", "step")})
         elif entity_id.startswith("sensor.") and (
             attributes.get("device_class") == "temperature" or attributes.get("unit_of_measurement") in ("°C", "°F")
         ):

@@ -300,6 +300,8 @@ loads". Power, meter and temperature are optional.
 |---|---|---|---|---|
 | On/off | `generic/switch` | switch (switch, input_boolean) | Shelly, smart plug, e-bike charger | 🧪 |
 | Power levels | `generic/stepped` | select with levels in W/kW | ESPHome heating rod with levels | 🧪 |
+| Power levels as a number | `generic/level_number` | number: 0 = off, 1, 2, 3 …, power per level entered by hand | heating rod controller that takes the level as a value | 🧪 |
+| Stepless power | `generic/setpoint` | number giving the power (e.g. 0–100 % or 0–3000 W) | stepless heating rod controller | 🧪 |
 | Relay per phase | `generic/relays` | 1–3 switches, one per phase, with equal power | heating rod with 1–3 elements | 🧪 |
 | Target current | `generic/current` | number in A, optional switch | wallbox or heating rod with adjustable current | 🧪 |
 | Only measure | `generic/meter` | none – power measurement (sensor), optional meter | stove, washing machine, dryer, dishwasher | – |
@@ -307,6 +309,15 @@ loads". Power, meter and temperature are optional.
 Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and
 weekends separately); shown under Analysis → Learning. It does not affect planning yet.
+
+If the power level is not a select but a number, choose under "Controlled by":
+
+- **Power levels (number)**: you enter the number of levels (without "off"; suggested from the
+  number's maximum) and then the power of each level. 0 is "off". Sunflow writes the largest level
+  that fits into the planned power.
+- **Stepless power (number)**: you enter the full power, the number's value at full power (e.g. 100
+  for percent, 3000 for watts) and the smallest power. Sunflow converts the planned power linearly,
+  0 W is 0.
 
 ### Heating rod with a relay per phase
 

@@ -1,0 +1,30 @@
+# A consumer with fixed power steps set by a number (level 0 = off, 1, 2, 3 …), e.g. a
+# heating rod whose controller takes the level as a value, added by hand. The watts of
+# each level are kept with the device (entered by hand).
+profile: generic/level_number
+name: "Leistungsstufen als Zahl (0 = aus, 1, 2, 3 …)"
+name_en: "Power levels as a number (0 = off, 1, 2, 3 …)"
+source: {kind: manual}
+verified: {control: simulated}
+version: 1
+match:
+  integration: manual
+
+capabilities: [load]
+
+roles:
+  level: {key: manual_level}
+  power: {key: manual_power, unit: W, optional: true}
+  energy: {key: manual_energy, unit: Wh, optional: true}
+  temperature: {key: manual_temperature, unit: "°C", optional: true}
+
+parameters:
+  max_power: {unit: W, default: 2800, min: 0}
+  daily_energy_wh: {unit: Wh, min: 0}
+  tank_l: {unit: L, min: 0, kind: heater}
+
+charge_control:
+  charge:
+    - number: {role: level, value: "{{ step_value }}", write: if_differs}
+  stop:
+    - number: {role: level, value: "{{ off_value }}", write: if_differs}
