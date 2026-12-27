@@ -24,8 +24,8 @@ TIMEOUT_S = 20
 REFRESH = timedelta(minutes=30)
 # After a failure: not again at once, but the last prices stay in use until they run out
 RETRY = timedelta(minutes=5)
-# Past days whose usual course estimates the prices not published yet (the estimate wants a week)
-HISTORY_DAYS = 8
+# Past days whose usual course estimates the prices not published yet (two weeks estimate better than one)
+HISTORY_DAYS = 14
 # Bidding zones offered in the settings (the service knows more)
 ZONES = ("DE-LU", "AT", "CH", "NL", "BE", "FR", "PL", "CZ", "DK1", "DK2", "SE3", "SE4", "NO1", "NO2")
 

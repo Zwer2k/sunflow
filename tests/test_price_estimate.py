@@ -23,7 +23,9 @@ def test_estimates_from_the_usual_price_of_each_hour() -> None:
     """Two weeks of history: its mean per hour fills the hours after the published ones."""
     history = [(START - timedelta(days=14) + h * HOUR, 0.10 + (h % 24) / 100) for h in range(14 * 24)]
 
-    prices = extend_prices(_known(36), history, START + 48 * HOUR, UTC)
+    known = [PricePoint(start=START + h * HOUR, end=START + (h + 1) * HOUR, price=0.10 + (h % 24) / 100) for h in range(36)]
+
+    prices = extend_prices(known, history, START + 48 * HOUR, UTC)
 
     estimated = [p for p in prices if p.estimated]
     assert estimated[0].start == START + 36 * HOUR
@@ -31,6 +33,33 @@ def test_estimates_from_the_usual_price_of_each_hour() -> None:
     # 12:00 next day: the usual 12 o'clock price
     assert estimated[0].price == pytest.approx(0.22)
     assert all(not p.estimated for p in prices[:36])
+
+
+@pytest.mark.parametrize("offset", [pytest.param(-0.08, id="cheaper-than-usual"), pytest.param(0.08, id="dearer-than-usual")])
+def test_estimates_start_at_the_level_of_the_last_published_prices(offset: float) -> None:
+    """A windy (or calm) day off the usual course: no jump after it, and back to the usual prices over the days."""
+    history = [(START - timedelta(days=14) + h * HOUR, 0.12) for h in range(14 * 24)]
+    known = [PricePoint(start=START + h * HOUR, end=START + (h + 1) * HOUR, price=0.12 + offset) for h in range(24)]
+
+    prices = [p.price for p in extend_prices(known, history, START + 96 * HOUR, UTC) if p.estimated]
+
+    # The usual price holds the published day too (one of 15 days)
+    usual = 0.12 + offset / 15
+    assert prices[0] == pytest.approx(0.12 + offset)
+    assert (prices[96] - usual) / (prices[0] - usual) == pytest.approx(0.368, abs=0.001)
+    assert abs(prices[-1] - usual) < 0.005
+
+
+def test_quarter_hours_weigh_no_more_than_hourly_history() -> None:
+    """Hourly history of the recorder with quarter-hour published prices: a day counts once."""
+    history = [(START - timedelta(days=9) + h * HOUR, 0.10) for h in range(9 * 24)]
+    quarter = timedelta(minutes=15)
+    known = [PricePoint(start=START + q * quarter, end=START + (q + 1) * quarter, price=0.20) for q in range(96)]
+
+    prices = extend_prices(known, history, START + timedelta(days=14), UTC)
+
+    # Long after, only the usual price is left: nine days at 10 ct and one at 20 ct
+    assert prices[-1].price == pytest.approx(0.11, abs=0.0001)
 
 
 def test_without_history_the_last_day_repeats() -> None:
