@@ -30,15 +30,6 @@ const ACTION_LABELS = {
   follow: t("Lädt mit PV-Überschuss"),
   stop: t("Laden gesperrt"),
   release: t("Gerät regelt selbst"),
-  // Heat pump states (status) and their writes (log)
-  normal: t("Wärmepumpe normal"),
-  boost: t("Wärmepumpe verstärkt"),
-  block: t("Wärmepumpe gesperrt"),
-  forced: t("Wärmepumpe Anlaufbefehl"),
-  "hp:normal": t("Wärmepumpe normal"),
-  "hp:boost": t("Wärmepumpe verstärkt"),
-  "hp:block": t("Wärmepumpe gesperrt"),
-  "hp:forced": t("Wärmepumpe Anlaufbefehl"),
 };
 // Writes of the log that are no battery or charge action
 const LOG_ACTIONS = {
@@ -51,6 +42,7 @@ const LOG_ACTIONS = {
   phases_three: t("auf 3 Phasen"),
   phases_restore: t("Phasenmodus zurückgestellt"),
   warning: t("Warnung"),
+  heat_pump: t("Wärmepumpe"),
 };
 const LOG_HOURS = { 24: t("24 Stunden"), 72: t("3 Tage"), 336: t("14 Tage") };
 const SETTINGS_DAYS = { 1: t("24 Stunden"), 14: t("14 Tage"), 90: t("90 Tage") };
@@ -223,9 +215,21 @@ class SunflowControl extends LitElement {
             : html`<p class="muted">${t("Noch keine Verbraucher eingerichtet (Wallbox, Warmwasser, eigene Geräte).")}</p>`}
           ${data.priorities.length > 1 ? this._renderPriorities(data.priorities, data.condition_sources) : nothing}
         ` : nothing}
-      ${this._takeover?.devices.length && this._log ? this._renderLog(this._log, this._takeover.devices) : nothing}
+      <section class="heat-pump"><sf-heat-pump part="control"></sf-heat-pump></section>
+      ${this._log && (this._takeover?.devices.length || this._log.length || this._logDevice)
+        ? this._renderLog(this._log, this._logDevices(this._takeover?.devices ?? [], this._log)) : nothing}
       ${this._settingsLog ? this._renderSettingsLog(this._settingsLog) : nothing}
     `;
+  }
+
+  /** Devices to filter the log by: those Sunflow took over and those with entries (the heat pump among them). */
+  _logDevices(takeover, log) {
+    const devices = takeover.map((d) => ({ device_id: d.device_id, name: d.name }));
+    for (const entry of log) {
+      if (entry.device_id && !devices.some((d) => d.device_id === entry.device_id)) devices.push({ device_id: entry.device_id, name: entry.device });
+    }
+    if (this._logDevice && !devices.some((d) => d.device_id === this._logDevice)) devices.push({ device_id: this._logDevice, name: this._logDevice });
+    return devices;
   }
 
   _renderLog(log, devices) {
@@ -365,7 +369,7 @@ class SunflowControl extends LitElement {
                 <input type="checkbox" .checked=${d.enabled} ?disabled=${this._busy || Boolean(d.blocked)}
                   @change=${(e) => this._switchTakeover({ device_id: d.device_id, device_enabled: e.target.checked }, e.target)}>
                 <strong>${d.name}</strong>
-                <span class="small muted">${d.kind === "battery" ? t("Speicher") : d.kind === "heat_pump" ? t("Wärmepumpe") : CATEGORY_LABELS[d.category] ?? ""}</span>
+                <span class="small muted">${d.kind === "battery" ? t("Speicher") : CATEGORY_LABELS[d.category] ?? ""}</span>
               </label>
               <span class="small status">${d.blocked
                 ? t("nicht möglich: {reason}", { reason: d.blocked })
@@ -401,7 +405,7 @@ class SunflowControl extends LitElement {
     if (willControl && !(await confirmDialog({
       title: t("Sunflow steuern lassen?"),
       text: (body.enabled && !takeover.enabled && body.device_id ? `${t("Der Hauptschalter „Sunflow steuert“ wird mit eingeschaltet.")}\n\n` : "") +
-        `${t("Sunflow schaltet dann laufend an den Geräten: am Wechselrichter Passiv-Modus mit Lade- und Entladefenster (der Betriebsmodus wird einmalig umgestellt), an Ladepunkten Laden starten und sperren, an der Wärmepumpe SG-Ready-Kontakte, Sollwert oder Boost.")}\n\n${t("Ausschalten gibt alles zurück.")}`,
+        `${t("Sunflow schaltet dann laufend an den Geräten: am Wechselrichter Passiv-Modus mit Lade- und Entladefenster (der Betriebsmodus wird einmalig umgestellt), an Ladepunkten Laden starten und sperren.")}\n\n${t("Ausschalten gibt alles zurück.")}`,
       confirm: t("Einschalten"),
     }))) {
       input.checked = !input.checked;

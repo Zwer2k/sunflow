@@ -6,6 +6,7 @@ from sunflow.config.models import (
     FeedIn,
     ForecastPlane,
     MeasuredBy,
+    MigrationNotes,
     SunflowConfig,
     TariffConfig,
 )
@@ -25,7 +26,7 @@ def _complete_config() -> SunflowConfig:
         id="huawei",
         ha_device_id="d_hw",
         profile="huawei_solar/pv_only",
-        profile_version=1,
+        profile_version=2,
         name="Huawei",
     )
     return SunflowConfig(
@@ -87,3 +88,20 @@ def test_open_items_are_warnings(library: ProfileLibrary) -> None:
     assert summary.can_complete
     warnings = [i.message for i in summary.issues if i.level == "warning"]
     assert len(warnings) == 4
+
+
+def test_notes_of_the_update(library: ProfileLibrary) -> None:
+    """What an update changed is shown until the user has dealt with it: the removed heat pump (until a new one is
+    set up), the rod whose control was switched off (until switched on again), a missing copy of the recording."""
+    config = _complete_config()
+    rod = config.devices[0]
+    config.migration_notes = MigrationNotes(removed_heat_pumps=["Wärmepumpe"], paused_rods=[rod.id])
+    config.control.devices[rod.id] = False
+
+    messages = [i.message for i in build_summary(config, library.profiles, backup_error="disk full").issues]
+
+    assert any("Wärmepumpe wurde entfernt" in m and "config.v4.json" in m for m in messages)
+    assert any(m.startswith(f"{rod.name}: Sunflow steuert den Heizstab nicht mehr") for m in messages)
+    assert any("keine Kopie der Aufzeichnung" in m and "disk full" in m for m in messages)
+    config.control.devices[rod.id] = True
+    assert not any("Heizstab" in i.message for i in build_summary(config, library.profiles).issues)

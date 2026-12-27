@@ -66,7 +66,8 @@ change, and at most as often per day as the profile allows.
 
 **Control → Log** shows every command Sunflow sends to controlled
 devices: time, action, power, reason, the values written and errors reported by Home Assistant
-(e.g. a Modbus exception). An error that repeats every minute appears only once.
+(e.g. a Modbus exception). An error that repeats every minute appears only once. Also every write to
+the heat pump (action "Heat pump", with value and reason); it can be filtered by too.
 
 If someone else changes a setting of a controlled device, e.g. in the manufacturer's app, in an
 automation or in Home Assistant, the log shows that too, with what Home Assistant knows about the

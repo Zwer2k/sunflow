@@ -141,6 +141,9 @@ zunächst **bis Ladeende**, also bis das Auto abgesteckt wird, sonst bis Mittern
 unter „Sunflow steuert“, die Priorität und ein ausgewähltes Fahrzeug (bis zum Abstecken) gelten
 dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
 
+- **Wärmepumpe**: was sie gerade tut, Modus (Aus, Nur Lernen, Lernen + Regeln), Raum-Soll und der Verlauf
+  von Räumen und Vorlauf; ihre Schreibvorgänge stehen im Protokoll (siehe
+  [Einstellungen](einstellungen.md#wärmepumpe)).
 - **Sunflow steuert**: Hauptschalter und Schalter je Gerät, dazu der Zustand jedes Geräts.
   Zugeklappt zeigt der Abschnitt, wie viele Geräte gesteuert werden und ob eines ein Problem hat.
   Ausführlich unter [Steuerung übernehmen](steuerung.md).
@@ -189,6 +192,9 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   Laden aus dem Netz, Entladen begrenzt …) und Ladestand von → bis.
 - **Steuerbare Verbraucher**: je Verbraucher Ziel, Zeitpunkt und was eingeplant ist, oder
   warum nicht.
+- **Raumheizung** (mit Wärmepumpe): Planziel der Raumtemperatur im Spielraum um den Raum-Soll und die
+  Stromaufnahme der Wärmepumpe, geplant und ohne Planung; als „würde vorheizen“
+  gekennzeichnet (vorerst immer), sonst der Grund, warum nicht geplant wird (siehe [Planung](planung.md#raumheizung)).
 - **Warum lädt Sunflow aus dem Netz?** Unter dem Ladestand-Diagramm steht zu jeder geplanten
   Netzladung:
   - was eine so geladene kWh mit Verlusten und Verschleiß kostet und was Netzstrom bis zur nächsten
@@ -234,6 +240,8 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
 
 Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
 
+- **Wärmepumpe** (bei den gelernten Größen): die gelernte Heizkurve mit ihren Startwerten, das Haus in Sätzen
+  und die Einzelheiten der Regelung (siehe [Einstellungen](einstellungen.md#wärmepumpe)).
 - **Empfehlungen**: Hinweise, wo eine Einstellung nicht zu den Messwerten passt, z. B. ein zu
   hoch angesetzter Warmwasserbedarf oder ein gemessener Wirkungsgrad des Speichers.
   **Öffnen** führt zur Einstellung, **Ausblenden** verwirft den Hinweis.
@@ -401,6 +409,13 @@ nach einer Stunde ohne Leistung.
 - **Aufteilung der Energie** als Ringe je Verbraucher und je Fahrzeug, dazu Tabellen je
   Verbraucher und je Fahrzeug und die Liste der Ladevorgänge mit Fahrzeug, Karte und Ladestand
   vorher/nachher.
+- **Heizen** (mit Wärmepumpe): je Tag und Monat die Wärme (Raumheizung, Warmwasser, Abtauen), der Strom, die
+  **Arbeitszahl** (Wärme ÷ Strom über alles, Abtauen und Starts eingeschlossen; dazu je Raumheizung und
+  Warmwasser), Sonnenanteil, Kosten und Ersparnis wie bei den Ladevorgängen (die Wärmepumpe bekommt ihren
+  Anteil am PV-Überschuss nach ihrer Leistung), Kompressorstarts und Schreibvorgänge. Den Strom nimmt Sunflow
+  wie Daikin Heat Pump Control: eine eigene Messung, die du in der Einrichtung der Wärmepumpe unter „Erweitert“
+  bei „Stromaufnahme“ wählst, sonst die Inverter-Leistung des UART-Geräts (geschätzt, ohne Lüfter, Pumpe und
+  Regelung, also etwas zu niedrig). Aufgezeichnet wird er ab diesem Update; frühere Tage zeigen nur Wärme.
 - **Daten aus evcc übernehmen …** (zugeklappt ganz unten): einmalig, über die Adresse von evcc (Sunflow liest
   `/api/sessions`) oder eine Datei (diese Antwort als JSON oder der CSV-Export der
   Ladevorgänge-Seite von evcc, deutsch oder englisch, auch mit Ladestand vorher/nachher). Die Vorschau zeigt Zahl und Zeitraum und

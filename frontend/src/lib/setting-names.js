@@ -17,7 +17,6 @@ const SECTIONS = {
   display: t("Anzeige"),
   feed_in: t("Einspeisevergütung"),
   forecast_planes: t("PV-Prognose"),
-  heating_season: t("Heizperiode"),
   house: t("Haus"),
   integration: t("Integration"),
   learning_sources: t("Lernquellen"),

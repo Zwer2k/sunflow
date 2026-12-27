@@ -134,6 +134,8 @@ i.e. until the car is unplugged, otherwise until midnight. The switches under "S
 controls", the priority and a chosen vehicle (until it is unplugged) stay until you change them.
 Sunflow replans immediately after every change.
 
+- **Heat pump**: what it does now, mode (Off, Learning only, Learning + control), room setpoint and the
+  history of rooms and flow; its writes are in the log (see [Settings](settings.md#heat-pump)).
 - **Sunflow controls**: main switch and one switch per device, with each
   device's state. Collapsed, it shows how many devices are controlled and whether one has a
   problem. Details in [Handing over control](control.md).
@@ -180,6 +182,9 @@ Left of "now" are measured values, right of it forecast and plan.
   from → to.
 - **Controllable loads**: target, deadline and what is planned per load,
   or why not.
+- **Room heating** (with a heat pump): the planned room temperature within the margin around the room
+  setpoint and the heat pump's power draw, planned and without planning; marked "would preheat" (always, for
+  now), otherwise why it is not planned (see [Planning](planning.md#room-heating)).
 - **Why does Sunflow charge from the grid?** Below the state of charge chart, for each planned grid
   charge:
   - what a kWh charged this way costs with losses and wear, and what grid power costs until the next
@@ -222,6 +227,8 @@ Left of "now" are measured values, right of it forecast and plan.
 
 How well do forecasts and decisions match reality?
 
+- **Heat pump** (with the learned values): the learned heating curve with its start values, the house in
+  sentences and the details of the control (see [Settings](settings.md#heat-pump)).
 - **Recommendations**: hints where a setting does not fit the measurements, e.g.
   a hot water demand set too high, or a measured battery efficiency. **Open** goes to the
   setting, **Hide** hides the hint.
@@ -381,6 +388,13 @@ plugging in to unplugging, pauses included; the recognized vehicle and card are 
   origin (sun, home battery from sun, home battery from grid, grid), by load or by vehicle (the five largest, the rest as "Other").
 - **Share of the energy** as rings per load and per vehicle, tables per load and per vehicle, and
   the list of sessions with vehicle, card and state of charge before/after.
+- **Heating** (with a heat pump): per day and month the heat (room heating, hot water, defrosting), the
+  electricity, the **coefficient of performance** (heat ÷ electricity over everything, defrosting and starts
+  included; also per room heating and hot water), solar share, cost and saving as for the charging sessions
+  (the heat pump gets its share of the PV surplus by its power), compressor starts and writes. Sunflow takes
+  the electricity as Daikin Heat Pump Control does: a measurement of your own chosen in the heat pump's setup
+  under "Advanced" at "Electric power", else the inverter power of the UART device (estimated, without fan,
+  pump and controller, so a little low). It is recorded from this update on; earlier days show heat only.
 - **Take over data from evcc …** (folded at the very bottom): once, from evcc's address (Sunflow reads `/api/sessions`) or a
   file (that answer as JSON, or the CSV export of evcc's sessions page, German or English, also
   with the state of charge before/after). The

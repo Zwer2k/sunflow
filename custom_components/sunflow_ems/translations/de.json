@@ -110,6 +110,15 @@
       },
       "next_load": {
         "name": "Nächste einmalige Last"
+      },
+      "heat_pump_flow_target": {
+        "name": "{name} Vorlauf-Ziel"
+      },
+      "heat_pump_setpoint": {
+        "name": "{name} Stellwert"
+      },
+      "heat_pump_writes_today": {
+        "name": "{name} Schreibvorgänge heute"
       }
     },
     "binary_sensor": {
@@ -159,6 +168,11 @@
     "calendar": {
       "plan": {
         "name": "Plan"
+      }
+    },
+    "climate": {
+      "house": {
+        "name": "Haus"
       }
     }
   },
@@ -270,6 +284,11 @@
     "app_unreachable": {
       "title": "Sunflow-App nicht erreichbar",
       "description": "Die Sunflow-App antwortet seit {minutes} Minuten nicht. Die Geräte, die Sunflow gesteuert hat, wurden an ihre eigene Logik zurückgegeben. Prüfe die App unter Einstellungen → Apps."
+    }
+  },
+  "exceptions": {
+    "setpoint_out_of_range": {
+      "message": "Der Raum-Soll muss zwischen {min} und {max} °C liegen."
     }
   }
 }

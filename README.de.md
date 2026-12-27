@@ -20,8 +20,8 @@ Home Assistant schon hast.
   und lädt zuerst mit PV-Überschuss, mit Umschaltung zwischen einer und drei Phasen.
 - 💶 **Dynamischer Tarif?** Verbraucher wandern in die günstigsten Viertelstunden; ohne einen
   folgt Sunflow dem Börsenpreis dort, wo es dich nichts kostet.
-- 🔥 **Warmwasser und Wärmepumpe** laufen, wenn Strom kostenlos oder günstig ist; die Wärmepumpe
-  kann das Haus vor teuren Stunden vorheizen (Test).
+- 🔥 **Warmwasser** wird warm, wenn Strom kostenlos oder günstig ist; die **Wärmepumpe** hält die
+  Räume am Soll, mit einer Vorlaufregelung, die das Haus lernt (Test).
 - 📈 **Es lernt:** den Ertrag jeder Dachfläche, die Verschattung nach Sonnenstand, ein
   verschmutztes Modul, deinen Verbrauch, dein Auto und dein Warmwasser.
 - 🛡️ **Erst Schattenbetrieb:** So lange du willst, schreibt Sunflow nur auf, was es tun würde.
@@ -46,10 +46,10 @@ Home Assistant schon hast.
   eigenen Zielen.
 - **Statistik der Verbraucher** wie bei evcc (geladene Energie, Solaranteil, Preis, Kosten je
   Monat, Verbraucher und Fahrzeug), mit einmaligem Import der Ladevorgänge aus evcc.
-- **Wärmepumpe**: SG-Ready, Auswahl, Sollwert, PV-Überschuss- oder Boost-Schalter; Anhebung bei
-  PV-Überschuss und günstigen Stunden, Sperre in teuren. Lernt aus den Raumtemperaturen, wie das
-  Haus auskühlt und sich erwärmt, und hält ein Komfortband; Vorheizen mit dem Haus als
-  Wärmespeicher geplant (Test); der eingebaute Heizstab nur, wenn nötig.
+- **Wärmepumpe** (Test, Rotex HPSU / Daikin Altherma mit RoCon über Daikin Heat Pump Control):
+  Vorlaufregelung aus den Raumtemperaturen, bei HK-Funktion „Fest“ oder „Witterungsgeführt“.
+  Lernt die Heizkurve, die Trägheit des Hauses und wann der Kompressor abschaltet; schreibt
+  sparsam in einem Budget, zuerst nur lernend.
 - **Warmwasser und eigene Verbraucher**: Heizstäbe, Schalter, Leistungsstufen und Sollströme;
   gelernter Warmwasserbedarf; einmalige Verbraucher wie die Waschmaschine zur günstigsten Zeit.
 - **Grundstück in 3D**: Haus, Dächer, PV-Felder, Bäume und Geräte mit ihren Live-Werten;
@@ -74,7 +74,7 @@ Wechselrichter und Speicher: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawe
 Plenticore, Victron ESS (Modbus TCP), Deye-Mikrowechselrichter. Stecker- und Heimspeicher:
 Indevolt, Homevolt, Marstek Venus, Zendure. Zähler: Tibber Pulse, IR-Leseköpfe (EDL21/SML),
 HomeWizard P1, powerfox, inexogy oder beliebige Sensoren. Wallboxen: evcc-Ladepunkte, go-e Charger
-(API v1 und v2). Wärmepumpen über SG-Ready-Relais oder ihre Integration. Optimierer: Huawei, Tigo.
+(API v1 und v2). Wärmepumpen: Rotex HPSU / Daikin Altherma mit RoCon. Optimierer: Huawei, Tigo.
 Dazu allgemeine Schalter, Leistungsstufen und Sollströme. Teststand je Gerät unter
 [Unterstützte Geräte](docs/geraete.md).
 

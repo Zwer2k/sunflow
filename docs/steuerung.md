@@ -70,7 +70,8 @@ wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
 
 **Steuerung → Protokoll** zeigt jeden Befehl, den Sunflow an gesteuerte Geräte schickt: Zeit,
 Aktion, Leistung, Grund, die geschriebenen Werte und Fehler, die Home Assistant meldet (z. B. eine
-Modbus-Exception). Ein Fehler, der jede Minute wiederkommt, steht nur einmal da.
+Modbus-Exception). Ein Fehler, der jede Minute wiederkommt, steht nur einmal da. Dazu jeder Schreibvorgang
+an die Wärmepumpe (Aktion „Wärmepumpe“, mit Wert und Grund); auch nach ihr lässt sich filtern.
 
 Ändert jemand anderes einen Stellwert an einem gesteuerten Gerät, z. B. in der App des
 Herstellers, in einer Automation oder in Home Assistant, steht das ebenfalls im Protokoll, mit

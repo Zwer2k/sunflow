@@ -27,7 +27,7 @@ const ORIENTATION_WARN_DEG = 15;
 // Parts of a plan (backend: planning/timing.py)
 const TIMING_PARTS = {
   states: t("Zustände aus Home Assistant"),
-  setup: t("Vorbereitung (Sprache, Heizperiode, Verluste des Speichers)"),
+  setup: t("Vorbereitung (Sprache, Verluste des Speichers)"),
   learning: t("Lernen (PV-Korrektur, Verbrauch)"),
   own_data: t("Eigene Aufzeichnung lesen"),
   snow_history: t("Wetterverlauf für Schnee"),
@@ -434,6 +434,7 @@ class SunflowAnalysis extends LitElement {
       ${this._renderPvPlanes()}
       ${this._renderPvLearning()}
       ${this._renderPvSun()}
+      <section><sf-heat-pump part="analysis"></sf-heat-pump></section>
       ${this._renderInventory()}
       ${this._renderTiming()}
       ${this._shadow === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}

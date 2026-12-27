@@ -31,7 +31,7 @@ def features(profile: dict[str, Any]) -> list[str]:
         result.append("battery_control")
     for section, name in (
         ("pv_limit", "pv_limit"), ("charge_control", "charge"), ("phase_switch", "phase_switch"),
-        ("heat_pump_control", "heat_pump_control"), ("control", "vehicle_commands"),
+        ("flow_control", "heat_pump_control"), ("control", "vehicle_commands"),
     ):
         if section in profile:
             result.append(name)

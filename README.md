@@ -20,8 +20,8 @@ Home Assistant.
   and charges from PV surplus first, switching between one and three phases.
 - 💶 **Dynamic tariff?** Loads move to the cheapest quarter hours; without one, Sunflow can still
   follow the exchange price where it costs you nothing.
-- 🔥 **Hot water and heat pump** run when power is free or cheap; the heat pump can preheat the house
-  ahead of dear hours (test).
+- 🔥 **Hot water** heats when power is free or cheap; the **heat pump** keeps the rooms at their
+  setpoint with a flow temperature control that learns the house (test).
 - 📈 **It learns:** the yield of every roof plane, shading by sun position, a soiled module,
   your consumption, your car and your hot water.
 - 🛡️ **Shadow mode first:** for as long as you like, Sunflow only records what it would do,
@@ -45,10 +45,10 @@ Home Assistant.
   vehicle with their own targets.
 - **Statistics of the loads** like evcc's (charged energy, solar share, price, cost per month,
   load and vehicle), with a one-time import of evcc's sessions.
-- **Heat pump**: SG-Ready, select, setpoint, PV surplus or boost switch; boosted on PV
-  surplus and cheap hours, blocked in dear ones. Learns how the house cools and warms from
-  the room temperatures and keeps a comfort band; preheating planned with the house as a
-  heat store (test); the built-in heating rod only when needed.
+- **Heat pump** (test, Rotex HPSU / Daikin Altherma with RoCon through Daikin Heat Pump Control):
+  flow temperature control from the room temperatures, with "fixed" or "weather dependent"
+  heating circuit function. Learns the heating curve, the inertia of the house and when the
+  compressor shuts down; writes sparingly within a budget, first only learning.
 - **Hot water and own loads**: heating rods, switches, power levels and target
   currents; learned hot water demand; one-off loads such as a washing machine at the
   cheapest time.
@@ -74,7 +74,7 @@ Inverters and batteries: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SU
 Plenticore, Victron ESS (Modbus TCP), Deye micro inverters. Plug-in and home storage: Indevolt,
 Homevolt, Marstek Venus, Zendure. Meters: Tibber Pulse, IR reading heads (EDL21/SML),
 HomeWizard P1, powerfox, inexogy, or any sensors. Wallboxes: evcc loadpoints, go-e Charger
-(API v1 and v2). Heat pumps through SG-Ready relays or their integration. Optimizers: Huawei,
+(API v1 and v2). Heat pumps: Rotex HPSU / Daikin Altherma with RoCon. Optimizers: Huawei,
 Tigo. Plus generic switches, power levels and target currents. Test status per device in
 [Supported devices](docs/en/devices.md).
 
