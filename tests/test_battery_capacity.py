@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from sunflow.analysis.capacity import by_month, capacity_history, runs
+from sunflow.analysis.capacity import Run, by_month, capacity_history, runs
 
 TZ = ZoneInfo("Europe/Berlin")
 
@@ -57,6 +57,29 @@ def test_capacity_independent_of_efficiency_and_standby(eta: float, standby: flo
     """The geometric mean of both directions finds the capacity whatever the efficiency and standby draw."""
     month = _january(_history(40, eta=eta, standby=standby))
     assert month.capacity_wh == pytest.approx(18000, rel=0.01)
+
+
+@pytest.mark.parametrize(
+    ("known_standby", "expected"),
+    [
+        pytest.param(66.0, 20000, id="taken_out"),
+        pytest.param(0.0, 18500, id="ignored_looks_smaller"),
+    ],
+)
+def test_slow_discharge_does_not_shrink_the_battery(known_standby: float, expected: float) -> None:
+    """Charged at 3 kW, discharged at 400 W: only with the standby draw taken out the size is right."""
+    stored, eta, standby = 10000.0, 0.95, 66.0
+    charge_h = stored / (3000 * eta - standby)
+    discharge_h = stored / (400 / eta + standby)
+    start = datetime(2026, 1, 5, tzinfo=UTC)
+    found = [
+        Run(charging=True, start=start, energy_wh=3000 * charge_h, soc_pct=50.0, hours=charge_h),
+        Run(charging=False, start=start, energy_wh=400 * discharge_h, soc_pct=50.0, hours=discharge_h),
+    ] * 2
+
+    (month,) = by_month(found, 20000.0, TZ, known_standby)
+
+    assert month.capacity_wh == pytest.approx(expected, rel=0.02)
 
 
 def test_efficiency_found_without_standby() -> None:
