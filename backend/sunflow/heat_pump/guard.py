@@ -126,6 +126,8 @@ JUST_BEFORE = timedelta(seconds=STOP_AFTER_WRITE_S)
 PEAK_LOOKBACK = timedelta(seconds=PEAK_LOOKBACK_S)
 # The real block follows Sunflow's own switch within this time (writing for real)
 BLOCK_CONFIRM = timedelta(seconds=OWN_WRITE_CONFIRM_S)
+# A release the heat pump does not show is written again after BLOCK_CONFIRM, doubled each time up to this
+RELEASE_CONFIRM_MAX = timedelta(hours=1)
 
 
 def _iso(moment: datetime) -> str:
@@ -242,6 +244,11 @@ class Guard:
         self.off_real = state.get("off_real") is True
         self.off_via: str | None = state.get("off_via") if state.get("off_via") in (OFF_SWITCH, OFF_SETPOINT) else None
         self.off_from_c = _float(state.get("off_from_c"))
+        # Sunflow released its block and the heat pump has not shown it yet (11): since when, and how many
+        # releases before it did not arrive
+        self.release_at = _time(state.get("release_at"))
+        tries = state.get("release_tries")
+        self.release_tries: int = tries if isinstance(tries, int) and not isinstance(tries, bool) and tries > 0 else 0
         # Last real write of the room setpoint and of the upper limit of the heat pump's own curve (5.1, spacing)
         self.room_written_at = _time(state.get("room_written_at"))
         self.limit_written_at = _time(state.get("limit_written_at"))
@@ -283,6 +290,8 @@ class Guard:
             "off_real": self.off_real,
             "off_via": self.off_via,
             "off_from_c": self.off_from_c,
+            "release_at": _iso(self.release_at) if self.release_at else None,
+            "release_tries": self.release_tries,
             "room_written_at": _iso(self.room_written_at) if self.room_written_at else None,
             "limit_written_at": _iso(self.limit_written_at) if self.limit_written_at else None,
         }
@@ -441,6 +450,8 @@ class Guard:
         if reading.blocked is None or self.off_via == OFF_SETPOINT:
             # Off by the lowest set value: no block at the heat pump to compare with
             return
+        if self.release_at is not None and not self.follow_release(reading.blocked, now, result.notes):
+            return
         if self.off_real:
             if reading.blocked:
                 # Sunflow's own block (off_real decides, not the virtual state of the shadow): its own until given
@@ -477,6 +488,34 @@ class Guard:
             self.block, self.block_at, self.block_reason = False, now, None
         elif self.block is None:
             self.block = False
+
+    def released(self, now: datetime) -> None:
+        """Sunflow's release of its block was sent; Home Assistant also accepts it for an unavailable entity, so it
+        counts only once the heat pump shows it (follow_release)."""
+        self.off_real, self.off_via, self.off_from_c = False, None, None
+        self.release_at = now
+
+    def follow_release(self, blocked: bool | None, now: datetime, notes: list[tuple[str, bool]]) -> bool:
+        """Did the release arrive (blocked: what the heat pump shows, None unknown)? True once that is settled; not
+        arrived, the block is Sunflow's own again and is released anew."""
+        if self.release_at is None:
+            return True
+        if blocked is None:
+            return False
+        if not blocked:
+            self.release_at, self.release_tries = None, 0
+            return True
+        if timedelta(0) <= now - self.release_at <= min(BLOCK_CONFIRM * 2**self.release_tries, RELEASE_CONFIRM_MAX):
+            return False
+        if self.release_tries == 0:
+            notes.append((t("Raumthermostat-Sperre ist noch gesetzt: Das Aufheben kam nicht an, Sunflow versucht es weiter."), True))
+        self.release_at = None
+        # Bounded: only the waiting time grows with it
+        self.release_tries = min(self.release_tries + 1, 10)
+        self.off_real, self.off_via = True, OFF_SWITCH
+        # Without a time: the minimum duration of the block was over before the first release
+        self.block, self.block_at, self.block_reason = True, None, ROOM_WARM
+        return True
 
     @staticmethod
     def _limits(data: GuardInput, result: GuardResult, low: float, high: float) -> None:
@@ -692,6 +731,14 @@ class Guard:
         self.curve_room_c, self.limit_c = reading.curve_room_c, reading.values.get(MAX_FLOW_ROLE)
         self.written_at, self.written_reason = None, None
         blocked = reading.blocked
+        if self.release_at is not None:
+            if blocked is not False:
+                # Sunflow's own release under way: a block still shown is not someone else's (follow_release)
+                self.block, self.block_at, self.block_reason = False, self.release_at, None
+                self.block_written_at = self.release_at
+                self.unprotected = False
+                return
+            self.release_at, self.release_tries = None, 0
         if self.off_real and (self.off_via == OFF_SETPOINT or blocked is True):
             # Sunflow's own off (11): still its own, given back when it no longer controls
             self.block, self.block_at = True, self.block_at or now
@@ -750,13 +797,15 @@ class Guard:
         return event
 
     def handed_back(self, event: dict[str, Any], now: datetime) -> None:
-        """The hand back went through: Sunflow's off is over."""
+        """The hand back was written: Sunflow's off is over, a released block once the heat pump shows it."""
         self.block, self.block_at, self.block_reason = False, now, None
         self.block_written_at = now
         if event.get("via") == OFF_SETPOINT:
             self.written_c, self.written_at, self.written_reason = float(event["value_c"]), now, HANDED_BACK
             self.foreign.expect(float(event["value_c"]), now)
-        self.off_real, self.off_via, self.off_from_c = False, None, None
+            self.off_real, self.off_via, self.off_from_c = False, None, None
+        else:
+            self.released(now)
         self.recent_writes.append(event)
         del self.recent_writes[:-GUARD_RECENT_MAX]
 

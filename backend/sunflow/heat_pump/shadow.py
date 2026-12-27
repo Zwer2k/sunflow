@@ -557,8 +557,7 @@ class FlowShadow:
         self.flows = flows
         for gone in set(self._store.devices) - set(minutes):
             # Removed: what Sunflow switched off goes back first (11); its state stays until that went through
-            await self._hand_back(gone, now)
-            if self.guard(gone).off_real and self._hand_record(gone) is not None:
+            if await self._give_back_removed(gone, states, now):
                 self._store.devices[gone]["guard"] = self.guard(gone).as_dict()
                 continue
             self._hand.pop(gone, None)
@@ -878,9 +877,12 @@ class FlowShadow:
                 continue
             if block:
                 # Sunflow's own off, given back when it stops controlling (11)
-                guard.off_real = bool(event.get("block"))
-                if not guard.off_real:
-                    guard.off_via = guard.off_from_c = None
+                if event.get("block"):
+                    guard.off_real, guard.release_at, guard.release_tries = True, None, 0
+                elif by_setpoint:
+                    guard.off_real, guard.off_via, guard.off_from_c = False, None, None
+                else:
+                    guard.released(now)
             if not block or by_setpoint:
                 own = settings.own_curve
                 written = (
@@ -896,6 +898,11 @@ class FlowShadow:
         target: float | None,
     ) -> None:
         """What giving back needs, from this minute; stored with the state when it changed."""
+        if targets.block_call(False) is None and (known := self._hand_record(device_id)) is not None:
+            # The block's entity is missing just now (integration loading, entity disabled): the last known one stays
+            targets = replace(
+                targets, block_entity=known.targets.block_entity, block_on=known.targets.block_on, block_off=known.targets.block_off,
+            )
         value = None
         if target is not None:
             low, high = setpoint_range(config.house.heating_surface, settings)
@@ -908,6 +915,24 @@ class FlowShadow:
         stored = self._store.devices.setdefault(device_id, {})
         if stored.get("hand") != (data := hand.as_dict()):
             stored["hand"] = data
+
+    async def _give_back_removed(self, device_id: str, states: dict[str, dict[str, Any]], now: datetime) -> bool:
+        """A removed heat pump: give Sunflow's own off back; True while that is still open. Its readings are gone
+        with it, so the block's entity itself tells whether the release arrived."""
+        guard, hand = self.guard(device_id), self._hand_record(device_id)
+        if hand is None:
+            return False
+        state = states.get(hand.targets.block_entity or "")
+        if guard.release_at is not None and state is not None:
+            shown = {hand.targets.block_on: True, hand.targets.block_off: False}.get(state.get("state"))
+            notes: list[tuple[str, bool]] = []
+            guard.follow_release(shown, now, notes)
+            self.notes += [(device_id, message, warn) for message, warn in notes]
+        await self._hand_back(device_id, now)
+        if guard.off_real:
+            return guard.off_via == OFF_SETPOINT or hand.targets.block_call(False) is not None
+        # Without the entity in Home Assistant nothing can show the release any more
+        return guard.release_at is not None and state is not None
 
     def _hand_record(self, device_id: str) -> HandBack | None:
         """What giving back needs: from this run, else as stored (after a restart, also for a removed heat pump)."""
@@ -931,14 +956,17 @@ class FlowShadow:
         call = targets.setpoint_call(float(event["value_c"])) if by_setpoint else targets.block_call(False)
         what = hand.setpoint_label if by_setpoint else t("Raumthermostat-Sperre")
         if call is None:
-            # Nowhere to write any more: nothing Sunflow can give back
-            guard.off_real, guard.off_via, guard.off_from_c = False, None, None
+            # Nowhere to write: still Sunflow's own, given back once there is an entity
             return
         if await self._send_call(device_id, hand.name, call, what, hand.min_interval_s, hand.eeprom_limit, now, wait) is not None:
             return
+        again = guard.release_tries > 0
         guard.handed_back(event, now)
         self._store.devices.setdefault(device_id, {})["guard"] = guard.as_dict()
         self.source_events.append((device_id, event))
+        if again:
+            # Noted with the first try
+            return
         self.notes.append((device_id, t("Sunflow regelt nicht mehr: Wärmepumpe wieder freigegeben ({what}).", what=(
             t("Stellwert {value} °C", value=number(float(event["value_c"]))) if by_setpoint else t("Raumthermostat-Sperre aufgehoben")
         )), True))

@@ -418,6 +418,11 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   (Entities, Vorlauf-Ziel), steht mit im Zustand: Sie gelingt auch nach einem Neustart und für eine entfernte WP,
   deren Zustand bis dahin bleibt. Gelingt sie nicht, versucht es Sunflow mit dem Abstand nach Fehlschlägen erneut
   (12), beim Herunterfahren sofort.
+- **Aufheben bestätigen:** Home Assistant nimmt einen Befehl auch für eine nicht verfügbare Entity ohne Fehler an.
+  Eine aufgehobene Sperre gilt deshalb erst als aufgehoben, wenn die WP „nicht gesperrt“ zeigt; der Merker übersteht
+  Neustarts. Zeigt sie nach der Bestätigungszeit (10 min) noch „gesperrt“, ist die Sperre wieder Sunflows eigene und
+  wird erneut aufgehoben, mit wachsendem Abstand bis 1 h; ein unbekannter Zustand entscheidet nichts. Bei einer
+  entfernten WP zeigt es die Entity der Sperre. Fehlt diese Entity gerade, bleibt die zuletzt bekannte gemerkt.
 - **Aus ohne Antwort:** Kommt beim Ausschalten keine Antwort, gilt das Aus als Sunflows, bis die WP zeigt, dass
   es nicht angekommen ist (nach der Bestätigungszeit nicht gesperrt).
 

@@ -902,3 +902,132 @@ async def test_stopping_gives_back_at_once_also_after_a_failure(tmp_path: Path) 
     await plant.flow.hand_back_all(plant.now)
 
     assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+
+
+# A release counts only once the heat pump shows it (11)
+
+
+def _ignore_releases(plant: Plant, count: int) -> None:
+    """Home Assistant accepts the first releases without an error, but they never reach the heat pump."""
+    call, ignored = plant.ha.call_service, []
+
+    async def call_service(domain: str, service: str, data: dict[str, Any] | None = None,
+                           target: dict[str, Any] | None = None, return_response: bool = False) -> None:
+        if service == "turn_off" and len(ignored) < count:
+            ignored.append(plant.now)
+            return
+        await call(domain, service, data, target, return_response)
+
+    plant.ha.call_service = call_service  # type: ignore[method-assign]
+
+
+def _hide(plant: Plant) -> None:
+    """The block and the flow temperature are not available."""
+    reading = plant.hpsu.reading
+
+    def hidden() -> Reading:
+        shown = reading()
+        return replace(shown, blocked=None, values={k: v for k, v in shown.values.items() if k != "flow_temperature"})
+
+    plant.hpsu.reading = hidden  # type: ignore[method-assign]
+
+
+@pytest.mark.parametrize("lost", [pytest.param(1, id="once"), pytest.param(3, id="three_times")])
+@pytest.mark.parametrize("active", [pytest.param(True, id="controlling"), pytest.param(False, id="learning_only")])
+async def test_release_that_did_not_arrive_is_repeated(tmp_path: Path, active: bool, lost: int) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    _ignore_releases(plant, lost)
+    plant.device.flow_active = active
+    plant.room = 20.0
+    await plant.run(5)
+    assert plant.hpsu.blocked and plant.flow.guard("hp").block_reason != FOREIGN
+
+    await plant.run(120)
+
+    guard = plant.flow.guard("hp")
+    assert not plant.hpsu.blocked
+    assert (guard.off_real, guard.release_at, guard.release_tries) == (False, None, 0)
+    assert sum("kam nicht an" in n for n in plant.notes) == 1
+    assert not any("nicht von Sunflow" in n for n in plant.notes)
+
+
+@pytest.mark.parametrize("minutes", [pytest.param(1, id="one_minute"), pytest.param(90, id="longer_than_the_confirmation")])
+async def test_release_while_the_heat_pump_is_unavailable_is_repeated(tmp_path: Path, minutes: int) -> None:
+    """Values missing: Sunflow gives the block back, but Home Assistant ignores calls to an unavailable entity."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    shown = plant.hpsu.reading
+    _hide(plant)
+    _ignore_releases(plant, 1)
+    await plant.run(minutes)
+    assert plant.hpsu.blocked
+    plant.hpsu.reading = shown  # type: ignore[method-assign]
+    plant.room = 20.0
+
+    await plant.run(30)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").block_reason != FOREIGN
+
+
+async def test_release_under_way_survives_a_restart(tmp_path: Path) -> None:
+    """The release when stopping did not arrive: after the start the block is still Sunflow's own."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    _ignore_releases(plant, 1)
+    await plant.flow.hand_back_all(plant.now)
+    plant.flow = FlowShadow(HeatPumpStateStore(tmp_path), plant.ha, tmp_path)
+    plant.flow.set_learned("hp", LEARNED)
+    plant.room = 20.0
+
+    await plant.run(30)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").block_reason != FOREIGN
+
+
+async def test_block_set_by_someone_else_after_the_release_stays(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    plant.room = 20.0
+    await plant.run(3)
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").release_at is None
+    plant.hpsu.blocked = True
+
+    await plant.run(60)
+
+    assert plant.hpsu.blocked and plant.flow.guard("hp").block_reason == FOREIGN
+
+
+async def test_own_block_is_given_back_when_its_entity_is_missing(tmp_path: Path) -> None:
+    """Switched off in the minute the block's entity is missing: the last known entity is written."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    plant.targets = replace(TARGETS, block_entity=None, block_on=None, block_off=None)
+    plant.device.flow_active = False
+
+    await plant.run(3)
+
+    assert not plant.hpsu.blocked and plant.flow.guard("hp").off_real is False
+
+
+async def test_removed_heat_pump_keeps_its_state_until_the_release_shows(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    _ignore_releases(plant, 1)
+    plant.config.devices = []
+
+    async def ticks(count: int) -> None:
+        for _ in range(count):
+            states = {
+                ROOM: {"state": str(plant.room), "last_updated": plant.now.isoformat()},
+                BLOCK_ENTITY: {"state": {True: "on", False: "off"}[plant.hpsu.blocked]},
+            }
+            await plant.flow.tick(plant.config, states, {}, plant.now)
+            plant.now += MIN
+
+    await ticks(3)
+    assert plant.hpsu.blocked and "hp" in HeatPumpStateStore(tmp_path).devices
+
+    await ticks(15)
+
+    assert not plant.hpsu.blocked and "hp" not in HeatPumpStateStore(tmp_path).devices

@@ -212,6 +212,7 @@
   "Raumthermostat-Sperre aufgehoben": "Room thermostat block released",
   "Raumthermostat-Sperre aufgehoben ({why}).": "Room thermostat block released ({why}).",
   "Raumthermostat-Sperre gesetzt ({why}).": "Room thermostat block set ({why}).",
+  "Raumthermostat-Sperre ist noch gesetzt: Das Aufheben kam nicht an, Sunflow versucht es weiter.": "Room thermostat block is still set: the release did not arrive, Sunflow keeps trying.",
   "Raumthermostat-Sperre nicht von Sunflow gesetzt: Sunflow hebt sie nicht auf und regelt nicht, bis sie aufgehoben ist.": "Room thermostat block not set by Sunflow: Sunflow does not release it and does not control until it is released.",
   "Raumthermostat-Sperre von außen aufgehoben, nicht von Sunflow.": "Room thermostat block released from outside, not by Sunflow.",
   "Regeln ausgeschaltet: Sunflow lernt nur noch. Was zuletzt geschrieben wurde, bleibt (nichts zurückgestellt).": "Control switched off: Sunflow only learns. What was written last stays (nothing reset).",
