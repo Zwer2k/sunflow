@@ -197,9 +197,12 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    gespeichert mit Merker „veraltet“, über MCP lesbar. Abgleich mit den Messwerten in Zahlen, im
    Schattenbetrieb: die tiefsten und die höchsten Sonnenstände werden testweise aus dem Lernen
    herausgehalten und mit dem üblichen Faktor der Fläche und mit der Verschattung der Szene
-   vorhergesagt (Kachel unter Analyse, `scene` in `get_pv_sun`). Offen: das Ergebnis in der
-   Prognose verwenden, wo dieser Vergleich es stützt (`plane_power` liefert den Anteil einer
-   Fläche je Sonnenstand), Himmelslicht (Diffusanteil) mitrechnen.*
+   vorhergesagt (Kachel unter Analyse, `scene` in `get_pv_sun`). Für nie
+   gemessene Sonnenstände braucht die Planung die Szene nicht: Das tägliche Lernen deckt die
+   Nachbarfelder mit ab, im simulierten Jahr lagen unter 0,1 % der geplanten Energie außerhalb.
+   Offen: ob die Szene neuen Flächen in den ersten 60 Tagen hilft, bevor die Korrektur nach
+   Sonnenstand plant (`plane_power` liefert den Anteil einer Fläche je Sonnenstand);
+   Himmelslicht (Diffusanteil) mitrechnen.*
 5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
    *Umgesetzt: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle

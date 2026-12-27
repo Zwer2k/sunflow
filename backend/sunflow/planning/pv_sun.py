@@ -107,6 +107,21 @@ def envelope(samples: list[Sample]) -> dict[tuple[int, int], float]:
     return {cell: sorted(v)[int(0.95 * (len(v) - 1))] for cell, v in values.items()}
 
 
+def with_neighbours(top: dict[tuple[int, int], float]) -> dict[tuple[int, int], float]:
+    """Clear-sky values with empty cells next to known ones filled by their mean.
+
+    Hourly samples skip cells the quarter hours ahead pass through, and the season opens new ones:
+    without a value there, clear hours would be planned with the factor for cloudy ones.
+    """
+    around: dict[tuple[int, int], list[float]] = defaultdict(list)
+    for (e, a), value in top.items():
+        for de in (-1, 0, 1):
+            for da in (-1, 0, 1):
+                if e + de >= 0 and (cell := (e + de, (a + da) % AZIMUTH_CELLS)) not in top:
+                    around[cell].append(value)
+    return top | {cell: sum(values) / len(values) for cell, values in around.items()}
+
+
 def is_clear(forecast_wh: float, elevation: float, azimuth: float, top: dict[tuple[int, int], float]) -> bool:
     """Forecast near the most it gives at that sun position; unknown positions count as cloudy."""
     cell = _cell(elevation, azimuth)
@@ -214,7 +229,7 @@ def fit_spread(samples: list[Sample], correction: SunCorrection) -> dict[int, fl
 def fit(samples: list[Sample]) -> SunCorrection:
     """Learn the factors from hourly samples (clearness already marked)."""
     used = [s for s in samples if s.forecast_wh >= MIN_FORECAST_WH]
-    correction = SunCorrection(hours=len(used), days=len({s.start.date() for s in used}), top=envelope(samples))
+    correction = SunCorrection(hours=len(used), days=len({s.start.date() for s in used}), top=with_neighbours(envelope(samples)))
     if not used:
         return correction
     total_f = sum(s.forecast_wh for s in used)
