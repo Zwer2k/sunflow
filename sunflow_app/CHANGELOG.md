@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.82.17
+
+### New
+
+Analysis → Electricity cost: a further curve and tile "without battery" show what each day would have cost with PV alone.
+
+### Fixed
+
+Estimated exchange and dynamic prices beyond the published ones no longer jump: they start at the level of the last published prices and fade to the usual price of each hour (mean of the last 14 days, the exchange price from Energy-Charts used 8).
+
 ## 0.82.16
 
 ### Fixed
