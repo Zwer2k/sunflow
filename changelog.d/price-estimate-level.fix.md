@@ -1,1 +1,0 @@
-Estimated exchange and dynamic prices beyond the published ones no longer jump: they start at the level of the last published prices and fade to the usual price of each hour (mean of the last 14 days, the exchange price from Energy-Charts used 8).
