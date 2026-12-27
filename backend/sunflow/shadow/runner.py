@@ -21,6 +21,7 @@ from sunflow.analysis.review import (
     review_day,
     review_settings,
 )
+from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.store import ConfigStore
@@ -483,6 +484,8 @@ class ShadowRunner:
 
     async def run(self) -> None:
         """Run until cancelled."""
+        # What this task saves is learned or ended by itself, not changed by the user
+        changed_by.set("sunflow")
         self.status.running = True
         self.status.since = datetime.now(UTC)
         try:

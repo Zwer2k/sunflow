@@ -41,6 +41,7 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_live` | aktuelle Leistungen |
 | `get_plan` | aktueller Plan mit Slots, Preisen, Prognosen, Verbrauchern, Warnungen |
 | `get_control`, `get_control_log` | Steuerung und was Sunflow an Geräte geschrieben hat (mit Fehlern) |
+| `get_settings_log` | geänderte Einstellungen mit altem und neuem Wert (bis 90 Tage) |
 | `get_history` | gemessene Werte aus der Statistik von Home Assistant |
 | `get_shadow`, `query_shadow_db` | Aufzeichnung geplant gegen tatsächlich; freie SQL-Abfrage darauf |
 | `get_energy`, `get_costs`, `get_efficiency` | Bilanzen, Kosten, Wirkungsgrad |

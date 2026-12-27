@@ -12,6 +12,7 @@ export const VIEW_ENTRIES = [
   ["control", "Verbraucher", "wallbox auto laden warmwasser heizstab sofort nur pv pause kostenoptimal ziel consumer charge"],
   ["control", "Priorität", "reihenfolge überschuss vorrang grenzen priority order surplus"],
   ["control", "Protokoll", "log journal geschrieben schreibfehler fremde änderungen verlauf history written"],
+  ["control", "Geänderte Einstellungen", "einstellungen geändert protokoll verlauf wer wann alter neuer wert settings changes history"],
   ["plan", "Geplante Steuerung", "plan zeitfenster laden entladen halten eigenverbrauch schedule segments"],
   ["plan", "Warum lädt Sunflow aus dem Netz?", "netzladen grund erklärung nachtladung grid charge reason why"],
   ["plan", "Steuerbare Verbraucher", "wallbox auto warmwasser bedarf geplant fenster flexible loads"],

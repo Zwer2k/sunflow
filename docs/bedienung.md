@@ -168,6 +168,8 @@ dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
 - **Protokoll**: was Sunflow an Geräte geschrieben hat, mit Grund und Fehlern, und Änderungen
   von anderer Seite mit ihrem Auslöser. Filter nach Gerät, Zeitraum, „nur fremde Änderungen“
   und „nur Fehler und Warnungen“.
+- **Geänderte Einstellungen**: wann welche Einstellung oder welcher Eingriff geändert wurde, mit
+  altem und neuem Wert ([mehr](steuerung.md#geänderte-einstellungen)).
 
 <img src="images/control-mobile.png" alt="Steuerung auf dem Handy" width="300">
 

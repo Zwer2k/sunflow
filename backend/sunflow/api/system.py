@@ -16,6 +16,7 @@ import zipfile
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
 
 from sunflow import API_VERSION, __version__
+from sunflow.config.changes import SETTINGS_LOG_FILE
 from sunflow.config.models import McpSettings
 from sunflow.config.store import ConfigStore
 from sunflow.control.journal import JOURNAL_FILE
@@ -165,7 +166,7 @@ async def export_data(request: Request) -> Response:
             runner.shadow.backup_to(copy)
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.write(copy, "shadow.db")
-                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE):
+                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, SETTINGS_LOG_FILE):
                     if (data_dir / name).exists():
                         archive.write(data_dir / name, name)
                 if latest is not None:

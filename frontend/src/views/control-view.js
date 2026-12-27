@@ -12,6 +12,7 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
 import "../components/target-dial.js";
 import { MODES, currentMode, defaultTarget, targetRange, modeChanges, defaultDuration, deviceOverride, durationFields, untilFor, untilText } from "../lib/device-modes.js";
+import { settingName, settingValue } from "../lib/setting-names.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 
 const REFRESH_MS = 30 * 1000;
@@ -52,6 +53,12 @@ const LOG_ACTIONS = {
   warning: t("Warnung"),
 };
 const LOG_HOURS = { 24: t("24 Stunden"), 72: t("3 Tage"), 336: t("14 Tage") };
+const SETTINGS_DAYS = { 1: t("24 Stunden"), 14: t("14 Tage"), 90: t("90 Tage") };
+const CHANGE_SOURCES = {
+  integration: t("Aktion in Home Assistant"),
+  mcp: t("KI-Assistent"),
+  sunflow: t("Sunflow selbst"),
+};
 // More rows make the page slow and say nothing more
 const LOG_ROWS = 300;
 const KIND_LABELS = { vehicle: t("Wallbox"), heater: t("Wärme"), load: t("Verbraucher") };
@@ -65,6 +72,7 @@ const SESSION = { session: t("bis Ladeende") };
 
 const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const dateTime = new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const andList = new Intl.ListFormat(locale(), { type: "conjunction" });
 
 /** Quick control: battery strategy, per-consumer mode and target, priorities. */
@@ -82,6 +90,8 @@ class SunflowControl extends LitElement {
     _logHours: { state: true },
     _logForeign: { state: true },
     _logErrors: { state: true },
+    _settingsLog: { state: true },
+    _settingsDays: { state: true },
   };
 
   constructor() {
@@ -97,6 +107,8 @@ class SunflowControl extends LitElement {
     this._logHours = 24;
     this._logForeign = false;
     this._logErrors = false;
+    this._settingsLog = null;
+    this._settingsDays = 14;
   }
 
   connectedCallback() {
@@ -114,7 +126,7 @@ class SunflowControl extends LitElement {
 
   async _load() {
     try {
-      [this._data, this._takeover] = await Promise.all([api.control(), api.takeover(), this._loadLog()]);
+      [this._data, this._takeover] = await Promise.all([api.control(), api.takeover(), this._loadLog(), this._loadSettingsLog()]);
       this._error = null;
     } catch (err) {
       this._error = t("Steuerung nicht verfügbar: {error}", { error: err.message });
@@ -127,6 +139,15 @@ class SunflowControl extends LitElement {
     } catch {
       // Not essential: the rest of the page still works
       this._log = null;
+    }
+  }
+
+  async _loadSettingsLog() {
+    try {
+      this._settingsLog = (await api.settingsLog(this._settingsDays)).entries;
+    } catch {
+      // Not essential: the rest of the page still works
+      this._settingsLog = null;
     }
   }
 
@@ -203,6 +224,7 @@ class SunflowControl extends LitElement {
           ${data.priorities.length > 1 ? this._renderPriorities(data.priorities, data.condition_sources) : nothing}
         ` : nothing}
       ${this._takeover?.devices.length && this._log ? this._renderLog(this._log, this._takeover.devices) : nothing}
+      ${this._settingsLog ? this._renderSettingsLog(this._settingsLog) : nothing}
     `;
   }
 
@@ -260,6 +282,41 @@ class SunflowControl extends LitElement {
                 : t("Keine Einträge im gewählten Zeitraum.")}</p>`}
       </section>
     `;
+  }
+
+  _renderSettingsLog(log) {
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>${t("Geänderte Einstellungen")}</h2>
+            <p class="small muted help">${t("Jede Änderung an den Einstellungen und jeder Eingriff in der Steuerung, mit altem und neuem Wert. „Sunflow selbst“ sind gelernte Werte und abgelaufene Eingriffe. Reicht 90 Tage zurück.")}</p>
+          </div>
+          <select aria-label=${t("Zeitraum")} @change=${(e) => { this._settingsDays = Number(e.target.value); this._loadSettingsLog(); }}>
+            ${Object.entries(SETTINGS_DAYS).map(
+              ([days, label]) => html`<option value=${days} ?selected=${this._settingsDays === Number(days)}>${label}</option>`,
+            )}
+          </select>
+        </div>
+        ${log.length
+          ? html`<ul class="log settings-log">
+              ${log.slice(0, LOG_ROWS).map((e) => html`<li>
+                <span class="small muted when">${dateTime.format(new Date(e.time))}</span>
+                <span class="small">${e.changes.map((c) => html`<span class="setting">${c.item ? html`<strong>${c.item}</strong> · ` : nothing}${settingName(c.path)}: ${this._changeText(c)}</span>`)}
+                  ${e.more ? html`<span class="muted">${t("und {count} weitere", { count: e.more })}</span>` : nothing}
+                  ${CHANGE_SOURCES[e.source] ? html`<span class="muted">${t("durch {source}", { source: CHANGE_SOURCES[e.source] })}</span>` : nothing}</span>
+              </li>`)}
+            </ul>`
+          : html`<p class="small muted">${t("Keine Änderungen im gewählten Zeitraum.")}</p>`}
+      </section>
+    `;
+  }
+
+  _changeText(change) {
+    if (change.change === "added") return t("hinzugefügt");
+    if (change.change === "removed") return t("entfernt");
+    if (!("new" in change)) return t("geändert");
+    return `${settingValue(change.old, change.path)} → ${settingValue(change.new, change.path)}`;
   }
 
   _renderTakeover(takeover) {
@@ -712,6 +769,8 @@ class SunflowControl extends LitElement {
     .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 480px; overflow-y: auto; }
     .log li { display: grid; grid-template-columns: 5.5em 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--sf-border); }
     .log li.foreign { background: var(--sf-warn-bg); border-radius: 6px; padding: 4px 6px; }
+    .settings-log li { grid-template-columns: 7em 1fr; }
+    .settings-log .setting { display: block; overflow-wrap: anywhere; }
     .log .calls { display: block; overflow-wrap: anywhere; }
     .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: flex-start; }
     .head-actions { display: flex; gap: 6px; align-items: center; }
