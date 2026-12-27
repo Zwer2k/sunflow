@@ -958,6 +958,34 @@ async def test_battery_care_overdue_uses_grid(monkeypatch: pytest.MonkeyPatch) -
     assert "überfällig" in care.notes[0]
 
 
+@pytest.mark.parametrize(
+    ("first_soc_wh", "target"),
+    [
+        pytest.param(20000, None, id="just_full"),
+        pytest.param(19800, 71, id="almost_full"),
+    ],
+)
+async def test_full_charge_is_done_once_the_battery_is_full(
+    monkeypatch: pytest.MonkeyPatch, first_soc_wh: float, target: int | None
+) -> None:
+    """Full now ends the due full charge at once and stays known while the statistics lag behind."""
+    from sunflow.config.models import OptimizerConfig
+    import sunflow.planning.plan as plan_module
+
+    monkeypatch.setattr(plan_module, "_query_cache", {})
+    config = SunflowConfig(optimizer=OptimizerConfig(full_charge_every_days=14))
+    battery = BatterySpec(
+        capacity_wh=20000, soc_wh=first_soc_wh, min_soc_wh=2000, max_charge_w=5000, max_discharge_w=5000
+    )
+    inputs = _slots(24, price=_night_tariff, pv=lambda i: 3000.0 if 48 <= i < 72 else 0.0)
+
+    first = await _due_care(monkeypatch, config, battery, inputs)
+    later = await _due_care(monkeypatch, config, replace(battery, soc_wh=19700), inputs)
+
+    assert first.full_charge_slot == target
+    assert later.full_charge_slot == target
+
+
 def test_blocked_slots_charge_no_grid_for_the_full_charge() -> None:
     """A full charge with the grid blocked stays short rather than buy at the normal price."""
     battery = BatterySpec(capacity_wh=10000, soc_wh=5000, min_soc_wh=1000, max_charge_w=5000, max_discharge_w=5000)

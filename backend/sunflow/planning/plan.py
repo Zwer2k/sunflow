@@ -1215,6 +1215,8 @@ OVERDUE_FULL_CHARGE_PENALTY = 2.0
 
 # The SoC counts as full from here (BMS readings rarely show exactly 100)
 FULL_SOC_PCT = 99
+# Live it counts from here, so a running full charge is not stopped just below full
+FULL_NOW_SHARE = 0.995
 
 
 async def last_full_charge(client: HAClient, entity_id: str | None, days: int) -> datetime | None:
@@ -1310,11 +1312,13 @@ async def battery_care(
     if not (every or grid_after) or not inputs:
         return care
     window = max(every or 0, grid_after or 0) + 3
+    entity = soc_entity(profile, device, snapshot)
+    key = ("full", str(entity), str(window))
+    if battery.soc_wh >= battery.capacity_wh * FULL_NOW_SHARE:
+        # The hourly statistics only know it up to two hours later; until then the plan would hold the battery full
+        _query_cache[key] = (time.monotonic(), inputs[0].start)
     try:
-        entity = soc_entity(profile, device, snapshot)
-        care.last_full = await cached(
-            ("full", str(entity), str(window)), HOURLY_TTL, lambda: last_full_charge(client, entity, window)
-        )
+        care.last_full = await cached(key, HOURLY_TTL, lambda: last_full_charge(client, entity, window))
     except HACommandError:
         # Unknown counts as not full within the window: a full charge gets planned
         care.last_full = None
