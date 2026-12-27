@@ -66,14 +66,14 @@ def tracker(profile: dict[str, Any]) -> HeatingTracker:
 @pytest.mark.parametrize(
     ("shown", "program", "key"),
     [
-        ("standby", "standby", "standby"),
-        ("heating", "heating", "heating"),
-        ("lowering", "heating", "lowering"),
-        ("summer", "summer", "summer"),
-        ("automatic_1", "heating", "automatic_1"),
-        ("automatic_2", "heating", "automatic_2"),
-        ("cooling", "cooling", "cooling"),
-        ("party", "unknown", None),
+        pytest.param("standby", "standby", "standby", id="standby"),
+        pytest.param("heating", "heating", "heating", id="heating"),
+        pytest.param("lowering", "heating", "lowering", id="lowering"),
+        pytest.param("summer", "summer", "summer", id="summer"),
+        pytest.param("automatic_1", "heating", "automatic_1", id="automatic_1"),
+        pytest.param("automatic_2", "heating", "automatic_2", id="automatic_2"),
+        pytest.param("cooling", "cooling", "cooling", id="cooling"),
+        pytest.param("party", "unknown", None, id="unknown"),
     ],
 )
 def test_programs(profile: dict[str, Any], shown: str, program: str, key: str | None) -> None:
@@ -87,12 +87,12 @@ def test_programs(profile: dict[str, Any], shown: str, program: str, key: str | 
 @pytest.mark.parametrize(
     ("shown", "activity"),
     [
-        ("standby", "idle"),
-        ("heating", "heating"),
-        ("cooling", "cooling"),
-        ("defrosting", "defrost"),
-        ("hot_water", "hot_water"),
-        ("airing", "unknown"),
+        pytest.param("standby", "idle", id="standby"),
+        pytest.param("heating", "heating", id="heating"),
+        pytest.param("cooling", "cooling", id="cooling"),
+        pytest.param("defrosting", "defrost", id="defrosting"),
+        pytest.param("hot_water", "hot_water", id="hot_water"),
+        pytest.param("airing", "unknown", id="unknown"),
     ],
 )
 def test_activities(profile: dict[str, Any], shown: str, activity: str) -> None:
@@ -172,7 +172,7 @@ def test_warning_does_not_freeze(profile: dict[str, Any]) -> None:
     assert tracker(profile).evaluate(reading(profile, error="w8006"), NOW, usable=True).valid
 
 
-@pytest.mark.parametrize(("closed_for", "valid"), [(9, False), (10, True), (11, True)])
+@pytest.mark.parametrize(("closed_for", "valid"), [pytest.param(9, False, id="closed_9_min"), pytest.param(10, True, id="closed_10_min"), pytest.param(11, True, id="closed_11_min")])
 def test_bypass_settling(profile: dict[str, Any], closed_for: int, valid: bool) -> None:
     """The bypass valve has to read 0 % for 10 minutes (from Home Assistant's last change)."""
     evaluation = tracker(profile).evaluate(reading(profile, bypass_since=NOW - closed_for * MIN), NOW, usable=True)
@@ -191,8 +191,8 @@ def test_bypass_settling_without_last_change(profile: dict[str, Any]) -> None:
     assert track.evaluate(reading(profile, bypass_since=None), NOW, usable=True).valid
 
 
-@pytest.mark.parametrize(("shown", "kind"), [("hot_water", "hot_water"), ("defrosting", "defrost")])
-@pytest.mark.parametrize(("after", "valid"), [(9, False), (11, True)])
+@pytest.mark.parametrize(("shown", "kind"), [pytest.param("hot_water", "hot_water", id="hot_water"), pytest.param("defrosting", "defrost", id="defrost")])
+@pytest.mark.parametrize(("after", "valid"), [pytest.param(9, False, id="running"), pytest.param(11, True, id="over")])
 def test_after_run(profile: dict[str, Any], shown: str, kind: str, after: int, valid: bool) -> None:
     """10 minutes after hot water or defrost heating is still frozen (the bypass closed long before here)."""
     end = NOW - after * MIN
@@ -244,7 +244,7 @@ def test_no_valid_at_when_something_else_holds(profile: dict[str, Any]) -> None:
     assert tracker(profile).evaluate(reading(profile), NOW, usable=True).valid_at is None
 
 
-@pytest.mark.parametrize(("changed", "after_run"), [(5, ("unknown",)), (30, ())])
+@pytest.mark.parametrize(("changed", "after_run"), [pytest.param(5, ("unknown",), id="changed_shortly_before"), pytest.param(30, (), id="changed_long_before")])
 def test_after_run_unknown_after_a_restart(profile: dict[str, Any], changed: int, after_run: tuple[str, ...]) -> None:
     """Sunflow just started and the activity changed minutes ago: it may have been hot water, so wait."""
     evaluation = tracker(profile).evaluate(reading(profile, activity_since=NOW - changed * MIN), NOW, usable=True)

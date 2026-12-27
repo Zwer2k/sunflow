@@ -75,7 +75,7 @@ def test_held_changes_nothing_not_even_afterwards() -> None:
     assert correction.value_k == pytest.approx(4.5 / 18.0 / 60)
 
 
-@pytest.mark.parametrize(("error", "limit"), [(6.0, 6.0), (-6.0, -6.0)])
+@pytest.mark.parametrize(("error", "limit"), [pytest.param(6.0, 6.0, id="upper"), pytest.param(-6.0, -6.0, id="lower")])
 def test_clamped_at_the_limit(error: float, limit: float) -> None:
     correction = Correction(5.9)
     for minute in range(96 * 60):
@@ -535,7 +535,7 @@ async def test_strategy_change_keeps_the_integral_part(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("surface", "kp", "ti"),
-    [("underfloor", 4.4, 16.7), ("mixed", 4.0, 10.0), ("radiator", 2.6, 6.0)],
+    [pytest.param("underfloor", 4.4, 16.7, id="underfloor"), pytest.param("mixed", 4.0, 10.0, id="mixed"), pytest.param("radiator", 2.6, 6.0, id="radiator")],
 )
 async def test_gains_of_the_heating_surface_type_before_anything_is_learned(tmp_path: Path, surface: str, kp: float, ti: float) -> None:
     house = House(tmp_path)
@@ -590,7 +590,7 @@ def test_setpoint_stored_to_a_tenth_and_survives_a_restart(tmp_path: Path, libra
     assert (climate.setpoint_c, climate.mode) == (21.3, "off")
 
 
-@pytest.mark.parametrize("value", [17.5, 27.5])
+@pytest.mark.parametrize("value", [pytest.param(17.5, id="too_low"), pytest.param(27.5, id="too_high")])
 def test_setpoint_outside_the_range_refused(tmp_path: Path, library: Any, value: float) -> None:
     client, store = _api(tmp_path, library)
 
@@ -644,7 +644,7 @@ def test_margin_stored_to_a_tenth_with_the_setpoint(tmp_path: Path, library: Any
     assert (climate.setpoint_c, climate.preheat_k, climate.lower_k) == (20.0, 1.5, 0.5)
 
 
-@pytest.mark.parametrize("body", [{"preheat_k": -0.1}, {"preheat_k": 3.1}, {"lower_k": 3.5}, {"lower_k": "x"}])
+@pytest.mark.parametrize("body", [pytest.param({"preheat_k": -0.1}, id="preheat_negative"), pytest.param({"preheat_k": 3.1}, id="preheat_too_high"), pytest.param({"lower_k": 3.5}, id="lower_too_high"), pytest.param({"lower_k": "x"}, id="lower_text")])
 def test_margin_outside_the_range_refused(tmp_path: Path, library: Any, body: dict[str, Any]) -> None:
     client, store = _api(tmp_path, library)
 
@@ -654,11 +654,11 @@ def test_margin_outside_the_range_refused(tmp_path: Path, library: Any, body: di
 
 
 @pytest.mark.parametrize(("stored", "expected"), [
-    ({}, (1.0, 0.0)),
-    ({"preheat_k": 2.0, "lower_k": 1.0}, (2.0, 1.0)),
-    ({"preheat_k": 9, "lower_k": -1}, (1.0, 0.0)),
-    ({"preheat_k": "warm", "lower_k": None}, (1.0, 0.0)),
-    ({"preheat_k": True, "lower_k": 0.26}, (1.0, 0.3)),
+    pytest.param({}, (1.0, 0.0), id="missing"),
+    pytest.param({"preheat_k": 2.0, "lower_k": 1.0}, (2.0, 1.0), id="stored"),
+    pytest.param({"preheat_k": 9, "lower_k": -1}, (1.0, 0.0), id="out_of_range"),
+    pytest.param({"preheat_k": "warm", "lower_k": None}, (1.0, 0.0), id="unreadable"),
+    pytest.param({"preheat_k": True, "lower_k": 0.26}, (1.0, 0.3), id="bool_and_rounded"),
 ])
 def test_margin_without_migration(tmp_path: Path, stored: dict[str, Any], expected: tuple[float, float]) -> None:
     # Missing or broken values (older or newer version, edited by hand) load as the start values, no error
@@ -686,7 +686,7 @@ def test_status_has_the_margin(tmp_path: Path, library: Any) -> None:
 # Migration 5 -> 6
 
 
-@pytest.mark.parametrize(("comfort", "expected"), [(20.5, 20.5), (16, 21.0), ("warm", 21.0), (None, 21.0), (True, 21.0)])
+@pytest.mark.parametrize(("comfort", "expected"), [pytest.param(20.5, 20.5, id="taken_over"), pytest.param(16, 21.0, id="too_low"), pytest.param("warm", 21.0, id="text"), pytest.param(None, 21.0, id="none"), pytest.param(True, 21.0, id="bool")])
 def test_setpoint_from_comfort_minimum(tmp_path: Path, comfort: Any, expected: float) -> None:
     house = {"rooms": [{"entity_id": ROOM, "weight": 1, "reference": True}], "comfort_max": 23.0, "night_min": 18.0,
              "night_start": "22:00", "night_end": "06:00", "reference": ROOM}

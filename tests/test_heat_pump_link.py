@@ -28,7 +28,7 @@ def _profile(library: ProfileLibrary) -> dict[str, Any]:
 # Recognized
 
 
-@pytest.mark.parametrize("uart", [False, True])
+@pytest.mark.parametrize("uart", [pytest.param(False, id="can_only"), pytest.param(True, id="with_uart")])
 def test_the_can_device_is_recognized_below_its_bridge(library: ProfileLibrary, uart: bool) -> None:
     """The CAN device gets the profile; the bridge is no unrecognized device, the UART device hangs below it."""
     node = Node(uart=uart)

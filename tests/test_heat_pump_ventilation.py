@@ -56,7 +56,7 @@ def _run(watch: VentilationWatch, sensor: Sensor, curve: Any, minutes: int, star
     return result
 
 
-@pytest.mark.parametrize("every", [1, 5, 15])
+@pytest.mark.parametrize("every", [pytest.param(1, id="every_minute"), pytest.param(5, id="every_5_min"), pytest.param(15, id="every_15_min")])
 def test_airing_detected_and_over_after_the_fast_recovery(every: int) -> None:
     watch = VentilationWatch()
 
@@ -95,7 +95,7 @@ def test_single_report_lower_counts_with_the_value_shown_before() -> None:
     assert watch.update([ROOM], states, NOW + 10 * MIN) == (ROOM,)
 
 
-@pytest.mark.parametrize("value", ["20.7", "20.5"])
+@pytest.mark.parametrize("value", [pytest.param("20.7", id="step_0_3_k"), pytest.param("20.5", id="step_0_5_k")])
 def test_one_step_of_a_coarse_sensor_is_no_fast_change(value: str) -> None:
     """One step of a sensor reporting in 0.3 or 0.5 K is below the threshold in kelvin."""
     watch = VentilationWatch()

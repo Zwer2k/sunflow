@@ -270,7 +270,7 @@ def test_outside_from_the_hourly_then_the_daily_forecast() -> None:
 # Helpers of the planning
 
 
-@pytest.mark.parametrize(("outside", "cop"), [(-10.0, 2.74), (7.0, 4.40), (40.0, 6.0)])
+@pytest.mark.parametrize(("outside", "cop"), [pytest.param(-10.0, 2.74, id="cold"), pytest.param(7.0, 4.40, id="mild"), pytest.param(40.0, 6.0, id="hot")])
 def test_carnot_cop(outside: float, cop: float) -> None:
     """A rough COP from the Carnot limit when nothing measures it (14.3)."""
     assert carnot_cop(outside) == pytest.approx(cop, abs=0.01)
@@ -441,7 +441,7 @@ def test_old_house_fields_survive(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("stored", ["sometimes", None, 3])
+@pytest.mark.parametrize("stored", [pytest.param("sometimes", id="unknown_text"), pytest.param(None, id="none"), pytest.param(3, id="number")])
 def test_unknown_plan_model_counts_as_auto(stored: object) -> None:
     assert HouseSettings.model_validate({"climate": {"plan_model": stored}}).climate.plan_model == "auto"
 

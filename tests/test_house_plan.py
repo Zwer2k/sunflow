@@ -208,16 +208,16 @@ def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecas
 @pytest.mark.parametrize(
     ("config", "house", "reason", "mode"),
     [
-        (_config(), None, NO_HEAT_PUMP, None),
-        (_config(mode="off", writing=True), _input(writing=True), MODE_OFF, None),
-        (_config(), _input(model=None), NO_MODEL, SHADOW),
-        (_config(plan_model="off"), _input(), MODEL_OFF, SHADOW),
-        (_config(), _input(model=house_model(test_rms_k=0.4)), MODEL_UNUSABLE, SHADOW),
-        (_config(plan_model="on"), _input(model=house_model(implausible=("loss",))), MODEL_UNUSABLE, SHADOW),
-        (_config(), _input(program=None), NO_SAMPLE, SHADOW),
-        (_config(), _input(program="summer"), PROGRAM, SHADOW),
-        (_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, ACTIVE),
-        (_config(), _input(outside_c=None), NO_OUTSIDE, SHADOW),
+        pytest.param(_config(), None, NO_HEAT_PUMP, None, id="no_heat_pump"),
+        pytest.param(_config(mode="off", writing=True), _input(writing=True), MODE_OFF, None, id="mode_off"),
+        pytest.param(_config(), _input(model=None), NO_MODEL, SHADOW, id="no_model"),
+        pytest.param(_config(plan_model="off"), _input(), MODEL_OFF, SHADOW, id="model_off"),
+        pytest.param(_config(), _input(model=house_model(test_rms_k=0.4)), MODEL_UNUSABLE, SHADOW, id="model_not_better"),
+        pytest.param(_config(plan_model="on"), _input(model=house_model(implausible=("loss",))), MODEL_UNUSABLE, SHADOW, id="model_implausible"),
+        pytest.param(_config(), _input(program=None), NO_SAMPLE, SHADOW, id="no_sample"),
+        pytest.param(_config(), _input(program="summer"), PROGRAM, SHADOW, id="program_summer"),
+        pytest.param(_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, ACTIVE, id="no_room"),
+        pytest.param(_config(), _input(outside_c=None), NO_OUTSIDE, SHADOW, id="no_outside"),
     ],
 )
 def test_setup_why_not_planned(config: SunflowConfig, house: HouseInput | None, reason: str, mode: str | None) -> None:
@@ -232,14 +232,14 @@ def test_setup_why_not_planned(config: SunflowConfig, house: HouseInput | None, 
 @pytest.mark.parametrize(
     ("setting", "model", "used"),
     [
-        ("auto", house_model(), True),
-        ("auto", house_model(test_rms_k=0.4), False),
-        ("auto", house_model(test_rms_k=None, stay_rms_k=None), False),
-        ("auto", house_model(implausible=("storage",)), False),
-        ("on", house_model(test_rms_k=0.4), True),
-        ("on", house_model(implausible=("storage",)), False),
-        ("off", house_model(), False),
-        ("on", None, False),
+        pytest.param("auto", house_model(), True, id="auto_usable"),
+        pytest.param("auto", house_model(test_rms_k=0.4), False, id="auto_not_better"),
+        pytest.param("auto", house_model(test_rms_k=None, stay_rms_k=None), False, id="auto_not_tested"),
+        pytest.param("auto", house_model(implausible=("storage",)), False, id="auto_implausible"),
+        pytest.param("on", house_model(test_rms_k=0.4), True, id="on_not_better"),
+        pytest.param("on", house_model(implausible=("storage",)), False, id="on_implausible"),
+        pytest.param("off", house_model(), False, id="off"),
+        pytest.param("on", None, False, id="on_without_model"),
     ],
 )
 def test_the_setting_decides_whether_the_planning_uses_the_model(setting: str, model: Any, used: bool) -> None:
@@ -380,7 +380,7 @@ def _api(tmp_path: Path, library: Any) -> tuple[TestClient, list[int]]:
 
 
 @pytest.mark.parametrize(
-    "body", [{"setpoint_c": 22.0}, {"preheat_k": 2.0}, {"lower_k": 0.5}, {"mode": "off"}, {"plan_model": "off"}]
+    "body", [pytest.param({"setpoint_c": 22.0}, id="setpoint"), pytest.param({"preheat_k": 2.0}, id="preheat"), pytest.param({"lower_k": 0.5}, id="lower"), pytest.param({"mode": "off"}, id="mode"), pytest.param({"plan_model": "off"}, id="plan_model")]
 )
 def test_a_change_of_setpoint_margin_or_mode_plans_again(tmp_path: Path, library: Any, body: dict[str, Any]) -> None:
     client, replans = _api(tmp_path, library)

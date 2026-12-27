@@ -570,9 +570,9 @@ def _api(tmp_path: Path, library: Any, flow: Any, usable: bool = True, strategy:
 @pytest.mark.parametrize(
     ("usable", "strategy", "sampled", "reason"),
     [
-        (False, "fixed", True, "incompatible"),
-        (True, "fixed", False, "no_sample"),
-        (True, "unknown", True, "strategy"),
+        pytest.param(False, "fixed", True, "incompatible", id="incompatible"),
+        pytest.param(True, "fixed", False, "no_sample", id="no_sample"),
+        pytest.param(True, "unknown", True, "strategy", id="strategy"),
     ],
 )
 def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, strategy: str, sampled: bool, reason: str) -> None:

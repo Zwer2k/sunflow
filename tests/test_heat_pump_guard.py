@@ -522,7 +522,7 @@ def test_released_foreign_block_counts_for_the_minimum_duration() -> None:
     assert late.writes[0]["reason"] == "block_on" and sim.guard.block_reason == "room_warm"
 
 
-@pytest.mark.parametrize("old", ["adopted", "min_power", "budget"])
+@pytest.mark.parametrize("old", [pytest.param("adopted", id="adopted"), pytest.param("min_power", id="min_power"), pytest.param("budget", id="budget")])
 def test_block_reasons_of_older_versions(old: str) -> None:
     """"adopted" is read as foreign; blocks of the old rules become the room rule's."""
     guard = Guard({"block": True, "block_at": NOW.isoformat(), "block_reason": old})
@@ -541,7 +541,7 @@ def test_no_block_without_the_input() -> None:
 # Limits (10)
 
 
-@pytest.mark.parametrize(("surface", "high"), [("underfloor", 40.0), ("mixed", 50.0), ("radiator", 55.0)])
+@pytest.mark.parametrize(("surface", "high"), [pytest.param("underfloor", 40.0, id="underfloor"), pytest.param("mixed", 50.0, id="mixed"), pytest.param("radiator", 55.0, id="radiator")])
 def test_set_value_range_by_heating_surface(surface: str, high: float) -> None:
     sim = Sim(written=high - 2)
     sim.surface = surface
@@ -587,7 +587,7 @@ def test_highest_output_holds_the_correction_up_a_low_output_does_not_hold_it() 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
-    [({"mode": "off"}, "mode_off"), ({"strategy": "unknown"}, "strategy_unknown")],
+    [pytest.param({"mode": "off"}, "mode_off", id="mode_off"), pytest.param({"strategy": "unknown"}, "strategy_unknown", id="strategy_unknown")],
 )
 def test_inactive_writes_nothing(change: dict[str, str], reason: str) -> None:
     sim = Sim(written=28.0)
@@ -1010,7 +1010,7 @@ async def test_flow_limits_setting(tmp_path: Path, library: Any) -> None:
     assert (device.flow_min_c, device.flow_max_c) == (None, None)
 
 
-@pytest.mark.parametrize("stored", [300, "x", True, 10.0])
+@pytest.mark.parametrize("stored", [pytest.param(300, id="too_high"), pytest.param("x", id="text"), pytest.param(True, id="bool"), pytest.param(10.0, id="float")])
 def test_broken_flow_limit_in_config_counts_as_not_set(tmp_path: Path, stored: Any) -> None:
     """A hand-edited limit outside the allowed range does not stop loading; the start limit applies."""
     store = ConfigStore(tmp_path)

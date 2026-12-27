@@ -342,7 +342,7 @@ def test_migration_adds_presence_and_pv_columns(tmp_path: Path) -> None:
     assert [(r["tv_c"], r["persons"], r["guests"], r["pv"]) for r in rows] == [(30.5, None, None, None), (30.5, 3.0, 1.0, {"a:1": 420.0})]
 
 
-@pytest.mark.parametrize("version", [10, 11])
+@pytest.mark.parametrize("version", [pytest.param(10, id="version_10"), pytest.param(11, id="version_11")])
 def test_heat_pump_development_database_gets_the_steps_9_and_10(tmp_path: Path, version: int) -> None:
     """A database of a heat pump development release (heat pump steps as 9 and 10) gets the tables and the
     column of steps 9 and 10; its heat pump rows stay."""
