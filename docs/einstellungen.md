@@ -112,7 +112,8 @@ diesen; offen oder zu merkt sich der Browser.
     Hausmodell mit Herkunft und Test).
 - **Statistik → Heizen:** siehe [Bedienung](bedienung.md#statistik).
 - **Einstellungen → Wärmepumpe:** nur, was man einmal einrichtet: Räume, schnelle Änderung, Haus,
-  Anwesenheit und die Grenzen des Stellwerts.
+  Anwesenheit und die Grenzen des Stellwerts. Solange weder eine Wärmepumpe noch ein Raum eingerichtet ist,
+  steht dort nur, welche Wärmepumpen Sunflow unterstützt und wo du sie übernimmst.
 
 **Modus** (oben beim Raum-Soll), drei Stufen:
 

@@ -108,7 +108,8 @@ browser remembers open or closed.
     **values of the house** (the house model with origin and test).
 - **Statistics → Heating:** see [User interface](user-interface.md#statistics).
 - **Settings → Heat pump:** only what is set up once: rooms, fast change, house, presence and the limits of
-  the set value.
+  the set value. While neither a heat pump nor a room is set up, it only says which heat pumps Sunflow
+  supports and where to take them over.
 
 **Mode** (at the top with the room setpoint), three levels:
 

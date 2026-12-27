@@ -2,8 +2,9 @@ import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
 import { fromDisplay, toDisplay } from "../lib/format.js";
 import "../components/picker.js";
+import { SOURCES, STATUS } from "../components/catalog.js";
 import { confirmDialog } from "../components/dialog.js";
-import { decimal, locale, t } from "../lib/i18n.js";
+import { decimal, lang, locale, t } from "../lib/i18n.js";
 import { lineChart, SERIES_COLORS } from "../components/charts.js";
 import { chainDiagram, diagramStyles, historyChart, holdCurveChart, marginGauge, plantDiagram, previewChart, trendChart } from "../components/heat-pump-diagrams.js";
 import { toggleSheet } from "../lib/display-toggles.js";
@@ -220,6 +221,7 @@ class SunflowHeatPump extends LitElement {
   static properties = {
     part: { type: String },
     _candidates: { state: true },
+    _supported: { state: true },
     _house: { state: true },
     _houseEdit: { state: true },
     _houseModel: { state: true },
@@ -245,6 +247,8 @@ class SunflowHeatPump extends LitElement {
     super();
     this.part = "settings";
     this._candidates = null;
+    // Heat pumps Sunflow supports, read only while none is set up; [] when the list is not available
+    this._supported = null;
     this._house = null;
     this._houseEdit = null;
     this._houseModel = null;
@@ -300,6 +304,7 @@ class SunflowHeatPump extends LitElement {
     } catch (err) {
       this._status = { error: err.message, devices: [], house: null };
     }
+    if (this.part === "settings" && this._withoutHeatPump() && this._supported === null) this._loadSupported();
     if (this._houseModel === null && this._needs("house_model")) this._loadHouseModel();
     if (this._needs("writes")) this._loadWrites();
     if (this._needs("history")) this._loadHistory();
@@ -386,6 +391,19 @@ class SunflowHeatPump extends LitElement {
     }
   }
 
+  /** No heat pump is set up; not when the status could not be read. */
+  _withoutHeatPump() {
+    return this._status !== null && !this._status.error && !(this._status.devices ?? []).length;
+  }
+
+  async _loadSupported() {
+    try {
+      this._supported = (await api.catalog()).filter((e) => e.class === "heat_pumps");
+    } catch {
+      this._supported = [];
+    }
+  }
+
   async _loadCandidates() {
     if (this._candidates) return;
     try {
@@ -430,18 +448,47 @@ class SunflowHeatPump extends LitElement {
 
   /** Settings → Wärmepumpe: only what is set up once. */
   _renderSettingsPage() {
-    if (this._house === null) {
+    if (this._house === null || (this._status === null && !this._error)) {
       return html`<h1>${t("Wärmepumpe")}</h1>${this._error
         ? html`<div class="alert error" role="alert">${this._error}</div>`
         : html`<p class="muted">${t("Lade …")}</p>`}`;
     }
     const devices = this._status?.devices ?? [];
+    const without = this._withoutHeatPump();
+    if (without && !this._house.rooms.length && this._houseEdit === null) {
+      return html`<h1>${t("Wärmepumpe")}</h1>${this._error
+        ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}${this._renderWithout()}`;
+    }
     return html`
       <div class="title-row"><h1>${t("Wärmepumpe")}</h1>${this._renderLink(devices)}</div>
       <p class="help small">${t("Räume, Haus und Grenzen der Vorlaufregelung, meist einmal eingerichtet.")}</p>
       <p class="small muted">${t("Modus, Raum-Soll und Verlauf: Steuerung. Heizkurve, Haus und Einzelheiten der Regelung: Analyse → Lernen. Spielraum der Planung: Planung → Raumheizung. Wärme, Strom und Kosten: Statistik → Heizen.")}</p>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${without ? this._renderWithout() : nothing}
       ${this._renderSettings()}
+    `;
+  }
+
+  /** No heat pump yet: which ones Sunflow supports and where they are taken over. */
+  _renderWithout() {
+    const open = (step) => this.dispatchEvent(new CustomEvent("open-area", { detail: { step } }));
+    return html`
+      <section class="group">
+        <strong>${t("Keine Wärmepumpe eingerichtet.")}</strong>
+        <p class="small">${t("Sunflow findet eine Wärmepumpe über ihre Integration in Home Assistant: Wähle die Integration unter „Integrationen“ aus und übernimm die Wärmepumpe unter „Geräte“. Danach stellst du hier Räume und Haus ein.")}</p>
+        <div class="actions">
+          <button class="primary" @click=${() => open("integrations")}>${t("Zu den Integrationen")}</button>
+          <button class="secondary" @click=${() => open("devices")}>${t("Zu den Geräten")}</button>
+        </div>
+        ${this._supported?.length ? html`
+          <strong class="small">${t("Unterstützte Wärmepumpen")}</strong>
+          <ul class="supported">${this._supported.map((e) => html`<li class="small">
+            ${(lang() === "en" && e.name_en) || e.name}
+            <span class="muted">· ${e.integration_name ?? e.integration}, ${t(SOURCES[e.source] ?? e.source)} · ${t(STATUS[e.status]?.[0] ?? e.status)}${e.verified?.control === "none"
+              ? html` · ${t("Steuern noch nicht geprüft")}` : nothing}</span>
+            ${e.url ? html`<a href=${e.url} target="_blank" rel="noopener">${t("Doku")}</a>` : nothing}
+          </li>`)}</ul>` : nothing}
+      </section>
     `;
   }
 
@@ -2150,6 +2197,8 @@ class SunflowHeatPump extends LitElement {
       border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
     }
     .group { border: 1px solid var(--sf-border); border-radius: 8px; padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .supported { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+    .supported a { color: var(--sf-primary-text); }
     .group legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .warn-text { color: var(--sf-warn-text); }

@@ -1491,7 +1491,7 @@ class SunflowApp extends LitElement {
       case "charging":
         return html`<sf-charging></sf-charging>`;
       case "heat_pump":
-        return html`<sf-heat-pump></sf-heat-pump>`;
+        return html`<sf-heat-pump @open-area=${(e) => this._goTo(e.detail.step)}></sf-heat-pump>`;
       case "consumers":
         return this._renderConsumers();
       case "sources":
