@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.82.18
+
+### New
+
+- Batteries lose a fixed amount while charging, whatever the power. Sunflow now learns it from its records (after a few
+  weeks; own value in the device parameters) and charges from the grid in fewer hours at more power instead of for hours
+  at low power, if possible with at most a quarter of the capacity per hour. A small PV surplus counts accordingly less.
+
+- Control → "Changed settings" lists every change to the settings and every override with time, old and new value and
+  where it came from (interface, Home Assistant action, AI assistant, Sunflow itself). It covers 90 days, is part of the
+  data export and readable for AI assistants as `get_settings_log`.
+
+### Fixed
+
+- Analysis: the measured battery capacity no longer counts the battery's standby use as missing capacity. Batteries that
+  mostly discharge slowly were shown several percent too small.
+
+- A due full charge ends as soon as the battery is full. Until now Sunflow learned it up to two hours later and held the
+  battery full meanwhile, buying grid power for the house.
+
 ## 0.82.17
 
 ### New
