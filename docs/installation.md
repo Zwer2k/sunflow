@@ -186,7 +186,9 @@ Einstellungen, **Nur Aufzeichnung** lässt sie, wie sie sind.
 Zur Aufzeichnung gehören die Zeitabschnitte mit Plan und Messung, die Erwartungen des Plans und der
 PV-Verschmutzung sowie aus evcc importierte Ladevorgänge; Einträge mit demselben Zeitpunkt werden durch
 die aus dem Export ersetzt. Schlägt der Import fehl, bleibt die Aufzeichnung, wie sie war.
-Schlüssel (Integration, MCP) sind nicht im Export.
+Schlüssel (Integration, MCP) sind nicht im Export. Für die Anbindung einer Wärmepumpe enthält der Export eine
+Diagnose der Geräte, die nach Wärmepumpe aussehen: ihre Entities mit Zuständen und Einstellbereichen und
+deren Verlauf der letzten 7 Tage – keine anderen Geräte von Home Assistant.
 
 Ändert ein Update den Aufbau der Aufzeichnung, legt Sunflow vorher eine Kopie `shadow.v<n>.db` im
 Datenordner der App an (wie `config.v<n>.json` für die Konfiguration). Mit ihr lässt sich zu der

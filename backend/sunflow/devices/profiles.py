@@ -136,6 +136,9 @@ def _reference_errors(data: dict[str, Any]) -> list[str]:
                 named.append((f"flow_control/strategies/{name}/curve/heating_limit", curve["heating_limit"]["role"]))
     if "heating_block" in flow:
         named.append(("flow_control/heating_block", "heating_block"))
+    if "heat_from_flow" in flow:
+        named.append(("flow_control/heat_from_flow/rate", flow["heat_from_flow"]["rate"]))
+    named += [(f"flow_control/requires_values/{role}", role) for role in flow.get("requires_values") or {}]
     devices = data.get("devices") or {}
     named_devices = []
     for role, spec in roles.items():

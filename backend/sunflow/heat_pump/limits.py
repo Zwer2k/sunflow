@@ -7,16 +7,18 @@
 The heat output range is learned in learned.py; the write budget is in budget.py.
 """
 
-from dataclasses import dataclass, field
 import math
+from dataclasses import dataclass, field
 from typing import Any
+
+from sunflow.i18n import t
 
 from .budget import BudgetLimits
 from .defaults import (
     ADOPT_DELAY_S,
+    BLOCK_MIN_S,
     CURVE_SLOPE_RANGE,
     CURVE_SLOPE_STEP,
-    BLOCK_MIN_S,
     DEADBAND_K,
     DEFAULT_SETPOINT_STEP_K,
     HEATING_SURFACE_DEFAULT,
@@ -27,7 +29,7 @@ from .defaults import (
     WRITE_MIN_INTERVAL_S,
     WRITE_PROTECT_INTERVAL_S,
 )
-from .entities import EntityInfo
+from .entities import DEFAULT_LABELS, EntityInfo, role_labels
 
 # Role of the heat pump's own heating curve slope (its entity's range is the slope's range, 8)
 SLOPE_ROLE = "heating_curve_slope"
@@ -78,6 +80,12 @@ class ControlSettings:
     slope_step: float = CURVE_SLOPE_STEP
     # The heat pump's own heating curve with range and step of its parameters (5.1); None without
     own_curve: OwnCurve | None = None
+    # Names of the written values in texts, from the profile (entities.role_labels)
+    labels: dict[str, str] = field(default_factory=dict)
+
+    def label(self, role: str) -> str:
+        """Name of a written value in texts."""
+        return self.labels.get(role) or t(DEFAULT_LABELS.get(role, role))
 
     @property
     def slope_range(self) -> tuple[float, float]:
@@ -110,6 +118,7 @@ class ControlSettings:
             slope_min, slope_max = CURVE_SLOPE_RANGE
         slope_step = _number(slope.step if slope else None, 0.0)
         return cls(
+            labels=role_labels(profile),
             power_min_w=_number(power.get("min"), POWER_MIN_KW_DEFAULT) * 1000,
             power_max_w=_number(power.get("max"), POWER_MAX_KW_DEFAULT) * 1000,
             block_min_s=duration(block.get("min_duration"), BLOCK_MIN_S).total_seconds(),

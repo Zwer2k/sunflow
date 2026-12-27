@@ -619,14 +619,14 @@ class FlowShadow:
         current = guard.curve_room_c if guard.curve_room_c is not None else reading.curve_room_c
         if current is None or abs(current - room) > own.room_step / 2 + 1e-9:
             before = guard.wrote_room(room, now)
-            if await self._write_value(device_id, device, targets.room_call(room), t("Raumsoll der Heizkurve"), settings, now):
+            if await self._write_value(device_id, device, targets.room_call(room), settings.label("curve_room_setpoint"), settings, now):
                 self._curve_event(device_id, CURVE_ROOM, room, current, now)
             else:
                 guard.undo_room(before)
         _, high = setpoint_range(config.house.heating_surface, settings)
         if stored.get("curve_limit_for") != high:
             before = guard.wrote_limit(high, now)
-            if await self._write_value(device_id, device, targets.setpoint_call(high), t("Max T-Vorlauf"), settings, now):
+            if await self._write_value(device_id, device, targets.setpoint_call(high), settings.label("max_flow_setpoint"), settings, now):
                 stored["curve_limit_for"] = high
                 self._curve_event(device_id, CURVE_LIMIT, high, before[0], now)
             else:
@@ -741,10 +741,10 @@ class FlowShadow:
             elif event.get("reason") in SETPOINT_REASONS and event.get("slope") is not None:
                 # The heat pump's own curve: the set value as its slope (5.1)
                 call = targets.slope_call(float(event["slope"]))
-                what = t("Heizkurve")
+                what = settings.label("heating_curve_slope")
             elif event.get("reason") in SETPOINT_REASONS:
                 call = targets.setpoint_call(float(event["value_c"]))
-                what = t("Max T-Vorlauf")
+                what = settings.label("max_flow_setpoint")
             else:
                 continue
             error: str | None = None

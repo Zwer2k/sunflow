@@ -1,17 +1,18 @@
 """Health, profiles, discovery and data export/import."""
 
 import asyncio
-from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
 import io
 import json
-from pathlib import Path
+import logging
 import shutil
 import sqlite3
 import tempfile
+import zipfile
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
-import zipfile
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
 
@@ -21,23 +22,26 @@ from sunflow.config.store import ConfigStore
 from sunflow.control.journal import JOURNAL_FILE
 from sunflow.devices.catalog import catalog
 from sunflow.devices.discovery import discover
-from sunflow.devices.optimizers import discover as discover_optimizers, used_entries
+from sunflow.devices.optimizers import discover as discover_optimizers
+from sunflow.devices.optimizers import used_entries
 from sunflow.ha import HAClient, HAError
+from sunflow.heat_pump.diagnosis import diagnosis
 from sunflow.i18n import t
 from sunflow.integration_link import app_host, host_port
 from sunflow.mcp_key import McpKey
 from sunflow.shadow.runner import ShadowRunner
 from sunflow.shadow.store import (
     FORECAST_QUALITY_DAYS,
-    evaluate as evaluate_shadow,
     forecast_quality,
 )
+from sunflow.shadow.store import evaluate as evaluate_shadow
 
 from .common import _library, _snapshot
 
 # Unpacked size an import may have (years of slots stay far below)
 IMPORT_MAX_BYTES = 2_000_000_000
 
+_LOGGER = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -150,12 +154,28 @@ async def discovery(request: Request) -> list[dict[str, Any]]:
     ]
 
 
+async def _heat_pump_diagnosis(request: Request, runner: ShadowRunner) -> dict[str, Any]:
+    """heat_pump_diagnosis.json of the export; an error is written into it instead of failing the export."""
+    try:
+        recorder = getattr(runner, "heat_pump", None)
+        links = recorder.links.status() if recorder is not None and hasattr(recorder.links, "status") else {}
+        return await diagnosis(
+            request.app.state.ha.command, await request.app.state.snapshots.get(), request.app.state.profiles,
+            request.app.state.store.load(), links,
+            lambda device_id: recorder.infos(device_id) if recorder is not None else {}, datetime.now(UTC),
+        )
+    except Exception as err:  # noqa: BLE001 - the rest of the export stays usable
+        _LOGGER.warning("Heat pump diagnosis not exported: %s", err)
+        return {"error": str(err)}
+
+
 @router.get("/export")
 async def export_data(request: Request) -> Response:
     """Download shadow mode data and configuration as a zip file."""
     runner: ShadowRunner = request.app.state.runner
     data_dir: Path = request.app.state.settings.data_dir
     latest, computed = runner.latest, runner.status.last_plan
+    heat_pumps = await _heat_pump_diagnosis(request, runner)
 
     def build() -> bytes:
         # Compressing months of data takes seconds: not on the event loop, where control and all requests wait
@@ -169,6 +189,8 @@ async def export_data(request: Request) -> Response:
                 for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, "heat_pump_state.json"):
                     if (data_dir / name).exists():
                         archive.write(data_dir / name, name)
+                # Heat pumps of every make: devices, entities, history, binding (heat_pump_device.md 4); not imported
+                archive.writestr("heat_pump_diagnosis.json", json.dumps(heat_pumps, default=str))
                 if latest is not None:
                     archive.writestr(
                         "plan.json",

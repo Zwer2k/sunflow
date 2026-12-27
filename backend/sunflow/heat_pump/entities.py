@@ -9,15 +9,37 @@ live on further devices of the same config entry (profile devices, e.g. the wate
 devices/resolver.py, bind_device_roles).
 """
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any
 
 from sunflow.devices.discovery import Snapshot, entity_has_key
 from sunflow.devices.resolver import UNAVAILABLE_STATES, bind_device_roles, role_domains
+from sunflow.i18n import N_, language, t
 
 # Domains whose state is on/off
 ON_OFF_DOMAINS = {"switch", "binary_sensor"}
+# Names of the written values in texts when the profile names none (role label, label_en)
+DEFAULT_LABELS = {
+    "max_flow_setpoint": N_("Stellwert der Wärmepumpe"),
+    "heating_curve_slope": N_("Steilheit der Heizkurve"),
+    "curve_room_setpoint": N_("Raum-Soll der Heizkurve"),
+}
+
+
+def role_label(profile: dict[str, Any], role: str) -> str:
+    """The name of a role's value in texts: the profile's label in the language of the UI, else a default."""
+    spec = (profile.get("roles") or {}).get(role) or {}
+    if language() == "en" and spec.get("label_en"):
+        return str(spec["label_en"])
+    if spec.get("label"):
+        return str(spec["label"])
+    return t(DEFAULT_LABELS.get(role, role))
+
+
+def role_labels(profile: dict[str, Any]) -> dict[str, str]:
+    """The names of the written values (for the UI)."""
+    return {role: role_label(profile, role) for role in DEFAULT_LABELS}
 
 
 def _float(value: Any) -> float | None:

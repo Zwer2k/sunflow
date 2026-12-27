@@ -183,7 +183,9 @@ over the settings, **Recording only** leaves them as they are.
 The recording comprises the time slots with plan and measurement, the expectations of the plan and of
 PV soiling, and charging sessions imported from evcc; entries for the same moment are replaced by
 those from the export. If the import fails, the recording stays as it was. Keys
-(integration, MCP) are never part of the export.
+(integration, MCP) are never part of the export. For connecting a heat pump the export holds a diagnosis of the devices that
+look like heat pumps: their entities with states and setting ranges and their history of the last 7 days – no
+other devices of Home Assistant.
 
 When an update changes the structure of the recording, Sunflow first keeps a copy `shadow.v<n>.db` in
 the App's data folder (like `config.v<n>.json` for the configuration). It allows going back to the

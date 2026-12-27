@@ -39,7 +39,7 @@ ROOM = "sensor.wohnzimmer"
 SETPOINT_ENTITY = "number.daikin_can_max_target_flow_temp"
 BLOCK_ENTITY = "switch.daikin_can_room_therm"
 TARGETS = WriteTargets(setpoint_entity=SETPOINT_ENTITY, block_entity=BLOCK_ENTITY, block_on="on", block_off="off")
-SETTINGS = ControlSettings(step=0.1, entity_min=20.0, entity_max=90.0)
+SETTINGS = ControlSettings(step=0.1, entity_min=20.0, entity_max=90.0, labels={"max_flow_setpoint": "Max T-Vorlauf"})
 
 
 @dataclass

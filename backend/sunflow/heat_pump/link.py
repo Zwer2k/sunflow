@@ -75,7 +75,7 @@ class HeatPumpLinks:
                 # Not reported: a bridge restarting is normal; checked again with the next minute
                 link.status = "unavailable"
                 continue
-            compatibility = check_compatibility(profile, infos)
+            compatibility = check_compatibility(profile, infos, {v.role: v.raw_state for v in values})
             link.problems = compatibility.problems
             if not compatibility.compatible:
                 link.status = "incompatible"

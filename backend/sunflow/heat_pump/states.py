@@ -29,8 +29,27 @@ FLOW_SETPOINT = "flow_setpoint"
 HEATING_LIMIT = "heating_limit"
 # Roles read as states (text or on/off) rather than numbers
 STATE_ROLES = ("program", "activity", "strategy_select", "heating_block", "error")
-# A fault: error keys of E codes (e9001); W codes (w8006) are warnings, no_error none
+# A fault: error keys of E codes (e9001); W codes (w8006) are warnings, no_error none. A profile names its own
+# pattern in flow_control.fault
 FAULT_KEY = re.compile(r"^e\d")
+
+
+def when_values(value: str | list[str]) -> list[str]:
+    """The value keys a strategy's when condition accepts (one key or a list)."""
+    return [value] if isinstance(value, str) else list(value)
+
+
+def compressor_on(spec: dict[str, Any] | None, raw: str | None) -> bool | None:
+    """Whether the compressor runs, from the state of its role: on/off, or with on_above a number (e.g. its
+    frequency) above that value; None when unknown."""
+    if raw is None or raw in UNAVAILABLE_STATES:
+        return None
+    if spec is not None and "on_above" in spec:
+        try:
+            return float(raw) > float(spec["on_above"])
+        except ValueError:
+            return None
+    return {"on": True, "off": False}.get(raw)
 _DURATION = re.compile(r"^(\d+)(s|min|h)$")
 _UNITS = {"s": 1, "min": 60, "h": 3600}
 
@@ -171,7 +190,7 @@ def read(
         (
             name
             for name, spec in flow.get("strategies", {}).items()
-            if all(keys.get(role) == value for role, value in spec["when"].items())
+            if all(keys.get(role) in when_values(value) for role, value in spec["when"].items())
         ),
         UNKNOWN,
     )
@@ -179,7 +198,9 @@ def read(
     block = flow.get("heating_block") or {}
     blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else None
     error_key, error_raw = keys.get("error"), raws.get("error")
-    fault = bool(error_key and FAULT_KEY.match(error_key))
+    fault_key = re.compile(flow["fault"]) if flow.get("fault") else FAULT_KEY
+    fault = bool(error_key and fault_key.match(error_key))
+    compressor_spec = roles.get("compressor")
     compressor_state = (states.get("compressor") or {}).get("state")
     bypass = values.get("bypass_valve")
     return Reading(
@@ -190,11 +211,12 @@ def read(
         blocked=blocked,
         error=error_key or error_raw,
         fault=fault,
-        compressor={"on": True, "off": False}.get(compressor_state or ""),
+        compressor=compressor_on(compressor_spec, compressor_state),
         values=dict(values),
         bypass_closed_since=_since(states.get("bypass_valve")) if bypass == 0 else None,
         activity_since=_since(states.get("activity")),
-        compressor_since=_since(states.get("compressor")),
+        # A number (on_above) changes with every value: when it crossed the line is not in its state
+        compressor_since=None if compressor_spec and "on_above" in compressor_spec else _since(states.get("compressor")),
         unknown=unknown,
         **_setpoint(spec, keys.get("program"), states, values),
     )

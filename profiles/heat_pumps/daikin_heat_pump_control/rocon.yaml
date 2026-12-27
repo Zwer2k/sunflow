@@ -57,12 +57,12 @@ roles:
   heating_block: {key: room_therm, domain: [switch]}
   error: {key: error_code, domain: [sensor]}
   # Max T-Vorlauf: the set value of the strategy "fixed"; written, so checked as a number with range and step
-  max_flow_setpoint: {key: max_target_flow_temp, domain: [number], unit: "°C"}
+  max_flow_setpoint: {key: max_target_flow_temp, domain: [number], unit: "°C", label: "Max T-Vorlauf"}
   # Slope of the heat pump's own heating curve: start value of Sunflow's curve (heat_pump.md 8); written with
   # the strategy weather (5.1)
-  heating_curve_slope: {key: heating_curve, domain: [number], optional: true}
+  heating_curve_slope: {key: heating_curve, domain: [number], optional: true, label: "Heizkurve", label_en: "Heating curve"}
   # Room setpoint of the own curve in the program "heating" (Raumsoll 1); written with the strategy weather
-  curve_room_setpoint: {key: target_room1_temperature, domain: [number], unit: "°C", optional: true}
+  curve_room_setpoint: {key: target_room1_temperature, domain: [number], unit: "°C", optional: true, label: "Raumsoll 1"}
   # Heating limit by day: above it (+1 K) the heat pump switches the heating circuit off; keys in °C or off
   heating_limit: {key: heating_limit_day, domain: [select], optional: true}
   # Heating curve adaptation: while on, the heat pump may set the slope itself

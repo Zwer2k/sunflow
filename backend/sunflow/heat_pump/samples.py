@@ -37,7 +37,7 @@ from .shadow import FlowShadow
 from .entities import EntityInfo, role_infos
 from .link import HeatPumpLinks, links_heat_pump
 from .presence import guests, persons_home
-from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, read
+from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, compressor_on, read
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,6 +88,27 @@ def _time(text: Any) -> datetime | None:
 def off(config: SunflowConfig) -> bool:
     """Mode off ("Aus"): Sunflow neither controls nor learns, and records no heat pump samples."""
     return config.house.climate.mode == "off"
+
+
+# Specific heat of water in kJ/(kg K), a litre taken as a kilogram
+SPECIFIC_HEAT_WATER = 4.19
+
+
+# Litres per hour in one of a flow rate's unit (Home Assistant's volume flow units)
+LITRES_PER_HOUR = {"l/h": 1.0, "L/h": 1.0, "l/min": 60.0, "L/min": 60.0, "m³/h": 1000.0, "m3/h": 1000.0}
+
+
+def heat_from_flow(profile: dict[str, Any], numbers: dict[str, float | None], units: dict[str, str | None]) -> float | None:
+    """Heat in W from the flow rate and flow minus return, for a heat pump that reports no heat of its own
+    (flow_control.heat_from_flow: the role of the flow rate; its unit from the entity, else per_hour)."""
+    spec = (profile.get("flow_control") or {}).get("heat_from_flow")
+    if not spec:
+        return None
+    rate, tv, tr = numbers.get(spec["rate"]), numbers.get("flow_temperature"), numbers.get("return_temperature")
+    per_hour = spec.get("per_hour") or LITRES_PER_HOUR.get(units.get(spec["rate"]) or "")
+    if rate is None or tv is None or tr is None or per_hour is None:
+        return None
+    return (tv - tr) * SPECIFIC_HEAT_WATER * rate * float(per_hour) / 3.6
 
 
 def outside_entity(config: SunflowConfig, roles: dict[str, str | None]) -> str | None:
@@ -205,13 +226,14 @@ class HeatPumpRecorder:
             self._activity_changed(recording, old.get("state"), new.get("state"), _time(new.get("last_changed")) or at)
             return
         if role == "compressor":
-            before, after = old.get("state"), new.get("state")
-            if {before, after} == {"on", "off"}:
+            spec = recording.profile.get("roles", {}).get("compressor")
+            before, after = compressor_on(spec, old.get("state")), compressor_on(spec, new.get("state"))
+            if before is not None and after is not None and before != after:
                 last = recording.last
                 recording.events.setdefault(interval_start(at), []).append(
                     {
                         "at": at.astimezone(UTC).isoformat(),
-                        "kind": "start" if after == "on" else "stop",
+                        "kind": "start" if after else "stop",
                         "tv_c": recording.current.get("flow_temperature"),
                         "tv_max_c": recording.current.get(PEAK_ROLE),
                         "tr_c": recording.current.get("return_temperature"),
@@ -438,6 +460,8 @@ class HeatPumpRecorder:
             heat_w, source = _number(snapshot.states.get(config.house.heat_entity), "W"), "meter"
         elif numbers.get("heat_power") is not None:
             heat_w, source = numbers["heat_power"], "measured"
+        elif (from_flow := heat_from_flow(profile, numbers, {v.role: v.raw_unit for v in values})) is not None:
+            heat_w, source = from_flow, "flow"
         recording.outside_entity = outside_entity(config, entities)
         rooms = {
             room.entity_id: value
@@ -487,6 +511,9 @@ class HeatPumpRecorder:
             return max(set(values), key=lambda v: (values.count(v), max(i for i, x in enumerate(values) if x == v)))
 
         peaks = [p for p in (recording.peaks.get(interval), *(m.reading.values.get(PEAK_ROLE) for m in minutes)) if p is not None]
+        if PEAK_ROLE not in recording.profile.get("roles", {}):
+            # Without a peak of its own the highest minute of the flow stands for it (11, a coarser swing)
+            peaks = [v for m in minutes if (v := m.reading.values.get("flow_temperature")) is not None]
         compressor = [m.reading.compressor for m in minutes if m.reading.compressor is not None]
         rooms = {
             entity_id: mean([m.rooms.get(entity_id) for m in minutes])

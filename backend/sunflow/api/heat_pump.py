@@ -25,6 +25,7 @@ from sunflow.heat_pump.defaults import (
     ROOM_SETPOINT_MAX_C,
     ROOM_SETPOINT_MIN_C,
 )
+from sunflow.heat_pump.entities import role_labels
 from sunflow.heat_pump.guard import daily_counts
 from sunflow.heat_pump.house import (
     PAST_HOURS,
@@ -132,6 +133,8 @@ async def heat_pump_status(request: Request) -> dict[str, Any]:
                 "writing": {"active": device.flow_active, "refused": writing_refused(request, device.id, profile) if not device.flow_active else None},
                 # Start values of the heating curve as stored (8); None: not set yet
                 "curve_start": curve_start(request, device),
+                # Names of the values Sunflow writes, from the profile ("Max T-Vorlauf", "T Soll Z1" ...)
+                "labels": role_labels(profile),
             }
             | status.get(device.id, {"status": "pending", "usable": False, "problems": [], "checked_at": None})
             # Program, activity, block, fault, whether it heats validly (section 4) and the

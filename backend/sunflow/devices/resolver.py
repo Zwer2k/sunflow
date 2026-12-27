@@ -92,9 +92,20 @@ def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[
     return bindings
 
 
+def device_fits(spec: dict[str, Any], device: dict[str, Any], entities: list[dict[str, Any]]) -> bool:
+    """A further device of a profile (devices: name -> spec): model glob, manufacturer and keys its entities
+    must carry, each where given. Keys tell the bus devices of a shared config entry apart (MQTT: ebusd next
+    to Zigbee2MQTT) when their models say little."""
+    if "model" in spec and not fnmatch(device.get("model") or "", spec["model"]):
+        return False
+    if "manufacturer" in spec and device.get("manufacturer") != spec["manufacturer"]:
+        return False
+    return all(any(entity_has_key(e, key) for e in entities) for key in spec.get("requires") or [])
+
+
 def named_devices(profile: dict[str, Any], snapshot: Snapshot, device_id: str) -> dict[str, str | None]:
-    """The further devices a profile names (devices: name -> {model}) -> Home Assistant device id: the one
-    other device of the same config entry whose model matches; None without or with several."""
+    """The further devices a profile names (devices: name -> spec) -> Home Assistant device id: the one other
+    device of the same config entry that fits the spec (device_fits); None without or with several."""
     own = next((d for d in snapshot.devices if d["id"] == device_id), None)
     entries = set((own or {}).get("config_entries") or [])
     result: dict[str, str | None] = {}
@@ -102,7 +113,8 @@ def named_devices(profile: dict[str, Any], snapshot: Snapshot, device_id: str) -
         found = [
             d["id"]
             for d in snapshot.devices
-            if d["id"] != device_id and entries & set(d.get("config_entries") or []) and fnmatch(d.get("model") or "", spec["model"])
+            if d["id"] != device_id and entries & set(d.get("config_entries") or [])
+            and device_fits(spec, d, device_entities(snapshot, d["id"]))
         ]
         result[name] = found[0] if len(found) == 1 else None
     return result

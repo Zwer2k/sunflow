@@ -39,9 +39,10 @@ Für Sunflow wichtig:
 - Die Bus-Geräte hängen unter ihrer Bridge (`via_device_id`). Ein Untergerät, dessen Modell ein Profil
   nennt, wird als eigenes Gerät erkannt (`discovery.py`, `match_profile(by_model=True)`); die Bridge
   selbst gilt dann nicht als „nicht erkannt“.
-- **Weitere Geräte** (Profilfeld `devices`, Name → Modell): je das eine andere Gerät desselben
-  Config-Entrys, dessen Modell passt; kein oder mehr als ein passendes Gerät: keins
-  (`resolver.named_devices`). Eine Rolle mit `device` wird an diesem Gerät gesucht (`bind_device_roles`):
+- **Weitere Geräte** (Profilfeld `devices`, Name → Modell, Hersteller und/oder Schlüssel `requires`): je das
+  eine andere Gerät desselben Config-Entrys, das zu allen Angaben passt (`resolver.device_fits`); kein oder mehr
+  als ein passendes Gerät: keins (`resolver.named_devices`). Schlüssel unterscheiden die Geräte einer
+  Integration, die sich viele teilen (MQTT, `heat_pump_ebusd.md`). Eine Rolle mit `device` wird an diesem Gerät gesucht (`bind_device_roles`):
   `water` (Pflicht: thermische Leistung, `tv_max`) und `uart` (`optional: true`: Tv des Innengeräts,
   Kompressorstrom und -drehzahl; fehlt das Gerät, entfallen diese Rollen ohne Meldung). Weitere Geräte
   erscheinen in der Erkennung nicht als „nicht erkannt“. Ob CAN und UART auf einem oder zwei ESPs
@@ -63,8 +64,12 @@ Registry und Zustands-Attribute; `heat_pump/compat.py`: Anforderungen je Rolle a
   nötigen ein);
 - Domain passt (Rollenfeld `domain`, bei der beschriebenen Rolle immer `number`);
 - Einheit passt (`unit_of_measurement`);
-- Zustände: alle Schlüssel, auf die Sunflow reagiert (aus `states`, `flow_control.strategies.*.when`,
-  `flow_control.heating_block`), sind in `options` bzw. on/off;
+- Zustände: je kanonischem Zustand, je Bedingung einer Strategie (`flow_control.strategies.*.when`, ein
+  Schlüssel oder eine Liste) und je Stellung von `flow_control.heating_block` ist mindestens ein Schlüssel in
+  `options` bzw. on/off. Ein Text-Sensor ohne `options` (ebusd) lässt sich nicht prüfen; unbekannte Zustände
+  stehen dann im Journal, wenn sie vorkommen;
+- Werte, die der Regler haben muss (`flow_control.requires_values`, z. B. Raumeinfluss 0), sonst
+  `incompatible` mit „steht auf … , Sunflow braucht …“;
 - beschriebene Rolle (`flow_control.strategies.*.write.role`, HPSU `max_flow_setpoint`): `min`/`max`
   decken `flow_control.limits`, Schrittweite höchstens `MAX_SETPOINT_STEP_K` = `DEADBAND_K` (0,5 K); die
   Rollen der eigenen Kurve (`strategies.*.curve.slope`/`room`) sind `number`, Bereich und Schrittweite nimmt
@@ -84,7 +89,28 @@ Ergebnis (`heat_pump/link.py`, `HeatPumpLinks`, jede Minute vor der Aufzeichnung
 Jede Änderung des Ergebnisses steht einmal im Journal und im Log. Stand je Gerät:
 `GET /api/v1/heat_pump/status`.
 
-Felder, die Sunflow nicht nutzt, werden nicht geprüft und können sich frei ändern. Ändert sich das Profil,
+Felder, die Sunflow nicht nutzt, werden nicht geprüft und können sich frei ändern.
+
+### 1.4 Diagnose im Datenexport
+
+Der Datenexport enthält `heat_pump_diagnosis.json` (`heat_pump/diagnosis.py`), um Wärmepumpen anderer
+Hersteller anzubinden oder eine nicht erkannte zu verstehen, ohne Rückfrage:
+- **Kandidaten:** übernommene Wärmepumpen, Geräte, die mindestens 3 Schlüssel der Rollen eines
+  Wärmepumpen-Profils ihrer Integration tragen (auch wenn das Profil nicht passt), deren weitere Geräte und
+  Geräte desselben Herstellers im selben Config-Entry. Sonst nichts aus Home Assistant.
+- Je Gerät: Registereintrag (Hersteller, Modell, Config-Entry, Integration), passendes oder nächstes Profil
+  mit dem, was fehlt, und je Entity `unique_id`, Zustand, Attribute (Optionen, Bereich, Schritt) und
+  `last_changed`/`last_reported`.
+- Die Recorder-History dieser Entities der letzten 7 Tage ohne Attribute (je Entity höchstens 20 000 Werte).
+- Je übernommene Wärmepumpe: Status der Prüfung und je Rolle Entity, Rohwert, Wert und was die Entity bietet.
+Ein Fehler steht in der Datei, der Export selbst gelingt trotzdem. Nicht im Import.
+
+### 1.5 Hersteller ohne eigene Integration (MQTT)
+
+Eine Integration, die sich viele Geräte teilen (`SHARED_INTEGRATIONS`: MQTT mit Zigbee2MQTT, ebusd …), gilt
+in der Erkennung nur als unterstützt, wenn ein Gerät zu einem Profil passt (oder dessen weiteres Gerät ist);
+ein Gerät ohne Profil wird nur erklärt („nicht erkannt“), wenn es einen Schlüssel trägt, den ein Profil
+verlangt. Wer ebusd nicht hat, sieht von MQTT also nichts Neues. Ändert sich das Profil,
 steigt `version`; die Zusammenfassung weist auf Geräte hin, die mit einer älteren Version übernommen
 wurden.
 

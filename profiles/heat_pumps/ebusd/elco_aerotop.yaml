@@ -1,0 +1,80 @@
+# Elco AEROTOP SPLIT M-CR(X) / M-R(X) with the controller of the Ariston group (Energy Manager, BridgeNet),
+# read through ebusd and its MQTT discovery. ebusd makes one MQTT device per bus participant: "energymgr" (zone,
+# heating curve, setpoints, state) and "heatpump" (outdoor unit and hydraulics: temperatures, compressor, flow).
+# All MQTT devices share one config entry, so both are told apart by their keys, not by model names.
+# Draft from the entity list of one plant (design/heat_pump_ebusd.md): keys and states to be confirmed with the
+# diagnosis of the data export. Only "Feste Vorlauftemperatur" is controlled; the controller's own heating curve
+# follows once its formula is known from a recording.
+profile: mqtt/ebusd_elco_aerotop
+name: "Elco AEROTOP SPLIT (ebusd)"
+source: {kind: core}
+verified: {measure: simulated, control: none}
+version: 1
+match:
+  integration: mqtt
+  requires: [z1_heat_slope, z1_heat_setpoint_temp_set]
+
+capabilities: [heat_pump]
+
+devices:
+  heatpump: {requires: [elco_hp_lwt_temp]}
+
+roles:
+  # LWT/EWT of the heat pump (menu 17.10.1/17.10.2)
+  flow_temperature: {key: elco_hp_lwt_temp, device: heatpump, domain: [sensor], unit: "°C"}
+  return_temperature: {key: elco_hp_ewt_temp, device: heatpump, domain: [sensor], unit: "°C"}
+  # The outside temperature the controller reckons with (with its calibration, 17.2.5)
+  outside_temperature: {key: ext_temp, domain: [sensor], unit: "°C"}
+  outside_temperature_unit: {key: heatpump_ext_unit_info_ext_temp, device: heatpump, domain: [sensor], unit: "°C", optional: true}
+  # The flow setpoint of zone 1 the controller works with (4.3)
+  flow_setpoint: {key: z1_setpoint_temp, domain: [sensor], unit: "°C"}
+  # Runs while its frequency is above 0 (17.12.1)
+  compressor: {key: heatpump_compr_frequency, device: heatpump, domain: [sensor], on_above: 0}
+  compressor_speed: {key: heatpump_compr_frequency, device: heatpump, domain: [sensor], optional: true}
+  # Flow rate of the heat pump (17.11.3); the heat comes from it (flow_control.heat_from_flow)
+  flow_rate: {key: heatpump_flowmeter, device: heatpump, domain: [sensor], optional: true}
+  # Inverter power (17.12.0); whether momentary or nominal is to be confirmed
+  electric_power: {key: heatpump_inverter_nominal_power, device: heatpump, domain: [sensor], optional: true}
+  # State of the Energy Manager (17.14.0)
+  activity: {key: heat_mode, domain: [sensor]}
+  # Type of temperature control of zone 1 (4.2.1)
+  strategy_select: {key: z1_heat_therm_type_selection, domain: [sensor]}
+  # T Soll Z1 (4.0.2): the flow setpoint with "Feste Vorlauftemperatur"
+  max_flow_setpoint: {key: z1_heat_setpoint_temp_set, domain: [number], unit: "°C", label: "T Soll Z1", label_en: "T set Z1"}
+  # The controller's heating curve (4.2.2, 4.2.3) and its room setpoints (4.0.0, 4.0.1): recorded for its formula
+  heating_curve_slope: {key: z1_heat_slope, domain: [number], optional: true, label: "Heizkurve", label_en: "Heating curve"}
+  heating_curve_shift: {key: z1_heat_offset, domain: [number], optional: true}
+  curve_room_setpoint: {key: z1_day_temp, domain: [number], unit: "°C", optional: true}
+  curve_room_setpoint_night: {key: z1_night_temp, domain: [number], unit: "°C", optional: true}
+  # Low or high temperature range of zone 1 (4.2.0)
+  curve_range: {key: z1_heat_temp_range, domain: [sensor], optional: true}
+  # Room influence of the controller (4.2.4): must be 0, else it corrects after the room as Sunflow does
+  room_influence: {key: z1_heat_room_temp_infl, domain: [number, sensor], optional: true}
+  error: {key: error_error_code, domain: [sensor], optional: true}
+
+states:
+  # Value keys as ebusd shows them; to be confirmed with the diagnosis (unknown ones are noted in the journal)
+  activity:
+    heating: [heating, Heating, ch]
+    hot_water: [dhw, DHW, hot_water]
+    defrost: [defrost, Defrost, defrosting]
+    idle: [standby, Standby, stand_by, "off", "Off"]
+    cooling: [cooling, Cooling]
+
+flow_control:
+  strategies:
+    fixed:
+      # "Feste Vorlauftemperatur"; the key to be confirmed
+      when: {strategy_select: [fixed, fixed_flow_temp, "0", Fixed]}
+      setpoint_kind: direct
+      write: {role: max_flow_setpoint, storage: eeprom}
+  heat_from_flow: {rate: flow_rate}
+  fault: "^[1-9]"
+  requires_values: {room_influence: 0}
+  adopt_delay: 60s
+  # Underfloor heating; the user sets them per heat pump
+  limits: {min: 25, max: 35}
+  heat_power: {min: 1.0, max: 8.0}
+  # Whether the Energy Manager keeps its parameters in EEPROM is not known: counted as if it did
+  writes: {min_interval: 5min, protect_interval: 2min, per_day: 48, emergency_per_day: 24, per_hour: 6}
+  frozen_after: {hot_water: 10min, defrost: 10min}

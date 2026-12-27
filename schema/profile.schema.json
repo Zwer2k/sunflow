@@ -246,15 +246,17 @@
       }
     },
     "devices": {
-      "description": "Further devices of the same config entry the profile reads roles from (e.g. the water side and the UART device of a heat pump next to its CAN device): name -> the one other device of the entry whose model matches. Roles name one with device.",
+      "description": "Further devices of the same config entry the profile reads roles from (e.g. the water side and the UART device of a heat pump next to its CAN device): name -> the one other device of the entry that fits model, manufacturer and keys (each where given). Roles name one with device.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/identifier"},
       "additionalProperties": {
         "type": "object",
-        "required": ["model"],
+        "anyOf": [{"required": ["model"]}, {"required": ["requires"]}],
         "additionalProperties": false,
         "properties": {
           "model": {"type": "string", "description": "Glob pattern of the device model."},
+          "manufacturer": {"type": "string", "description": "Manufacturer of the device as Home Assistant shows it."},
+          "requires": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Keys the device's entities must carry; they tell apart the devices of a config entry many integrations share (MQTT)."},
           "optional": {"type": "boolean", "default": false, "description": "The device may be missing; its roles are then left out."}
         }
       }
@@ -287,11 +289,11 @@
             "additionalProperties": false,
             "properties": {
               "when": {
-                "description": "Role -> value key that selects this strategy.",
+                "description": "Role -> value key that selects this strategy, or a list of keys any of which does.",
                 "type": "object",
                 "minProperties": 1,
                 "propertyNames": {"$ref": "#/$defs/identifier"},
-                "additionalProperties": {"type": "string"}
+                "additionalProperties": {"oneOf": [{"type": "string"}, {"type": "array", "minItems": 1, "items": {"type": "string"}}]}
               },
               "setpoint_kind": {"description": "direct: a real flow setpoint; curve: heating curve parameters.", "enum": ["direct", "curve"]},
               "write": {
@@ -331,6 +333,20 @@
           }
         },
         "adopt_delay": {"$ref": "#/$defs/duration"},
+        "heat_from_flow": {
+          "description": "The heat pump reports no heat: heat = flow rate · 4.19 kJ/(kg K) · (flow − return); per_hour: how many of the rate's unit make a litre per hour (60 for l/min).",
+          "type": "object",
+          "required": ["rate"],
+          "additionalProperties": false,
+          "properties": {"rate": {"$ref": "#/$defs/identifier"}, "per_hour": {"type": "number", "exclusiveMinimum": 0}}
+        },
+        "fault": {"description": "Regular expression on the value key of the role error that means a fault (default: E codes, ^e\\d).", "type": "string"},
+        "requires_values": {
+          "description": "Roles whose value must be this for Sunflow to control (e.g. the controller's own room influence 0); otherwise the heat pump counts as incompatible.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"oneOf": [{"type": "number"}, {"type": "string"}]}
+        },
         "limits": {
           "description": "Start values of the set value range in the role's unit; the written role's min/max must cover them.",
           "$ref": "#/$defs/range"
@@ -458,6 +474,12 @@
           "description": "Another role of the profile subtracted from this one, for values measured by two sensors (e.g. grid_power as import minus grid_export_power).",
           "type": "string"
         },
+        "on_above": {
+          "description": "compressor: a number (e.g. the compressor frequency) whose value above this means on.",
+          "type": "number"
+        },
+        "label": {"description": "Name of the value in texts (German), e.g. the controller's name of a written setpoint; else the entity's name.", "type": "string"},
+        "label_en": {"description": "English label.", "type": "string"},
         "on_states": {
           "description": "States of a text sensor that mean on (e.g. a car status \"charging\" for connected); others are off.",
           "type": "array",

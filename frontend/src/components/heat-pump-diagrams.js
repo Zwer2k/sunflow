@@ -233,7 +233,7 @@ function ticks([low, high], count = 4) {
  * heating circuit: hot water and defrost leave it (clipped), their bands say why.
  * Bands: fast changes (above); hot water, defrost, block (below); a strip for the compressor.
  */
-export function historyChart(history, { names = {} } = {}) {
+export function historyChart(history, { names = {}, setLabel = null } = {}) {
   const rows = history?.rows ?? [];
   if (!rows.length) return nothing;
   const W = 960;
@@ -286,7 +286,7 @@ export function historyChart(history, { names = {} } = {}) {
       row.tv_c != null ? `${t("Vorlauf")} ${one(row.tv_c)} °C` : null,
       row.tr_c != null ? `${t("Rücklauf")} ${one(row.tr_c)} °C` : null,
       row.target_c != null ? `${t("Vorlauf-Ziel")} ${one(row.target_c)} °C` : null,
-      row.set_value_c != null ? `${row.curve ? t("Vorlauf-Soll der WP") : t("Max T-Vorlauf")} ${one(row.set_value_c)} °C` : null,
+      row.set_value_c != null ? `${row.curve ? t("Vorlauf-Soll der WP") : setLabel ?? t("Stellwert der Wärmepumpe")} ${one(row.set_value_c)} °C` : null,
       row.room_c != null ? `${t("Raum-Ist")} ${one(row.room_c)} °C` : null,
       row.room_setpoint_c != null ? `${t("Raum-Soll")} ${one(row.room_setpoint_c)} °C` : null,
       ...roomIds.filter((e) => row.rooms?.[e] != null).map((e) => `${names[e] ?? e} ${one(row.rooms[e])} °C`),

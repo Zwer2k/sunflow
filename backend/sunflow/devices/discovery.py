@@ -414,13 +414,23 @@ def needed_keys(profile: dict[str, Any]) -> set[str]:
 
 # Pseudo integration of the devices Sunflow talks to itself (sunflow.direct); their model is the profile id
 DIRECT_DOMAIN = "sunflow_direct"
+# Integrations many unrelated devices share (MQTT: Zigbee2MQTT, ebusd, Tasmota ...): supported only where a device
+# fits a profile, and a device without a profile is only explained when it carries a key a profile requires
+SHARED_INTEGRATIONS = frozenset({"mqtt"})
 
 
-def companion_models(library: ProfileLibrary, domain: str) -> list[tuple[str, str]]:
-    """(profile, model pattern) of the further devices the integration's profiles read roles from (e.g. the
-    water side and the UART device of a heat pump)."""
+def _carries_required_key(library: ProfileLibrary, domain: str, entities: list[dict[str, Any]]) -> bool:
+    return any(
+        any(entity_has_key(e, key) for e in entities)
+        for profile in library.for_integration(domain) for key in profile.get("match", {}).get("requires", [])
+    )
+
+
+def companion_models(library: ProfileLibrary, domain: str) -> list[tuple[str, dict[str, Any]]]:
+    """(profile, spec) of the further devices the integration's profiles read roles from (e.g. the water side
+    and the UART device of a heat pump)."""
     return [
-        (profile["profile"], spec["model"])
+        (profile["profile"], spec)
         for profile in library.for_integration(domain)
         for spec in (profile.get("devices") or {}).values()
     ]
@@ -526,14 +536,18 @@ def discover(
                 # Parts and peers without a profile of their own (battery modules) are shown with their parent
                 is_component=sub and device["id"] in part_of,
                 sub=sub,
-                explain=domain in supported_domains,
+                explain=domain in supported_domains and (
+                    domain not in SHARED_INTEGRATIONS or _carries_required_key(library, domain, all_by_device.get(device["id"], []))
+                ),
             )
+        from .resolver import device_fits  # noqa: PLC0415 - the resolver imports this module
+
         companions = companion_models(library, domain)
         for device in entry_devices:
             discovered = by_id[device["id"]]
             if discovered.profile is None:
                 discovered.companion_of = next(
-                    (p for p, m in companions if fnmatch(device.get("model") or "", m)), None
+                    (p for p, spec in companions if device_fits(spec, device, all_by_device.get(device["id"], []))), None
                 )
                 if discovered.companion_of is not None:
                     # Read with the device of its profile, no candidate of its own
@@ -543,6 +557,10 @@ def discover(
                 # A device carrying a recognized part or a profile's companion (a bridge with its bus device)
                 # is no candidate itself
                 parent.mismatch = None
+        if domain in SHARED_INTEGRATIONS and not any(d.profile or d.companion_of or d.mismatch for d in by_id.values()):
+            supported = False
+            if not in_energy:
+                continue
         integration = DiscoveredIntegration(
             entry_id=entry_id,
             domain=domain,

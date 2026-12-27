@@ -13,6 +13,7 @@ from sunflow.i18n import language, t
 
 from .defaults import MAX_SETPOINT_STEP_K
 from .entities import EntityInfo
+from .states import when_values
 
 # Sunflow writes a set value only to a number entity
 WRITABLE_DOMAIN = "number"
@@ -26,8 +27,9 @@ class RoleRequirement:
     key: str
     domains: tuple[str, ...] | None
     unit: str | None
-    # Value keys Sunflow reacts to (from states and flow_control of the profile)
-    values: frozenset[str]
+    # Value keys Sunflow reacts to (from states and flow_control of the profile), in groups of alternatives: the
+    # keys of one canonical state or one strategy condition; the entity must offer at least one of each group
+    values: frozenset[frozenset[str]]
     # Set value range the entity must cover (roles Sunflow writes)
     cover: tuple[float, float] | None
     # Coarsest step Sunflow can write with (roles Sunflow writes)
@@ -73,15 +75,15 @@ def role_requirements(profile: dict[str, Any]) -> dict[str, RoleRequirement]:
     """Domain, unit, value keys and range per role, derived from the profile."""
     flow = profile.get("flow_control", {})
     strategies = flow.get("strategies", {})
-    values: dict[str, set[str]] = {}
+    values: dict[str, set[frozenset[str]]] = {}
     for role, mapping in profile.get("states", {}).items():
         for keys in mapping.values():
-            values.setdefault(role, set()).update(keys)
+            values.setdefault(role, set()).add(frozenset(keys))
     for strategy in strategies.values():
         for role, value in strategy["when"].items():
-            values.setdefault(role, set()).add(value)
+            values.setdefault(role, set()).add(frozenset(when_values(value)))
     if block := flow.get("heating_block"):
-        values.setdefault("heating_block", set()).update((block["on"], block["off"]))
+        values.setdefault("heating_block", set()).update((frozenset({block["on"]}), frozenset({block["off"]})))
     enabled = [s for s in strategies.values() if s.get("enabled", True)]
     written = {s["write"]["role"] for s in enabled if "write" in s}
     # Parameters of the heat pump's own curve: written as numbers, in their own range and step (5.1)
@@ -139,7 +141,11 @@ def role_problems(requirement: RoleRequirement, entity: EntityInfo | None) -> li
         problems.append(
             t("Schlüssel {key} hat die Einheit {unit} statt {expected}", key=key, unit=entity.unit or "–", expected=requirement.unit)
         )
-    if requirement.values and (missing := sorted(requirement.values - (entity.options or frozenset()))):
+    # A text sensor lists no options: its states only show while they occur (unknown ones go to the journal)
+    offered = entity.options
+    if requirement.values and offered is not None and (
+        missing := sorted(" / ".join(sorted(group)) for group in requirement.values if not group & offered)
+    ):
         problems.append(t("Schlüssel {key}: Auswahlwerte fehlen: {values}", key=key, values=", ".join(missing)))
     if requirement.cover is not None:
         low, high = requirement.cover
@@ -169,10 +175,32 @@ def role_problems(requirement: RoleRequirement, entity: EntityInfo | None) -> li
     return problems
 
 
-def check_compatibility(profile: dict[str, Any], entities: dict[str, EntityInfo | None]) -> Compatibility:
+def required_value_problem(expected: float | str, raw: str | None) -> str | None:
+    """Why a role's state is not the value flow_control.requires_values asks for; None when it is or is unknown."""
+    if raw is None:
+        return None
+    if isinstance(expected, int | float):
+        try:
+            if abs(float(raw) - float(expected)) < 1e-9:
+                return None
+        except ValueError:
+            pass
+    elif raw == expected:
+        return None
+    return t("steht auf {value}, Sunflow braucht {expected}", value=raw, expected=_number(expected) if isinstance(expected, int | float) else expected)
+
+
+def check_compatibility(
+    profile: dict[str, Any], entities: dict[str, EntityInfo | None], states: dict[str, str | None] | None = None,
+) -> Compatibility:
     """Check every role of the profile against its entity (role -> what it offers); roles of a further
-    device the profile allows to be missing only count while that device is there (entities holds them)."""
+    device the profile allows to be missing only count while that device is there (entities holds them).
+    states (role -> raw state) checks the values flow_control.requires_values asks for (e.g. the controller's
+    own room influence 0, which would work against Sunflow's correction)."""
     problems = []
+    for role, expected in ((profile.get("flow_control") or {}).get("requires_values") or {}).items():
+        if (reason := required_value_problem(expected, (states or {}).get(role))) is not None:
+            problems.append(RoleProblem(role=role, key=profile["roles"][role]["key"], optional=False, reason=reason))
     for requirement in role_requirements(profile).values():
         if requirement.optional_device and requirement.role not in entities:
             continue

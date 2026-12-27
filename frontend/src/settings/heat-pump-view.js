@@ -43,6 +43,10 @@ const WRITES_DAYS = 7;
 // Hours the history can show, and how often it is read again (its rows are 5 minute means)
 const HISTORY_HOURS = [6, 24, 72];
 const HISTORY_EVERY_MS = 5 * 60_000;
+/** Name of a value Sunflow writes, from the heat pump's profile (e.g. "Max T-Vorlauf", "T Soll Z1"). */
+const label = (device, role = "max_flow_setpoint") => device?.labels?.[role] ?? ({
+  max_flow_setpoint: t("Stellwert der Wärmepumpe"), heating_curve_slope: t("Steilheit der Heizkurve"), curve_room_setpoint: t("Raum-Soll der Heizkurve"),
+})[role];
 /** A temperature or kelvin value with one decimal; "–" when unknown. */
 const one = (v) => (v == null || !Number.isFinite(Number(v)) ? "–" : decimal(Number(v).toFixed(1)));
 /** A temperature without ",0" when it is whole (limits). */
@@ -541,7 +545,7 @@ class SunflowHeatPump extends LitElement {
           ? t("Nur Lernen: Sunflow schreibt nichts an die Wärmepumpe.")
           : curve
             ? t("Nur Lernen: Sunflow würde die Heizkurve so stellen, dass die Wärmepumpe {value} °C Vorlauf rechnet; ihre Kurve gibt jetzt {real} °C.", { value: one(guard.setpoint_c), real: one(curve.flow_c) })
-            : t("Nur Lernen: Sunflow würde Max T-Vorlauf {value} °C schreiben; in der Wärmepumpe stehen {real} °C.", { value: one(guard.setpoint_c), real: one(values.max_flow_setpoint) });
+            : t("Nur Lernen: Sunflow würde {name} {value} °C schreiben; in der Wärmepumpe stehen {real} °C.", { name: label(device), value: one(guard.setpoint_c), real: one(values.max_flow_setpoint) });
       } else if (setpoint?.written_c != null) {
         const args = {
           value: one(setpoint.written_c), time: setpoint.written_at ? time(setpoint.written_at) : "–",
@@ -551,7 +555,7 @@ class SunflowHeatPump extends LitElement {
           ? t("Vorlauf-Soll der Wärmepumpe {value} °C (Heizkurve {slope}, Raumsoll {room} °C, außen {outside} °C), geschrieben {time} ({reason}).", {
             ...args, slope: two(curve.slope), room: one(curve.room_c), outside: one(curve.outside_c),
           })
-          : t("Max T-Vorlauf {value} °C, geschrieben {time} ({reason}).", args);
+          : t("{name} {value} °C, geschrieben {time} ({reason}).", { ...args, name: label(device) });
       }
       if (guard.phase === "off" && guard.restart_at) {
         sub = `${sub ?? ""} ${t("Kompressor aus: Wiederanlauf um {time}, falls er nicht selbst startet.", { time: time(guard.restart_at) })}`;
@@ -804,7 +808,7 @@ class SunflowHeatPump extends LitElement {
         ? t("Ziel {target} °C → würde {value} °C schreiben", { target: one(flow.target_c), value: one(guard?.setpoint_c) })
         : flow.setpoint?.curve
           ? t("Ziel {target} °C → Vorlauf-Soll der Wärmepumpe {value} °C", { target: one(flow.target_c), value: one(flow.setpoint.curve.flow_c) })
-          : t("Ziel {target} °C → Max T-Vorlauf {value} °C", { target: one(flow.target_c), value: one(values.max_flow_setpoint) }),
+          : t("Ziel {target} °C → {name} {value} °C", { name: label(device), target: one(flow.target_c), value: one(values.max_flow_setpoint) }),
       budget ? t("{used}/{per_day} Schreibvorgänge heute", { used: budget.used_today, per_day: budget.per_day }) : null,
     ].filter(Boolean).join(" · ");
   }
@@ -929,7 +933,7 @@ class SunflowHeatPump extends LitElement {
         state: guard.pending?.held ? "acting" : null },
       hp: { title: t("Wärmepumpe"), value: `${one(setpoint.curve ? setpoint.curve.flow_c : values.max_flow_setpoint)} °C`,
         sub: (() => {
-          const what = setpoint.curve ? t("Heizkurve {slope}", { slope: two(setpoint.curve.slope) }) : t("Max T-Vorlauf");
+          const what = setpoint.curve ? `${label(device, "heating_curve_slope")} ${two(setpoint.curve.slope)}` : label(device);
           if (shadow) return t("{what} · Nur Lernen", { what });
           return setpoint.written_at ? t("{what} · {time}", { what, time: time(setpoint.written_at) }) : what;
         })(),
@@ -1115,7 +1119,7 @@ class SunflowHeatPump extends LitElement {
           help: t("Sunflow stellt nur den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve und Raumsoll 1) und bei Bedarf die Raumthermostat-Sperre; den Kompressor regelt die Wärmepumpe selbst. Zurückschalten auf „Nur Lernen“ stellt nichts zurück."),
           tiles: [
             ...(flow.setpoint?.curve ? this._curveTiles(flow.setpoint.curve) : []),
-            tile(t("Max T-Vorlauf"), `${one(values.max_flow_setpoint)} °C`, flow.setpoint?.curve ? t("Obergrenze") : shadow
+            tile(label(device), `${one(values.max_flow_setpoint)} °C`, flow.setpoint?.curve ? t("Obergrenze") : shadow
               ? t("Nur Lernen: Sunflow würde {value} °C schreiben", { value: one(guard.setpoint_c) })
               : flow.setpoint?.written_at ? t("geschrieben {time}", { time: time(flow.setpoint.written_at) }) : null),
             tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`),
@@ -1157,7 +1161,7 @@ class SunflowHeatPump extends LitElement {
         ${item("box", t("Sperre"), "background: var(--sf-muted)")}
         ${item("box", t("Kompressor an"), "background: var(--sf-ok)")}
       </div>
-      <div class="diagram">${historyChart(history, { names })}</div>
+      <div class="diagram">${historyChart(history, { names, setLabel: label(device) })}</div>
     `;
   }
 
@@ -1184,7 +1188,7 @@ class SunflowHeatPump extends LitElement {
         ${tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
         ${tile(t("Vorlauf"), `${one(values.flow_temperature)} °C`, values.flow_temperature_max == null ? null : t("Spitze {value} °C", { value: one(values.flow_temperature_max) }))}
         ${tile(t("Rücklauf"), `${one(values.return_temperature)} °C`)}
-        ${tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`, t("Max T-Vorlauf {value} °C", { value: one(values.max_flow_setpoint) }))}
+        ${tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`, t("{name} {value} °C", { name: label(device), value: one(values.max_flow_setpoint) }))}
       </div>
       <p class="small ${state.valid ? "muted" : "warn-text"}">${state.valid
         ? (house.mode === "off" ? t("Gültiger Heizbetrieb; Modus Aus: Sunflow lernt nicht.") : t("Gültiger Heizbetrieb: Sunflow rechnet die Korrektur und lernt."))
