@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import math
 
 import pytest
-from sunflow.planning.pv_sun import backtest, fit, samples_from
+from sunflow.planning.pv_sun import backtest, fit, is_clear, samples_from
 from sunflow.planning.sun import sun_position
 
 LAT, LON = 51.3, 9.5
@@ -66,6 +66,19 @@ def test_factor_for_a_slot_ahead() -> None:
     assert correction.factor_at(morning, clear_sky, LAT, LON) == pytest.approx(0.3, abs=0.12)
     assert correction.factor_at(morning, clear_sky / 4, LAT, LON) == correction.factor(elevation, azimuth, clear=False)
     assert correction.factor_at(datetime(2026, 12, 15, 22, tzinfo=UTC), 0.0, LAT, LON) == 1.0
+
+
+@pytest.mark.parametrize("minutes", [pytest.param(m, id=f"quarter-{m}") for m in (0, 15, 30, 45)])
+@pytest.mark.parametrize("days_ahead", [pytest.param(0, id="today"), pytest.param(3, id="in-three-days")])
+def test_clear_quarter_hours_between_the_hourly_samples_are_clear(minutes: int, days_ahead: int) -> None:
+    """The sun passes cells no hourly sample ever hit; a clear sky there is still told from a dull one."""
+    forecast, measured = _history(200)
+    correction = fit(samples_from(forecast, measured, LAT, LON))
+    day = START + timedelta(days=200 + days_ahead)
+    positions = [sun_position(day + timedelta(hours=hour, minutes=minutes), LAT, LON) for hour in range(8, 16)]
+
+    assert all(is_clear(2000 * math.sin(math.radians(e)), e, a, correction.top) for e, a in positions)
+    assert not any(is_clear(600 * math.sin(math.radians(e)), e, a, correction.top) for e, a in positions)
 
 
 @pytest.mark.parametrize(
