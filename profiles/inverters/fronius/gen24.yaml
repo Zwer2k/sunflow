@@ -40,6 +40,7 @@ parameters:
   inverter_efficiency_pct: {unit: "%", default: 97, min: 80, max: 100}
   # Own draw of BMS and converters, taken from the stored energy also while idle
   standby_w: {unit: W, default: 0, min: 0, max: 500, learn: standby}
+  charge_overhead_w: {unit: W, default: 0, min: 0, max: 500, learn: charge_overhead}
 
 battery_control:
   auto:

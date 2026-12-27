@@ -58,6 +58,9 @@ class BatterySpec:
     force_discharge: bool = True
     # Own draw of BMS and converters (W), taken from the stored energy also while idle
     standby_w: float = 0.0
+    # Lost while charging, whatever the power (W); the efficiencies hold at the typical power
+    charge_overhead_w: float = 0.0
+    charge_typical_w: float = 1000.0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -486,6 +489,32 @@ def immediate_flex(
     return [replace(slot, load_w=slot.load_w + extra[t]) for t, slot in enumerate(inputs)], alternative
 
 
+# Efficiency of charging without its fixed loss, at most
+MAX_PLAIN_EFFICIENCY = 0.995
+# A surplus below the fixed loss stores nothing; kept above zero so the plan stays feasible
+MIN_SMALL_CHARGE_EFFICIENCY = 0.02
+# The fixed loss picks the slots of grid charging this far ahead; more binaries take the solver many
+# seconds, so later slots count as charged at the gentle power
+OVERHEAD_SLOTS = 24 * 4
+# Charging above this share of the capacity per hour costs a little (€/kWh)
+GENTLE_CHARGE_SHARE = 0.25
+FAST_CHARGE_COST = 0.01
+
+
+def overhead_candidates(
+    inputs: list[SlotInput], pv_rest: list[float], round_trip: float, settings: Settings
+) -> list[int]:
+    """Slots without PV surplus in which charging from the grid can pay for later, dearer slots."""
+    result = []
+    dearest = 0.0
+    prices = [slot.price + slot.import_penalty for slot in inputs]
+    for t in range(len(inputs) - 1, -1, -1):
+        if t < OVERHEAD_SLOTS and pv_rest[t] <= 0 and prices[t] < dearest * round_trip:
+            result.append(t)
+        dearest = max(dearest, prices[t])
+    return result[::-1]
+
+
 def optimize(
     inputs: list[SlotInput],
     battery: BatterySpec | list[BatterySpec],
@@ -545,6 +574,28 @@ def optimize(
         else:
             cg.append(None)
     split_grid = any(x is not None for x in cg)
+    # Fixed loss while charging: from PV alone all of the surplus charges, so the loss is a share of
+    # it; from the grid the plan chooses the slots and pays the loss in each (binaries below)
+    eta_slot = [[eta_c[k]] * n for k in range(m)]
+    overhead_slots: list[list[int]] = [[] for _ in range(m)]
+    overhead: list[Any] = [None] * m
+    fast: list[Any] = [None] * m
+    for k, b in enumerate(batteries):
+        if b.charge_overhead_w <= 0:
+            continue
+        # The efficiency holds at the typical power: without the fixed part it is higher
+        plain = min(eta_c[k] + b.charge_overhead_w / max(b.charge_typical_w, 1.0), MAX_PLAIN_EFFICIENCY)
+        bundled = min(b.capacity_wh * GENTLE_CHARGE_SHARE, b.max_charge_w)
+        for t in range(n):
+            power = min(pv_rest[t], b.max_charge_w) if pv_rest[t] > 0 else bundled
+            eta_slot[k][t] = max(plain - b.charge_overhead_w / max(power, 1.0), MIN_SMALL_CHARGE_EFFICIENCY)
+        if settings.allow_grid_charge and b.force_charge:
+            overhead_slots[k] = overhead_candidates(inputs, pv_rest, eta_g[k] * eta_d[k], settings)
+            for t in overhead_slots[k]:
+                eta_slot[k][t] = plain
+        overhead[k] = count + np.arange(n)
+        fast[k] = count + n + np.arange(n)
+        count += 2 * n
     # Power above the grid friendly limits per slot (export, import)
     over_export = count + np.arange(n) if settings.export_soft_limit_w is not None else None
     if over_export is not None:
@@ -734,10 +785,12 @@ def optimize(
         for k, b in enumerate(batteries):
             row = n + k * n + t
             a_eq[row, s[k][t]] = 1
-            a_eq[row, c[k][t]] = -eta_c[k] * dts[t]
+            a_eq[row, c[k][t]] = -eta_slot[k][t] * dts[t]
             a_eq[row, d[k][t]] = dts[t] / eta_d[k]
             if cg[k] is not None:
-                a_eq[row, cg[k][t]] = (eta_c[k] - eta_g[k]) * dts[t]
+                a_eq[row, cg[k][t]] = eta_slot[k][t] * (1 - eta_g[k] / eta_c[k]) * dts[t]
+            if overhead[k] is not None:
+                a_eq[row, overhead[k][t]] = dts[t]
             if uncovered[k] is not None:
                 a_eq[row, uncovered[k][t]] = -1
             b_eq[row] = -b.standby_w * dts[t]
@@ -800,6 +853,9 @@ def optimize(
             upper[s[k][t]] = soc_upper[k]
             if uncovered[k] is not None:
                 upper[uncovered[k][t]] = b.standby_w * dts[t]
+            if overhead[k] is not None:
+                upper[overhead[k][t]] = 0.0
+                upper[fast[k][t]] = 0.0
         # The grid only carries what the house, loads and batteries can take or give
         upper[gi[t]] = max(slot.load_w, 0) + sum(b.max_charge_w for b in batteries) + sum(
             load.max_power_w for load in flex if load.available[t]
@@ -907,6 +963,13 @@ def optimize(
             on_off_slots.append((k, slots))
             on_off_starts.extend(range(total, total + len(slots)))
             total += len(slots)
+    # Charging from the grid with a fixed loss: one binary per slot (1 = charging)
+    charging: list[tuple[int, int, int]] = []
+    for k in range(m):
+        for t in overhead_slots[k]:
+            if t not in settings.grid_charge_blocked:
+                charging.append((k, t, total))
+                total += 1
     battery_after = waits_for(settings.battery_gate_after)
     battery_slots = [(t, total + t) for t in range(n)] if battery_after else []
     total += len(battery_slots)
@@ -925,6 +988,17 @@ def optimize(
     cost = np.concatenate([cost, np.zeros(total - count)])
     lower = np.concatenate([lower, np.zeros(total - count)])
     upper = np.concatenate([upper, np.ones(total - count)])
+    for k, t, on in charging:
+        b = batteries[k]
+        upper[overhead[k][t]] = b.charge_overhead_w
+        gate_rows.append(({c[k][t]: 1, on: -b.max_charge_w}, 0.0))
+        gate_rows.append(({on: b.charge_overhead_w, overhead[k][t]: -1}, 0.0))
+        # Fewer slots at more power lose less, but not at any power: gentle for the cells
+        gentle = b.capacity_wh * GENTLE_CHARGE_SHARE
+        if b.max_charge_w > gentle:
+            upper[fast[k][t]] = b.max_charge_w
+            cost[fast[k][t]] = FAST_CHARGE_COST * dts[t] / 1000
+            gate_rows.append(({c[k][t]: 1, fast[k][t]: -1}, gentle))
     for k, slots in gate_slots:
         load = flex[k]
         add_gate(slots, [f[k]], load.max_power_w, load.gate_battery_wh, waits_for(load.gate_after))

@@ -37,6 +37,7 @@ from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
 
+from . import battery_overhead
 from .grid_fees import with_grid_fees
 from .habits import (
     ConsumerUsage,
@@ -1491,6 +1492,8 @@ def battery_spec(
             efficiency_charge_grid=battery_way * inverter,
             efficiency_discharge=battery_way * inverter,
             standby_w=params.get("standby_w") or 0.0,
+            charge_overhead_w=params.get(battery_overhead.PARAMETER) or 0.0,
+            charge_typical_w=device.learned.get(battery_overhead.TYPICAL) or 1000.0,
         ),
         None,
     )
