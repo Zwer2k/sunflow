@@ -335,18 +335,22 @@ class SunflowAnalysis extends LitElement {
     const euro = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" });
     const sum = (key) => days.reduce((total, d) => total + (d[key] ?? 0), 0);
     const hasWithout = days.some((d) => d.without_pv_cost !== null);
+    const hasWithoutBattery = days.some((d) => (d.without_battery_cost ?? null) !== null);
     const point = (d, key) => {
       const [y, m, day] = d.date.split("-").map(Number);
       const start = new Date(y, m - 1, day);
       return { start, end: new Date(start.getTime() + 86_400_000), value: d[key] };
     };
     const lines = [
-      { name: t("Nettokosten"), color: SERIES_COLORS[0], points: days.map((d) => point(d, "net_cost")) },
+      { name: t("Nettokosten"), legend: t("Nettokosten (Bezug − Einspeisung)"), color: SERIES_COLORS[0], points: days.map((d) => point(d, "net_cost")) },
       ...(hasWithout
-        ? [{ name: t("ohne PV und Speicher"), color: SERIES_COLORS[1], dashed: true, points: days.map((d) => point(d, "without_pv_cost")) }]
+        ? [{ name: t("ohne PV und Speicher"), legend: t("ohne PV und Speicher (alles aus dem Netz)"), color: SERIES_COLORS[1], dashed: true, points: days.map((d) => point(d, "without_pv_cost")) }]
+        : []),
+      ...(hasWithoutBattery
+        ? [{ name: t("ohne Speicher"), legend: t("ohne Speicher (nur PV)"), color: SERIES_COLORS[2], dashed: true, points: days.map((d) => point(d, "without_battery_cost")) }]
         : []),
     ];
-    const lowest = Math.min(0, ...days.map((d) => d.net_cost));
+    const lowest = Math.min(0, ...days.flatMap((d) => [d.net_cost, d.without_battery_cost ?? 0]));
     const incomplete = days.filter((d) => !d.complete).length;
     const unpriced = days.reduce((total, d) => total + (d.unpriced_hours ?? 0), 0);
     return html`
@@ -365,6 +369,10 @@ class SunflowAnalysis extends LitElement {
           <div class="tile now"><div class="small muted">${t("Nettokosten in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("net_cost"))}</div>
             <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("net_cost") / days.length) })}</div>
             <div class="small muted">${t("Bezug {import} − Einspeisung {export}", { import: euro.format(sum("import_cost")), export: euro.format(sum("export_revenue")) })}</div></div>
+          ${hasWithoutBattery
+            ? html`<div class="tile"><div class="small muted">${t("Ohne Speicher in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("without_battery_cost"))}</div>
+                  <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("without_battery_cost") / days.length) })}</div></div>`
+            : nothing}
           ${hasWithout
             ? html`<div class="tile"><div class="small muted">${t("Ohne PV und Speicher in {days} Tagen", { days: days.length })}</div><div class="value">${euro.format(sum("without_pv_cost"))}</div>
                   <div class="small muted">${t("Ø {cost} pro Tag", { cost: euro.format(sum("without_pv_cost") / days.length) })}</div></div>
@@ -373,12 +381,11 @@ class SunflowAnalysis extends LitElement {
             : nothing}
         </div>
         <div class="legend">
-          ${lines.map((l) => html`<span class="legend-item"><span class="swatch" style="background:${l.color}"></span>${l === lines[0]
-            ? t("Nettokosten (Bezug − Einspeisung)")
-            : t("ohne PV und Speicher (alles aus dem Netz)")}</span>`)}
+          ${lines.map((l) => html`<span class="legend-item"><span class="swatch" style="background:${l.color}"></span>${l.legend}</span>`)}
         </div>
         ${lineChart(lines, { label: t("Stromkosten pro Tag"), formatY: (v) => euro.format(v), yMin: lowest })}
         <p class="small muted help">${t("Aus Energiezählern und dem Preisverlauf der Tarif-Entität; Einspeisung zur eingestellten Vergütung.")}
+          ${hasWithoutBattery ? t("Ohne Speicher: Was er abgab, käme aus dem Netz, was er aufnahm, würde eingespeist oder nicht bezogen.") : ""}
           ${incomplete ? t("{count} Tag(e) mit Lücken in der Statistik.", { count: incomplete }) : ""}
           ${unpriced ? t("Für {count} Stunde(n) ist kein Preis bekannt – weder in der Statistik noch im Verlauf der Tarif-Entität noch in Sunflows Aufzeichnung; sie fehlen in den Kosten.", { count: unpriced }) : ""}</p>
       </section>

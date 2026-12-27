@@ -267,7 +267,7 @@ async def _price_source(request: Request, config: SunflowConfig, snapshot: Snaps
 
 @router.get("/costs/history")
 async def get_cost_history(request: Request, days: Annotated[int, Query(ge=1, le=90)] = 30) -> list[dict[str, Any]]:
-    """Daily electricity costs, feed-in revenue and the cost without PV and battery."""
+    """Daily electricity costs, feed-in revenue and the cost without the battery and without PV and battery."""
     config = request.app.state.store.load()
     profiles = _library(request).profiles
     snapshot = await _snapshot(request)

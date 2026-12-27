@@ -2,7 +2,7 @@
 
 Per hour: import x price, export x feed-in rate, and what the whole consumption
 would have cost from the grid (no PV, no battery). The difference is what PV and
-battery saved that day.
+battery saved that day. With battery counters also the cost with PV but without the battery.
 """
 
 from bisect import bisect_right
@@ -116,7 +116,8 @@ async def hourly_prices(client: HAClient, source: PriceSource, start: datetime, 
 
 
 # Counters the consumption is calculated from when it has none of its own
-BALANCE_KEYS = ("pv", "battery_charge", "battery_discharge")
+BATTERY_KEYS = ("battery_charge", "battery_discharge")
+BALANCE_KEYS = ("pv", *BATTERY_KEYS)
 
 
 def balance_load(per_hour: dict[str, dict[datetime, float]]) -> dict[datetime, float]:
@@ -138,6 +139,16 @@ def balance_load(per_hour: dict[str, dict[datetime, float]]) -> dict[datetime, f
     }
 
 
+def grid_without_battery(grid_import: float, grid_export: float, charge: float, discharge: float) -> tuple[float, float]:
+    """Import and export of an hour had the battery been idle: what it gave comes from the grid, what it took is left over.
+
+    Import and export within the same hour (changing clouds) stay, so an idle battery changes nothing.
+    """
+    net = grid_import - grid_export + discharge - charge
+    both = min(grid_import, grid_export)
+    return both + max(net, 0.0), both + max(-net, 0.0)
+
+
 def _hours(start: datetime, end: datetime) -> list[datetime]:
     first = start.replace(minute=0, second=0, microsecond=0)
     return [first + i * HOUR for i in range(int((end - first) / HOUR))]
@@ -151,11 +162,11 @@ async def cost_history(
     days: int,
     tz: tzinfo,
 ) -> list[dict[str, Any]]:
-    """Daily import cost, export revenue, net cost and cost without PV and battery (€)."""
+    """Daily import cost, export revenue, net cost and the cost without battery and without PV and battery (€)."""
     end = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
     start = (end - timedelta(days=days)).replace(hour=0)
     # Without a consumption counter the house takes what is left in the balance, as in the energy balance
-    keys = ("grid_import", "grid_export", "load", *(() if sources.statistics.get("load") else BALANCE_KEYS))
+    keys = ("grid_import", "grid_export", "load", *(BATTERY_KEYS if sources.statistics.get("load") else BALANCE_KEYS))
     ids = [s for key in keys for s in sources.statistics.get(key, [])]
     if not ids or (prices.entity_id is None and prices.fixed is None):
         return []
@@ -167,7 +178,7 @@ async def cost_history(
     daily: dict[date, dict[str, float]] = {}
     for hour in sorted(set(per_hour["grid_import"]) | set(per_hour["grid_export"])):
         day = hour.astimezone(tz).date()
-        entry = daily.setdefault(day, {"import": 0.0, "export": 0.0, "without": 0.0, "hours": 0, "unpriced": 0})
+        entry = daily.setdefault(day, {"import": 0.0, "export": 0.0, "without": 0.0, "no_battery": 0.0, "hours": 0, "unpriced": 0})
         price = price_at(hour)
         if price is None:
             entry["unpriced"] += 1
@@ -176,8 +187,11 @@ async def cost_history(
         entry["export"] += per_hour["grid_export"].get(hour, 0.0) / 1000 * feed_in
         # Without PV and battery the whole consumption would come from the grid
         entry["without"] += per_hour["load"].get(hour, 0.0) / 1000 * price
+        bought, sold = grid_without_battery(*(per_hour[key].get(hour, 0.0) for key in ("grid_import", "grid_export", *BATTERY_KEYS)))
+        entry["no_battery"] += bought / 1000 * price - sold / 1000 * feed_in
         entry["hours"] += 1
     has_load = bool(per_hour["load"])
+    has_battery = all(per_hour[key] for key in BATTERY_KEYS)
     return [
         {
             "date": day.isoformat(),
@@ -185,6 +199,7 @@ async def cost_history(
             "export_revenue": entry["export"],
             "net_cost": entry["import"] - entry["export"],
             "without_pv_cost": entry["without"] if has_load else None,
+            "without_battery_cost": entry["no_battery"] if has_battery else None,
             "savings": entry["without"] - (entry["import"] - entry["export"]) if has_load else None,
             "complete": entry["hours"] >= 23,
             # Hours with energy but no price anywhere: left out, not priced with an old value
