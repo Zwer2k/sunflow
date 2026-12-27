@@ -159,6 +159,8 @@ Sunflow replans immediately after every change.
 - **Log**: what Sunflow wrote to devices, with reason and errors, and changes made by
   others with their trigger. Filters by device, period, "only external changes" and "only errors
   and warnings".
+- **Changed settings**: when which setting or override was changed, with the old and the new value
+  ([more](control.md#changed-settings)).
 
 <img src="../images/en/control-mobile.png" alt="Control on a phone" width="300">
 

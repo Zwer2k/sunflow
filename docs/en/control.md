@@ -72,6 +72,17 @@ If someone else changes a setting of a controlled device, e.g. in the manufactur
 automation or in Home Assistant, the log shows that too, with what Home Assistant knows about the
 trigger. The log covers 14 days and is part of the data export.
 
+## Changed settings
+
+**Control → Changed settings** shows every change to the settings and every override in Control with
+time, old and new value, for example another strategy or charge limit. It helps to find out later why
+Sunflow worked differently on a day. It says when a change came from an action in Home Assistant, from
+an AI assistant or from Sunflow itself (learned values, ended overrides); without a note it came from
+the interface.
+
+The list starts with the version that introduces it and covers 90 days. Of large values such as the
+property scene it only says that they changed. It is part of the data export.
+
 ## Temporary overrides
 
 Strategy, mode and target of loads can be changed for a while under

@@ -148,6 +148,12 @@ TOOLS = [
     ),
     Tool(name="get_recommendations", area="live", description="Empfehlungen von Sunflow.", path="/recommendations"),
     Tool(name="get_config", area="config", description="Konfiguration: Geräte, Tarif, Prognose, Fahrzeuge, Steuerung.", path="/config"),
+    Tool(
+        name="get_settings_log", area="config",
+        description="Geänderte Einstellungen mit Zeit, altem und neuem Wert (bis 90 Tage); source: user = Oberfläche, integration = Aktion in Home Assistant, mcp = KI-Assistent, sunflow = Sunflow selbst (gelernt, abgelaufen).",
+        path="/settings/log",
+        params={"days": DAYS},
+    ),
     Tool(name="get_sources", area="live", description="Preis- und Prognosequellen mit ihrem Zustand.", path="/sources"),
     Tool(
         name="get_tariff_series", area="live",

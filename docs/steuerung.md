@@ -77,6 +77,17 @@ Herstellers, in einer Automation oder in Home Assistant, steht das ebenfalls im 
 dem, was Home Assistant über den Auslöser weiß. Das Protokoll reicht 14 Tage zurück und ist im
 Datenexport enthalten.
 
+## Geänderte Einstellungen
+
+**Steuerung → Geänderte Einstellungen** zeigt jede Änderung an den Einstellungen und jeden Eingriff
+in der Steuerung mit Zeit, altem und neuem Wert, zum Beispiel eine andere Strategie oder Ladegrenze.
+Damit lässt sich später klären, warum Sunflow an einem Tag anders gearbeitet hat. Dabei steht, ob
+die Änderung aus einer Aktion in Home Assistant, von einem KI-Assistenten oder von Sunflow selbst
+kam (gelernte Werte, abgelaufene Eingriffe); ohne Zusatz kam sie aus der Oberfläche.
+
+Die Liste beginnt mit der Version, die sie einführt, und reicht 90 Tage zurück. Von großen Werten wie der
+Grundstücks-Szene steht nur da, dass sie sich geändert haben. Sie ist im Datenexport enthalten.
+
 ## Vorübergehende Eingriffe
 
 Strategie, Betriebsart und Ziel der Verbraucher lassen sich in der [Steuerung](bedienung.md#steuerung)
