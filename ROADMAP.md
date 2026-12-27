@@ -108,6 +108,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 2. **Wirkungsgrad je Leistung**: Bei kleinen Leistungen sind die Verluste anteilig hoch (z. B.
    DC/DC-Wandler je Modul). Sunflow meidet dann sehr kleine Lade- und Entladeleistungen, wo sie sich
    nicht lohnen.
+   *Umgesetzt fürs Laden: fester Ladeverlust aus den Aufzeichnungen gelernt, der Plan lädt aus dem
+   Netz gebündelt. Offen: kleinen PV-Überschuss einspeisen statt laden, wo es sich lohnt. Beim
+   Entladen war an der Testanlage nichts zu gewinnen: der Wechselrichter zieht dann weniger.*
 3. **Temperatur**: Im Winter begrenzen manche Speicher die Ladeleistung; aus den Messwerten lernen
    und einplanen.
 

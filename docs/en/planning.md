@@ -141,6 +141,11 @@ differences. This is intended, not a bug.
   on the same day. Where PV does not cover the house the plan holds the battery, so the surplus is
   enough. In the evening, at night and without a p10 forecast the reserve stays fixed. The plan shows
   a note while it uses part of the reserve.
+- **Fixed charging loss**: while a battery charges, its converters use some power whatever the
+  charging power. At 70 W almost a quarter of a 300 W surplus is lost, of 3 kW only about 2 %. Sunflow
+  learns it from its records (after a few weeks) or takes the value from the parameters. The plan
+  then charges in fewer hours at night instead of for hours at low power, if possible with at most a
+  quarter of the capacity per hour (20 kWh: 5 kW), and values a small PV surplus accordingly less.
 
 ## Several batteries
 

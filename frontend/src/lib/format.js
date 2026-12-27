@@ -109,6 +109,7 @@ const PARAM_LABELS = {
   efficiency_pct: t("Wirkungsgrad Speicher (Akku und DC/DC, gesamter Zyklus)"),
   inverter_efficiency_pct: t("Wirkungsgrad Wechselrichter (je Richtung)"),
   standby_w: t("Eigenverbrauch Speicher (BMS, Wandler)"),
+  charge_overhead_w: t("Fester Ladeverlust Speicher (bei jeder Leistung)"),
   max_power: t("Maximale Leistung"),
   vehicle_capacity_wh: t("Akkukapazität Fahrzeug (nutzbar)"),
   charge_efficiency_pct: t("Ladewirkungsgrad"),
@@ -132,6 +133,7 @@ const PARAM_LABELS = {
 // Short explanation below a parameter
 const PARAM_HINTS = {
   standby_w: t("Zieht der Speicher auch im Leerlauf aus den Zellen. Ohne eigenen Wert lernt Sunflow ihn einmal am Tag aus den Energiezählern (ab 7 Tagen mit Laden und Entladen); der Plan lädt ihn in günstigen Stunden vor."),
+  charge_overhead_w: t("Geht verloren, solange der Speicher lädt, egal wie stark. Ohne eigenen Wert lernt Sunflow ihn einmal am Tag aus den Aufzeichnungen (nach einigen Wochen); der Plan lädt dann aus dem Netz gebündelt statt lange mit kleiner Leistung."),
   phase_up_w: t("Leistung, die das Auto im Mittel bekommen kann, bevor auf 3 Phasen geschaltet wird; über 3 × Mindeststrom (bei 6 A ≈ 4,1 kW) plus Reserve. Beim PV-Überschuss nur, wenn der Plan auch für die nächste Viertelstunde genug erwartet."),
   phase_down_w: t("Darunter wird auf 1 Phase geschaltet; liegt unter „Auf 3 Phasen ab“, damit es nicht pendelt."),
   phase_up_delay_min: t("So lange muss der Überschuss im Mittel reichen – kurze Sonnenlücken schalten nicht."),
