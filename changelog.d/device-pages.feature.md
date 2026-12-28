@@ -1,0 +1,3 @@
+Settings → Devices has an overview with one line per device, a page per device (with its own address, so a reload stays there) and "Newly found" for devices not taken over yet; the submenu lists the devices and groups them by category from twelve on.
+
+The first setup goes through the devices one at a time: choose which of the found ones Sunflow should know, check and take over each on its own page ("Take over and continue", or skip it), then add meters and consumers by hand if anything is missing. Stopping halfway goes on at the next open device, and a reload during the first setup stays in the open area.

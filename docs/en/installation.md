@@ -86,6 +86,13 @@ You will also find here:
 
 ![Devices](../images/en/settings-devices.png)
 
+In the first setup it goes device by device: first you choose which of the found devices Sunflow
+should know ("Choice"), then you check each one on a page of its own ("Device 2 of 4") and take it over
+with **Take over and continue**; **Skip** leaves it out. Finally, under **Anything missing?**, you add
+meters and consumers by hand if needed. If you stop halfway, it goes on at the next open device. Later
+**Devices** has an **Overview** with one line per device, a page per device and **Newly found** for
+devices not taken over yet; from twelve devices on the submenu groups them by category.
+
 For every device of the chosen integrations Sunflow suggests a profile and shows live values.
 Check that they match what your system is doing right now, e.g. whether charging is positive and
 discharging negative. Then:
