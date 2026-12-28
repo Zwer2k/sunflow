@@ -301,7 +301,10 @@ or Sunflow takes a rough value by the latitude.
 
 Below the table the **yield per month** shows as bars (planned arrays lighter on top): the light on
 each array month by month with its shade, weighed by the months' weather, from PVGIS where fetched,
-else typical for central Europe. It starts with the sum of all strings. Click one or several strings, at
+else typical for central Europe (the German weather service's monthly means of 1991 to 2020). In December
+almost three quarters of the light there come scattered from the whole sky, in summer just under half: flat
+roofs and those facing north therefore give more in winter than the sun's path suggests, and shade costs
+less then. That cool modules give more power counts too. It starts with the sum of all strings. Click one or several strings, at
 the chart or in the table of strings, to see only their sum; another click takes a string out again,
 "Sum of all" all of them. Pointing at a month (or tapping it) shows its value.
 
