@@ -180,6 +180,12 @@ demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mi
 270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
 Felder je Fläche sind möglich.
 
+Flach auf einem geneigten Dach dürfen Module über den Rand **hinausragen**: über Traufe und First bis zur
+Mitte des Moduls, über den Ortgang bis 30 cm. Das passiert nur, wenn du es so einstellst („Reihen“,
+„Module je Reihe“, „Versatz“, ein negativer „Abstand von der Traufe“ oder Ziehen mit der Maus) oder wenn
+sonst kein einziges Modul auf das Dach passt. Der Editor zeigt dann, um wie viel sie an welcher Kante
+überstehen. Über die schrägen Kanten eines Walmdachs ragen sie nicht.
+
 An einem **Zaun oder Sichtschutz** liegen die Module flach an der gewählten Seite („Fassade/Seite
 vorn“ oder „hinten“) oder stehen dort schräg ab wie ein **Vordach**: Dafür stellst du „Vordach:
 Neigung“ über 0 (gemessen von der Waagerechten; im JSON `tilt`). Das Vordach fällt vom Zaun nach außen

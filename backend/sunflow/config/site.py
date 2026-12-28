@@ -151,7 +151,8 @@ class PvArray(Strict):
     offset_up: float | None = setting(
         None, description="Distance of the block's lower edge (with racks: of the first row) from the surface's lower edge (eave), in metres; "
         "with racks on a flat roof from the roof's edge the modules face; none: from the margin. "
-        "For a canopy on a fence: where it is fixed to the fence; none: at its top.", level="basic", ge=0, le=50
+        "For a canopy on a fence: where it is fixed to the fence; none: at its top. "
+        "Below 0 modules lying flat on a roof slope stick out past the eave, at most by half a module.", level="basic", ge=-2, le=50
     )
     tilt: float = setting(
         0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface. "

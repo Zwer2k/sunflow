@@ -169,6 +169,12 @@ they lie side by side with the narrow module gap (`gap`). Rows standing back to 
 arrays with the same row spacing. An east-west tent on a flat roof is two arrays with `facing` 90
 and 270 whose `offset_up` makes their backs meet in the middle. A surface can carry several arrays.
 
+Lying flat on a sloped roof, modules may **stick out** past its edge: past the eave and the ridge up to the
+middle of the module, past the verges up to 30 cm. This only happens where you set it so ("Rows", "Modules
+per row", "Offset", a negative distance from the eave, or dragging with the mouse), or where not a single
+module would fit otherwise. The editor then tells how far they stick out at which edge. They do not
+stick out past the slanted edges of a hip roof.
+
 On a **fence or privacy screen** the modules lie flat on the chosen side ("Facade/side front" or
 "back"), or they stick out from it like a **canopy**: set "Canopy: tilt" above 0 (measured from level;
 `tilt` in the JSON). The canopy slopes down away from the fence; with "rises away from the fence"
