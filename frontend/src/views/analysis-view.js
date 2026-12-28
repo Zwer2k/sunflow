@@ -10,7 +10,7 @@ import { decimal, locale, t } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import "../components/battery-planner.js";
 import { toggleSheet } from "../lib/display-toggles.js";
-import { SECTIONS, sectionOf } from "../lib/sections.js";
+import { SECTIONS, areasOf } from "../lib/sections.js";
 import { snowNote } from "../lib/snow.js";
 import { chargeReason, reasonStyles } from "../lib/charge-reason.js";
 import { STRATEGIES } from "../lib/strategies.js";
@@ -58,8 +58,8 @@ const TIMING_TRIGGERS = { slot: t("Viertelstunde"), request: t("nach einer Ände
 
 class SunflowAnalysis extends LitElement {
   static properties = {
-    // The area shown (lib/sections.js); the menu of the areas belongs to the shell
-    section: { type: String },
+    // The areas shown, one below the other (lib/sections.js); the menu of the areas belongs to the shell
+    areas: { attribute: false },
     _shadow: { state: true },
     // Battery device id -> name, for the plan against actual per battery
     _batteryNames: { state: true },
@@ -91,7 +91,7 @@ class SunflowAnalysis extends LitElement {
 
   constructor() {
     super();
-    this.section = null;
+    this.areas = [];
     this._shadow = null;
     this._error = null;
     this._energy = null;
@@ -417,6 +417,7 @@ class SunflowAnalysis extends LitElement {
   }
 
   render() {
+    const areas = areasOf(SECTIONS.analysis, this.areas);
     return html`
       <div class="heading">
         <div>
@@ -424,33 +425,34 @@ class SunflowAnalysis extends LitElement {
             <h1>${t("Analyse")}</h1>
             <sf-display-toggles placement="title" help suggestions></sf-display-toggles>
           </div>
-          ${sectionOf(SECTIONS.analysis, this.section) === SECTIONS.analysis[0][0]
+          ${areas.includes(SECTIONS.analysis[0][0])
             ? html`<p class="muted help">${t("Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?")}</p>`
             : nothing}
         </div>
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
-      ${this._renderSection(sectionOf(SECTIONS.analysis, this.section))}
+      ${this._renderAreas(areas)}
     `;
   }
 
-  /** One area of the page (lib/sections.js); a note when it has nothing to show yet. */
-  _renderSection(section) {
-    const parts = {
-      recommendations: [this._renderRecommendations()],
-      energy: [this._renderEnergy()],
-      costs: [this._renderCosts()],
-      review: [this._renderReview()],
-      battery: [html`<sf-battery-planner></sf-battery-planner>`, this._renderEfficiency(), this._renderCapacity()],
-      pv: [this._renderPvPlanes(), this._renderPvSun()],
-      learning: [this._renderPvLearning()],
-      heat_pump: [html`<section><sf-heat-pump part="analysis"></sf-heat-pump></section>`],
-      technical: [
+  /** The areas asked for (lib/sections.js); a note when none has anything to show yet. */
+  _renderAreas(areas) {
+    const all = {
+      recommendations: () => [this._renderRecommendations()],
+      energy: () => [this._renderEnergy()],
+      costs: () => [this._renderCosts()],
+      review: () => [this._renderReview()],
+      battery: () => [html`<sf-battery-planner></sf-battery-planner>`, this._renderEfficiency(), this._renderCapacity()],
+      pv: () => [this._renderPvPlanes(), this._renderPvSun()],
+      learning: () => [this._renderPvLearning()],
+      heat_pump: () => [html`<section><sf-heat-pump part="analysis"></sf-heat-pump></section>`],
+      technical: () => [
         this._renderInventory(), this._renderTiming(),
         this._shadow === null && !this._error ? html`<p class="muted">${t("Lade …")}</p>` : nothing,
         this._renderShadow(),
       ],
-    }[section] ?? [];
+    };
+    const parts = areas.flatMap((area) => all[area]());
     return parts.some((part) => part !== nothing && part !== undefined && part !== null && part !== "")
       ? parts
       : html`<p class="muted">${t("Hier gibt es noch nichts zu zeigen.")}</p>`;

@@ -180,13 +180,35 @@ demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mi
 270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
 Felder je Fläche sind möglich.
 
+Flach auf einem geneigten Dach dürfen Module über den Rand **hinausragen**: über Traufe und First bis zur
+Mitte des Moduls, über den Ortgang bis 30 cm. Das passiert nur, wenn du es so einstellst („Reihen“,
+„Module je Reihe“, „Versatz“, ein negativer „Abstand von der Traufe“ oder Ziehen mit der Maus) oder wenn
+sonst kein einziges Modul auf das Dach passt. Der Editor zeigt dann, um wie viel sie an welcher Kante
+überstehen. Über die schrägen Kanten eines Walmdachs ragen sie nicht.
+
+An einem **Zaun oder Sichtschutz** liegen die Module flach an der gewählten Seite („Fassade/Seite
+vorn“ oder „hinten“) oder stehen dort schräg ab wie ein **Vordach**: Dafür stellst du „Vordach:
+Neigung“ über 0 (gemessen von der Waagerechten; im JSON `tilt`). Das Vordach fällt vom Zaun nach außen
+ab; mit „steigt vom Zaun weg an“ (`rising`) steigt es nach außen, und die Module schauen über den Zaun
+zurück. Es ist an der Oberkante des Zauns befestigt oder in der Höhe „Befestigung am Zaun“
+(`offset_up`), auch durch Ziehen mit der Maus. Ohne Angabe von Reihen oder Anzahl ist es eine Reihe
+tief. Reihen, die unter den Boden reichen würden, fallen weg. Für beide Seiten zugleich legst du zwei
+Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
+
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
   neben denen „laut Prognose“; weichen sie ab, stimmt die Nordrichtung, die Drehung oder die
   Dachneigung nicht, oder die Angabe bei der Prognose.
 - **Module**: Typ aus der Liste (z. B. 54 Zellen, 425 Wp) oder eigene Maße und Leistung, hochkant
   oder quer, Anzahl, Reihen und Module je Reihe. „Anzahl und Strings aus der Konfiguration“
-  übernimmt, was Sunflow von der Anlage schon weiß.
+  übernimmt, was Sunflow von der Anlage schon weiß. Die **Farbe der Zellen** ändert nur das Aussehen;
+  ein Modul aus der Gerätedatenbank bringt seine mit, wenn das Datenblatt sie nennt.
+- **Module aus der Gerätedatenbank**: „In der Gerätedatenbank suchen“ findet ein Modul nach
+  Hersteller und Modell. **„Erweiterte Suche“** öffnet ein Fenster mit Filtern, etwa Leistung,
+  Maße, Gewicht, Zelltechnik, Farben, Schnee- und Windlast, Garantie und Prüfungen, dazu
+  Seiten. Die Treffer stehen am PC in einer Tabelle, ein Klick auf eine Spalte sortiert sie, auf dem
+  Handy in einer Liste. Ein Wert, den das Datenblatt nicht nennt, erfüllt seinen Filter nicht. Welche
+  Filter erscheinen, bestimmt die Gerätedatenbank; eine ältere kennt nur Text und Leistung.
 - **Lage**: Der blaue Anfasser auf dem Feld verschiebt den Block der Module auf seiner Fläche.
 - **Strings**: Abschnitte ordnen die Module Strings zu. Gezählt wird reihenweise von unten links;
   ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.
@@ -267,7 +289,7 @@ wird im Browser; das dauert je nach Szene und Gerät von Sekunden bis zu ein paa
 Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu rechnen ist.
 
 - **Module einfärben**: „Verlust im Jahr“ färbt jedes Modul nach dem Anteil des direkten Lichts,
-  den es übers Jahr verliert; „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
+  den es übers Jahr verliert, von Hellgelb (0 %) bis Violett (ab 40 %); „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
   gewählten Uhrzeit.
 - **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
   stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
@@ -296,7 +318,14 @@ Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach de
 
 Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das
 Licht auf jedes Feld Monat für Monat mit seinem Schatten, gewichtet mit dem Wetter der Monate, aus
-PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa.
+PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa (Monatsmittel 1991 bis 2020 des Deutschen
+Wetterdienstes). Im Dezember kommen dort fast drei Viertel des Lichts gestreut vom ganzen Himmel, im
+Sommer knapp die Hälfte: Flache und nach Norden geneigte Dächer bringen darum im Winter mehr, als der
+Lauf der Sonne erwarten lässt, und Schatten kostet dann weniger. Auch dass kühle Module mehr leisten,
+zählt mit. Zuerst steht dort die Summe aller Strings. Ein
+Klick auf einen oder mehrere Strings, am Diagramm oder in der String-Tabelle, zeigt nur deren Summe; ein
+weiterer Klick wählt den String wieder ab, „Summe aller“ alle. Fährst du mit der Maus über einen Monat
+(oder tippst ihn an), steht dort sein Wert.
 
 **Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
 Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den Überschuss bis zu
@@ -316,7 +345,14 @@ Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
   Minuten, mit dem Schatten jedes Moduls, angerechnet nach dem Anteil direkten Lichts. Daneben
   steht das Verhältnis von kWp zu kW, so lässt sich auch ein Wechselrichter vor dem Kauf prüfen.
 - **Alterung**: Ein PV-Feld mit „Eingebaut im Jahr“ verliert je Jahr seit dem Einbau die
-  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %). Geplante Felder sind neu.
+  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %) oder das, was beim Modul steht. Geplante
+  Felder sind neu.
+- **Datenblattwerte**: Unter „Weitere Datenblattwerte“ beim PV-Feld stehen der Temperaturkoeffizient (wie
+  viel Leistung warme Module verlieren), die Betriebstemperatur NOCT (wie warm sie werden) und die Alterung
+  im ersten und je weiteres Jahr. Ein Modul aus der Gerätedatenbank bringt mit, was sein Datenblatt nennt;
+  „Werte neu übernehmen“ holt es für ein früher gewähltes Modul nach. Leere Felder rechnen mit üblichen
+  Werten (−0,35 %/K, 45 °C). Die Alterung im Datenblatt ist der garantierte Höchstwert, nennt es nur die
+  Leistung am Ende der Garantie, rechnet Sunflow sie daraus aus.
 
 ### Genauigkeit
 

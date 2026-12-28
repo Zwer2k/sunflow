@@ -88,12 +88,24 @@ class Module(Strict):
         level="basic", gt=0, le=30,
     )
     orientation: Literal["portrait", "landscape"] = setting("portrait", description="Long side up the slope (portrait) or along it (landscape).", level="basic")
-    color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
+    color: str = setting("#1b2a4c", description="Colour of the cells.", level="basic", ui="color", pattern=COLOR)
     bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")
-    bifaciality: float = setting(0.7, description="Yield of the rear side as a share of the front side's (bifacial modules).", ge=0, le=1)
+    bifaciality: float = setting(0.7, description="Yield of the rear side as a share of the front side's (bifacial modules).", ui="slider", ge=0, le=1)
     half_cut: bool = setting(
         True,
         description="Half-cut cells: each of the module's three bypass groups has an upper and a lower half working side by side, so shade on one half costs half. False: full cells, where shade on part of a group stops the whole group.",
+    )
+    temp_coefficient: float | None = setting(
+        None, description="Temperature coefficient of the power (Pmax) in percent per kelvin, negative as on the data sheet (e.g. -0.29): what warm modules lose in summer. None: -0.35.", ge=-1, le=0,
+    )
+    noct: float | None = setting(
+        None, description="Nominal operating cell temperature (NOCT, not NMOT) in °C from the data sheet: how warm the modules get in the sun. None: 45.", ge=30, le=70,
+    )
+    first_year_loss: float | None = setting(
+        None, description="Most power lost in the first year in percent, as the data sheet guarantees; none: as in the later years.", ge=0, le=10,
+    )
+    yearly_loss: float | None = setting(
+        None, description="Most power lost in each later year in percent of the rated power, as the data sheet guarantees; none: the scene's degradation.", ge=0, le=5,
     )
     ref: DeviceRef | None = setting(None, description="The module of the device catalog these values were taken from; none: entered by hand.")
 
@@ -150,10 +162,16 @@ class PvArray(Strict):
     offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", level="basic", ge=-50, le=50)
     offset_up: float | None = setting(
         None, description="Distance of the block's lower edge (with racks: of the first row) from the surface's lower edge (eave), in metres; "
-        "with racks on a flat roof from the roof's edge the modules face; none: from the margin.", level="basic", ge=0, le=50
+        "with racks on a flat roof from the roof's edge the modules face; none: from the margin. "
+        "For a canopy on a fence: where it is fixed to the fence; none: at its top. "
+        "Below 0 modules lying flat on a roof slope stick out past the eave, at most by half a module.", level="basic", ge=-2, le=50
     )
     tilt: float = setting(
-        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", level="basic", ge=0, le=60
+        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface. "
+        "On a fence above 0: the modules stick out from the chosen side like a canopy, tilted this much from level.", level="basic", ge=0, le=60
+    )
+    rising: bool = setting(
+        False, description="A canopy on a fence rises away from it, its modules facing back over the fence; off: it slopes down away from the fence, facing outwards.", level="basic"
     )
     facing: float = setting(
         0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front seen from above (90: towards its left, 180: towards its back).", level="basic", ge=-180, le=360
@@ -860,7 +878,7 @@ class SiteScene(Strict):
         None, description="What the planned PV arrays cost (or, without planned ones, the whole plant), in euros, for the payback in the yield estimate.", ge=0, le=10_000_000,
     )
     degradation: float = setting(
-        0.5, description="How much of their power modules lose each year, in percent, for the yield estimate of arrays with a year of installation.", ge=0, le=3,
+        0.5, description="How much of their power modules lose each year, in percent, for the yield estimate of arrays with a year of installation; a module's own yearly_loss goes first.", ge=0, le=3,
     )
     view: SceneView | None = setting(None, description="The view the scene opens with and returns to with \"show all\"; none: from the front left.")
 
@@ -1221,6 +1239,8 @@ def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray, wing: Win
         return (front + array.facing) % 360, array.tilt
     if array.surface == "roof_top":
         return None, 0.0
+    if isinstance(obj, Fence) and array.tilt:
+        return (front + turn[array.surface.removeprefix("facade_")] + (180 if array.rising else 0)) % 360, array.tilt
     if array.surface.startswith("facade_"):
         return (front + turn[array.surface.removeprefix("facade_")]) % 360, 90.0
     side = array.surface.removeprefix("roof_")

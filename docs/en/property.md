@@ -169,13 +169,35 @@ they lie side by side with the narrow module gap (`gap`). Rows standing back to 
 arrays with the same row spacing. An east-west tent on a flat roof is two arrays with `facing` 90
 and 270 whose `offset_up` makes their backs meet in the middle. A surface can carry several arrays.
 
+Lying flat on a sloped roof, modules may **stick out** past its edge: past the eave and the ridge up to the
+middle of the module, past the verges up to 30 cm. This only happens where you set it so ("Rows", "Modules
+per row", "Offset", a negative distance from the eave, or dragging with the mouse), or where not a single
+module would fit otherwise. The editor then tells how far they stick out at which edge. They do not
+stick out past the slanted edges of a hip roof.
+
+On a **fence or privacy screen** the modules lie flat on the chosen side ("Facade/side front" or
+"back"), or they stick out from it like a **canopy**: set "Canopy: tilt" above 0 (measured from level;
+`tilt` in the JSON). The canopy slopes down away from the fence; with "rises away from the fence"
+(`rising`) it rises outwards and the modules face back over the fence. It is fixed to the fence's top
+edge, or at the height "Fixed to the fence above its lower edge" (`offset_up`), also by dragging it with the
+mouse. Without rows or a number of modules it is one row deep. Rows that would reach below the ground
+are left out. For both sides at once add two arrays. Bifacial modules on a canopy count their rear side
+at 60 %.
+
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
   model" beside those "by the forecast"; if they differ, the north direction, the rotation or the
   roof pitch is wrong, or the forecast's own data is.
 - **Modules**: a type from the list (e.g. 54 cells, 425 Wp) or own sizes and power, portrait or
   landscape, the number, rows and modules per row. "Number and strings from the configuration"
-  takes over what Sunflow already knows of the plant.
+  takes over what Sunflow already knows of the plant. The **cell colour** only changes the look; a
+  module from the device catalog brings its own if the data sheet names it.
+- **Modules from the device database**: "Search the device database" finds a module by
+  manufacturer and model. **"Advanced search"** opens a window with filters such as power, size,
+  weight, cell technology, colours, snow and wind load, warranty and tests, with pages. On a computer the
+  hits stand in a table sorted by a click on a column, on a phone in a list.
+  A value the data sheet does not state does not meet its filter. Which filters appear is up to the
+  device database; an older one only knows text and power.
 - **Place**: the blue handle on the array moves the block of modules on its surface.
 - **Strings**: sections assign the modules to strings. They are counted row by row from the
   bottom left; a section without a number takes the rest. Without sections the strings of the
@@ -255,7 +277,7 @@ browser does the computing; depending on the scene and the device it takes from 
 minutes. The result is kept. When you change the scene, Sunflow says that it needs recalculating.
 
 - **Colour the modules**: "Loss over the year" colours each module by the share of direct light
-  it loses over the year; "Shade at the moment" shows the shade on the chosen day at the chosen
+  it loses over the year, from light yellow (0 %) to violet (from 40 %); "Shade at the moment" shows the shade on the chosen day at the chosen
   time.
 - **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
   the module shaded most; below, the sums for what is installed and what is planned. The name
@@ -285,7 +307,12 @@ or Sunflow takes a rough value by the latitude.
 
 Below the table the **yield per month** shows as bars (planned arrays lighter on top): the light on
 each array month by month with its shade, weighed by the months' weather, from PVGIS where fetched,
-else typical for central Europe.
+else typical for central Europe (the German weather service's monthly means of 1991 to 2020). In December
+almost three quarters of the light there come scattered from the whole sky, in summer just under half: flat
+roofs and those facing north therefore give more in winter than the sun's path suggests, and shade costs
+less then. That cool modules give more power counts too. It starts with the sum of all strings. Click one or several strings, at
+the chart or in the table of strings, to see only their sum; another click takes a string out again,
+"Sum of all" all of them. Pointing at a month (or tapping it) shows its value.
 
 **Self-use and savings** are reckoned against your consumption measured over the last year: an
 average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size
@@ -304,7 +331,13 @@ The estimate takes two more losses off and names them below the table:
   counted by the share of direct light. Beside it stands the ratio of kWp to kW, so an inverter
   can be checked before buying too.
 - **Ageing**: a PV array with "Installed in the year" loses the "Ageing of the modules" (under
-  "Location", usually 0.3 to 0.7 %) for each year since. Planned arrays are new.
+  "Location", usually 0.3 to 0.7 %) for each year since, or what its module states. Planned arrays are new.
+- **Data sheet values**: "More from the data sheet" of a PV array holds the temperature coefficient (how much
+  power warm modules lose), the operating temperature NOCT (how warm they get) and the ageing in the first
+  and in each later year. A module from the device catalog brings what its data sheet states; "Take the values
+  again" fetches it for a module chosen earlier. Empty fields are reckoned with usual values (-0.35 %/K,
+  45 °C). The ageing on a data sheet is the guaranteed maximum; where it only states the power at the end of
+  the warranty, Sunflow works it out from that.
 
 ### Accuracy
 

@@ -71,7 +71,7 @@ Hinweise:
 - **Nur volle Leistung:** GoodWe und Victron laden bzw. entladen auf Befehl immer mit voller
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.
-- **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Steuerung“ freigegeben sind, und
+- **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Sunflow steuert“ freigegeben sind, und
   nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
 - **Untergeräte:** Was eine Integration als Teil eines Geräts anlegt (Speicher, Zähler, Batteriemodule,
   bei Huawei „Batteries“ und „Power meter“), zählt für das Gerät darüber. Mehrere Huawei-Wechselrichter
@@ -298,7 +298,7 @@ du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. D
 
 Die früheren ESPHome-Komponenten (`daikin_rotex_can`, `daikin_rotex_uart`) unterstützt Sunflow nicht
 mehr. Ein damit übernommenes Gerät entfernt Sunflow beim Update aus der Konfiguration, mit allem, was
-darauf verweist (die vorige Fassung bleibt als `config.v6.json`); die Wärmepumpe ist über die Integration
+darauf verweist (die vorige Fassung bleibt als `config.v<n>.json`, `<n>` ist ihr Stand); die Wärmepumpe ist über die Integration
 neu zu übernehmen.
 
 ## Eigene Verbraucher
@@ -366,7 +366,7 @@ eines E-Bikes an einer schaltbaren Steckdose. Unter „Eigene Verbraucher“ lä
 - **Voll oder abgesteckt**: Bleibt die Leistung beim Laden für die eingestellte Zeit unter der
   Schwelle, schaltet Sunflow ab. Erst der nächste Auslöser bzw. das nächste Anstecken macht ihn wieder
   ladebereit.
-- Geschaltet wird nur, wenn Sunflow den Verbraucher steuert (Steuerung → Sunflow steuert).
+- Geschaltet wird nur, wenn Sunflow den Verbraucher steuert (Einstellungen → Sunflow steuert).
 
 ## Speichermodule
 

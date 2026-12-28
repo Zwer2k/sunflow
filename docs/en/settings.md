@@ -473,6 +473,7 @@ Assistant.
 - **Menu**: main menu at the top (default) or on the left, submenu of the areas on the left (default) or at
   the top, for tablets and computers (see [User interface](user-interface.md)); on a phone the main menu is
   at the bottom. Applies to every browser; with "only in this browser" this browser keeps a choice of its own.
+  Below that: hide areas, put them together on one page and in order (for every browser).
 - **Explanations**: "Show in the text", "Hide – a ? shows them in place" or "Hide – a ? shows them in a
   column on the right" (see [User interface](user-interface.md)). Applies to this browser only.
 - **Colour scheme**: "Same as Home Assistant" (default: light or dark like Home Assistant's theme,

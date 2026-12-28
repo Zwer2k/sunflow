@@ -91,6 +91,7 @@ const FIELDS = {
   roof: t("Dachform"),
   offset: t("Versatz"),
   offset_up: t("Abstand von der Traufe"),
+  rising: t("steigt vom Zaun weg an (sonst fällt es nach außen ab)"),
   facade: t("Fassade"),
   side: t("Seite"),
   floor: t("Geschoss (0 = Erdgeschoss)"),
@@ -106,6 +107,13 @@ const FIELDS = {
   columns: t("Module je Reihe"),
   power_wp: t("Leistung"),
   current_a: t("Strom im Arbeitspunkt (Impp)"),
+  temp_coefficient: t("Temperaturkoeffizient (Pmax)"),
+  noct: t("Betriebstemperatur (NOCT)"),
+  first_year_loss: t("Alterung im ersten Jahr"),
+  yearly_loss: t("Alterung je weiteres Jahr"),
+  bifacial: t("bifazial (beide Seiten nehmen Licht auf)"),
+  bifaciality: t("Rückseite gegenüber der Vorderseite"),
+  half_cut: t("Halbzellen"),
   planned: t("geplant (noch nicht installiert)"),
   foreign: t("fremde Anlage (wirft nur Schatten)"),
   specific_yield: t("Ertrag einer optimalen Anlage hier"),
@@ -118,10 +126,14 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A", temp_coefficient: "%/K", noct: "°C", first_year_loss: "%", yearly_loss: "%",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
   thickness: "m", railing_height: "m",
 };
+// Finer steps than a tenth
+const STEPS = { temp_coefficient: 0.01, first_year_loss: 0.05, yearly_loss: 0.05 };
+// More of a module's data sheet, folded away below its sizes
+const SHEET = ["temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality"];
 // Angles get a slider beside their number: [from, to, step]
 const ANGLES = { tilt: [0, 60, 1], facing: [0, 345, 15], rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
 export const OPTIONS = {
@@ -181,6 +193,8 @@ const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount"
 const GENERAL = new Set(["device", "hub", "entity", "ac_power_kw"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
+// The roof's edges modules can stick out past
+const ROOF_EDGES = { ridge: t("First"), eave: t("Traufe"), left: t("Ortgang links"), right: t("Ortgang rechts") };
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
 const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings"]);
@@ -332,6 +346,8 @@ export class SfSiteInspector extends LitElement {
       .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; background: var(--sf-subtle); }
       .card > * { grid-column: 1 / -1; min-width: 0; }
       .card > .half { grid-column: auto; }
+      .sheet > * + * { margin-top: 8px; }
+      .sheet > summary { cursor: pointer; }
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
@@ -473,15 +489,14 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The basic settings of a definition as controls, in schema order; nested objects are left to their own sections. */
-  _fields(definition, value, path = "", filter = () => true) {
+  _fields(definition, value, path = "", filter = () => true, labels = {}) {
     return Object.entries(definition?.properties ?? {})
       .filter(([key, prop]) => !SKIP.has(key) && prop.level === "basic" && !resolve(this.schema, prop)?.properties && base(prop).type !== "array" && filter(key))
-      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`));
+      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`, labels[key]));
   }
 
   /** One control by the setting's type and hint (colour, slider, plane, device). */
-  _control(key, prop, value, path) {
-    const label = FIELDS[key] ?? key;
+  _control(key, prop, value, path, label = FIELDS[key] ?? key) {
     const type = base(prop);
     const ui = prop.ui ?? "";
     if (ui === "color") return this._color(key, label, value ?? prop.default, path);
@@ -528,7 +543,7 @@ export class SfSiteInspector extends LitElement {
     }
     if (type.type === "number" || type.type === "integer") {
       const whole = type.type === "integer" || UNITS[key] === "°";
-      const input = html`<span class="num"><input type="number" step=${whole ? 1 : 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
+      const input = html`<span class="num"><input type="number" step=${whole ? 1 : STEPS[key] ?? 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
         placeholder=${nullable(prop) ? t("automatisch") : ""} .value=${value === null || value === undefined ? "" : String(value)} aria-label=${label}
         @change=${(event) => this._set(path, this._number(event.target.value, prop, type))} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
       const angle = ANGLES[key];
@@ -555,9 +570,10 @@ export class SfSiteInspector extends LitElement {
   /** A colour: a few fitting ones to pick, and any other from the system's picker. */
   _color(key, label, value, path) {
     const roofing = key === "roof_color" || (key === "color" && path.includes("roof."));
-    const presets = roofing ? SWATCHES.roof : SWATCHES[key] ?? SWATCHES.color;
+    const cells = path.endsWith("module.color");
+    const presets = roofing ? SWATCHES.roof : cells ? SWATCHES.cells : SWATCHES[key] ?? SWATCHES.color;
     const current = (value ?? "").toLowerCase();
-    return html`<div class="field"><span>${label}</span><div class="swatches">
+    return html`<div class="field"><span>${cells ? t("Farbe der Zellen") : label}</span><div class="swatches">
       ${presets.map((color) => html`<button class="swatch" style="background: ${color}" aria-pressed=${color === current} title=${color} aria-label=${color}
         @click=${() => this._set(path, color)}></button>`)}
       <label class="swatch custom" style="background: ${value ?? "#888888"}" aria-pressed=${!presets.includes(current)} title=${t("Eigene Farbe")}>
@@ -661,14 +677,23 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
-  /** A note when not all modules of an array find room on its surface (the scene drops the others). */
+  /** Notes when not all modules of an array find room on its surface (the scene drops the others), and when they stick out past the roof. */
   _renderFit(object, array, index, wing) {
-    if (this.fit?.id !== object.id || !array.count) return nothing;
-    const drawn = this.fit.drawn[`${wing ?? "own"}-${index}`] ?? 0;
-    if (drawn >= array.count) return nothing;
-    return html`<div class="orientation warn">${drawn
-      ? t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count: array.count })
-      : t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+    if (this.fit?.id !== object.id) return nothing;
+    const key = `${wing ?? "own"}-${index}`;
+    const drawn = this.fit.drawn[key] ?? 0;
+    if (!drawn) {
+      return html`<div class="orientation warn">${t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+    }
+    const count = array.count ?? (array.rows && array.columns ? array.rows * array.columns : 0);
+    const over = this.fit.over?.[key] ?? [];
+    return html`${drawn < count
+      ? html`<div class="orientation warn">${t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count })}</div>`
+      : nothing}${over.length
+      ? html`<div class="orientation warn">${t("Die Module ragen über das Dach hinaus: {edges}.", {
+        edges: over.map(([edge, metres]) => `${ROOF_EDGES[edge]} ${metres.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`).join(", "),
+      })}</div>`
+      : nothing}`;
   }
 
   _renderArrays(object, wing = null) {
@@ -684,10 +709,16 @@ export class SfSiteInspector extends LitElement {
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
-          // Direction and spacing of racks only matter with racks; racks stand on roofs only
-          (key) => key !== "strings" && !(["facing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
+          // Direction and spacing of racks only matter with racks, which stand on roofs only; on a fence the tilt makes a canopy
+          (key) => {
+            const roof = array.surface?.startsWith("roof_") ?? true;
+            if (["facing", "stack"].includes(key)) return roof && array.tilt > 0;
+            if (key === "rising") return object.kind === "fence" && array.tilt > 0;
+            return key !== "strings" && !(key === "tilt" && !roof && object.kind !== "fence");
+          }, object.kind === "fence" ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) } : {})}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
+        ${this._renderSheet(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
         ${this._renderOrientation(object, index, wing)}
         ${array.plane
@@ -704,7 +735,7 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${t("Modul")}</span>
       <select @change=${(event) => {
         const preset = MODULES[Number(event.target.value)];
-        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, ref: null }; });
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, temp_coefficient: null, noct: null, first_year_loss: null, yearly_loss: null, ref: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
         ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
@@ -716,6 +747,14 @@ export class SfSiteInspector extends LitElement {
           target(site).module = { ...(orientation && { orientation }), ...(color && { color }), ...event.detail.values, ref: event.detail.ref };
         })}
         @device-clear=${() => this._edit((site) => { target(site).module = { ...target(site).module, ref: null }; })}></sf-device-search>`;
+  }
+
+  /** What else the data sheet tells and the yield estimate uses. */
+  _renderSheet(definition, module, path) {
+    if (!definition) return nothing;
+    return html`<details class="sheet"><summary>${t("Weitere Datenblattwerte (für den Ertrag)")}</summary>
+      ${SHEET.filter((key) => key !== "bifaciality" || module.bifacial).map((key) => this._control(key, definition.properties[key], module[key], `${path}${key}`))}
+      <p>${t("Leere Felder rechnen mit üblichen Werten. Die Alterung zählt ab dem Jahr des Einbaus; Datenblätter nennen den garantierten Höchstwert, meist altern Module langsamer.")}</p></details>`;
   }
 
   _renderStrings(array, path, target) {

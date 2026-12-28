@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.83.4
+
+### New
+
+Property: "Advanced search" opens a window to find modules in the device database by filters such as power, size, weight, cell technology, colours, loads, warranty and tests, sorted and page by page. It shows the filters the database offers; an older one only takes text and power.
+
+Property: the yield estimate uses more of a module's data sheet: temperature coefficient, operating temperature (NOCT) and guaranteed ageing. Modules from the device catalog bring them ("Take the values again" for those chosen earlier), or enter them under "More from the data sheet".
+
+Property: on a computer the hits of the advanced module search stand in a table that sorts by a click on a column; phones keep a list. New filter for whether a module is still in production.
+
+### Fixed
+
+Property: the shading view colours the modules from light yellow to violet and hides their cell grid; the brick red looked like roof tiles.
+
+## 0.83.3
+
+### Fixed
+
+Property: the estimated yield per month knows that much of the light comes scattered from the sky, most of it in winter: flat roofs and those facing north get more in winter and all somewhat less in summer. Click "Recalculate" at the shading once.
+
+## 0.83.2
+
+### New
+
+Property: modules on a fence or privacy screen can stick out at an angle like a canopy, to the front or the back, sloping down away from the fence or rising ("Canopy: tilt" of the PV array).
+
+Property → Shading of the modules: pointing at a month of the estimated yield (or tapping it) shows its value at once.
+
+Property: modules lying flat on a sloped roof may stick out past the eave, the ridge and a little past the verges, and a module too big for its roof no longer disappears; the editor tells by how much they stick out.
+
+## 0.83.1
+
+### New
+
+Property editor: the colour of the modules can be set in the form of each PV array; before, only in the JSON of all settings.
+
+Property → Shading of the modules: the estimated yield per month can be shown for one or several strings; click them at
+the chart or in the table of strings. It starts with the sum of all. Compute the shading again once to use it.
+
+### Fixed
+
+The setup summary no longer asks to "check the roles" of a device just because its profile has a newer version: Sunflow
+uses the newer one anyway, and the hint could not be confirmed. It now warns only if Home Assistant lacks a value the
+newer profile needs, and names it.
+
+## 0.83.0
+
+Stable release with the changes of the Edge versions below.
+
+### Highlights
+
+- **Heat pumps – please read before updating:** a new flow temperature control replaces the former heat pump control. SG-Ready and PV surplus for heat pumps are not part of this version and will come back in a later one; preheating is only shown, not carried out yet. A configured heat pump is removed on update (a copy of the previous configuration is kept). Supported are Rotex HPSU, Daikin Altherma and ECH₂O with RoCon controller; Elco AEROTOP SPLIT is a draft. It starts by learning only and writes nothing until you switch the control on. What to do is listed under 0.82.19.
+- **Time-variable grid fees (§ 14a EnWG, module 3) and a fixed feed-in limit** (for example 60 %) can be entered; planning, prices and costs take them into account.
+- **Batteries:** Sunflow learns the fixed loss while charging and charges from the grid in fewer hours at more power. The analysis shows the measured usable capacity month by month, and the plan explains why it holds the battery.
+- **Cars:** "Now" charges at once at full power again. The plan no longer drops to a few amps between full-power stretches, and a car that rarely reports can be asked for fresh values when plugged in.
+- **Better forecasts:** clear hours are recognised as clear, which helps PV planes with a short history most. Estimated exchange prices continue from the last published ones without a jump.
+- **Analysis and settings:** electricity cost without a battery for comparison, hints on sensors that keep leaving gaps, and a log of every changed setting.
+- **Own consumers** can be controlled by a power level as a number or steplessly.
+- **Property page:** proposes the horizon from your measurements and reckons strings with different modules.
+- **Fixed:** after a restart of a Sofar inverter the battery no longer stays idle; SolarEdge StorEdge no longer counts battery power as PV.
+
+Thanks to [wrfz](https://github.com/wrfz) for the new heat pump control and to [gorbi87](https://github.com/gorbi87) for the SolarEdge reports.
+
 ## 0.82.21
 
 ### New

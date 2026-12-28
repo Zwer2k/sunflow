@@ -244,7 +244,10 @@ def notes(repo: Path, version: str, previous: str) -> str:
         raise VersionError(f"no section of version {version} in {CHANGELOG}")
     start = versions.index(version)
     end = versions.index(previous) if previous in versions[start:] else len(chunks)
-    body = "".join(chunks[start:end]).rstrip()
+    # The highlights stand on top already; a section that held nothing else goes
+    own = re.sub(rf"^### {HIGHLIGHTS_HEADING}\n\n.*?(?=^### |^## |\Z)", "", chunks[start], flags=re.MULTILINE | re.DOTALL)
+    sections = [own if "\n### " in own else "", *chunks[start + 1 : end]]
+    body = "".join(sections).rstrip()
     return f"## Highlights since {previous}\n\n{highlights_of(repo, version)}\n\n{body}\n"
 
 

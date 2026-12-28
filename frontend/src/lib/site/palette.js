@@ -128,8 +128,20 @@ export function slopesOf(roof) {
 
 /** Colours offered beside the free choice, by what is coloured. */
 export const SWATCHES = {
+  // Black, dark blue and blue as the device catalog names them
+  cells: ["#14161c", "#1b2a4c", "#24427c"],
   wall_color: ["#eceae6", "#e6d9c2", "#d9c3a0", "#b48c64", "#9b4f35", "#8e2f25", "#a9abab", "#6e7f8d"],
   roof: ["#9c4a32", "#6b4a3a", "#5f646c", "#3e4247", "#2e3236", "#5d7a45"],
   car_color: ["#e9ecef", "#8a96a8", "#2b2f36", "#b3261e", "#1f5fa8", "#2f6b3a"],
   color: ["#7a5c40", "#e8e4dc", "#3a3f45", "#8a8f96", "#2f5a35", "#c9c2b6"],
 };
+
+// Modules by the direct light they lose to shade, none to much: from light to dark, in colours no roofing has
+const SHADES = [[253, 240, 150], [190, 105, 185], [66, 18, 122]];
+
+/** The colour of a shade from 0 (none) to 1 (full), as "#rrggbb". */
+export function shadeColor(share) {
+  const at = Math.min(Math.max(share, 0), 1) * (SHADES.length - 1);
+  const from = Math.min(Math.floor(at), SHADES.length - 2);
+  return `#${SHADES[from].map((value, channel) => Math.round(value + (SHADES[from + 1][channel] - value) * (at - from)).toString(16).padStart(2, "0")).join("")}`;
+}

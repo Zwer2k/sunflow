@@ -32,7 +32,7 @@ from sunflow.devices.discovery import SnapshotCache
 from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import load_profiles, load_schema
 from sunflow.direct.hub import DirectHub
-from sunflow.ha import HAClient, HAError
+from sunflow.ha import HAClient, HAError, NoHomeAssistant
 from sunflow.heat_pump.link import HeatPumpLinks
 from sunflow.heat_pump.samples import HeatPumpRecorder
 from sunflow.heat_pump.shadow import FlowShadow
@@ -69,6 +69,14 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
         app.state.ha, lambda: app.state.profiles.vehicles, settings.data_dir, EepromGuard(settings.data_dir, DEFAULT_MAX_EEPROM_WRITES)
     )
     return PlanController(TakeoverMarker(settings.data_dir), access_for, lambda: app.state.profiles.profiles, journal, vehicles)
+
+
+def _place(config: SunflowConfig) -> dict[str, float] | None:
+    """Where the house is without Home Assistant: the first property with a place."""
+    return next(
+        ({"latitude": s.latitude, "longitude": s.longitude} for s in config.display.sites if s.latitude is not None and s.longitude is not None),
+        None,
+    )
 
 
 async def _keep_connected(client: HAClient) -> None:
@@ -152,7 +160,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.profiles = load_profiles(
             settings.profiles_dir, load_schema(settings.schema_dir), settings.schema_dir
         )
-        app.state.ha = HAClient(settings.ha_websocket_url, settings.ha_token)
+        app.state.ha = (
+            HAClient(settings.ha_websocket_url, settings.ha_token)
+            if settings.ha_token
+            else NoHomeAssistant(lambda: _place(app.state.store.load()))
+        )
+        if not app.state.ha.configured:
+            _LOGGER.info("No Home Assistant set up (SUNFLOW_HA_TOKEN): only directly connected devices")
         app.state.direct = DirectHub()
         app.state.direct.tokens["eebus"] = app.state.eebus_token
         app.state.direct.start(lambda: (app.state.store.load(), app.state.profiles))

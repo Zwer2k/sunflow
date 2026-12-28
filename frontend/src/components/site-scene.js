@@ -4,6 +4,7 @@ import {
   buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
+import { shadeColor } from "../lib/site/palette.js";
 import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -849,18 +850,21 @@ export class SfSiteScene extends LitElement {
           && array.index === modules.userData.array && array.modules === modules.count);
         const material = modules.material;
         if (found) {
-          // The cells' own colour and glow would hide the tint
-          modules.userData.shown ??= { color: material.color.clone() };
+          // The cells' own colour, grid and glow would hide the tint
+          modules.userData.shown ??= { color: material.color.clone(), map: material.map };
           material.color.set("#ffffff");
+          material.map = null;
           material.emissiveIntensity = 0;
           for (let index = 0; index < modules.count; index++) {
             const value = found.values[index];
-            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(Math.max(value, 0), 1)));
+            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.set(shadeColor(value)));
           }
           modules.instanceColor.needsUpdate = true;
           material.needsUpdate = true;
         } else if (modules.userData.shown) {
           material.color.copy(modules.userData.shown.color);
+          material.map = modules.userData.shown.map;
+          material.needsUpdate = true;
           modules.userData.shown = null;
           for (let index = 0; index < modules.count; index++) modules.setColorAt(index, color.set("#ffffff"));
           modules.instanceColor.needsUpdate = true;
@@ -1271,12 +1275,17 @@ export class SfSiteScene extends LitElement {
       }
     }
     this._handles = this._handleList(group);
-    // How many modules of each array of the selected object found room, for the editor to tell when some do not
+    // How many modules of each array of the selected object found room and how far they stick out, for the editor to tell
     if (group) {
       const drawn = {};
-      for (const modules of group.userData.arrays ?? []) drawn[`${modules.userData.wing ?? "own"}-${modules.userData.array}`] = modules.userData.modules;
+      const over = {};
+      for (const { userData } of group.userData.arrays ?? []) {
+        const key = `${userData.wing ?? "own"}-${userData.array}`;
+        drawn[key] = userData.modules;
+        over[key] = Object.entries(userData.over ?? {}).filter(([, metres]) => metres >= 0.005).map(([edge, metres]) => [edge, Math.round(metres * 100) / 100]);
+      }
       // Told only when it changes: the page answers with an update
-      const fit = JSON.stringify({ id: this.selected, drawn });
+      const fit = JSON.stringify({ id: this.selected, drawn, over });
       if (fit !== this._fitTold) {
         this._fitTold = fit;
         this.dispatchEvent(new CustomEvent("fit", { detail: JSON.parse(fit) }));
@@ -1701,13 +1710,12 @@ export class SfSiteScene extends LitElement {
     if (drag.handle.type === "array") {
       const here = drag.at(event);
       if (!here || !drag.from) return;
-      const { across, up, offset, bottom, highest } = drag.handle.mesh.userData.block;
+      const { across, up, offset, bottom, highest, lowest = 0, room = Infinity } = drag.handle.mesh.userData.block;
       const moved = here.sub(drag.from);
       const step = event.altKey ? 0.01 : fineStep(event, 0.05);
-      // Not below the eave and not past the top, where rows would drop off and the block with its handle vanish;
-      // sideways the layout keeps it on the surface
-      const dx = Math.round(moved.dot(across) / step) * step;
-      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, -bottom), Math.max((highest ?? Infinity) - bottom, 0));
+      // No further down, up or sideways than the layout takes it, where rows would drop off and the block with its handle vanish
+      const dx = Math.min(Math.max(Math.round(moved.dot(across) / step) * step, -room - offset), room - offset);
+      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, lowest - bottom), Math.max((highest ?? Infinity) - bottom, 0));
       drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
       drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
       drag.moved = true;
@@ -2382,9 +2390,6 @@ export class SfSiteScene extends LitElement {
 }
 
 /** Dots of the energy flows: hidden where the still picture's depth is nearer than they are. */
-// Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
-const SHADE_NONE = new THREE.Color("#f6eee4");
-const SHADE_FULL = new THREE.Color("#b23a0a");
 const SHADE_UNKNOWN = "#8d96a0";
 
 const HANDLE_ICONS = {

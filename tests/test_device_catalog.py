@@ -17,7 +17,8 @@ BASE = "https://catalog.example"
 MODULE = {
     "id": "m1", "kind": "module", "manufacturer": "Jinko", "model": "JKM440N", "status": "ok", "datasheet_date": "2024-05",
     "class": {"pmax_w": 440, "imp_a": 13.4, "voc_v": 39.2},
-    "fields": {"length_mm": 1762, "width_mm": 1134, "bifacial": True, "bifaciality_pct": 80, "cell": {"cut": "half"}, "appearance": {"cell_color": "black"}},
+    "fields": {"length_mm": 1762, "width_mm": 1134, "bifacial": True, "bifaciality_pct": 80, "cell": {"cut": "half"}, "appearance": {"cell_color": "black"},
+               "temperature": {"pmax_pct_per_k": -0.29, "noct_c": 44, "nmot_c": None}, "warranty": {"degradation_first_year_pct": 1, "degradation_annual_pct": 0.4}},
     "links": {"url": "https://jinko.example/sheet.pdf"},
 }
 STORAGE = {
@@ -101,11 +102,80 @@ def test_search_uses_one_key_and_asks_once(client: TestClient, catalog: Catalog,
     assert client.get("/api/v1/device-catalog/module/search?q=Jinko").json() == first
     assert first["results"] == [{
         "id": "m1", "manufacturer": "Jinko", "model": "JKM440N", "series": None, "datasheet_date": None,
-        "pmax_w": 440, "length_mm": None, "width_mm": None, "checked": True, "source": "datasheet",
+        "pmax_w": 440, "length_mm": None, "width_mm": None, "efficiency_pct": None, "weight_kg": None, "bifacial": None, "checked": True, "source": "datasheet",
     }]
     assert catalog.asked == [("POST", "/v1/installations", None, {}), ("GET", "/v1/modules/search", "key-1", {"q": "Jinko"})]
     stored = next(tmp_path.rglob(device_catalog.KEY_FILE))
     assert stored.stat().st_mode & 0o777 == 0o600
+
+
+OFFER = {
+    "filters": [
+        {"name": "manufacturer", "options": [{"value": "ja", "label": "JA Solar", "count": 12}, {"value": 5}, "x"]},
+        {"name": "min_w"}, {"name": "technology", "options": [{"value": "topcon", "label": "topcon"}, {"value": "new"}]},
+        {"name": "cut", "options": []}, {"name": "bifacial"}, {"name": "internal"}, None,
+    ],
+    "sorts": ["pmax_w", "series", "internal"],
+}
+
+
+def test_filters_the_catalog_offers(client: TestClient, catalog: Catalog) -> None:
+    """Of what the catalog can filter by, Sunflow shows what it has words for."""
+    catalog.answers["/v1/modules/filters"] = (200, 0, OFFER)
+    answer = client.get("/api/v1/device-catalog/module/filters").json()
+    assert {item["name"]: [(option["label"], option["count"]) for option in item["options"]] for item in answer["filters"]} == {
+        "manufacturer": [("JA Solar", 12)], "min_w": [], "technology": [("TOPCon", None), ("new", None)], "bifacial": [("ja", None), ("nein", None)],
+    }
+    assert (answer["sorts"], answer["sortable"], answer["needs_text"]) == ([{"value": "-pmax_w", "label": "höchste Leistung"}], ["series", "pmax_w"], False)
+
+
+@pytest.mark.usefixtures("catalog")
+def test_catalog_without_filters(client: TestClient) -> None:
+    """A catalog that does not say what it filters by takes a text and the power."""
+    answer = client.get("/api/v1/device-catalog/module/filters").json()
+    assert ([item["name"] for item in answer["filters"]], answer["sorts"], answer["needs_text"]) == (["min_w", "max_w"], [], True)
+
+
+@pytest.mark.parametrize("filters", [pytest.param(None, id="none"), pytest.param({"name": "min_w"}, id="no list")])
+def test_broken_offer_shows_no_filters(client: TestClient, catalog: Catalog, filters: object) -> None:
+    """An answer of another shape offers nothing instead of failing."""
+    catalog.answers["/v1/modules/filters"] = (200, 0, {"filters": filters, "sorts": 3})
+    assert client.get("/api/v1/device-catalog/module/filters").json() == {"filters": [], "sorts": [], "sortable": [], "needs_text": False}
+
+
+def test_search_by_filters(client: TestClient, catalog: Catalog) -> None:
+    """Filters go to the catalog in its own form, no text is needed, and the number of hits comes back."""
+    catalog.answers["/v1/modules/search"] = (200, 0, {"results": [], "total": 41, "page": 2, "pages": 3})
+    query = "manufacturer=ja&manufacturer=rec&manufacturer=ja&min_w=430,5&status=1&overhead=1&back=glass&sort=-pmax_w&page=2"
+    assert client.get(f"/api/v1/device-catalog/module/search?{query}").json() == {"results": [], "total": 41, "page": 2, "pages": 3}
+    assert catalog.asked[-1][3] == {"manufacturer": ["ja", "rec"], "min_w": "430.5", "status": "ok", "overhead": "1", "back": "glass", "sort": "-pmax_w", "page": "2"}
+
+
+@pytest.mark.parametrize("sort", ["series", "-series", "datasheet_date", "-size"])
+def test_columns_sort_both_ways(client: TestClient, catalog: Catalog, sort: str) -> None:
+    """Each column of the hits can be sorted up and down."""
+    assert client.get(f"/api/v1/device-catalog/module/search?min_w=400&sort={sort}").status_code == 200
+    assert catalog.asked[-1][3]["sort"] == sort
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("module/search?internal=1", id="unknown filter"),
+        pytest.param("module/search?min_w=nan", id="no number"),
+        pytest.param("module/search?min_w=1&min_w=2", id="two limits"),
+        pytest.param("module/search?back=wood", id="unknown choice"),
+        pytest.param("module/search?manufacturer=", id="empty value"),
+        pytest.param("module/search?min_w=400&sort=price", id="unknown order"),
+        pytest.param("module/search?min_w=400&q=JA", id="text too short"),
+        pytest.param("module/search", id="nothing"),
+        pytest.param("storage/search?q=byd&min_w=1", id="module filter for batteries"),
+    ],
+)
+def test_unusable_filters_are_refused(client: TestClient, catalog: Catalog, path: str) -> None:
+    """What the catalog could not answer is not sent, instead of searching for something else."""
+    assert client.get(f"/api/v1/device-catalog/{path}").status_code == 422
+    assert catalog.asked == []
 
 
 def test_search_needs_a_word(client: TestClient, catalog: Catalog) -> None:
@@ -170,6 +240,7 @@ def test_module_values() -> None:
     answer = module_values(MODULE)
     assert answer["values"] == {
         "width": 1.134, "height": 1.762, "power_wp": 440, "current_a": 13.4, "bifacial": True, "bifaciality": 0.8, "half_cut": True, "color": "#14161c",
+        "temp_coefficient": -0.29, "noct": 44, "first_year_loss": 1, "yearly_loss": 0.4,
     }
     assert answer["ref"] == {"id": "m1", "manufacturer": "Jinko", "model": "JKM440N", "datasheet_date": "2024-05", "datasheet_url": "https://jinko.example/sheet.pdf"}
     assert (answer["missing"], answer["checked"]) == ([], True)
@@ -178,9 +249,26 @@ def test_module_values() -> None:
 
 def test_listed_module() -> None:
     """A module only known from the CEC list has its values in another place."""
-    answer = module_values({"id": "c1", "manufacturer": "A", "model": "B", "links": None, "cec": {"pmax_w": 400, "imp_a": 12, "length_mm": 1700, "width_mm": None}})
-    assert answer["values"] == {"height": 1.7, "power_wp": 400, "current_a": 12}
+    answer = module_values({"id": "c1", "manufacturer": "A", "model": "B", "links": None, "cec": {"pmax_w": 400, "imp_a": 12, "length_mm": 1700, "width_mm": None, "pmax_pct_per_k": -0.34, "noct_c": 45.2}})
+    assert answer["values"] == {"height": 1.7, "power_wp": 400, "current_a": 12, "temp_coefficient": -0.34, "noct": 45.2}
     assert answer["missing"] == ["width"]
+
+
+@pytest.mark.parametrize(
+    ("warranty", "first", "later"),
+    [
+        pytest.param({"degradation_first_year_pct": 2, "degradation_annual_pct": 0.45, "power_years": 30, "power_end_pct": 84}, 2, 0.45, id="stated"),
+        pytest.param({"degradation_first_year_pct": 1, "power_years": 30, "power_end_pct": 87.4}, 1, 0.4, id="from the guaranteed end"),
+        pytest.param({"power_years": 25, "power_end_pct": 80}, None, 0.8, id="only the end"),
+        pytest.param({"power_years": 25}, None, None, id="no end stated"),
+        pytest.param({"power_years": 25, "power_end_pct": 101}, None, None, id="impossible end"),
+        pytest.param(None, None, None, id="nothing"),
+    ],
+)
+def test_ageing_from_the_warranty(warranty: dict[str, float] | None, first: float | None, later: float | None) -> None:
+    """How fast a module may age, stated or from the power guaranteed at the end."""
+    values = module_values(MODULE | {"fields": MODULE["fields"] | {"warranty": warranty}})["values"]
+    assert (values.get("first_year_loss"), values.get("yearly_loss")) == (first, later)
 
 
 def test_impossible_values_and_links_are_left_out() -> None:

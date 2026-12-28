@@ -469,6 +469,7 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15, "row_spacing": 0.1}]}, False, id="rack-rows-too-close"),
         pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "offset_up": -0.4}]}, True, id="past-the-eave"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"power_wp": 300, "current_a": 9.3}}]}, True, id="module-with-its-current"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"current_a": 0}}]}, False, id="module-current-must-be-positive"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),
@@ -537,6 +538,23 @@ def test_surface_orientation(surface: str, rotation: float, racks: dict[str, flo
         "pv": [{"surface": surface, **racks}],
     }
     scene = SiteScene.model_validate({"north": 315, "objects": [building]})
+
+    assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
+
+
+@pytest.mark.parametrize(
+    ("array", "azimuth", "tilt"),
+    [
+        pytest.param({"surface": "facade_front"}, 180.0, 90.0, id="flush"),
+        pytest.param({"surface": "facade_front", "tilt": 20}, 180.0, 20.0, id="front-sloping-down"),
+        pytest.param({"surface": "facade_back", "tilt": 20}, 0.0, 20.0, id="back-sloping-down"),
+        pytest.param({"surface": "facade_front", "tilt": 20, "rising": True}, 0.0, 20.0, id="front-rising"),
+        pytest.param({"surface": "facade_back", "tilt": 20, "rising": True}, 180.0, 20.0, id="back-rising"),
+    ],
+)
+def test_canopy_on_a_fence(array: dict[str, object], azimuth: float, tilt: float) -> None:
+    """Modules tilted on a fence stick out from their side and face outwards, or back over the fence when rising."""
+    scene = SiteScene.model_validate({"north": 0, "objects": [{"id": "f", "kind": "fence", "pv": [array]}]})
 
     assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
 
@@ -623,6 +641,23 @@ def test_a_string_keeps_its_yield() -> None:
 
 
 @pytest.mark.parametrize(
+    "given",
+    [
+        pytest.param({}, id="computed-before-strings-had-months"),
+        pytest.param({"monthly_kwh": [60.0] * 12}, id="installed"),
+        pytest.param({"monthly_kwh": [60.0] * 12, "monthly_planned_kwh": [20.0] * 12}, id="partly-planned"),
+    ],
+)
+def test_a_string_keeps_its_months(given: dict[str, list[float]]) -> None:
+    """The yield per month of a string is kept, with the part of planned arrays."""
+    from sunflow.config.shading import SiteShading
+
+    string = SiteShading.model_validate(SHADING | {"strings": [SHADING["strings"][0] | given]}).strings[0]
+
+    assert (string.monthly_kwh, string.monthly_planned_kwh) == (given.get("monthly_kwh"), given.get("monthly_planned_kwh"))
+
+
+@pytest.mark.parametrize(
     ("given", "kept"),
     [
         pytest.param({}, 0.0, id="alike-modules"),
@@ -696,6 +731,7 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
             "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "lost_mismatch": 0.0, "kwp": 0.85, "yield_kwh": 760.0,
+            "monthly_kwh": None, "monthly_planned_kwh": None,
         }
     ]
     assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
@@ -791,3 +827,12 @@ def test_bifacial_fence_asks_for_both_its_sides() -> None:
 
     assert faces_of(scene) == [(0, 180), (90, 0), (90, 180)]
     assert [aspect(azimuth) for azimuth in (180, 270, 90, 0)] == [0, 90, -90, -180]
+
+
+def test_canopy_on_a_fence_asks_for_its_front_only() -> None:
+    """The rear side of a canopy looks at the ground, for which PVGIS has no face."""
+    from sunflow.pvgis import faces_of
+
+    fence = {"id": "f", "kind": "fence", "pv": [{"surface": "facade_front", "tilt": 20, "module": {"bifacial": True}}]}
+
+    assert faces_of(SiteScene.model_validate({"north": 0, "objects": [fence]})) == [(20, 180)]

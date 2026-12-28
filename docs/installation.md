@@ -11,6 +11,11 @@
   [Unterstützte Geräte](geraete.md) und [Strompreise](strompreise.md).
 - Einige Geräte ohne Integration (z. B. Victron GX) bindet Sunflow direkt per Modbus TCP an.
 
+Home Assistant ist nicht zwingend: Als eigener Prozess gestartet, ohne `SUNFLOW_HA_TOKEN` (siehe
+[README](../README.md#development)), arbeitet Sunflow nur mit Geräten, die du direkt anbindest. Meldungen
+über eine fehlende Verbindung entfallen dann. Verläufe und Lernen aus der Datenbank von Home Assistant
+gibt es so nicht; der Standort kommt aus dem Grundstück, die Zeitzone vom Rechner.
+
 ## App installieren
 
 1. In Home Assistant **Einstellungen → Apps → App-Store → ⋮ → Repositories** öffnen und

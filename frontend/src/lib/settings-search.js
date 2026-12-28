@@ -42,6 +42,7 @@ const ENTRIES = [
   ["sources", "Aufschlag netto", "netzentgelt umlagen aufschlag börsenpreis"],
   ["sources", "Mehrwertsteuer", "mwst ust vat steuer"],
   ["sources", "PV-Prognose", "solcast forecast.solar prognose flächen dach sonne"],
+  ["control", "Sunflow steuert", "steuerung einschalten ausschalten übernehmen freigeben an aus control takeover hauptschalter geräte"],
   ["standards", "Strategie des Hausspeichers (Standard)", "strategie ausgewogen autark autarkie pv aufnehmen speichernutzung puffer"],
   ["standards", "Laden aus dem Netz", "netzladen günstig nachts grid charge"],
   ["standards", "Verschleißkosten Speicher", "verschleiss zyklen wear kosten"],

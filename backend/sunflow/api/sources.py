@@ -164,7 +164,11 @@ async def get_learning_source_quality(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(err)) from err
     # Optimizers sleep without sun: their nights are no outages
     ha_config = await client.command("get_config")
-    dark = nights(first, now, ha_config["latitude"], ha_config["longitude"], OPTIMIZER_MIN_ELEVATION)
+    dark = (
+        nights(first, now, ha_config["latitude"], ha_config["longitude"], OPTIMIZER_MIN_ELEVATION)
+        if ha_config.get("latitude") is not None and ha_config.get("longitude") is not None
+        else []
+    )
     from_optimizers = {e for entities in optimizer_sources.values() for e in entities}
     result = {}
     for key, entities in chosen.items():

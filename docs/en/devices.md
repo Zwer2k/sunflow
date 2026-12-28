@@ -67,7 +67,7 @@ Notes:
   Sunflow sets the command again with its next control step, usually within a minute.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
-- **Curtailment:** Sunflow only curtails systems released under "Control", and only
+- **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only
   when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
 - **Sub-devices:** What an integration creates as part of a device (battery, meter, battery modules,
   for Huawei "Batteries" and "Power meter") counts for the device above it. Several Huawei inverters
@@ -290,7 +290,7 @@ return (CAN/UART)". The entities' keys (end of the
 
 Sunflow no longer supports the former ESPHome components (`daikin_rotex_can`, `daikin_rotex_uart`). A
 device added with them is removed from the configuration on update, with everything referring to it (the
-previous configuration stays as `config.v6.json`); add the heat pump again through the integration.
+previous configuration stays as `config.v<n>.json`, `<n>` being its version); add the heat pump again through the integration.
 
 ## Own loads
 
@@ -354,7 +354,7 @@ needs a power measurement.
   the next cheap window.
 - **Full or unplugged**: if the power stays below the threshold for the set time while charging,
   Sunflow switches off. Only the next trigger or plugging in makes it ready again.
-- Switching only happens while Sunflow controls the load (Control → Sunflow controls).
+- Switching only happens while Sunflow controls the load (Settings → Sunflow controls).
 
 ## Battery modules
 

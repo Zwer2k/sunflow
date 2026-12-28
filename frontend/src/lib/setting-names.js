@@ -90,6 +90,8 @@ const NAMES = {
   "display.sites": t("Grundstück"),
   "display.menu": t("Hauptmenü"),
   "display.submenu": t("Untermenü der Bereiche"),
+  "display.submenus": t("Untermenüs zusammengefasst"),
+  "display.hidden_areas": t("Ausgeblendete Bereiche"),
   "devices.learned": t("Gelernter Wert"),
   "devices.parameters": t("Kenndaten"),
   ...under("planning", FLEX),

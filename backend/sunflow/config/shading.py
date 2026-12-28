@@ -93,6 +93,8 @@ class StringShading(Strict):
     )
     kwp: float | None = Field(default=None, ge=0, description="Rated power of its modules in kWp.")
     yield_kwh: float | None = Field(default=None, ge=0, description="Its share of the arrays' estimated yield in a year, in kWh, as wired and shaded.")
+    monthly_kwh: list[float] | None = Field(default=None, min_length=12, max_length=12, description="yield_kwh spread over the months, January first: its share of its arrays' months.")
+    monthly_planned_kwh: list[float] | None = Field(default=None, min_length=12, max_length=12, description="The part of monthly_kwh from planned arrays; none: all its modules are installed.")
     leaf_on: list[int] = Field(description="Per sun cell: percent of its unshaded power the string delivers as wired, with leaves on the trees.")
     leaf_off: list[int] = Field(description="The same without leaves on deciduous trees.")
 

@@ -1,8 +1,9 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
-import { catalogState, changeCatalog } from "../lib/device-catalog.js";
-import { decimal, t } from "../lib/i18n.js";
+import { catalogState, changeCatalog, hitDetails } from "../lib/device-catalog.js";
+import { t } from "../lib/i18n.js";
 import { uiSheet } from "../lib/ui.js";
+import "./module-finder.js";
 
 // The catalog wants words of three characters; every search counts against its daily quota
 const MIN_WORD = 3;
@@ -19,19 +20,6 @@ const VALUES = {
   max_discharge_kw: t("Entladeleistung"),
   efficiency_pct: t("Wirkungsgrad Speicher (Zyklus)"),
   cycles: t("Zyklen laut Hersteller"),
-};
-const number = (value, digits) => decimal(String(Number(value.toFixed(digits))));
-
-/** What tells a device from its neighbours in the list. */
-const SUMMARY = {
-  module: (hit) => [
-    hit.pmax_w && `${number(hit.pmax_w, 0)} Wp`,
-    hit.width_mm && hit.length_mm && `${number(hit.width_mm / 1000, 2)} × ${number(hit.length_mm / 1000, 2)} m`,
-  ],
-  storage: (hit) => [
-    hit.usable_capacity_kwh ? t("{kwh} kWh nutzbar", { kwh: number(hit.usable_capacity_kwh, 1) })
-      : hit.nominal_capacity_kwh && `${number(hit.nominal_capacity_kwh, 1)} kWh`,
-  ],
 };
 
 /**
@@ -52,6 +40,7 @@ class SunflowDeviceSearch extends LitElement {
     _busy: { state: true },
     _error: { state: true },
     _picked: { state: true },
+    _advanced: { state: true },
   };
 
   constructor() {
@@ -65,6 +54,8 @@ class SunflowDeviceSearch extends LitElement {
     this._busy = false;
     this._error = null;
     this._picked = null;
+    // The advanced search was asked for before the user allowed asking the catalog
+    this._advanced = false;
     // Answers to an earlier search must not replace those of a later one
     this._asked = 0;
   }
@@ -94,6 +85,18 @@ class SunflowDeviceSearch extends LitElement {
     this._focusInput();
   }
 
+  async _startAdvanced() {
+    await this._load();
+    if (!this._catalog?.allowed) {
+      this._advanced = true;
+      this._open = true;
+      return;
+    }
+    this._close();
+    await this.updateComplete;
+    this.renderRoot.querySelector("sf-module-finder")?.open();
+  }
+
   async _focusInput() {
     await this.updateComplete;
     this.renderRoot.querySelector("input")?.focus();
@@ -103,6 +106,7 @@ class SunflowDeviceSearch extends LitElement {
     clearTimeout(this._timer);
     this._asked += 1;
     this._open = false;
+    this._advanced = false;
     this._query = "";
     this._hits = null;
     this._busy = false;
@@ -113,7 +117,8 @@ class SunflowDeviceSearch extends LitElement {
     try {
       this._catalog = await changeCatalog({ allowed: true });
       this._error = null;
-      this._focusInput();
+      if (this._advanced) this._startAdvanced();
+      else this._focusInput();
     } catch (err) {
       this._error = err.message;
     }
@@ -156,6 +161,7 @@ class SunflowDeviceSearch extends LitElement {
       this._picked = { id: detail.ref.id, missing: detail.missing, checked: detail.checked };
       this.dispatchEvent(new CustomEvent("device-pick", { detail, bubbles: true, composed: true }));
       this._close();
+      this.renderRoot.querySelector("sf-module-finder")?.close();
     } catch (err) {
       if (asked === this._asked) this._error = err.message;
     } finally {
@@ -165,10 +171,15 @@ class SunflowDeviceSearch extends LitElement {
 
   render() {
     if (!this._catalog?.enabled) return nothing;
-    return html`${this.device ? this._renderSource() : nothing}${this._catalog.available
-      ? this._open ? this._renderSearch() : html`<button class="secondary" @click=${() => this._start()}>
-          ${this.device ? t("Anderes Gerät suchen …") : t("In der Gerätedatenbank suchen …")}</button>`
-      : nothing}`;
+    if (!this._catalog.available) return this.device ? this._renderSource() : nothing;
+    return html`${this.device ? this._renderSource() : nothing}
+      ${this._open ? this._renderSearch() : html`<div class="actions"><button class="secondary" @click=${() => this._start()}>
+        ${this.device ? t("Anderes Gerät suchen …") : t("In der Gerätedatenbank suchen …")}</button>${this._renderAdvanced()}</div>`}
+      ${this.kind === "module" ? html`<sf-module-finder .busy=${this._busy} .problem=${this._error} @hit-pick=${(event) => this._pick(event.detail)}></sf-module-finder>` : nothing}`;
+  }
+
+  _renderAdvanced() {
+    return this.kind === "module" ? html`<button class="secondary" @click=${() => this._startAdvanced()}>${t("Erweiterte Suche …")}</button>` : nothing;
   }
 
   _renderSource() {
@@ -178,10 +189,12 @@ class SunflowDeviceSearch extends LitElement {
       <div>${t("Werte übernommen von {device}", { device: `${manufacturer} ${model}` })}${date ? html` <span class="muted">(${t("Datenblatt {date}", { date })})</span>` : nothing}</div>
       <div class="links">
         ${url ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${t("Datenblatt öffnen")}</a>` : nothing}
+        ${this._catalog.available && this._catalog.allowed ? html`<button class="link" ?disabled=${this._busy} @click=${() => this._pick(this.device)}>${t("Werte neu übernehmen")}</button>` : nothing}
         <button class="link" @click=${() => this.dispatchEvent(new CustomEvent("device-clear", { bubbles: true, composed: true }))}>${t("Verweis entfernen")}</button>
       </div>
       ${picked?.missing.length ? html`<div class="alert warn">${t("Fehlt im Datenblatt, bitte selbst prüfen: {values}", { values: picked.missing.map((key) => VALUES[key] ?? key).join(", ") })}</div>` : nothing}
       ${picked && !picked.checked ? html`<div class="alert neutral">${t("Automatisch aus dem Datenblatt gelesen und noch nicht geprüft – vergleiche die Werte.")}</div>` : nothing}
+      ${this._error && !this._open ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
     </div>`;
   }
 
@@ -190,7 +203,7 @@ class SunflowDeviceSearch extends LitElement {
     const error = this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing;
     if (!this._catalog.allowed) {
       return html`<div class="panel">
-        <p>${t("Sunflow kann Werte aus Datenblättern übernehmen und fragt dafür die Gerätedatenbank unter {url} ab. Gesendet werden der Suchtext und ein anonymer Schlüssel dieser Installation – kein Standort und nichts über deine Anlage. In den Einstellungen unter „Anzeige“ lässt sich das jederzeit wieder abschalten.", { url: this._catalog.url || this._catalog.default_url })}</p>
+        <p>${t("Sunflow kann Werte aus Datenblättern übernehmen und fragt dafür die Gerätedatenbank unter {url} ab. Gesendet werden der Suchtext, gewählte Filter und ein anonymer Schlüssel dieser Installation – kein Standort und nichts über deine Anlage. In den Einstellungen unter „Anzeige“ lässt sich das jederzeit wieder abschalten.", { url: this._catalog.url || this._catalog.default_url })}</p>
         ${error}
         <div class="actions"><button class="primary" @click=${() => this._allow()}>${t("Abfrage erlauben")}</button>${cancel}</div>
       </div>`;
@@ -205,14 +218,13 @@ class SunflowDeviceSearch extends LitElement {
       ${error}
       <div role="status" class="muted">${this._busy ? t("Suche …") : this._hits?.length === 0 ? t("Nichts gefunden.") : this._hits?.length >= 20 ? t("Mehr Treffer – gib das Modell genauer ein.") : ""}</div>
       ${this._hits?.length ? html`<ul>${this._hits.map((hit) => this._renderHit(hit))}</ul>` : nothing}
-      <div class="actions">${cancel}</div>
+      <div class="actions">${cancel}${this._renderAdvanced()}</div>
     </div>`;
   }
 
   _renderHit(hit) {
-    const details = [...SUMMARY[this.kind](hit), hit.datasheet_date && t("Datenblatt {date}", { date: hit.datasheet_date }), !hit.checked && t("ungeprüft")];
     return html`<li><button class="hit" ?disabled=${this._busy} @click=${() => this._pick(hit)}>
-      <span>${hit.manufacturer} <strong>${hit.model}</strong></span><span class="muted">${details.filter(Boolean).join(" · ")}</span></button></li>`;
+      <span>${hit.manufacturer} <strong>${hit.model}</strong></span><span class="muted">${hitDetails(this.kind, hit)}</span></button></li>`;
   }
 
   static styles = [uiSheet, css`

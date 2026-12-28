@@ -1,7 +1,7 @@
 """Data sheet values of PV modules and batteries from a device catalog (sunflow-catalog).
 
 The catalog is asked only after the user allowed it, and only when they search or choose a device.
-Sent are the search text and a key of this installation the catalog hands out (no name, no place,
+Sent are the search text, the chosen filters and a key of this installation the catalog hands out (no name, no place,
 nothing about the plant). The browser never talks to the catalog: the key stays here. What is chosen
 is copied into the configuration, so nothing in Sunflow needs the catalog afterwards.
 
@@ -20,6 +20,7 @@ from urllib.parse import quote, urlsplit
 import aiohttp
 from pydantic import BaseModel, ValidationError
 
+from sunflow import catalog_filters
 from sunflow.config.device_ref import DeviceRef
 from sunflow.config.models import BatteryScenario
 from sunflow.config.site import Module
@@ -28,6 +29,7 @@ from sunflow.log_state import Conditions, load_json
 _LOGGER = logging.getLogger(__name__)
 
 Kind = Literal["module", "storage"]
+Params = dict[str, str | list[str]]
 PATHS: dict[Kind, str] = {"module": "/v1/modules", "storage": "/v1/products/storage"}
 # Where the user set no address; empty: the catalog is not offered (there is no public one yet)
 DEFAULT_URL = ""
@@ -39,7 +41,7 @@ CACHE_SIZE = 200
 # What a search hit shows, by kind; everything else of an answer is dropped
 HIT_TEXTS = ("id", "manufacturer", "model", "series", "datasheet_date")
 HIT_NUMBERS: dict[Kind, tuple[str, ...]] = {
-    "module": ("pmax_w", "length_mm", "width_mm"),
+    "module": ("pmax_w", "length_mm", "width_mm", "efficiency_pct", "weight_kg"),
     "storage": ("usable_capacity_kwh", "nominal_capacity_kwh"),
 }
 CELL_COLORS = {"black": "#14161c", "dark_blue": "#1b2a4c", "blue": "#24427c"}
@@ -63,7 +65,7 @@ class NotFoundError(CatalogError):
     """The catalog does not know the device (any more)."""
 
 
-async def _send(method: str, url: str, key: str | None, params: dict[str, str]) -> tuple[int, int, Any]:
+async def _send(method: str, url: str, key: str | None, params: Params) -> tuple[int, int, Any]:
     """One request: status, seconds to wait (Retry-After) and the JSON answer. A redirect is not followed: the key goes to nobody else."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
@@ -116,7 +118,7 @@ class DeviceCatalog:
             _LOGGER.info("The device catalog gave this installation a key")
             return key
 
-    async def _get(self, base: str, path: str, params: dict[str, str]) -> dict[str, Any]:
+    async def _get(self, base: str, path: str, params: Params) -> dict[str, Any]:
         cached = (base, path, *(f"{name}={value}" for name, value in sorted(params.items())))
         if cached in self._cache:
             self._cache.move_to_end(cached)
@@ -134,7 +136,7 @@ class DeviceCatalog:
             self._cache.popitem(last=False)
         return data
 
-    async def _ask(self, base: str, path: str, params: dict[str, str]) -> dict[str, Any]:
+    async def _ask(self, base: str, path: str, params: Params) -> dict[str, Any]:
         key = await self._key(base)
         status, wait, data = await _send("GET", f"{base}{path}", key, params)
         if status == 401:
@@ -148,13 +150,22 @@ class DeviceCatalog:
             raise CatalogError(f"HTTP {status}")
         return data
 
-    async def search(self, base: str, kind: Kind, text: str) -> list[dict[str, Any]]:
-        """The devices matching a text, at most 20, only with the fields a list shows."""
-        data = await self._get(base, f"{PATHS[kind]}/search", {"q": text})
+    async def filters(self, base: str) -> dict[str, Any]:
+        """What modules can be filtered and sorted by; a catalog that does not say so takes a text and the power."""
+        try:
+            answer = await self._get(base, f"{PATHS['module']}/filters", {})
+        except NotFoundError:
+            answer = None
+        return catalog_filters.offered(answer)
+
+    async def search(self, base: str, kind: Kind, params: Params) -> dict[str, Any]:
+        """The devices matching a text and filters, only with the fields a list shows, and which page of how many (None: not told)."""
+        data = await self._get(base, f"{PATHS[kind]}/search", params)
         results = data.get("results")
         if not isinstance(results, list):
             raise CatalogError("unexpected answer")
-        return [hit for item in results if (hit := _hit(kind, item)) is not None]
+        counts = {name: data[name] if type(data.get(name)) is int else None for name in ("total", "page", "pages")}
+        return {"results": [hit for item in results if (hit := _hit(kind, item)) is not None], **counts}
 
     async def device(self, base: str, kind: Kind, ident: str) -> dict[str, Any]:
         """A device with its values as Sunflow keeps them."""
@@ -171,7 +182,8 @@ def _hit(kind: Kind, item: Any) -> dict[str, Any] | None:
     texts = {name: item[name][:200] if isinstance(item.get(name), str) else None for name in HIT_TEXTS}
     texts["model"] = _model(item)
     numbers = {name: _number(item.get(name)) for name in HIT_NUMBERS[kind]}
-    return texts | numbers | {"checked": item.get("status") == "ok", "source": "cec" if item.get("source") == "cec" else "datasheet"}
+    sides = {"bifacial": item["bifacial"] if isinstance(item.get("bifacial"), bool) else None} if kind == "module" else {}
+    return texts | numbers | sides | {"checked": item.get("status") == "ok", "source": "cec" if item.get("source") == "cec" else "datasheet"}
 
 
 def _model(data: dict[str, Any]) -> str:
@@ -218,11 +230,23 @@ def _answer(data: dict[str, Any], values: dict[str, Any], wanted: tuple[str, ...
     return {"ref": _ref(data), "values": values, "missing": [name for name in wanted if name not in values], "checked": data.get("status") == "ok"}
 
 
+def _yearly_losses(warranty: dict[str, Any]) -> tuple[float | None, float | None]:
+    """The most a module may lose in its first and in each later year, in percent; the later years from the guaranteed end where only that is stated."""
+    first, later = _number(warranty.get("degradation_first_year_pct")), _number(warranty.get("degradation_annual_pct"))
+    years, end = _number(warranty.get("power_years")), _number(warranty.get("power_end_pct"))
+    if later is None and years and end and years > 1:
+        later = round((100 - end) / years if first is None else (100 - first - end) / (years - 1), 3)
+    return first, later
+
+
 def module_values(data: dict[str, Any]) -> dict[str, Any]:
     """A PV module of the catalog as a module of the property."""
     listed = data.get("cec")
     electric = listed or data["class"]
     fields = listed or data["fields"]
+    # The CEC list names its few values without sections
+    temperature = listed or fields.get("temperature") or {}
+    first_year_loss, yearly_loss = _yearly_losses(fields.get("warranty") or {})
     values = _accepted(Module, {
         "width": _scaled(fields.get("width_mm"), 0.001),
         "height": _scaled(fields.get("length_mm"), 0.001),
@@ -231,6 +255,10 @@ def module_values(data: dict[str, Any]) -> dict[str, Any]:
         "bifacial": fields.get("bifacial"),
         "bifaciality": _scaled(fields.get("bifaciality_pct"), 0.01),
         "half_cut": HALF_CUT.get((fields.get("cell") or {}).get("cut")),
+        "temp_coefficient": _number(temperature.get("pmax_pct_per_k")),
+        "noct": _number(temperature.get("noct_c")),
+        "first_year_loss": first_year_loss,
+        "yearly_loss": yearly_loss,
         "color": CELL_COLORS.get((fields.get("appearance") or {}).get("cell_color")),
     })
     return _answer(data, values, ("width", "height", "power_wp", "current_a"))

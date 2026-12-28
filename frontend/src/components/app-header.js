@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
+import { LitElement, html, css, nothing, unsafeCSS } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import { uiSheet } from "../lib/ui.js";
 import { setCollapsed } from "../lib/layout.js";
@@ -13,6 +13,12 @@ export const VIEWS = [
   ["stats", t("Statistik"), "M12 3a9 9 0 1 0 9 9h-9zM15 2.5A9 9 0 0 1 21.5 9H15z"],
   ["setup", t("Einstellungen"), "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4"],
 ];
+
+// On a phone the menu is the bar at the bottom, the areas stand above the page
+const PHONE = window.matchMedia("(max-width: 700px)");
+const MENU_WIDTH = 340;
+const HOVER_MS = 120;
+const LEAVE_MS = 250;
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
 /** How the search opens from the keyboard, as shown on the button. */
@@ -47,6 +53,8 @@ export function controlState(haConnected, takeover) {
  * menu (lib/layout.js) places it on wider screens: "top" a bar, "left" a column with the names, or with
  * "collapsed" the signs only (the button at its foot switches). subs: the areas of the page open, shown below
  * its entry in the column (both menus on the left); a click asks for the area with "sf-navigate" {view, step}.
+ * menus: the areas of every page by view, opening below its entry in the bar (both menus at the top): the mouse
+ * opens them by pointing and goes to the page with a click; touch and keyboard open them with the entry itself.
  */
 class SunflowAppHeader extends LitElement {
   static properties = {
@@ -55,6 +63,9 @@ class SunflowAppHeader extends LitElement {
     collapsed: { type: Boolean, reflect: true },
     // [{key, label, active}] of the page open, below its entry; empty: none
     subs: { attribute: false },
+    menus: { attribute: false },
+    _menu: { state: true },
+    _menuLeft: { state: true },
     // Less room than the window: the column of explanations stands at the right (the narrow form, as below 1180 px)
     narrow: { type: Boolean, reflect: true },
     embedded: { type: Boolean, reflect: true },
@@ -74,6 +85,10 @@ class SunflowAppHeader extends LitElement {
     this.menu = "top";
     this.collapsed = false;
     this.subs = [];
+    this.menus = {};
+    // The page whose areas are open below the bar, and where
+    this._menu = null;
+    this._menuLeft = 0;
     this.narrow = false;
     this.embedded = false;
     this.haConnected = null;
@@ -84,7 +99,16 @@ class SunflowAppHeader extends LitElement {
     this._sitesOpen = false;
     this._onSites = (event) => { this._sites = event.detail; };
     this._onClick = (event) => {
-      if (this._sitesOpen && !event.composedPath().includes(this)) this._sitesOpen = false;
+      if (event.composedPath().includes(this)) return;
+      this._sitesOpen = false;
+      this._closeMenu();
+    };
+    this._onKey = (event) => {
+      if (event.key !== "Escape" || !this._menu) return;
+      const tab = this._tab(this._menu);
+      const inside = this.renderRoot.activeElement?.closest(".areas");
+      this._closeMenu();
+      if (inside) tab?.focus();
     };
   }
 
@@ -92,12 +116,15 @@ class SunflowAppHeader extends LitElement {
     super.connectedCallback();
     window.addEventListener("sf-site-scenes", this._onSites);
     window.addEventListener("click", this._onClick);
+    window.addEventListener("keydown", this._onKey);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("sf-site-scenes", this._onSites);
     window.removeEventListener("click", this._onClick);
+    window.removeEventListener("keydown", this._onKey);
+    clearTimeout(this._menuTimer);
   }
 
   /** Open another property on the page "Grundstück". */
@@ -114,14 +141,98 @@ class SunflowAppHeader extends LitElement {
     </div>`;
   }
 
-  _go(view) {
+  _tab(view) {
+    return this.renderRoot.querySelector(`.tab[data-view="${view}"]`);
+  }
+
+  /** Whether the entry of a page opens its areas: only where the menu is the bar at the top. */
+  _hasMenu(view) {
+    return Boolean(this.menus?.[view]?.length) && !PHONE.matches;
+  }
+
+  _openMenu(view) {
+    clearTimeout(this._menuTimer);
+    if (!this._hasMenu(view)) {
+      this._menu = null;
+      return;
+    }
+    const host = this.getBoundingClientRect();
+    const left = this._tab(view).getBoundingClientRect().left - host.left;
+    this._menuLeft = Math.max(8, Math.min(left, host.width - MENU_WIDTH - 8));
+    this._sitesOpen = false;
+    this._menu = view;
+  }
+
+  _closeMenu() {
+    clearTimeout(this._menuTimer);
+    this._menu = null;
+  }
+
+  /** The mouse on an entry or on the open menu; on its way from one to the other it may leave both for a moment. */
+  _hover(event, view) {
+    if (event.pointerType !== "mouse") return;
+    clearTimeout(this._menuTimer);
+    if (view !== this._menu) this._menuTimer = setTimeout(() => this._openMenu(view), this._menu ? 60 : HOVER_MS);
+  }
+
+  _unhover(event) {
+    if (event.pointerType !== "mouse") return;
+    clearTimeout(this._menuTimer);
+    this._menuTimer = setTimeout(() => this._closeMenu(), LEAVE_MS);
+  }
+
+  async _clickTab(event, view) {
+    // Not every browser tells the pointer with the click; a click from the keyboard has no detail
+    const keyboard = event.detail === 0;
+    if (!this._hasMenu(view) || (!keyboard && this._pointer === "mouse")) {
+      this._closeMenu();
+      this._go(view);
+      return;
+    }
+    if (this._menu === view) {
+      this._closeMenu();
+      return;
+    }
+    this._openMenu(view);
+    if (!keyboard) return;
+    await this.updateComplete;
+    (this.renderRoot.querySelector(".areas .active") ?? this.renderRoot.querySelector(".areas button"))?.focus();
+  }
+
+  /** Arrow keys move within the open menu. */
+  _menuKey(event) {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const items = [...this.renderRoot.querySelectorAll(".areas button")];
+    items[(items.indexOf(this.renderRoot.activeElement) + step + items.length) % items.length].focus();
+  }
+
+  _renderMenu() {
+    const view = this._menu;
+    const items = this.menus?.[view];
+    if (!items?.length) return nothing;
+    const name = this.views.find(([key]) => key === view)?.[1];
+    return html`<div class="areas" id="areas" role="group" aria-label=${t("Bereiche von {page}", { page: name })} style=${`left: ${this._menuLeft}px`}
+      @pointerenter=${(event) => this._hover(event, view)} @pointerleave=${(event) => this._unhover(event)} @keydown=${(event) => this._menuKey(event)}>
+      ${items.map((item) => {
+        const active = item.active && view === this.view;
+        return html`<button class=${active ? "active" : ""} aria-current=${active ? "page" : "false"} @click=${() => {
+          this._closeMenu();
+          this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view, step: item.key }, bubbles: true, composed: true }));
+        }}>${item.label}</button>`;
+      })}
+    </div>`;
+  }
+
+  _go(view, step) {
     // The open tab "Grundstück" opens the list of properties
     if (view === "site" && this.view === "site" && this._sites.scenes.length > 1) {
       this._sitesOpen = !this._sitesOpen;
       return;
     }
     this._sitesOpen = false;
-    this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view }, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view, step }, bubbles: true, composed: true }));
   }
 
   _renderBrand() {
@@ -161,10 +272,11 @@ class SunflowAppHeader extends LitElement {
         )}
       </nav>
       ${this._sitesOpen && this.view === "site" ? this._renderSites() : nothing}
+      ${this._menu ? this._renderMenu() : nothing}
       <div class="tools">
         ${status
           ? html`<button class="status ${status.state}" title=${status.title} aria-label=${`${status.label}: ${status.title}`}
-              @click=${() => this._go("control")}><span class="dot"></span><span class="status-label">${status.label}</span></button>`
+              @click=${() => this._go("control", "takeover")}><span class="dot"></span><span class="status-label">${status.label}</span></button>`
           : nothing}
         <button class="search" title=${t("Suchen und springen ({keys})", { keys: PALETTE_KEYS })} aria-label=${t("Suchen und springen")}
           @click=${() => this.dispatchEvent(new CustomEvent("sf-palette", { bubbles: true, composed: true }))}>
@@ -200,8 +312,13 @@ class SunflowAppHeader extends LitElement {
   }
 
   _renderTab(view, label, icon, status) {
-    return html`<button class="tab ${this.view === view ? "active" : ""}" title=${label}
-            aria-current=${this.view === view ? "page" : "false"} @click=${() => this._go(view)}>
+    const areas = this.menus?.[view] ?? [];
+    const open = this.view === view ? areas.find((item) => item.active)?.label : null;
+    return html`<button class="tab ${this.view === view ? "active" : ""}" data-view=${view} title=${areas.length ? nothing : label} aria-label=${open ? `${label}: ${open}` : label}
+            aria-current=${this.view === view ? "page" : "false"} aria-expanded=${areas.length ? String(this._menu === view) : nothing}
+            aria-controls=${areas.length && this._menu === view ? "areas" : nothing}
+            @pointerenter=${(event) => this._hover(event, view)} @pointerleave=${(event) => this._unhover(event)}
+            @pointerdown=${(event) => (this._pointer = event.pointerType)} @click=${(event) => this._clickTab(event, view)}>
             <span class="tab-mark">
               <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${icon}></path></svg>
               ${view === "control" && status && status.state !== "preview"
@@ -214,6 +331,8 @@ class SunflowAppHeader extends LitElement {
             <span class="tab-label">${view === "site" && this.view === "site" && this._sites.scenes.length > 1
               ? this._sites.scenes.find((scene) => scene.id === this._sites.current)?.name ?? label
               : label}</span>
+            ${open ? html`<span class="tab-area">${open}</span>` : nothing}
+            ${areas.length ? html`<span class="tab-arrow" aria-hidden="true">▾</span>` : nothing}
             ${view === "site" && this.view === "site" && this._sites.scenes.length > 1
               ? html`<span class="tab-more" role="button" aria-label=${t("Grundstück wählen")} aria-expanded=${String(this._sitesOpen)}
                   @click=${(event) => { event.stopPropagation(); this._sitesOpen = !this._sitesOpen; }}>▾</span>`
@@ -257,6 +376,16 @@ class SunflowAppHeader extends LitElement {
     .sites button { text-align: left; border: 0; background: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
     .sites button:hover { background: var(--sf-subtle); }
     .sites button[aria-checked="true"] { color: var(--sf-primary-text); font-weight: 600; }
+    .areas {
+      position: absolute; top: calc(100% - 6px); z-index: 20; width: max-content; min-width: 200px; max-width: ${unsafeCSS(MENU_WIDTH)}px; max-height: calc(100vh - 80px); overflow-y: auto;
+      display: flex; flex-direction: column; padding: 4px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md);
+    }
+    .areas button { text-align: left; border: 0; background: none; min-height: 38px; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+    .areas button:hover { background: var(--sf-subtle); }
+    .areas button.active { background: var(--sf-primary-bg); color: var(--sf-primary-text); font-weight: 600; }
+    /* The area open, as its menu is closed most of the time */
+    .tab-area { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--sf-muted); }
+    .tab-arrow { margin-left: -3px; font-size: 11px; }
     .tab-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .badge {
       position: absolute; top: -7px; left: 11px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
@@ -322,6 +451,10 @@ class SunflowAppHeader extends LitElement {
       .status { width: 34px; padding: 0; justify-content: center; }
       .brand-text { display: none; }
     }
+    /* With the arrows of the submenus the names need more room */
+    @media (max-width: 1500px) { .tab-area { display: none; } }
+    @media (max-width: 1220px) { :host([dropdown]) .tab { padding: 0 8px; } }
+    @media (max-width: 1320px) { :host([dropdown]) .brand-text { display: none; } }
     :host([narrow][menu="top"]) :is(kbd, .status-label, .brand-text) { display: none; }
     :host([narrow][menu="top"]) :is(.search, .status) { width: 34px; padding: 0; justify-content: center; }
     @media (max-width: 900px) {
@@ -388,7 +521,7 @@ class SunflowAppHeader extends LitElement {
       }
       .badge { top: 0; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--sf-surface); }
       .tab-dot { display: block; top: 2px; right: 10px; }
-      .tab-more, .subs, .collapse { display: none; }
+      .tab-more, .tab-area, .tab-arrow, .areas, .subs, .collapse { display: none; }
       .sites { position: fixed; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
     }
   `];

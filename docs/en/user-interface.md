@@ -11,18 +11,28 @@ Control, Planning, Analysis, Statistics and Settings are divided into **areas**,
 
 | View | Areas |
 |---|---|
-| Control | Sunflow controls, home battery, each consumer and each heat pump (with its log), priority, log, changed settings |
+| Control | Home battery, each consumer and each heat pump (with its log), priority, log, changed settings |
 | Planning | Overview, planned control, controllable consumers, battery, PV & consumption, room heating, costs & prices |
 | Analysis | Recommendations, energy balance, electricity costs, review, battery, PV, learning, heat pump, technical |
 | Statistics | History, split, consumers & vehicles, charging sessions, heating |
 
 Where the menus stand on tablets and computers is chosen under Settings → Display → **Menu**: the **main
-menu** at the top (a bar) or on the left (a column), the **submenu of the areas** at the top (tabs above
-the page) or on the left (a column next to the page). With both on the left the areas open below the open
+menu** at the top (a bar) or on the left (a column), the **submenu of the areas** at the top or on the left
+(a column next to the page). With both at the top the submenu opens below the entry of the view: when
+pointing at it with the mouse, otherwise with a tap; on wide screens the entry names the open area. With
+only the submenu at the top the areas are tabs above the page. With both on the left the areas open below the open
 view in the column of the main menu. A main menu on the left can be collapsed to icons with the button at
 its foot (each browser remembers it); the areas then stand as a column next to the page. The choice
 applies to every browser; with "only in this browser" a browser keeps its own. On a phone the main menu
 is always at the bottom and the areas a row above the page.
+
+Below that, **"Choose areas, put them together and in order"** sets up the submenu of each view. An area
+without a tick is left out of the menu; "Search and jump" and links still open it. "Sunflow controls" is
+hidden under "Control" at first, it stands in the settings. Areas can be put on one page: "with the one
+above" places an area below the previous one, the arrows change the order, "All on one page" puts all
+together (the submenu then disappears). For example the charts of battery, PV & consumption and costs of
+"Planning" stand one below the other and show the same period. An entry put together can have a name of
+its own. This applies to every browser.
 
 The open view and its area are part of the address (e.g. `#/plan/costs`, `#/setup/devices`): a reload stays on the page,
 the browser's back button leads to the previous view, and a page can be bookmarked.
@@ -31,7 +41,7 @@ At the right of the menu bar (on a PC):
 
 - **What Sunflow is doing**: "Controlling" (green – Sunflow controls devices), "Paused" (amber, the
   reason is in the tooltip), "Preview" (Sunflow controls nothing, the plan only shows what it would
-  do) or "Offline" (no connection to Home Assistant). A click opens "Control". On a phone a coloured
+  do) or "Offline" (no connection to Home Assistant). A click opens "Sunflow controls" with the switches. On a phone a coloured
   dot at the "Control" icon shows the same.
 - **Search and jump** (magnifier, **Ctrl+K** or **⌘K**, or **/** outside of input fields): finds
   views, the sections of every view (e.g. "Log" in Control, "Cost over time" in Planning, "Efficiencies"
@@ -159,7 +169,7 @@ Sunflow replans immediately after every change.
 
 - **Heat pump**: what it does now, mode (Off, Learning only, Learning + control), room setpoint and the
   history of rooms and flow; its writes are in the log (see [Settings](settings.md#heat-pump)).
-- **Sunflow controls**: main switch and one switch per device, with each
+- **Sunflow controls** (under Settings → Sunflow controls, on request also here): main switch and one switch per device, with each
   device's state. Collapsed, it shows how many devices are controlled and whether one has a
   problem. Details in [Handing over control](control.md).
 - **Home battery**: strategy for the period (Balanced, Absorb PV, Self-sufficiency, Battery use;

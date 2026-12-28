@@ -1,6 +1,12 @@
 """Tests for the setup summary."""
 
-from sunflow.analysis.summary import STEP_DEVICES, STEP_SOURCES, build_summary
+import pytest
+from sunflow.analysis.summary import (
+    STEP_DEVICES,
+    STEP_SOURCES,
+    build_summary,
+    values_not_found,
+)
 from sunflow.config.models import (
     DeviceConfig,
     FeedIn,
@@ -10,6 +16,7 @@ from sunflow.config.models import (
     SunflowConfig,
     TariffConfig,
 )
+from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
 
 
@@ -105,3 +112,33 @@ def test_notes_of_the_update(library: ProfileLibrary) -> None:
     assert any("keine Kopie der Aufzeichnung" in m and "disk full" in m for m in messages)
     config.control.devices[rod.id] = True
     assert not any("Heizstab" in i.message for i in build_summary(config, library.profiles).issues)
+
+
+HUAWEI_KEYS = ("active_power", "input_power", "daily_yield_energy", "device_status")
+
+
+@pytest.mark.parametrize(
+    ("version", "disabled", "missing"),
+    [
+        pytest.param(1, None, {}, id="older-version-all-found"),
+        pytest.param(1, "daily_yield_energy", {"huawei": ["daily_yield"]}, id="older-version-value-disabled"),
+        pytest.param(2, "daily_yield_energy", {}, id="current-version"),
+    ],
+)
+def test_newer_profile_only_warns_about_missing_values(
+    library: ProfileLibrary, version: int, disabled: str | None, missing: dict[str, list[str]]
+) -> None:
+    """A newer profile version is used without asking, unless Home Assistant lacks a value it needs."""
+    config = _complete_config()
+    config.devices[1].profile_version = version
+    entities = [
+        {"entity_id": f"sensor.{key}", "unique_id": f"HV1_{key}", "device_id": "d_hw", "disabled_by": "user" if key == disabled else None}
+        for key in HUAWEI_KEYS
+    ]
+    snapshot = Snapshot(entries=[], devices=[], entities=entities, states={}, energy_prefs=None)
+
+    found = values_not_found(config, library.profiles, snapshot)
+    warnings = [i.message for i in build_summary(config, library.profiles, missing_values=found).issues if i.level == "warning"]
+
+    assert found == missing
+    assert [m.startswith("Huawei: ") and "daily_yield" in m for m in warnings] == [True] * len(missing)

@@ -1,0 +1,1 @@
+Sunflow starts without a Home Assistant (no `SUNFLOW_HA_TOKEN`) and works with directly connected devices, without messages about a missing connection. A Home Assistant that is set up but does not answer is still reported.

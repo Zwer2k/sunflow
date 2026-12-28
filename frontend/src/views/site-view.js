@@ -6,7 +6,7 @@ import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
 import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
-import { PALETTE } from "../lib/site/palette.js";
+import { PALETTE, shadeColor } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
 import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
@@ -172,8 +172,15 @@ class SunflowSite extends LitElement {
       .shade .selfuse-inputs { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
       .shade .selfuse-inputs input { width: 80px; }
       .shade .months { margin: 8px 0; }
+      .shade .months .picks { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+      .shade .months .picks button { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font-size: 11px; cursor: pointer; }
+      .shade .months .picks button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
       .shade .months figcaption { font-size: 12px; color: var(--sf-muted); margin-bottom: 2px; }
       .shade .months svg { width: 100%; height: auto; display: block; }
+      .shade .months .plot { position: relative; padding-top: 24px; }
+      .shade .months .tip { position: absolute; top: 0; padding: 3px 8px; border-radius: 6px; background: var(--sf-text); color: var(--sf-surface); font-size: 11px; white-space: nowrap; pointer-events: none; }
+      .shade .months .hit { fill: transparent; }
+      .shade .months g.now .hit { fill: var(--sf-text); fill-opacity: 0.07; }
       .shade .months .axis { stroke: var(--sf-border); stroke-width: 1; }
       .shade .months rect.present, .shade .months i.present { fill: #e0a100; background: #e0a100; }
       .shade .months rect.planned, .shade .months i.planned { fill: #9fb4d8; background: #9fb4d8; }
@@ -316,7 +323,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true };
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, strings: [], month: null };
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1421,6 +1428,24 @@ class SunflowSite extends LitElement {
   }
 
   /** The shading panel: compute, colour the modules, the arrays with what they lose, and the map of the chosen one. */
+  /** The strings' names, numbered where two would read the same. */
+  _stringNames(strings) {
+    const names = strings.map((string) => this._stringName(string));
+    const seen = new Map();
+    return names.map((name) => {
+      if (names.filter((other) => other === name).length < 2) return name;
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      return `${name} (${seen.get(name)})`;
+    });
+  }
+
+  /** The strings the monthly yield is shown for; none: the sum of all. */
+  _pickString(key) {
+    const picked = this._shade.strings;
+    const strings = key === null ? [] : picked.includes(key) ? picked.filter((other) => other !== key) : [...picked, key];
+    this._shade = { ...this._shade, strings };
+  }
+
   _renderShade() {
     const shading = this._shading;
     const state = this._shade;
@@ -1449,7 +1474,7 @@ class SunflowSite extends LitElement {
                   <button aria-pressed=${state.mode === "moment"} @click=${() => set({ mode: "moment" })}>${t("Schatten zum Zeitpunkt")}</button>
                 </div>
                 ${state.mode === "moment" ? this._renderMoment() : nothing}
-                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: color-mix(in oklab, #b23a0a ${share}%, #f6eee4)"></i>`)}
+                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: ${shadeColor(share / 100)}"></i>`)}
                   <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
               : nothing}
             <table>
@@ -1474,7 +1499,7 @@ class SunflowSite extends LitElement {
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
               : t("kWh/Jahr ist eine grobe Schätzung: {specific} kWh je kWp für eine optimal ausgerichtete Anlage hier (unter „Standort“ änderbar), umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })}</p>
             <p class="caveat">${t("Alle Werte hier sind Näherungen aus einem vereinfachten Modell, keine zugesagten Erträge oder Einsparungen. Vor einem Kauf ersetzen sie weder ein Ertragsgutachten noch das Angebot eines Fachbetriebs.")}</p>
-            ${this._renderMonths(arrays)}
+            ${this._renderMonths(arrays, shading.strings ?? [])}
             ${this._renderSelfUse(shading)}
             ${this._renderLosses(shading)}
             ${shading.yield_source === "pvgis" ? html`<p>${t("Daten und Berechnungen auf Basis von PVGIS – © Europäische Union, Joint Research Centre.")}</p>` : nothing}
@@ -1552,29 +1577,51 @@ class SunflowSite extends LitElement {
   }
 
   /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
-  _renderMonths(arrays) {
-    const sum = (planned) => Array.from({ length: 12 }, (_, month) => arrays
-      .filter((array) => Boolean(array.planned) === planned && array.monthly_kwh)
-      .reduce((total, array) => total + array.monthly_kwh[month], 0));
-    const [present, planned] = [sum(false), sum(true)];
+  _renderMonths(arrays, strings) {
+    // A shading computed before the strings had their months only shows the sum
+    const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
+    const picked = pickable ? strings.filter((string) => this._shade.strings.includes(string.string)) : [];
+    const months = (value) => Array.from({ length: 12 }, (_, month) => value(month));
+    const total = (items, value) => items.reduce((sum, item) => sum + value(item), 0);
+    const ofArrays = (wanted) => months((month) => total(arrays.filter((array) => Boolean(array.planned) === wanted && array.monthly_kwh), (array) => array.monthly_kwh[month]));
+    const planned = picked.length ? months((month) => total(picked, (string) => string.monthly_planned_kwh?.[month] ?? 0)) : ofArrays(true);
+    const present = picked.length ? months((month) => Math.max(total(picked, (string) => string.monthly_kwh[month]) - planned[month], 0)) : ofArrays(false);
     const top = Math.max(...present.map((value, month) => value + planned[month]));
-    if (!top) return nothing;
+    if (!top && !picked.length) return nothing;
+    const stringNames = this._stringNames(strings);
     const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
     const [width, height, bar] = [300, 90, 16];
-    const y = (value) => (value / top) * (height - 14);
+    const y = (kwh) => (top ? (kwh / top) * (height - 14) : 0);
+    const shown = this._shade.month;
+    const show = (month) => { if (this._shade.month !== month) this._shade = { ...this._shade, month }; };
+    const value = (month) => (planned[month]
+      ? t("{month}: {kwh} kWh, davon {planned} kWh geplant", { month: names[month], kwh: number(present[month] + planned[month]), planned: number(planned[month]) })
+      : `${names[month]}: ${number(present[month])} kWh`);
+    // Shifted by the same share of its own width, the tip never reaches beyond the sides
+    const along = ((shown ?? 0) + 0.5) / 0.12;
     return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat")}>
       <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
-      <svg viewBox="0 0 ${width} ${height + 14}" role="img">
+      ${pickable
+        ? html`<div class="picks" role="group" aria-label=${t("Strings auswählen")}>
+            <button aria-pressed=${!picked.length} @click=${() => this._pickString(null)}>${t("Summe aller")}</button>
+            ${strings.map((string, index) => html`<button aria-pressed=${picked.includes(string)} @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>`)}</div>
+            <p>${picked.length
+              ? t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
+              : t("Alle Strings: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })}</p>`
+        : strings.length > 1 ? html`<p>${t("Für die Auswahl einzelner Strings einmal neu berechnen.")}</p>` : nothing}
+      <div class="plot" @pointerleave=${() => show(null)}><svg viewBox="0 0 ${width} ${height + 14}" role="img">
         <line x1="0" x2=${width} y1=${height} y2=${height} class="axis"></line>
         ${names.map((name, month) => {
           const x = month * (width / 12) + (width / 12 - bar) / 2;
           const [a, b] = [y(present[month]), y(planned[month])];
-          return svg`<g><title>${name}: ${number(present[month])} kWh${planned[month] ? ` + ${number(planned[month])} kWh ${t("geplant")}` : ""}</title>
+          return svg`<g class=${month === shown ? "now" : ""} aria-label=${value(month)} @pointerenter=${() => show(month)} @click=${() => show(month)}>
+            <rect class="hit" x=${month * (width / 12)} y="0" width=${width / 12} height=${height + 14}></rect>
             <rect class="present" x=${x} y=${height - a} width=${bar} height=${Math.max(a, 0)} rx="2"></rect>
             ${b ? svg`<rect class="planned" x=${x} y=${height - a - b - (a ? 2 : 0)} width=${bar} height=${b} rx="2"></rect>` : nothing}
             <text x=${x + bar / 2} y=${height + 11}>${name.slice(0, 1)}</text></g>`;
         })}
       </svg>
+      ${shown === null ? nothing : html`<div class="tip" style="left: ${along}%; transform: translateX(-${along}%)">${value(shown)}</div>`}</div>
       ${planned.some(Boolean) ? html`<div class="legend"><i class="present"></i>${t("vorhanden")}<i class="planned"></i>${t("geplant")}</div>` : nothing}
     </figure>`;
   }
@@ -1620,14 +1667,19 @@ class SunflowSite extends LitElement {
 
   /** Per string what shade costs it over a clear year: by the light alone, as wired, without and with optimizers everywhere. */
   _renderStrings(strings) {
+    const names = this._stringNames(strings);
+    const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
+    const picked = (string) => pickable && this._shade.strings.includes(string.string);
     return html`
       <h4>${t("Strings: Ertrag und Verlust durch Schatten")}</h4>
       <table>
         <thead><tr><th>${t("String")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
           <th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
           <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
-        <tbody>${strings.map((string) => html`<tr>
-          <td>${this._stringName(string)}<br /><span class="note">${string.optimizers
+        <tbody>${strings.map((string, index) => html`<tr class=${picked(string) ? "chosen" : ""} @click=${() => { if (pickable) this._pickString(string.string); }}>
+          <td>${pickable
+            ? html`<button class="link" aria-pressed=${picked(string)} title=${t("Im Ertrag je Monat zeigen")}>${names[index]}</button>`
+            : names[index]}<br /><span class="note">${string.optimizers
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
             : t("{modules} Module in Reihe", { modules: string.modules })}${string.lost_mismatch
               ? html`<br /><b>${t("verschiedene Modultypen: −{percent} %", { percent: number(string.lost_mismatch, 1) })}</b>` : nothing}</span></td>

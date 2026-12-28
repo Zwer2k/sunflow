@@ -1,7 +1,7 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
 from datetime import UTC, date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 import uuid
 
@@ -928,6 +928,17 @@ class SceneSettings(BaseModel):
     consumers: dict[str, SceneFigure] = Field(default_factory=dict)
 
 
+class SubmenuEntry(BaseModel):
+    """One entry of a page's submenu: the areas it shows one below the other."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty: named after its areas
+    name: str = Field("", max_length=40)
+    # Keys of frontend/src/lib/sections.js; "devices" stands for the areas of all consumers and heat pumps
+    areas: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(min_length=1, max_length=40)
+
+
 class DisplaySettings(BaseModel):
     """What the App's pages show; phones and wider screens apart."""
 
@@ -944,6 +955,13 @@ class DisplaySettings(BaseModel):
     # bottom and the areas as a row at the top); a browser may choose its own
     menu: Literal["top", "left"] = "top"
     submenu: Literal["top", "left"] = "left"
+    # The submenu of a page in the user's own order and grouping; areas not named follow one by one
+    submenus: dict[Literal["control", "plan", "analysis", "stats"], list[SubmenuEntry]] = Field(default_factory=dict)
+    # Areas of a page left out of its menu; a page not named hides its usual ones (frontend/src/lib/sections.js)
+    hidden_areas: dict[
+        Literal["control", "plan", "analysis", "stats"],
+        list[Annotated[str, Field(min_length=1, max_length=40)]],
+    ] = Field(default_factory=dict)
     # The user allowed asking PVGIS (European Commission) for climate data of the properties' places: off until they say so
     pvgis: bool = False
     # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration
@@ -959,6 +977,14 @@ class DisplaySettings(BaseModel):
             if site and not data.get("sites"):
                 data["sites"] = [site]
         return data
+
+    @model_validator(mode="after")
+    def _areas_stand_in_one_entry(self) -> DisplaySettings:
+        for page, entries in self.submenus.items():
+            areas = [area for entry in entries for area in entry.areas]
+            if len(areas) != len(set(areas)):
+                raise ValueError(f"an area of the page {page} stands in two entries of its submenu")
+        return self
 
     @model_validator(mode="after")
     def _site_ids_are_unique(self) -> DisplaySettings:

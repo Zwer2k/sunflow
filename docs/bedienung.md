@@ -12,18 +12,28 @@ eigene Seite:
 
 | Ansicht | Bereiche |
 |---|---|
-| Steuerung | Sunflow steuert, Hausspeicher, je Verbraucher und je Wärmepumpe (mit ihrem Protokoll), Priorität, Protokoll, Geänderte Einstellungen |
+| Steuerung | Hausspeicher, je Verbraucher und je Wärmepumpe (mit ihrem Protokoll), Priorität, Protokoll, Geänderte Einstellungen |
 | Planung | Überblick, Geplante Steuerung, Steuerbare Verbraucher, Speicher, PV & Verbrauch, Raumheizung, Kosten & Preise |
 | Analyse | Empfehlungen, Energiebilanz, Stromkosten, Rückblick, Speicher, PV, Lernen, Wärmepumpe, Technik |
 | Statistik | Verlauf, Aufteilung, Verbraucher & Fahrzeuge, Ladevorgänge, Heizen |
 
 Wo die Menüs auf Tablet und Computer stehen, wählst du unter Einstellungen → Anzeige → **Menü**: das
-**Hauptmenü** oben (als Leiste) oder links (als Spalte), das **Untermenü der Bereiche** oben (als Reiter
-über der Seite) oder links (als Spalte neben der Seite). Stehen beide links, klappen die Bereiche in der
+**Hauptmenü** oben (als Leiste) oder links (als Spalte), das **Untermenü der Bereiche** oben oder links
+(als Spalte neben der Seite). Stehen beide oben, klappt das Untermenü unter dem Eintrag der Ansicht auf:
+mit der Maus beim Zeigen, sonst beim Antippen; auf breiten Bildschirmen nennt der Eintrag den geöffneten Bereich. Steht nur das
+Untermenü oben, bilden die Bereiche Reiter über der Seite. Stehen beide links, klappen die Bereiche in der
 Spalte des Hauptmenüs unter der geöffneten Ansicht auf. Ein Hauptmenü links lässt sich mit dem Knopf an
 seinem Fuß auf Symbole einklappen (jeder Browser merkt sich das); die Bereiche stehen dann als Spalte
 neben der Seite. Die Wahl gilt in jedem Browser; mit „nur in diesem Browser“ behält ein Browser eine
 eigene. Auf dem Handy steht das Hauptmenü immer unten und die Bereiche als Zeile über der Seite.
+
+Darunter legt **„Bereiche auswählen, zusammenfassen und ordnen“** das Untermenü jeder Ansicht fest. Ein
+Bereich ohne Haken fehlt im Menü; „Suchen und springen“ und Links öffnen ihn weiter. „Sunflow steuert“ ist
+unter „Steuerung“ zunächst ausgeblendet, es steht in den Einstellungen. Bereiche lassen sich auf eine Seite
+legen: „mit darüber“ stellt einen Bereich unter den vorigen, die Pfeile ändern die Reihenfolge, „Alles auf
+eine Seite“ fasst alle zusammen (dann entfällt das Untermenü). So stehen zum Beispiel unter „Planung“ die
+Diagramme von Speicher, PV & Verbrauch und Kosten untereinander und zeigen denselben Zeitraum. Einem
+zusammengefassten Eintrag kannst du einen eigenen Namen geben. Das gilt in jedem Browser.
 
 Die geöffnete Ansicht steht mit ihrem Bereich in der Adresse (z. B. `#/plan/costs`, `#/setup/devices`): Neu laden bleibt auf
 der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
@@ -33,7 +43,7 @@ Rechts in der Menüleiste (am PC):
 
 - **Was Sunflow gerade tut**: „Steuert“ (grün – Sunflow steuert Geräte), „Pausiert“ (gelb, der Grund
   steht im Tooltip), „Vorschau“ (Sunflow steuert nichts, die Planung zeigt nur, was es tun würde)
-  oder „Offline“ (keine Verbindung zu Home Assistant). Ein Klick öffnet „Steuerung“. Auf dem Handy
+  oder „Offline“ (keine Verbindung zu Home Assistant). Ein Klick öffnet „Sunflow steuert“ mit den Schaltern. Auf dem Handy
   zeigt ein farbiger Punkt am Symbol „Steuerung“ dasselbe.
 - **Suchen und springen** (Lupe, **Strg+K** bzw. **⌘K**, oder **/** außerhalb von Eingabefeldern):
   findet Ansichten, die Abschnitte aller Ansichten (z. B. „Protokoll“ unter Steuerung, „Kostenverlauf“
@@ -168,7 +178,7 @@ dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
 - **Wärmepumpe**: was sie gerade tut, Modus (Aus, Nur Lernen, Lernen + Regeln), Raum-Soll und der Verlauf
   von Räumen und Vorlauf; ihre Schreibvorgänge stehen im Protokoll (siehe
   [Einstellungen](einstellungen.md#wärmepumpe)).
-- **Sunflow steuert**: Hauptschalter und Schalter je Gerät, dazu der Zustand jedes Geräts.
+- **Sunflow steuert** (unter Einstellungen → Sunflow steuert, auf Wunsch auch hier): Hauptschalter und Schalter je Gerät, dazu der Zustand jedes Geräts.
   Zugeklappt zeigt der Abschnitt, wie viele Geräte gesteuert werden und ob eines ein Problem hat.
   Ausführlich unter [Steuerung übernehmen](steuerung.md).
 - **Hausspeicher**: Strategie für den Zeitraum (Ausgewogen, PV aufnehmen, Autarkie,
