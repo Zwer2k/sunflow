@@ -63,6 +63,8 @@ const ENTRIES = [
   ["display", "Wetter in der Live-Ansicht", "wetter live handy anzeige"],
   ["display", "Sprache", "sprache language deutsch englisch english"],
   ["display", "Expertenmodus", "experte expert advanced erweitert entität faktor vorzeichen"],
+  ["display", "Menü", "menü hauptmenü untermenü bereiche layout seitenleiste sidebar oben links einklappen navigation"],
+  ["display", "Erklärtexte", "erklärung hilfe help spalte column fragezeichen"],
   ["display", "Farbschema", "farbschema theme dunkel hell dark light nachtmodus farbe"],
   ["display", "Hausbilder in der Live-Ansicht", "haus 3d bild dach dachfläche string wechselrichter verbraucher zuordnung figur carport anbau"],
 ];

@@ -7,6 +7,7 @@ import { formatValue } from "../lib/format.js";
 import { decimal, locale, t } from "../lib/i18n.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import "../components/heating-stats.js";
+import { SECTIONS, sectionOf } from "../lib/sections.js";
 
 const PERIODS = [
   ["30d", t("30 Tage")],
@@ -43,6 +44,8 @@ const ct = (perKwh) => (perKwh === null || perKwh === undefined ? "–" : `${dec
 /** Statistics of the consumers' sessions (charging, heating), like evcc's, and the one-time import from evcc. */
 class SunflowStats extends LitElement {
   static properties = {
+    // The area shown (lib/sections.js); the menu of the areas belongs to the shell
+    section: { type: String },
     _data: { state: true },
     _error: { state: true },
     _period: { state: true },
@@ -55,6 +58,7 @@ class SunflowStats extends LitElement {
 
   constructor() {
     super();
+    this.section = null;
     this._data = null;
     this._error = null;
     this._period = "365d";
@@ -102,20 +106,24 @@ class SunflowStats extends LitElement {
 
   render() {
     const data = this._data;
+    const section = sectionOf(SECTIONS.stats, this.section);
     return html`
       <div class="heading">
         <div class="title-row">
           <h1>${t("Statistik")}</h1>
           <sf-display-toggles placement="title" help></sf-display-toggles>
         </div>
-        <p class="muted help">${t("Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde. Die Wärmepumpe steht unter „Heizen“.")}</p>
+        ${section === SECTIONS.stats[0][0]
+          ? html`<p class="muted help">${t("Ladevorgänge und Läufe der Verbraucher: wie viel Energie, woher sie kam und was sie gekostet hat. PV zählt als eigene Energie und kostet die entgangene Einspeisevergütung; Strom aus dem Hausspeicher zählt nach dem, womit er geladen wurde. Die Wärmepumpe steht unter „Heizen“.")}</p>`
+          : nothing}
       </div>
       ${this._renderFilters()}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
-      ${data === null && !this._error ? html`<p class="muted" role="status">${t("Lade …")}</p>` : nothing}
-      ${data ? this._renderData(data) : nothing}
-      <sf-heating-stats .period=${this._period}></sf-heating-stats>
-      ${this._renderImport()}
+      ${section === "heating"
+        ? html`<sf-heating-stats .period=${this._period}></sf-heating-stats>`
+        : html`${data === null && !this._error ? html`<p class="muted" role="status">${t("Lade …")}</p>` : nothing}
+          ${data ? this._renderData(data, section) : nothing}
+          ${section === "sessions" ? this._renderImport() : nothing}`}
     `;
   }
 
@@ -141,7 +149,7 @@ class SunflowStats extends LitElement {
     </div>`;
   }
 
-  _renderData(data) {
+  _renderData(data, section) {
     const s = data.totals;
     if (!s.sessions) {
       return html`<p class="muted">${t("Keine Ladevorgänge in diesem Zeitraum.")}${data.first
@@ -151,6 +159,14 @@ class SunflowStats extends LitElement {
     const tile = (label, value, hint = null, highlight = false) => html`<div class="tile ${highlight ? "now" : ""}">
       <div class="small muted">${label}</div><div class="value">${value}</div>
       ${hint ? html`<div class="small muted">${hint}</div>` : nothing}</div>`;
+    if (section === "shares") return this._renderShares(data.sessions);
+    if (section === "sessions") return this._renderSessions(data.sessions);
+    if (section === "groups") {
+      return data.consumers.length > 1 || data.vehicles.length
+        ? html`${data.consumers.length > 1 ? this._renderGroup(t("Je Verbraucher"), data.consumers) : nothing}
+            ${data.vehicles.length ? this._renderGroup(t("Je Fahrzeug"), data.vehicles) : nothing}`
+        : html`<p class="muted">${t("Nur ein Verbraucher und kein Fahrzeug: nichts aufzuteilen.")}</p>`;
+    }
     return html`
       <div class="tiles">
         ${tile(t("Geladen"), kwh(s.energy_wh), t("{count} Ladevorgänge", { count: s.sessions }), true)}
@@ -167,10 +183,6 @@ class SunflowStats extends LitElement {
       </div>
       ${data.imported ? html`<p class="small muted">${t("Enthält {count} aus evcc übernommene Ladevorgänge (vor der eigenen Aufzeichnung).", { count: data.imported })}</p>` : nothing}
       ${this._renderChart(data.sessions)}
-      ${this._renderShares(data.sessions)}
-      ${data.consumers.length > 1 ? this._renderGroup(t("Je Verbraucher"), data.consumers) : nothing}
-      ${data.vehicles.length ? this._renderGroup(t("Je Fahrzeug"), data.vehicles) : nothing}
-      ${this._renderSessions(data.sessions)}
     `;
   }
 

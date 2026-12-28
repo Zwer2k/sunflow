@@ -50,6 +50,8 @@ import "./components/command-palette.js";
 import { VIEWS } from "./components/app-header.js";
 import { currentRoute, onRoute, setRoute } from "./lib/router.js";
 import { setThemeChoice, themeChoice } from "./lib/theme.js";
+import { PLACES, collapsed, menuChoice, ownMenu, setCollapsed, setConfiguredMenu, setOwnMenu } from "./lib/layout.js";
+import { SECTIONS } from "./lib/sections.js";
 
 /** What the MCP server may read; matches the areas in the backend. */
 const MCP_AREAS = [
@@ -155,8 +157,12 @@ const STEPS = [
   ["display", t("Anzeige")],
   ["summary", t("Übersicht")],
 ];
+// The first setup walks through these areas only; the others wait under Einstellungen until needed
+const FIRST_STEPS = ["integrations", "devices", "test", "sources", "summary"];
 const stepIndex = (step) => (typeof step === "number" ? step : Math.max(STEPS.findIndex(([key]) => key === step), 0));
 const PREVIEW_INTERVAL_MS = 5000;
+// Where a menu stands (lib/layout.js)
+const PLACE_NAMES = { top: t("oben"), left: t("links") };
 const LOAD_RETRY_MS = 5000;
 const STATUS_INTERVAL_MS = 30 * 1000;
 // Signs in the search: a half-filled circle for the colour scheme, a switch
@@ -264,6 +270,20 @@ const BALANCE_FORMULAS = {
 
 class SunflowApp extends LitElement {
   static properties = {
+    // Where the main menu and the menu of the areas stand on wider screens (lib/layout.js); the content makes room
+    // for a column on the left. tree: both on the left, the areas open below the page in the main menu
+    menu: { reflect: true },
+    submenu: { reflect: true },
+    collapsed: { type: Boolean, reflect: true },
+    tree: { type: Boolean, reflect: true },
+    // The column of explanations at the right is in use (hidden explanations open there)
+    helpColumn: { type: Boolean, reflect: true, attribute: "help-column" },
+    _helpText: { state: true },
+    _helpIntro: { state: true },
+    _helpOpen: { state: true },
+    // Per page the area open (#/<page>/<area>), and the areas a page reported (the consumers of "Steuerung")
+    _sections: { state: true },
+    _reported: { state: true },
     _step: { state: true },
     _navMore: { state: true },
     _setupCompleted: { state: true },
@@ -384,6 +404,14 @@ class SunflowApp extends LitElement {
     // Whether Sunflow controls devices, for the pill in the menu bar
     this._takeover = null;
     this._theme = themeChoice();
+    this._applyMenu({ ...menuChoice(), collapsed: collapsed() });
+    this.helpColumn = shown("column") && !shown("help");
+    // The explanation last tapped ({title, texts}) and the page's own introduction, for the column
+    this._helpText = null;
+    this._helpIntro = null;
+    this._helpOpen = false;
+    this._sections = {};
+    this._reported = {};
     this._timer = null;
     this._balanceHistory = {};
     // Areas hidden left/right of the sideways scrolling row (phones)
@@ -401,7 +429,17 @@ class SunflowApp extends LitElement {
     this.addEventListener("sf-recommendations", (e) => (this._recommendationCount = e.detail.count));
     // The badge at "Analyse" follows the recommendations switch
     this._suggestions = shown("suggestions");
-    this._onDisplayToggles = (e) => (this._suggestions = e.detail.suggestions);
+    this._onDisplayToggles = (e) => {
+      this._suggestions = e.detail.suggestions;
+      this.helpColumn = e.detail.column && !e.detail.help;
+      // The choice under Anzeige follows a switch in the menu bar
+      this.requestUpdate();
+    };
+    this._onHelp = (e) => {
+      this._helpText = e.detail;
+      this._helpOpen = true;
+    };
+    window.addEventListener("sf-help", this._onHelp);
     window.addEventListener("sf-display-toggles", this._onDisplayToggles);
     this.addEventListener("sf-navigate", (e) => this._setView(e.detail.view, e.detail.step));
     this.addEventListener("sf-palette", () => this._palette?.open());
@@ -412,6 +450,30 @@ class SunflowApp extends LitElement {
     window.addEventListener("keydown", this._onKey);
     this._onTheme = (e) => (this._theme = e.detail.choice);
     window.addEventListener("sf-theme", this._onTheme);
+    this._onLayout = (e) => this._applyMenu(e.detail);
+    window.addEventListener("sf-layout", this._onLayout);
+    // A page with areas of its own (the consumers and heat pumps under "Steuerung")
+    this.addEventListener("sf-sections", (e) => (this._reported = { ...this._reported, [e.detail.view]: e.detail.sections }));
+  }
+
+  _applyMenu({ menu, submenu, collapsed: narrow }) {
+    this.menu = menu;
+    this.submenu = submenu;
+    this.collapsed = menu === "left" && narrow;
+    this.tree = menu === "left" && submenu === "left" && !this.collapsed;
+  }
+
+  /** The areas of a page: those it reported, else the fixed ones (lib/sections.js); the settings' steps elsewhere. */
+  _sectionsOf(view) {
+    return this._reported[view] ?? SECTIONS[view] ?? null;
+  }
+
+  /** The area open on a page: the one chosen when the page has it (or might, before it reported), else its first. */
+  _sectionOf(view) {
+    const sections = this._sectionsOf(view);
+    if (!sections) return null;
+    const chosen = this._sections[view];
+    return chosen && (sections.some(([key]) => key === chosen) || !this._reported[view]) ? chosen : sections[0][0];
   }
 
   get _palette() {
@@ -452,14 +514,16 @@ class SunflowApp extends LitElement {
 
   async _followRoute({ view, step }) {
     if (!this._views().some(([key]) => key === view)) return;
-    await this._setView(view, STEPS.some(([key]) => key === step) ? step : undefined);
+    const area = view === "setup" ? (STEPS.some(([key]) => key === step) ? step : undefined) : step ?? undefined;
+    await this._setView(view, area);
     await this.updateComplete;
     this._syncRoute(true);
   }
 
   _syncRoute(replace = false) {
     if (!this._view) return;
-    setRoute({ view: this._view, step: this._view === "setup" ? STEPS[this._step][0] : null }, { replace });
+    const step = this._view === "setup" ? STEPS[this._step][0] : this._sectionOf(this._view);
+    setRoute({ view: this._view, step }, { replace });
   }
 
   async _loadRecommendationCount() {
@@ -481,6 +545,8 @@ class SunflowApp extends LitElement {
     this._stopRoute?.();
     window.removeEventListener("keydown", this._onKey);
     window.removeEventListener("sf-theme", this._onTheme);
+    window.removeEventListener("sf-layout", this._onLayout);
+    window.removeEventListener("sf-help", this._onHelp);
   }
 
   async _load() {
@@ -494,11 +560,13 @@ class SunflowApp extends LitElement {
       // Completed setups open on Live, new ones in the wizard
       this._setupCompleted = config.setup_completed;
       this._sitePage = config.display?.site_page !== false;
+      setConfiguredMenu(config.display);
       if (!this._view) {
         // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
         const route = currentRoute();
         const linked = config.setup_completed && this._views().some(([key]) => key === route.view);
         this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
+        if (linked && route.step && SECTIONS[route.view]) this._sections = { ...this._sections, [route.view]: route.step };
         if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
       }
       this._error = null;
@@ -753,6 +821,8 @@ class SunflowApp extends LitElement {
     try {
       this._summary = await api.completeSetup();
       this._error = null;
+      // All areas show from now on, without the steps of the first setup
+      if (this._summary.completed) this._setupCompleted = true;
     } catch (err) {
       this._error = t("Einrichtung konnte nicht abgeschlossen werden: {error}", { error: err.message });
     }
@@ -1269,8 +1339,8 @@ class SunflowApp extends LitElement {
 
   render() {
     return html`
-      <sf-app-header .view=${this._view} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
-        .hidden=${this._sitePage ? [] : ["site"]}
+      <sf-app-header .view=${this._view} .views=${this._views()} .menu=${this.menu} ?collapsed=${this.collapsed}
+        .subs=${this.tree ? this._subItems(this._view) : []} ?narrow=${this.helpColumn} ?embedded=${EMBEDDED} .haConnected=${this._haConnected} .takeover=${this._takeover}
         .badge=${this._suggestions ? this._recommendationCount ?? 0 : 0}>
         ${this._displayToggles("header")}
       </sf-app-header>
@@ -1279,15 +1349,44 @@ class SunflowApp extends LitElement {
         ? html`<div class="restore-banner" role="alert">${t("Keine Verbindung zu Home Assistant – Werte sind evtl. veraltet.")}</div>`
         : nothing}
       ${this._renderPendingRestore()}
-      ${{
-        live: html`<div class="layout"><main><sunflow-live></sunflow-live></main></div>`,
-        control: html`<div class="layout"><main><sunflow-control></sunflow-control></main></div>`,
-        plan: html`<div class="layout"><main><sunflow-plan></sunflow-plan></main></div>`,
-        analysis: html`<div class="layout"><main><sunflow-analysis></sunflow-analysis></main></div>`,
-        stats: html`<div class="layout"><main><sunflow-stats></sunflow-stats></main></div>`,
-        site: html`<div class="layout"><main><sunflow-site></sunflow-site></main></div>`,
-      }[this._view] ?? this._renderWizard()}
+      ${this._renderPage()}
+      ${this._renderHelpColumn()}
     `;
+  }
+
+  /** The column of explanations: the one last tapped, and what the page is about. */
+  _renderHelpColumn() {
+    if (!this.helpColumn) return nothing;
+    const text = this._helpText;
+    return html`<aside class="help-column ${this._helpOpen && text ? "open" : ""}" aria-label=${t("Erklärungen")}>
+      <div class="hc-head">
+        <strong>${t("Erklärungen")}</strong>
+        <button class="hc-close" aria-label=${t("Schließen")} @click=${() => (this._helpOpen = false)}>×</button>
+      </div>
+      ${text
+        ? html`<section class="hc-text">${text.title ? html`<h3>${text.title}</h3>` : nothing}${text.texts.map((p) => html`<p>${p}</p>`)}</section>`
+        : nothing}
+      ${this._helpIntro ? html`<section class="hc-intro"><h3>${t("Diese Seite")}</h3><p>${this._helpIntro}</p></section>` : nothing}
+      <p class="hc-hint">${t("Ein Klick auf ein ? zeigt dessen Erklärung hier.")}</p>
+    </aside>`;
+  }
+
+  /** The introduction of the page now open (the explanation below its title), once its data is there. */
+  async _collectIntro() {
+    const token = (this._introToken = (this._introToken ?? 0) + 1);
+    for (const wait of [200, 800, 2500]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (token !== this._introToken) return;
+      const main = this.renderRoot.querySelector(".layout main");
+      // The page itself, or an area of the settings that is a component of its own (sf-heat-pump, sf-vehicles …)
+      const roots = [main, ...[...(main?.children ?? [])].filter((el) => el.shadowRoot && el.tagName !== "SF-DISPLAY-TOGGLES").map((el) => el.shadowRoot)];
+      const help = roots.map((root) => root?.querySelector(".heading .help, .title-row + .help, h1 + .help")).find(Boolean);
+      if (help) {
+        this._helpIntro = help.textContent.replace(/\s+/g, " ").trim();
+        return;
+      }
+    }
+    this._helpIntro = null;
   }
 
   /** What the search offers: pages and switches at once, settings and devices for what is typed. */
@@ -1308,6 +1407,26 @@ class SunflowApp extends LitElement {
         .map(([choice, label, keywords]) => ({
           label, icon: THEME_ICON, group: t("Schalter"), keywords: `theme farbe ${keywords}`, run: () => setThemeChoice(choice),
         })),
+      ...[["menu", t("Hauptmenü {place}")], ["submenu", t("Untermenü {place}")]].flatMap(([key, label]) =>
+        PLACES.filter((place) => place !== this[key]).map((place) => ({
+          label: t(label, { place: PLACE_NAMES[place] }), icon: SWITCH_ICON, group: t("Schalter"),
+          keywords: "layout menü untermenü bereiche seitenleiste sidebar oben links navigation", run: () => this._setMenu({ [key]: place }),
+        }))),
+      ...(this.menu === "left"
+        ? [{
+            label: this.collapsed ? t("Menü mit Namen zeigen") : t("Menü auf Symbole einklappen"),
+            icon: SWITCH_ICON, group: t("Schalter"), keywords: "menü einklappen ausklappen symbole kompakt collapse", run: () => setCollapsed(!this.collapsed),
+          }]
+        : []),
+      {
+        label: shown("column") ? t("Erklärungen an ihrer Stelle öffnen") : t("Erklärungen in einer Spalte rechts öffnen"),
+        icon: SWITCH_ICON, group: t("Schalter"), keywords: "hilfe help erklärung spalte column",
+        run: () => {
+          const column = !shown("column");
+          setShown("column", column);
+          if (column) setShown("help", false);
+        },
+      },
       {
         label: help ? t("Erklärtexte ausblenden") : t("Erklärtexte einblenden"),
         icon: SWITCH_ICON, group: t("Schalter"), keywords: "hilfe help erklärung", run: () => setShown("help", !help),
@@ -1324,17 +1443,20 @@ class SunflowApp extends LitElement {
       return words.every((word) => text.includes(word));
     });
     const viewName = Object.fromEntries(VIEWS.map(([view, label]) => [view, label]));
-    // What the other pages show: found by heading or a related word, opened at that heading
-    const pages = VIEW_ENTRIES.map(([view, label, keywords]) => ({ view, label: t(label), keywords: `${label} ${keywords}`, hint: viewName[view] }));
+    // What the other pages show: found by heading or a related word, opened in its area at that heading
+    const pages = VIEW_ENTRIES.map(([view, label, keywords, section]) => ({
+      view, section, label: t(label), keywords: `${label} ${keywords}`,
+      hint: [viewName[view], SECTIONS[view]?.find(([key]) => key === section)?.[1]].filter(Boolean).join(" · "),
+    }));
     const found = searchSettings(query, STEPS, [...pages, ...this._deviceEntries()], 12)
       .filter((r) => !r.area)
       .map((r) => ({
         label: r.label,
         hint: r.view ? r.hint : [STEPS.find(([key]) => key === r.step)?.[1], r.hint].filter(Boolean).join(" · "),
-        icon: r.view ? VIEWS.find(([view]) => view === r.view)[2] : undefined,
+        icon: r.view ? VIEWS.find(([view]) => view === r.view)?.[2] : undefined,
         group: r.view ? t("Auf den Seiten") : t("Einstellungen"),
         run: async () => {
-          await this._setView(r.view ?? "setup", r.view ? undefined : r.step);
+          await this._setView(r.view ?? "setup", r.view ? r.section : r.step);
           if (r.view && this._view === r.view) this._reveal(r.label);
           else if (!r.view && this._view === "setup") this._openSearchResult(r);
         },
@@ -1344,8 +1466,12 @@ class SunflowApp extends LitElement {
     return [...matches, ...found];
   }
 
-  /** Open a page; step: the area of the settings to open with it. */
+  /** Open a page; step: the area to open with it (of the settings, or of a page with areas). */
   async _setView(view, step) {
+    if (SECTIONS[view] && step !== undefined && step !== null) {
+      if (this._sections[view] !== step) window.scrollTo({ top: 0 });
+      this._sections = { ...this._sections, [view]: step };
+    }
     if (view === this._view) {
       if (view === "setup" && step !== undefined) await this._goTo(step);
       return;
@@ -1364,8 +1490,13 @@ class SunflowApp extends LitElement {
 
   updated(changed) {
     this._updateNavMore();
+    // Another page: its explanations, not those of the one before
+    if (this.helpColumn && (changed.has("_view") || changed.has("_step") || changed.has("_sections") || changed.has("helpColumn"))) {
+      if (!changed.has("helpColumn")) this._helpText = null;
+      this._collectIntro();
+    }
     // The first page replaces the address it was opened with; every further one can be gone back to
-    if (changed.has("_view") || changed.has("_step")) this._syncRoute(changed.has("_view") && !changed.get("_view"));
+    if (changed.has("_view") || changed.has("_step") || changed.has("_sections")) this._syncRoute(changed.has("_view") && !changed.get("_view"));
   }
 
   _updateNavMore() {
@@ -1382,51 +1513,113 @@ class SunflowApp extends LitElement {
     nav?.scrollBy({ left: direction * nav.clientWidth * 0.7, behavior: "smooth" });
   }
 
-  _renderWizard() {
-    return html`
-      <div class="layout">
-        <aside class="sidebar">
-        <button class="find" @click=${() => this._palette?.open()}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
-          ${t("Suchen und springen")}
-        </button>
-        <div class="nav-wrap">
+  /** The areas the step list shows: during the first setup only its own, afterwards all. */
+  _wizardSteps() {
+    const all = STEPS.map((step, i) => [i, ...step]);
+    return this._setupCompleted ? all : all.filter(([, key]) => FIRST_STEPS.includes(key));
+  }
+
+  /** During the first setup: the next or previous of its areas from the one open (by position, also from another area). */
+  _firstStep(direction) {
+    const order = FIRST_STEPS.map((key) => stepIndex(key));
+    const at = order.indexOf(this._step);
+    if (at >= 0) return order[at + direction];
+    // Opened from a link (e.g. a hint of the summary): back to the summary, forward too
+    return order.at(-1);
+  }
+
+  _renderFirstSetupHead() {
+    const at = FIRST_STEPS.indexOf(STEPS[this._step][0]);
+    return html`<div class="first-setup">
+      <div class="small muted">${at >= 0
+        ? t("Einrichtung · Schritt {step} von {count}", { step: at + 1, count: FIRST_STEPS.length })
+        : t("Einrichtung · zusätzlicher Bereich")}</div>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax=${FIRST_STEPS.length} aria-valuenow=${at + 1}>
+        <i style=${`width: ${((at >= 0 ? at + 1 : FIRST_STEPS.length - 1) / FIRST_STEPS.length) * 100}%`}></i>
+      </div>
+    </div>`;
+  }
+
+  /** The open page: with the menu of its areas (above or at the left of it) when it has areas. */
+  _renderPage() {
+    const view = this._view;
+    const section = this._sectionOf(view);
+    const page = {
+      live: html`<sunflow-live></sunflow-live>`,
+      control: html`<sunflow-control .section=${section}></sunflow-control>`,
+      plan: html`<sunflow-plan .section=${section}></sunflow-plan>`,
+      analysis: html`<sunflow-analysis .section=${section}></sunflow-analysis>`,
+      stats: html`<sunflow-stats .section=${section}></sunflow-stats>`,
+      site: html`<sunflow-site></sunflow-site>`,
+    }[view] ?? this._renderSetupPage();
+    const items = this._subItems(view);
+    if (!items.length) return html`<div class="layout"><main>${page}</main></div>`;
+    return html`<div class="layout ${this.submenu === "top" ? "sub-top" : ""}">${this._renderSubmenu(items)}<main>${page}</main></div>`;
+  }
+
+  /** The areas of the page open, for the menu: {key, label, active, dot, go}. */
+  _subItems(view) {
+    if (view === "setup") {
+      const first = !this._setupCompleted;
+      return this._wizardSteps().map(([i, key, label], n) => ({
+        key, label, active: i === this._step,
+        dot: first ? { done: i < this._step, text: i < this._step ? "✓" : String(n + 1) } : null,
+        go: () => this._goTo(i),
+      }));
+    }
+    const sections = this._sectionsOf(view);
+    if (!sections) return [];
+    const current = this._sectionOf(view);
+    return sections.map(([key, label]) => ({ key, label, active: key === current, dot: null, go: () => this._setView(view, key) }));
+  }
+
+  /** The menu of the areas: a column at the left (on a phone a row) or a row of tabs above the page. */
+  _renderSubmenu(items) {
+    const button = (item) => html`<button class="step ${item.active ? "active" : ""}" aria-current=${item.active ? "page" : "false"} @click=${item.go}>
+      ${item.dot ? html`<span class="dot ${item.dot.done ? "done" : ""}">${item.dot.text}</span>` : nothing}
+      <span>${item.label}</span>
+    </button>`;
+    if (this.submenu === "top") {
+      return html`<nav class="subtabs" aria-label=${t("Bereiche")}>${items.map(button)}</nav>`;
+    }
+    return html`<aside class="sidebar">
+      <button class="find" @click=${() => this._palette?.open()}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+        ${t("Suchen und springen")}
+      </button>
+      <div class="nav-wrap">
         ${this._navMore.left
           ? html`<button class="nav-more left" aria-label=${t("Weitere Bereiche links")} @click=${() => this._scrollNav(-1)}>‹</button>`
           : nothing}
-        <nav aria-label=${t("Schritte")} @scroll=${() => this._updateNavMore()}>
-          ${STEPS.map(
-            ([, label], i) => html`
-              <button class="step ${i === this._step ? "active" : ""}" aria-current=${i === this._step ? "step" : "false"}
-                @click=${() => this._goTo(i)}>
-                ${this._setupCompleted
-                  ? nothing
-                  : html`<span class="dot ${i < this._step ? "done" : ""}">${i < this._step ? "✓" : i + 1}</span>`}
-                <span>${label}</span>
-              </button>
-            `,
-          )}
-        </nav>
+        <nav aria-label=${t("Bereiche")} @scroll=${() => this._updateNavMore()}>${items.map(button)}</nav>
         ${this._navMore.right
           ? html`<button class="nav-more right" aria-label=${t("Weitere Bereiche rechts")} @click=${() => this._scrollNav(1)}>›</button>`
           : nothing}
-        </div>
-        </aside>
-        <main>
-          ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
-          ${this._displayToggles("title")}
-          ${this._renderStep()}
-          ${this._setupCompleted
-            ? nothing
-            : html`<div class="footer">
-                ${this._step > 0 ? html`<button class="secondary" @click=${() => this._goTo(this._step - 1)}>${t("Zurück")}</button>` : nothing}
-                <span class="spacer"></span>
-                ${this._step < STEPS.length - 1
-                  ? html`<button class="primary" @click=${() => this._goTo(this._step + 1)}>${t("Weiter")}</button>`
-                  : nothing}
-              </div>`}
-        </main>
       </div>
+    </aside>`;
+  }
+
+  /** The settings: the area open, during the first setup with its progress and Next/Back. */
+  _renderSetupPage() {
+    const first = !this._setupCompleted;
+    return html`
+      ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${first ? this._renderFirstSetupHead() : nothing}
+      ${this._displayToggles("title")}
+      ${this._renderStep()}
+      ${first
+        ? html`<div class="footer">
+            ${this._firstStep(-1) !== undefined && this._step !== stepIndex(FIRST_STEPS[0])
+              ? html`<button class="secondary" @click=${() => this._goTo(this._firstStep(-1))}>${t("Zurück")}</button>`
+              : nothing}
+            <span class="spacer"></span>
+            ${!FIRST_STEPS.includes(STEPS[this._step][0])
+              ? html`<button class="primary" @click=${() => this._goTo(this._firstStep(1))}>${t("Zurück zur Einrichtung")}</button>`
+              : this._firstStep(1) !== undefined
+                ? html`<button class="primary" @click=${() => this._goTo(this._firstStep(1))}>${t("Weiter")}</button>`
+                : nothing}
+          </div>`
+        : nothing}
     `;
   }
 
@@ -1468,7 +1661,8 @@ class SunflowApp extends LitElement {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     // A whole section is taller than the window: its heading goes to the top, below the menu bar
     const tall = target.getBoundingClientRect().height > window.innerHeight * 0.6;
-    element.style.scrollMarginTop = "76px";
+    // Below the menu bar at the top; a menu on the left leaves the top free
+    element.style.scrollMarginTop = this.menu === "top" ? "76px" : "16px";
     (tall ? element : target).scrollIntoView({ block: tall ? "start" : "center", behavior: "smooth" });
     (tall ? element : target).animate(
       [{ boxShadow: "0 0 0 3px var(--sf-primary)", borderRadius: "8px" }, { boxShadow: "0 0 0 3px transparent", borderRadius: "8px" }],
@@ -1645,6 +1839,8 @@ class SunflowApp extends LitElement {
           <input type="checkbox" .checked=${this._advanced} @change=${(e) => this._setAdvanced(e.target.checked)}> ${t("Experteneinstellungen zeigen")}</label>
         <p class="small muted help">${t("Zeigt in den Einstellungen zusätzlich, was selten gebraucht wird, z. B. je Rolle Entität, Einheit, Faktor und Vorzeichen. Gilt nur für diesen Browser; auch über „Suchen und springen“ umschaltbar.")}</p>
       </section>
+      ${this._renderLayout()}
+      ${this._renderHelpMode()}
       <section class="device compact">
         <div class="device-title">${t("Farbschema")}</div>
         <select aria-label=${t("Farbschema")} @change=${(e) => setThemeChoice(e.target.value)}>
@@ -1656,6 +1852,61 @@ class SunflowApp extends LitElement {
       </section>
       <sf-scene-settings></sf-scene-settings>
     `;
+  }
+
+  /** Where main menu and areas stand: for every browser (configuration) or kept by this one. */
+  _renderLayout() {
+    const own = ownMenu() !== null;
+    const select = (key, label) => html`<label class="field"><span class="field-label">${label}</span>
+      <select aria-label=${label} @change=${(e) => this._setMenu({ [key]: e.target.value })}>
+        ${PLACES.map((place) => html`<option value=${place} ?selected=${this[key] === place}>${PLACE_NAMES[place]}</option>`)}
+      </select></label>`;
+    return html`<section class="device compact">
+      <div class="device-title">${t("Menü")}</div>
+      <div class="fields">${select("menu", t("Hauptmenü"))}${select("submenu", t("Untermenü der Bereiche"))}</div>
+      <span class="choices"><label class="inline">
+        <input type="checkbox" .checked=${own} @change=${(e) => setOwnMenu(e.target.checked ? { menu: this.menu, submenu: this.submenu } : null)}> ${t("nur in diesem Browser")}</label></span>
+      <p class="small muted help">${t("Gilt für Tablet und Computer; auf dem Handy steht das Hauptmenü unten und die Bereiche als Zeile oben. Beide links: Die Bereiche klappen im Hauptmenü unter der Seite auf. Ein Menü links lässt sich mit dem Knopf an seinem Fuß auf Symbole einklappen. Ohne Haken gilt die Wahl in jedem Browser, der keine eigene hat.")}</p>
+    </section>`;
+  }
+
+  /** Where explanations show: in the text, behind a "?" at their place or behind a "?" in the column at the right. */
+  _renderHelpMode() {
+    const mode = shown("help") ? "inline" : shown("column") ? "column" : "hidden";
+    const choose = (value) => {
+      if (value !== "inline") setShown("column", value === "column");
+      setShown("help", value === "inline");
+    };
+    return html`<section class="device compact">
+      <div class="device-title">${t("Erklärtexte")}</div>
+      <select aria-label=${t("Erklärtexte")} @change=${(e) => choose(e.target.value)}>
+        ${[
+          ["inline", t("Im Text zeigen")],
+          ["hidden", t("Ausblenden – ein ? zeigt sie an ihrer Stelle")],
+          ["column", t("Ausblenden – ein ? zeigt sie in einer Spalte rechts")],
+        ].map(([value, label]) => html`<option value=${value} ?selected=${mode === value}>${label}</option>`)}
+      </select>
+      <p class="small muted help">${t("Gilt nur für diesen Browser; ein- und ausblenden auch mit dem ?-Knopf oben. Erklärungen mit eigenen Knöpfen öffnen sich immer an ihrer Stelle.")}</p>
+    </section>`;
+  }
+
+  /** Place the menus: in this browser only when it keeps its own, else in the configuration for every browser. */
+  async _setMenu(changes) {
+    const next = { menu: this.menu, submenu: this.submenu, ...changes };
+    if (ownMenu() !== null) {
+      setOwnMenu(next);
+      return;
+    }
+    // The whole display settings are saved: loaded first when the area was not open
+    if (!this._display) {
+      try {
+        this._display = await api.display();
+      } catch (err) {
+        this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+        return;
+      }
+    }
+    await this._setDisplay(next);
   }
 
   _renderDeviceCatalog() {
@@ -1705,6 +1956,7 @@ class SunflowApp extends LitElement {
       const { scene: _scene, sites: _sites, ...display } = { ...this._display, ...changes };
       this._display = await api.setDisplay(display);
       this._sitePage = this._display.site_page !== false;
+      setConfiguredMenu(this._display);
       return true;
     } catch (err) {
       this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
@@ -3825,8 +4077,10 @@ class SunflowApp extends LitElement {
           </div>
         </li>
       </ul>
+      ${this._setupCompleted ? nothing : this._renderLaterAreas()}
       ${summary.completed
-        ? html`<span class="chip ok">✓ ${t("Abgeschlossen")}</span>`
+        ? html`<div class="actions"><span class="chip ok">✓ ${t("Abgeschlossen")}</span>
+            <button class="primary" @click=${() => this._setView("live")}>${t("Zu Live")}</button></div>`
         : html`<div class="actions">
             <button class="ok" ?disabled=${!summary.can_complete} @click=${() => this._completeSetup()}>
               ${t("Einrichtung abschließen")}
@@ -3834,6 +4088,16 @@ class SunflowApp extends LitElement {
             ${counts.warning ? html`<span class="small muted">${t("{count} Hinweise kannst du auch später erledigen.", { count: counts.warning })}</span>` : nothing}
           </div>`}
     `;
+  }
+
+  /** During the first setup: the areas that wait for later, each a link. */
+  _renderLaterAreas() {
+    const later = STEPS.map(([key, label], i) => [key, label, i]).filter(([key]) => !FIRST_STEPS.includes(key));
+    return html`<div class="later">
+      <strong>${t("Später, wenn du sie brauchst")}</strong>
+      <p class="small muted">${t("Diese Bereiche gehören nicht zur ersten Einrichtung; nach dem Abschluss stehen sie unter Einstellungen:")}</p>
+      <div class="later-links">${later.map(([, label, i]) => html`<button class="link" @click=${() => this._goTo(i)}>${label}</button>`)}</div>
+    </div>`;
   }
 
   _summaryDetails(device) {
@@ -3863,7 +4127,44 @@ class SunflowApp extends LitElement {
 
   static styles = [uiSheet, toggleSheet, css`
     /* The room for the bottom bar on a phone lies within the screen height, not below it */
-    :host { display: block; min-height: 100vh; box-sizing: border-box; }
+    :host { display: block; min-height: 100vh; box-sizing: border-box; --sf-sticky-top: 68px; }
+    /* Below the menu bar at the top; a menu on the left leaves the top free */
+    :host([menu="left"]) { --sf-sticky-top: 16px; }
+    /* The column of explanations: fixed at the right on wide screens, else coming in when one is tapped */
+    .help-column {
+      position: fixed; z-index: 11; top: 0; right: 0; bottom: 0; width: var(--sf-help-width); overflow-y: auto;
+      display: flex; flex-direction: column; gap: 18px; padding: 16px 18px;
+      background: var(--sf-surface); border-left: 1px solid var(--sf-border); font-size: 14px; line-height: 1.5;
+    }
+    .help-column h3 { margin: 0 0 6px; font-size: 14px; }
+    .help-column p { margin: 0 0 8px; }
+    .hc-head { display: flex; align-items: center; justify-content: space-between; }
+    .hc-close { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--sf-muted); }
+    .hc-text { padding: 12px 14px; border-radius: var(--sf-radius); background: var(--sf-primary-bg); }
+    .hc-intro p, .hc-hint { color: var(--sf-muted); }
+    .hc-hint { font-size: 13px; }
+    @media (min-width: 1280px) {
+      :host([help-column]) { padding-right: var(--sf-help-width); }
+      .hc-close { display: none; }
+    }
+    @media (max-width: 1279px) {
+      .help-column { transform: translateX(105%); transition: transform var(--sf-fast); box-shadow: var(--sf-shadow-lg); }
+      .help-column.open { transform: none; }
+    }
+    @media (max-width: 700px) {
+      .help-column {
+        top: auto; left: 0; width: auto; max-height: 60vh; bottom: calc(60px + env(safe-area-inset-bottom));
+        border-left: 0; border-top: 1px solid var(--sf-border); border-radius: 16px 16px 0 0; transform: translateY(110%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) { .help-column { transition: none; } }
+    /* The menu as a column on the left (sf-app-header): the pages start right of it */
+    @media (min-width: 701px) {
+      :host([menu="left"]) { padding-left: var(--sf-sidebar-width); }
+      :host([menu="left"][collapsed]) { padding-left: var(--sf-rail-width); }
+      /* Both menus on the left: the areas stand in the column of the main menu */
+      :host([tree]) .layout > .sidebar { display: none; }
+    }
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
     h1 { margin: 0; font-size: 20px; line-height: 1.25; }
@@ -3878,12 +4179,22 @@ class SunflowApp extends LitElement {
       display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
       animation: enter 0.2s ease-out;
     }
+    /* The areas as a row of tabs above the page */
+    .layout.sub-top { flex-direction: column; align-items: stretch; }
+    .layout.sub-top > main { flex: 1 1 auto; }
+    .subtabs {
+      position: sticky; top: var(--sf-sticky-top); z-index: 2; display: flex; gap: 2px; padding: 4px; overflow-x: auto; scrollbar-width: none;
+      background: color-mix(in srgb, var(--sf-surface) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--sf-border); border-radius: var(--sf-radius);
+    }
+    .subtabs .step { width: auto; flex: none; min-height: 38px; padding: 4px 12px; white-space: nowrap; gap: 8px; }
+    .subtabs .dot { width: 22px; height: 22px; font-size: 12px; }
     /* A page opened from the menu comes in softly */
     @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
     @media (prefers-reduced-motion: reduce) { .layout { animation: none; } }
     /* Next to the page (wide windows) the areas stay in view while a long page scrolls */
     @media (min-width: 880px) {
-      .sidebar { position: sticky; top: 68px; }
+      .sidebar { position: sticky; top: var(--sf-sticky-top); }
       .sidebar nav { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
     }
     /* Fixed width: long step names must not squeeze the switch below */
@@ -3921,8 +4232,8 @@ class SunflowApp extends LitElement {
     main > sf-display-toggles[placement="title"] { align-self: flex-end; height: 40px; margin: -8px 0 -48px; position: relative; z-index: 1; }
     @media (max-width: 700px) { main > h1, main > .heading-row h1 { padding-right: 96px; } }
     @media (max-width: 700px) {
-      /* Room for the menu bar at the bottom (sf-app-header) */
-      :host { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+      /* Room for the menu bar at the bottom (sf-app-header); nothing stands above the page */
+      :host { padding-bottom: calc(68px + env(safe-area-inset-bottom)); --sf-sticky-top: 0px; }
       .layout { padding: 6px 8px; gap: 8px; }
       .restore-banner { margin: 8px 8px 0; }
       /* Steps as a compact row; during the first setup only the current one shows its name next
@@ -3942,6 +4253,12 @@ class SunflowApp extends LitElement {
       .nav-more.right { right: 1px; border-radius: 0 12px 12px 0; background: linear-gradient(to left, var(--sf-surface) 60%, transparent); }
     }
     .heading { display: flex; flex-direction: column; gap: 6px; }
+    /* The first setup: where in it, and how far */
+    .first-setup { display: flex; flex-direction: column; gap: 6px; }
+    .progress { height: 6px; border-radius: 3px; background: var(--sf-subtle); overflow: hidden; }
+    .progress i { display: block; height: 100%; border-radius: 3px; background: var(--sf-primary); transition: width var(--sf-fast); }
+    .later { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--sf-radius); background: var(--sf-subtle); }
+    .later-links { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
     .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
     .card {

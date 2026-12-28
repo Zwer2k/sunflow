@@ -163,6 +163,8 @@ export default {
   "Keine Antwort vom Server (Zeitüberschreitung)": "No response from the server (timeout)",
   "keine Messung": "no measurement",
   "Keine Netzladung aufgezeichnet.": "No grid charge recorded.",
+  "Keine Raumheizung im Plan.": "No room heating in the plan.",
+  "Keine steuerbaren Verbraucher im Plan.": "No controllable consumers in the plan.",
   "Keine Treffer": "No matches",
   "klar": "clear",
   "Klick auf eine Zahl der Leistungsachse skaliert bis dorthin, erneuter Klick zeigt wieder alles": "Clicking a number on the power axis scales up to it, clicking again shows everything",

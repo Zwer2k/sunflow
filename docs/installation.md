@@ -46,8 +46,12 @@ der neuen App neu.
 
 ## Einrichtung Schritt für Schritt
 
-Beim ersten Start führt Sunflow durch die Bereiche der Einstellungen. Mit **Weiter** geht es
-zum nächsten; später erreichst du jeden Bereich direkt über die Seitenleiste.
+Beim ersten Start führt Sunflow in fünf Schritten durch das Nötige: **Integrationen**, **Geräte**,
+**Gerätetest**, **Tarif & Prognose** und **Übersicht**. Oben zeigt ein Balken, wie weit du bist; mit
+**Weiter** geht es zum nächsten Schritt. Die übrigen Bereiche (Bilanzprüfung, Optimierer, Fahrzeuge,
+Laden, Wärmepumpe, Verbraucher, Planung, Anzeige) gehören nicht zur ersten Einrichtung: Die Übersicht
+verlinkt sie, und nach dem Abschluss erreichst du jeden Bereich direkt über die Seitenleiste der
+Einstellungen. Die Abschnitte unten folgen der Reihenfolge dieser Seitenleiste.
 
 Nur „kein Gerät“ blockiert die Einrichtung. Fehlen Strompreis, PV-Prognose oder
 Einspeisevergütung, warnt Sunflow und rechnet mit Ersatzwerten (fester Preis, nur

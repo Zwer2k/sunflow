@@ -45,8 +45,12 @@ configuration**. Control stays off afterwards until you switch it on again under
 
 ## Setup step by step
 
-On first start Sunflow walks you through the areas of the settings. **Next** moves on;
-later you reach every area directly from the sidebar.
+On first start Sunflow walks you through what is needed in five steps: **Integrations**,
+**Devices**, **Device test**, **Tariff & forecast** and **Summary**. A bar at the top shows how far you
+are; **Next** moves on. The other areas (balance check, optimizers, vehicles, charging, heat pump,
+consumers, planning, display) are not part of the first setup: the summary links them, and once it is
+completed every area is reached directly from the sidebar of the settings. The sections below follow
+the order of that sidebar.
 
 Only "no device" blocks the setup. Missing electricity price, PV forecast or feed-in tariff
 produce warnings, and Sunflow falls back to substitutes (fixed price, self-consumption only).

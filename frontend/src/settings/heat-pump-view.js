@@ -216,10 +216,12 @@ const WRITING_REFUSED = () => ({
  * - "analysis" (Analyse, learning): heating curve, the house in sentences, how far Sunflow lowers, control chain,
  *   plant, writing and protection, compressor stops, values of the house, details and start values of the curve;
  * - "settings" (Einstellungen, default): rooms, fast change, house, presence and the limits of the set value.
- * Explanations carry the class "help" (shown or hidden with the "?" of the menu bar). */
+ * Explanations carry the class "help" (shown or hidden with the "?" of the menu bar).
+ * The attribute "device" (a Sunflow device id) shows one heat pump only, on the page of that device. */
 class SunflowHeatPump extends LitElement {
   static properties = {
     part: { type: String },
+    device: { type: String },
     _candidates: { state: true },
     _supported: { state: true },
     _house: { state: true },
@@ -246,6 +248,7 @@ class SunflowHeatPump extends LitElement {
   constructor() {
     super();
     this.part = "settings";
+    this.device = null;
     this._candidates = null;
     // Heat pumps Sunflow supports, read only while none is set up; [] when the list is not available
     this._supported = null;
@@ -417,7 +420,7 @@ class SunflowHeatPump extends LitElement {
     if (this.part === "settings") return this._renderSettingsPage();
     // Elsewhere the heat pump shows only once it is set up: without rooms and heat pump nothing
     if (this._status === null) return nothing;
-    const devices = this._status.devices ?? [];
+    const devices = (this._status.devices ?? []).filter((d) => !this.device || d.id === this.device);
     if (!devices.length && !this._status.house) return nothing;
     const error = html`
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
@@ -425,7 +428,7 @@ class SunflowHeatPump extends LitElement {
     if (this.part === "control") {
       return html`
         <div class="title-row"><h2>${t("Wärmepumpe")}</h2>${this._renderLink(devices)}</div>
-        <p class="help small">${t("Sunflow lernt aus den Messwerten, wie Haus und Wärmepumpe reagieren, und regelt den Vorlauf, wenn du „Lernen + Regeln“ einschaltest. Was gelernt ist, steht unter Analyse → Lernen, die Statistik unter Statistik → Heizen, Räume und Grenzen unter Einstellungen → Wärmepumpe.")}</p>
+        <p class="help small">${t("Sunflow lernt aus den Messwerten, wie Haus und Wärmepumpe reagieren, und regelt den Vorlauf, wenn du „Lernen + Regeln“ einschaltest. Was gelernt ist, steht unter Analyse → Wärmepumpe, die Statistik unter Statistik → Heizen, Räume und Grenzen unter Einstellungen → Wärmepumpe.")}</p>
         ${error}
         ${this._renderControls(devices)}
         ${devices.map((device) => this._renderControlDevice(device, devices.length > 1))}`;
@@ -462,7 +465,7 @@ class SunflowHeatPump extends LitElement {
     return html`
       <div class="title-row"><h1>${t("Wärmepumpe")}</h1>${this._renderLink(devices)}</div>
       <p class="help small">${t("Räume, Haus und Grenzen der Vorlaufregelung, meist einmal eingerichtet.")}</p>
-      <p class="small muted">${t("Modus, Raum-Soll und Verlauf: Steuerung. Heizkurve, Haus und Einzelheiten der Regelung: Analyse → Lernen. Spielraum der Planung: Planung → Raumheizung. Wärme, Strom und Kosten: Statistik → Heizen.")}</p>
+      <p class="small muted">${t("Modus, Raum-Soll und Verlauf: Steuerung → Wärmepumpe. Heizkurve, Haus und Einzelheiten der Regelung: Analyse → Wärmepumpe. Spielraum der Planung: Planung → Raumheizung. Wärme, Strom und Kosten: Statistik → Heizen.")}</p>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${without ? this._renderWithout() : nothing}
       ${this._renderSettings()}
@@ -783,7 +786,7 @@ class SunflowHeatPump extends LitElement {
         : nothing}`;
   }
 
-  /** Analyse → Lernen: what was learned and every detail of the control of one heat pump. */
+  /** Analyse → Wärmepumpe: what was learned and every detail of the control of one heat pump. */
   _renderAnalysisDevice(device, named, first) {
     const flow = device.state?.flow;
     return html`
@@ -811,7 +814,7 @@ class SunflowHeatPump extends LitElement {
         ${result && result.state !== "pending" ? this._renderPlanModel(result) : nothing}
         <p class="small ${result?.used ? "muted" : "warn-text"}">${result?.used
           ? t("Die Planung nutzt das Hausmodell.")
-          : t("Wirkt noch nicht: Die Planung nutzt das Hausmodell nicht ({reason}; siehe Analyse → Lernen → Kennwerte des Hauses).", { reason: this._houseModelSummary() || "–" })}</p>
+          : t("Wirkt noch nicht: Die Planung nutzt das Hausmodell nicht ({reason}; siehe Analyse → Wärmepumpe → Kennwerte des Hauses).", { reason: this._houseModelSummary() || "–" })}</p>
       </div>`;
   }
 

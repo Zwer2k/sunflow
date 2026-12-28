@@ -88,6 +88,8 @@ const NAMES = {
   "vehicles.charge_efficiency_pct": t("Ladewirkungsgrad"),
   "vehicles.min_soc_pct": t("Mindestladestand"),
   "display.sites": t("Grundstück"),
+  "display.menu": t("Hauptmenü"),
+  "display.submenu": t("Untermenü der Bereiche"),
   "devices.learned": t("Gelernter Wert"),
   "devices.parameters": t("Kenndaten"),
   ...under("planning", FLEX),
@@ -106,6 +108,8 @@ export function settingName(path) {
 }
 
 const CHOICES = {
+  top: t("oben"),
+  left: t("links"),
   always: t("immer"),
   unless_poor_days: t("außer vor Schlechtwetter-Tagen"),
   hold: t("Speicher halten"),

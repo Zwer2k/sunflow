@@ -7,7 +7,24 @@ The top bar switches between the six views: **Live**, **Control**, **Planning**,
 recommendations. On top of these comes **Property**, the 3D scene with its own guide:
 [Property](property.md).
 
-The open view is part of the address (e.g. `#/plan`, `#/setup/devices`): a reload stays on the page,
+Control, Planning, Analysis, Statistics and Settings are divided into **areas**, each a page of its own:
+
+| View | Areas |
+|---|---|
+| Control | Sunflow controls, home battery, each consumer and each heat pump (with its log), priority, log, changed settings |
+| Planning | Overview, planned control, controllable consumers, battery, PV & consumption, room heating, costs & prices |
+| Analysis | Recommendations, energy balance, electricity costs, review, battery, PV, learning, heat pump, technical |
+| Statistics | History, split, consumers & vehicles, charging sessions, heating |
+
+Where the menus stand on tablets and computers is chosen under Settings → Display → **Menu**: the **main
+menu** at the top (a bar) or on the left (a column), the **submenu of the areas** at the top (tabs above
+the page) or on the left (a column next to the page). With both on the left the areas open below the open
+view in the column of the main menu. A main menu on the left can be collapsed to icons with the button at
+its foot (each browser remembers it); the areas then stand as a column next to the page. The choice
+applies to every browser; with "only in this browser" a browser keeps its own. On a phone the main menu
+is always at the bottom and the areas a row above the page.
+
+The open view and its area are part of the address (e.g. `#/plan/costs`, `#/setup/devices`): a reload stays on the page,
 the browser's back button leads to the previous view, and a page can be bookmarked.
 
 At the right of the menu bar (on a PC):
@@ -37,6 +54,12 @@ phone at the far right of the line with the view's title (e.g. "Control"):
   behind their label (the text stays below the field). The collapsed explanation of the active
   strategy under "Control → Home battery" always stays visible.
 - **Light bulb** – recommendations under "Analysis" and their number on "Analysis".
+
+Under Settings → Display → **Explanations** you choose where a hidden text goes: in its place (as
+above) or into a **column on the right**. It then shows the explanation of the ? clicked last and,
+below it, what the open page is about. From about 1280 pixels width the column always stands next to
+the page; narrower it slides in on a click, on a phone as a sheet from the bottom. Explanations with
+buttons or links of their own always open in place.
 
 Light or dark follows Home Assistant's theme (chosen in the profile, or switching with the sun);
 opened on its own in a browser it follows the device's setting.
