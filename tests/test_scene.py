@@ -469,6 +469,7 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "pv": [{"surface": "roof_top", "tilt": 15, "row_spacing": 0.1}]}, False, id="rack-rows-too-close"),
         pytest.param({"kind": "carport", "pv": [{"surface": "roof_back"}]}, False, id="carport-one-slope"),
         pytest.param({"kind": "fence", "style": "pv", "pv": [{"surface": "facade_front", "module": {"bifacial": True}}]}, True, id="pv-fence"),
+        pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "offset_up": -0.4}]}, True, id="past-the-eave"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"power_wp": 300, "current_a": 9.3}}]}, True, id="module-with-its-current"),
         pytest.param({"kind": "building", "pv": [{"surface": "roof_front", "module": {"current_a": 0}}]}, False, id="module-current-must-be-positive"),
         pytest.param({"kind": "fence", "pv": [{"surface": "roof_top"}]}, False, id="fence-has-no-roof"),

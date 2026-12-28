@@ -182,6 +182,8 @@ const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount"
 const GENERAL = new Set(["device", "hub", "entity", "ac_power_kw"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
+// The roof's edges modules can stick out past
+const ROOF_EDGES = { ridge: t("First"), eave: t("Traufe"), left: t("Ortgang links"), right: t("Ortgang rechts") };
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
 const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings"]);
@@ -662,14 +664,23 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */
-  /** A note when not all modules of an array find room on its surface (the scene drops the others). */
+  /** Notes when not all modules of an array find room on its surface (the scene drops the others), and when they stick out past the roof. */
   _renderFit(object, array, index, wing) {
-    if (this.fit?.id !== object.id || !array.count) return nothing;
-    const drawn = this.fit.drawn[`${wing ?? "own"}-${index}`] ?? 0;
-    if (drawn >= array.count) return nothing;
-    return html`<div class="orientation warn">${drawn
-      ? t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count: array.count })
-      : t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+    if (this.fit?.id !== object.id) return nothing;
+    const key = `${wing ?? "own"}-${index}`;
+    const drawn = this.fit.drawn[key] ?? 0;
+    if (!drawn) {
+      return html`<div class="orientation warn">${t("Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.")}</div>`;
+    }
+    const count = array.count ?? (array.rows && array.columns ? array.rows * array.columns : 0);
+    const over = this.fit.over?.[key] ?? [];
+    return html`${drawn < count
+      ? html`<div class="orientation warn">${t("Nur {drawn} von {count} Modulen passen auf die Fläche. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.", { drawn, count })}</div>`
+      : nothing}${over.length
+      ? html`<div class="orientation warn">${t("Die Module ragen über das Dach hinaus: {edges}.", {
+        edges: over.map(([edge, metres]) => `${ROOF_EDGES[edge]} ${metres.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`).join(", "),
+      })}</div>`
+      : nothing}`;
   }
 
   _renderArrays(object, wing = null) {
