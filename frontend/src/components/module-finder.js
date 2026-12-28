@@ -189,8 +189,7 @@ class SunflowModuleFinder extends LitElement {
   render() {
     if (!this._shown) return nothing;
     const error = this._error ?? this.problem;
-    return html`<dialog aria-labelledby="title" @cancel=${(event) => { event.preventDefault(); this.close(); }}
-      @click=${(event) => event.target.tagName === "DIALOG" && this.close()}>
+    return html`<dialog aria-labelledby="title" @cancel=${(event) => { event.preventDefault(); this.close(); }}>
       <div class="box">
         <div class="head"><h2 id="title">${t("Module suchen")}</h2>
           <button class="close" aria-label=${t("Schließen")} @click=${() => this.close()}>✕</button></div>
