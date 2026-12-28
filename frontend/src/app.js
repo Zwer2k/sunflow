@@ -166,6 +166,8 @@ const stepIndex = (step) => (typeof step === "number" ? step : Math.max(STEPS.fi
 const PREVIEW_INTERVAL_MS = 5000;
 // Where a menu stands (lib/layout.js)
 const PLACE_NAMES = { top: t("oben"), left: t("links") };
+// Whether Home Assistant answers; null when none is set up (nothing to report then)
+const connectionOf = (health) => (health.ha_configured === false ? null : health.ha_connected);
 const LOAD_RETRY_MS = 5000;
 const STATUS_INTERVAL_MS = 30 * 1000;
 // Signs in the search: a half-filled circle for the colour scheme, a switch
@@ -350,6 +352,7 @@ class SunflowApp extends LitElement {
     _chargerEdits: { state: true },
     _error: { state: true },
     _haConnected: { state: true },
+    _haConfigured: { state: true },
     _takeover: { state: true },
     _theme: { state: true },
   };
@@ -409,6 +412,7 @@ class SunflowApp extends LitElement {
     this._busy = new Set();
     this._error = null;
     this._haConnected = null;
+    this._haConfigured = true;
     // Whether Sunflow controls devices, for the pill in the menu bar
     this._takeover = null;
     this._theme = themeChoice();
@@ -526,13 +530,13 @@ class SunflowApp extends LitElement {
   /** Connection and control state for the menu bar; pages that change them are followed within the interval. */
   async _loadStatus() {
     try {
-      this._haConnected = (await api.health()).ha_connected;
+      this._haConnected = connectionOf(await api.health());
     } catch {
       // The App itself is restarting: the pages say so
       return;
     }
     try {
-      this._takeover = this._haConnected ? await api.takeover() : null;
+      this._takeover = this._haConnected !== false ? await api.takeover() : null;
     } catch {
       this._takeover = null;
     }
@@ -585,7 +589,8 @@ class SunflowApp extends LitElement {
     // Health and config decide the view and work without Home Assistant; discovery needs it
     try {
       const [health, config] = await Promise.all([api.health(), api.config()]);
-      this._haConnected = health.ha_connected;
+      this._haConnected = connectionOf(health);
+      this._haConfigured = health.ha_configured !== false;
       this._configDevices = configuredDevices(config);
       this._loadCategories();
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
@@ -1758,6 +1763,15 @@ class SunflowApp extends LitElement {
           ? html`<div class="alert error" role="alert">${this._discoveryError}</div>
               <div><button class="secondary" @click=${() => this._loadDiscovery()}>${t("Erneut versuchen")}</button></div>`
           : html`<p class="muted">${t("Suche in Home Assistant …")}</p>`}`;
+    }
+    if (!this._haConfigured) {
+      return html`<div class="heading">
+          <h1>${t("Integrationen")}</h1>
+          <p class="muted">${t("Ohne Home Assistant arbeitet Sunflow mit den Geräten, die du hier direkt anbindest.")}
+            <button class="link" @click=${() => openCatalog()}>${t("Welche Geräte unterstützt Sunflow?")}</button></p>
+        </div>
+        ${this._renderDirectForm()}
+        ${this._renderMcp()}`;
     }
     return html`
       <div class="heading">

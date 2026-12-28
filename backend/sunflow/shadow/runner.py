@@ -810,6 +810,9 @@ class ShadowRunner:
         self._sun_level_at = datetime.now(UTC)
 
     async def _learn_sun(self) -> None:
+        if not getattr(self._client, "configured", True):
+            # Learned from the statistics of Home Assistant
+            return
         try:
             snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
             config = self._store.load()

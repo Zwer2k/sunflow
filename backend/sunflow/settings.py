@@ -14,7 +14,8 @@ class Settings:
     """Backend settings."""
 
     ha_url: str
-    ha_token: str
+    # None: no Home Assistant is set up, only directly connected devices
+    ha_token: str | None
     port: int
     data_dir: Path
     profiles_dir: Path
@@ -50,7 +51,7 @@ def load_settings() -> Settings:
         ha_token = supervisor_token
     else:
         ha_url = os.environ.get("SUNFLOW_HA_URL", "http://localhost:8123")
-        ha_token = os.environ["SUNFLOW_HA_TOKEN"]
+        ha_token = os.environ.get("SUNFLOW_HA_TOKEN") or None
 
     repo_root = BACKEND_DIR.parent
     return Settings(

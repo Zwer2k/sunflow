@@ -228,6 +228,7 @@ env -u VIRTUAL_ENV uv pip install --python .venv/bin/python -e ".[dev]"
 Settings are read from the environment or from `backend/.env` (git-ignored):
 
 ```
+# without it Sunflow runs without Home Assistant, with directly connected devices only
 SUNFLOW_HA_TOKEN=<long-lived access token>
 # optional
 SUNFLOW_HA_URL=http://localhost:8123

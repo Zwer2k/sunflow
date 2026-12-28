@@ -49,6 +49,9 @@ class HAClient:
     subscription callbacks.
     """
 
+    # False: Sunflow runs without a Home Assistant (NoHomeAssistant)
+    configured = True
+
     def __init__(
         self, url: str, token: str, session: aiohttp.ClientSession | None = None
     ) -> None:
