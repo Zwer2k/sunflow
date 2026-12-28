@@ -175,7 +175,8 @@ and 270 whose `offset_up` makes their backs meet in the middle. A surface can ca
   roof pitch is wrong, or the forecast's own data is.
 - **Modules**: a type from the list (e.g. 54 cells, 425 Wp) or own sizes and power, portrait or
   landscape, the number, rows and modules per row. "Number and strings from the configuration"
-  takes over what Sunflow already knows of the plant.
+  takes over what Sunflow already knows of the plant. The **cell colour** only changes the look; a
+  module from the device catalog brings its own if the data sheet names it.
 - **Place**: the blue handle on the array moves the block of modules on its surface.
 - **Strings**: sections assign the modules to strings. They are counted row by row from the
   bottom left; a section without a number takes the rest. Without sections the strings of the

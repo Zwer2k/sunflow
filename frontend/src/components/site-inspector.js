@@ -555,9 +555,10 @@ export class SfSiteInspector extends LitElement {
   /** A colour: a few fitting ones to pick, and any other from the system's picker. */
   _color(key, label, value, path) {
     const roofing = key === "roof_color" || (key === "color" && path.includes("roof."));
-    const presets = roofing ? SWATCHES.roof : SWATCHES[key] ?? SWATCHES.color;
+    const cells = path.endsWith("module.color");
+    const presets = roofing ? SWATCHES.roof : cells ? SWATCHES.cells : SWATCHES[key] ?? SWATCHES.color;
     const current = (value ?? "").toLowerCase();
-    return html`<div class="field"><span>${label}</span><div class="swatches">
+    return html`<div class="field"><span>${cells ? t("Farbe der Zellen") : label}</span><div class="swatches">
       ${presets.map((color) => html`<button class="swatch" style="background: ${color}" aria-pressed=${color === current} title=${color} aria-label=${color}
         @click=${() => this._set(path, color)}></button>`)}
       <label class="swatch custom" style="background: ${value ?? "#888888"}" aria-pressed=${!presets.includes(current)} title=${t("Eigene Farbe")}>

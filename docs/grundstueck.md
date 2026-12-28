@@ -186,7 +186,8 @@ Felder je Fläche sind möglich.
   Dachneigung nicht, oder die Angabe bei der Prognose.
 - **Module**: Typ aus der Liste (z. B. 54 Zellen, 425 Wp) oder eigene Maße und Leistung, hochkant
   oder quer, Anzahl, Reihen und Module je Reihe. „Anzahl und Strings aus der Konfiguration“
-  übernimmt, was Sunflow von der Anlage schon weiß.
+  übernimmt, was Sunflow von der Anlage schon weiß. Die **Farbe der Zellen** ändert nur das Aussehen;
+  ein Modul aus der Gerätedatenbank bringt seine mit, wenn das Datenblatt sie nennt.
 - **Lage**: Der blaue Anfasser auf dem Feld verschiebt den Block der Module auf seiner Fläche.
 - **Strings**: Abschnitte ordnen die Module Strings zu. Gezählt wird reihenweise von unten links;
   ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.
