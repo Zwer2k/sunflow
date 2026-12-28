@@ -5,7 +5,12 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from sunflow.analysis.summary import SetupSummary, build_summary
+from sunflow.analysis.summary import (
+    SetupSummary,
+    build_summary,
+    values_not_found,
+    with_newer_profile,
+)
 from sunflow.config.models import OptimizerConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.site import (
@@ -15,7 +20,7 @@ from sunflow.devices.site import (
 )
 from sunflow.i18n import N_, t
 
-from .common import _library, _replan
+from .common import _library, _replan, _snapshot
 from .heat_pump import heat_pump_notes, link_status
 
 router = APIRouter()
@@ -25,9 +30,22 @@ def _summary_response(summary: SetupSummary) -> dict[str, Any]:
     return asdict(summary) | {"can_complete": summary.can_complete}
 
 
-def _build(request: Request, config: SunflowConfig) -> SetupSummary:
+async def _missing_values(request: Request, config: SunflowConfig) -> dict[str, list[str]]:
+    profiles = _library(request).profiles
+    if not with_newer_profile(config, profiles):
+        return {}
+    try:
+        snapshot = await _snapshot(request)
+    except HTTPException:
+        # Without Home Assistant nothing can be said about its entities
+        return {}
+    return values_not_found(config, profiles, snapshot)
+
+
+async def _build(request: Request, config: SunflowConfig) -> SetupSummary:
+    missing_values = await _missing_values(request, config)
     return build_summary(
-        config, _library(request).profiles, link_status=link_status(request),
+        config, _library(request).profiles, missing_values=missing_values, link_status=link_status(request),
         heat_pump_notes=heat_pump_notes(request, config),
         backup_error=getattr(getattr(getattr(request.app.state, "runner", None), "shadow", None), "backup_error", None),
     )
@@ -37,7 +55,7 @@ def _build(request: Request, config: SunflowConfig) -> SetupSummary:
 async def get_setup_summary(request: Request) -> dict[str, Any]:
     """Return configured items and open issues of the setup."""
     config = request.app.state.store.load()
-    return _summary_response(_build(request, config))
+    return _summary_response(await _build(request, config))
 
 
 @router.post("/setup/complete")
@@ -45,9 +63,11 @@ async def complete_setup(request: Request) -> dict[str, Any]:
     """Mark the setup as completed if nothing blocks it."""
     store: ConfigStore = request.app.state.store
     config = store.load()
-    summary = _build(request, config)
+    summary = await _build(request, config)
     if not summary.can_complete:
         raise HTTPException(status_code=409, detail="Setup has open errors")
+    # Load after the await: a parallel change in the meantime must not be overwritten
+    config = store.load()
     config.setup_completed = True
     store.save(config)
     summary.completed = True
