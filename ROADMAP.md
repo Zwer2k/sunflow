@@ -150,6 +150,8 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Datenlücken sichtbar machen**: Hinweis, wenn ein Sensor dem Lernen dauerhaft Lücken liefert
    (z. B. der Ladestand des Autos), mit dem, was dadurch nicht gelernt werden kann.
+   *Umgesetzt für Sunflows eigene Aufzeichnung als Empfehlung unter Analyse. Offen: Verbraucher und
+   PV-Strings ohne Wert zeichnet Sunflow als 0 W auf; das Lernen sollte sie als Lücke erkennen.*
 2. **Gelernte Modelle sichern**: Export und Import enthalten auch gelernte Faktoren, damit ein Umzug
    nicht von vorn beginnt.
 3. **Aufzeichnung über Jahre**: Größe der Datenbank im Blick behalten, ältere Viertelstunden zu

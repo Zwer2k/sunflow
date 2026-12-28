@@ -6,7 +6,7 @@ hides it until the numbers change noticeably.
 """
 
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import UTC, date, tzinfo
 import hashlib
 from typing import Any
 
@@ -16,6 +16,7 @@ from sunflow.planning.plan import NO_DAILY_NEED, PlanResult, short_date
 from sunflow.planning.pv_learning import PvCorrection
 from sunflow.planning.pv_sun import PlaneSun
 
+from .data_gaps import Gap, find_gaps
 from .efficiency import EfficiencyEstimate
 
 # Shadow data needed before load or PV deviations count
@@ -356,6 +357,66 @@ def pv_soiling(planes: list[PlaneSun]) -> list[Recommendation]:
     return result
 
 
+def _gap_text(gap: Gap) -> tuple[str, str, str]:
+    """Title, what cannot be learned, and the settings page with the sensor."""
+    pct = _pct(round(gap.share * 100))
+    if gap.kind == "battery_soc":
+        return (
+            t("{name}: Ladestand fehlt in {pct} der Zeit", name=gap.name, pct=pct),
+            t("Ohne ihn kann Sunflow den Speicher in dieser Zeit nicht zuverlässig planen und Kapazität und Eigenverbrauch schlechter messen."),
+            "devices",
+        )
+    if gap.kind == "grid":
+        return (
+            t("Netzleistung fehlt in {pct} der Zeit", pct=pct),
+            t("Ohne sie lernt Sunflow aus dieser Zeit weder den Verbrauch noch, was der Plan gebracht hat."),
+            "site",
+        )
+    if gap.kind == "load":
+        return (
+            t("Hausverbrauch fehlt in {pct} der Zeit", pct=pct),
+            t("Die Verbrauchsprognose lernt aus dieser Zeit nichts."),
+            "site",
+        )
+    if gap.kind == "string":
+        return (
+            t("„{name}“: keine PV-Leistung in {pct} der hellen Zeit", name=gap.name, pct=pct),
+            t("Ein String der Fläche meldet dann nichts oder 0 W. Sunflow kann das als fehlenden Ertrag lernen und die Fläche zu niedrig einplanen. Bei Schnee oder Abregelung ist das normal."),
+            "devices",
+        )
+    if gap.kind == "vehicle_soc":
+        return (
+            t("{name}: Ladestand fehlt in {pct} der Zeit", name=gap.name, pct=pct),
+            t("Ohne ihn lernt Sunflow nicht, wie viel das Auto unterwegs verbraucht, und schätzt den Ladebedarf ungenauer."),
+            "vehicles",
+        )
+    return (
+        t("Außentemperatur fehlt in {pct} der Zeit", pct=pct),
+        t("Ohne sie lernt Sunflow aus dieser Zeit nicht, wie der Verbrauch von der Temperatur abhängt. Sie kommt aus der Wetter-Entität."),
+        "sources",
+    )
+
+
+def data_gaps(gaps: list[Gap]) -> list[Recommendation]:
+    """Sensors that leave the learning without values again and again."""
+    result = []
+    for gap in gaps:
+        title, effect, step = _gap_text(gap)
+        result.append(
+            Recommendation(
+                id=f"data_gap:{gap.kind}:{gap.key}",
+                severity="warn",
+                title=title,
+                text=t("Aufzeichnung der letzten 14 Tage, Lücken an {days} Tagen.", days=gap.days) + " " + effect
+                + " " + t("Prüfe in Home Assistant, ob der Sensor zeitweise nicht verfügbar ist."),
+                action={"type": "navigate", "view": "setup", "step": step},
+                # Steps of a quarter: the share moves a little every day
+                fingerprint=_fingerprint(int(gap.share * 4)),
+            )
+        )
+    return result
+
+
 def build(
     config: SunflowConfig,
     latest: PlanResult | None,
@@ -365,6 +426,7 @@ def build(
     correction: PvCorrection | None,
     weather: list[dict[str, Any]],
     sun_planes: list[PlaneSun] | None = None,
+    tz: tzinfo = UTC,
 ) -> list[dict[str, Any]]:
     """All recommendations that are not dismissed, warnings first."""
     found = [
@@ -377,6 +439,7 @@ def build(
         *consumer_usage(config, latest),
         *pv_forecast(config, correction, weather),
         *pv_soiling(sun_planes or []),
+        *data_gaps(find_gaps(config, shadow_rows, tz)),
     ]
     dismissed = set(config.dismissed_recommendations)
     visible = [r for r in found if f"{r.id}#{r.fingerprint}" not in dismissed]
