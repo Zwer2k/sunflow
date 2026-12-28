@@ -271,7 +271,7 @@ browser does the computing; depending on the scene and the device it takes from 
 minutes. The result is kept. When you change the scene, Sunflow says that it needs recalculating.
 
 - **Colour the modules**: "Loss over the year" colours each module by the share of direct light
-  it loses over the year; "Shade at the moment" shows the shade on the chosen day at the chosen
+  it loses over the year, from light yellow (0 %) to violet (from 40 %); "Shade at the moment" shows the shade on the chosen day at the chosen
   time.
 - **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
   the module shaded most; below, the sums for what is installed and what is planned. The name
