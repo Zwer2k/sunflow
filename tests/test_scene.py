@@ -623,6 +623,23 @@ def test_a_string_keeps_its_yield() -> None:
 
 
 @pytest.mark.parametrize(
+    "given",
+    [
+        pytest.param({}, id="computed-before-strings-had-months"),
+        pytest.param({"monthly_kwh": [60.0] * 12}, id="installed"),
+        pytest.param({"monthly_kwh": [60.0] * 12, "monthly_planned_kwh": [20.0] * 12}, id="partly-planned"),
+    ],
+)
+def test_a_string_keeps_its_months(given: dict[str, list[float]]) -> None:
+    """The yield per month of a string is kept, with the part of planned arrays."""
+    from sunflow.config.shading import SiteShading
+
+    string = SiteShading.model_validate(SHADING | {"strings": [SHADING["strings"][0] | given]}).strings[0]
+
+    assert (string.monthly_kwh, string.monthly_planned_kwh) == (given.get("monthly_kwh"), given.get("monthly_planned_kwh"))
+
+
+@pytest.mark.parametrize(
     ("given", "kept"),
     [
         pytest.param({}, 0.0, id="alike-modules"),
@@ -696,6 +713,7 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
         {
             "string": "inv:1", "plane": "solcast:se-ref", "modules": 2, "optimizers": 0,
             "lost_light": 9, "lost_wired": 21, "lost_series": 21, "lost_optimized": 11, "lost_mismatch": 0.0, "kwp": 0.85, "yield_kwh": 760.0,
+            "monthly_kwh": None, "monthly_planned_kwh": None,
         }
     ]
     assert string_power(shading, "inv:1", 12.0, 134.0, leaves=True) == pytest.approx(0.35)
