@@ -91,6 +91,8 @@ const NAMES = {
   "display.menu": t("Hauptmenü"),
   "display.submenu": t("Untermenü der Bereiche"),
   "display.submenus": t("Untermenüs zusammengefasst"),
+  "display.devices_together": t("Verbraucher und Wärmepumpen auf einer Seite"),
+  "display.device_columns": t("Verbraucher und Wärmepumpen nebeneinander"),
   "display.hidden_areas": t("Ausgeblendete Bereiche"),
   "devices.learned": t("Gelernter Wert"),
   "devices.parameters": t("Kenndaten"),

@@ -42,19 +42,31 @@ export const SECTIONS = {
   ],
 };
 
+/**
+ * The areas this installation has no use for, {page: [area]}. status: api.heatPumpStatus(), null when it could
+ * not be read (then nothing is left out). Rooms set up without a heat pump are analysed too.
+ */
+export function lackingAreas(status) {
+  if (!status || status.devices?.length) return {};
+  return { plan: ["heating"], stats: ["heating"], ...(status.house ? {} : { analysis: ["heat_pump"] }) };
+}
+
 /** Stands in the settings for the areas of all consumers and heat pumps of the page "Steuerung". */
 export const DEVICES = "devices";
 
-/** The areas a page is set up with: the fixed ones, for "Steuerung" with one entry for all its devices. */
-export function configurable(view) {
-  if (view !== "control") return SECTIONS[view];
+/** Not an area: among the hidden ones of "Steuerung" it leaves out each device's own log below its controls. */
+export const DEVICE_LOG = "device_log";
+
+/** The areas a page is set up with: the fixed ones but those lacking here (lackingAreas), for "Steuerung" with one entry for all its devices. */
+export function configurable(view, lacking = {}) {
+  if (view !== "control") return SECTIONS[view].filter(([key]) => !lacking[view]?.includes(key));
   const [takeover, battery, ...rest] = SECTIONS.control;
-  return [takeover, battery, [DEVICES, t("Verbraucher und Wärmepumpen (je einer)")], ...rest];
+  return [takeover, battery, [DEVICES, t("Verbraucher und Wärmepumpen")], ...rest];
 }
 
 /** The entries of a page's submenu as set up, [{name, areas}], with every area in it once: those not named follow one by one. */
-export function entriesOf(view, entries = []) {
-  const known = configurable(view).map(([key]) => key);
+export function entriesOf(view, entries = [], lacking = {}) {
+  const known = configurable(view, lacking).map(([key]) => key);
   const kept = entries.map(({ name = "", areas }) => ({ name, areas: areas.filter((key) => known.includes(key)) })).filter((entry) => entry.areas.length);
   const named = new Set(kept.flatMap((entry) => entry.areas));
   return entries.length ? [...kept, ...known.filter((key) => !named.has(key)).map((key) => ({ name: "", areas: [key] }))] : known.map((key) => ({ name: "", areas: [key] }));
@@ -74,19 +86,22 @@ export function hiddenOf(view, hidden) {
   return hidden?.[view] ?? USUALLY_HIDDEN[view] ?? [];
 }
 
-/** The submenu to show, [{key, label, areas}], from the areas the page has now ([key, label]), the entries set up and the areas hidden. */
-export function submenuOf(view, all, entries, hidden) {
+/** The submenu to show, [{key, label, areas}], from the areas the page has now ([key, label]), the entries set up and the areas
+ * hidden; together: the devices of "Steuerung" have one entry instead of one each. */
+export function submenuOf(view, all, entries, hidden, together = false) {
   const left = hiddenOf(view, hidden);
   const own = new Set(SECTIONS[view].map(([key]) => key));
   const visible = all.filter(([key]) => !left.includes(own.has(key) ? key : DEVICES));
   // Only areas this installation lacks were left: better all than an empty page
   const sections = visible.length ? visible : all;
-  if (!entries?.length) return sections.map(([key, label]) => ({ key, label, areas: [key] }));
+  if (!entries?.length && !(together && view === "control")) return sections.map(([key, label]) => ({ key, label, areas: [key] }));
   const labels = new Map(sections);
   const devices = sections.map(([key]) => key).filter((key) => !own.has(key));
   return entriesOf(view, entries).flatMap(({ name, areas }) => {
-    // Alone the devices keep an entry each
-    if (areas.length === 1 && areas[0] === DEVICES) return devices.map((key) => ({ key, label: labels.get(key), areas: [key] }));
+    // Alone the devices keep an entry each, unless the user wants them on one page
+    const alone = areas.length === 1 && areas[0] === DEVICES;
+    if (alone && together && devices.length > 1) return [{ key: devices[0], label: t("Verbraucher"), areas: devices }];
+    if (alone) return devices.map((key) => ({ key, label: labels.get(key), areas: [key] }));
     const shown = areas.flatMap((key) => (key === DEVICES ? devices : labels.has(key) ? [key] : []));
     return shown.length ? [{ key: shown[0], label: entryLabel(name, shown.map((key) => labels.get(key))), areas: shown }] : [];
   });

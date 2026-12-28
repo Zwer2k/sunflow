@@ -1,0 +1,1 @@
+The log below the controls of the home battery, each consumer and each heat pump can be switched off (Settings → Display → **Menu** → "Choose areas, put them together and in order" → Control); the area "Log" holds the same entries.

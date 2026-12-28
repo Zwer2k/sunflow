@@ -18,9 +18,16 @@ Control, Planning, Analysis, Statistics and Settings are divided into **areas**,
 
 Where the menus stand on tablets and computers is chosen under Settings → Display → **Menu**: the **main
 menu** at the top (a bar) or on the left (a column), the **submenu of the areas** at the top or on the left
-(a column next to the page). With both at the top the submenu opens below the entry of the view: when
-pointing at it with the mouse, otherwise with a tap; on wide screens the entry names the open area. With
-only the submenu at the top the areas are tabs above the page. With both on the left the areas open below the open
+(a column next to the page). With both at the top there are three ways for the submenu:
+
+- **"at the top, to open"**: it opens below the entry of the view, when pointing at it or clicking it with
+  the mouse, otherwise with a tap. The page changes only once an area is chosen. On wide screens the entry
+  names the open area.
+- **"at the top, as a second row"**: the areas of the open view are always in sight below the main menu, in
+  the same frame. A click in the main menu opens the view at once.
+- **"at the top, separate above the page"**: the areas are a bar of their own above the page.
+
+With only the submenu at the top the areas are tabs above the page. With both on the left the areas open below the open
 view in the column of the main menu. A main menu on the left can be collapsed to icons with the button at
 its foot (each browser remembers it); the areas then stand as a column next to the page. The choice
 applies to every browser; with "only in this browser" a browser keeps its own. On a phone the main menu
@@ -32,7 +39,13 @@ hidden under "Control" at first, it stands in the settings. Areas can be put on 
 above" places an area below the previous one, the arrows change the order, "All on one page" puts all
 together (the submenu then disappears). For example the charts of battery, PV & consumption and costs of
 "Planning" stand one below the other and show the same period. An entry put together can have a name of
-its own. This applies to every browser.
+its own. Under "Control" each consumer and each heat pump has an entry; with "all on one page" they stand
+side by side instead, in up to three columns depending on the width (1 to 3 can be set), as they do when put together with other
+areas. You can also untick the log shown below the controls of the home battery, each
+consumer and each heat pump; the area "Log" holds the same entries. This applies to every browser.
+
+"Room heating" (Planning), "Heat pump" (Analysis) and "Heating" (Statistics) only exist once a heat pump is
+set up.
 
 The open view and its area are part of the address (e.g. `#/plan/costs`, `#/setup/devices`): a reload stays on the page,
 the browser's back button leads to the previous view, and a page can be bookmarked.

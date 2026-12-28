@@ -136,6 +136,9 @@
   color-scheme: dark;
 }
 
+/* Room for the scrollbar on short pages too: the centred menu must not move from page to page */
+html { scrollbar-gutter: stable; }
+
 html, body {
   margin: 0;
   /* Content sits directly on the page (no frame); tiles use --sf-subtle against it */

@@ -2,6 +2,7 @@ import { LitElement, html, css, nothing, unsafeCSS } from "../../vendor/lit-all.
 import { t } from "../lib/i18n.js";
 import { uiSheet } from "../lib/ui.js";
 import { setCollapsed } from "../lib/layout.js";
+import { framePath } from "../lib/menu-frame.js";
 
 // Main menu: view, label, icon (24 px line icon)
 export const VIEWS = [
@@ -64,6 +65,12 @@ class SunflowAppHeader extends LitElement {
     // [{key, label, active}] of the page open, below its entry; empty: none
     subs: { attribute: false },
     menus: { attribute: false },
+    // The areas of the page open as a second row below the menu, in one frame with it
+    row: { attribute: false },
+    rowed: { type: Boolean, reflect: true },
+    // Room kept for the switches other pages have at the right, in px: the menu stays in place
+    spare: { type: Number },
+    _frame: { state: true },
     _menu: { state: true },
     _menuLeft: { state: true },
     // Less room than the window: the column of explanations stands at the right (the narrow form, as below 1180 px)
@@ -86,6 +93,11 @@ class SunflowAppHeader extends LitElement {
     this.collapsed = false;
     this.subs = [];
     this.menus = {};
+    this.row = [];
+    this.rowed = false;
+    this.spare = 0;
+    this._frame = "";
+    this._sizes = new ResizeObserver(() => this._measure());
     // The page whose areas are open below the bar, and where
     this._menu = null;
     this._menuLeft = 0;
@@ -117,6 +129,7 @@ class SunflowAppHeader extends LitElement {
     window.addEventListener("sf-site-scenes", this._onSites);
     window.addEventListener("click", this._onClick);
     window.addEventListener("keydown", this._onKey);
+    this._sizes.observe(this);
   }
 
   disconnectedCallback() {
@@ -125,6 +138,43 @@ class SunflowAppHeader extends LitElement {
     window.removeEventListener("click", this._onClick);
     window.removeEventListener("keydown", this._onKey);
     clearTimeout(this._menuTimer);
+    this._sizes.disconnect();
+    this._observed = [];
+  }
+
+  willUpdate(changed) {
+    if (changed.has("row")) this.rowed = this.row.length > 0;
+  }
+
+  updated() {
+    const bars = [...this.renderRoot.querySelectorAll(".tabs, .row")];
+    this._observed?.filter((bar) => !bars.includes(bar)).forEach((bar) => this._sizes.unobserve(bar));
+    bars.filter((bar) => !this._observed?.includes(bar)).forEach((bar) => this._sizes.observe(bar));
+    this._observed = bars;
+    this._measure();
+  }
+
+  /** The frame around menu and second row, and how much of the page the bar covers. */
+  _measure() {
+    const row = this.renderRoot?.querySelector(".row");
+    const shown = Boolean(row) && !PHONE.matches;
+    const height = shown ? this.offsetHeight : null;
+    if (height !== this._height) {
+      this._height = height;
+      this.dispatchEvent(new CustomEvent("sf-header-height", { detail: { height } }));
+    }
+    if (!shown) return;
+    const host = this.getBoundingClientRect();
+    const box = (element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left: left - host.left + 0.5, right: right - host.left - 0.5, top: top - host.top + 0.5, bottom: bottom - host.top - 0.5 };
+    };
+    const menu = box(this.renderRoot.querySelector(".tabs"));
+    // Centred below the menu, which the switches at its right may push aside, as far as the window has room
+    const spare = Math.max(0, (row.parentNode.host.clientWidth - row.offsetWidth) / 2 - 16);
+    const shift = Math.max(-spare, Math.min(spare, (menu.left + menu.right - host.width) / 2));
+    row.style.transform = `translateX(${Math.round(shift)}px)`;
+    this._frame = framePath(menu, box(row));
   }
 
   /** Open another property on the page "Grundstück". */
@@ -184,12 +234,13 @@ class SunflowAppHeader extends LitElement {
   async _clickTab(event, view) {
     // Not every browser tells the pointer with the click; a click from the keyboard has no detail
     const keyboard = event.detail === 0;
-    if (!this._hasMenu(view) || (!keyboard && this._pointer === "mouse")) {
+    if (!this._hasMenu(view)) {
       this._closeMenu();
       this._go(view);
       return;
     }
-    if (this._menu === view) {
+    // The mouse has opened the menu already by pointing: its click must not close it again
+    if (this._menu === view && (keyboard || this._pointer !== "mouse")) {
       this._closeMenu();
       return;
     }
@@ -271,9 +322,11 @@ class SunflowAppHeader extends LitElement {
           ([view, label, icon]) => html`${this._renderTab(view, label, icon, status)}${this.view === view && this.subs?.length ? this._renderSubs() : nothing}`,
         )}
       </nav>
+      ${this.row.length ? this._renderRow() : nothing}
       ${this._sitesOpen && this.view === "site" ? this._renderSites() : nothing}
       ${this._menu ? this._renderMenu() : nothing}
       <div class="tools">
+        ${this.menu === "top" && this.spare ? html`<span class="spare" style=${`width: ${this.spare}px`}></span>` : nothing}
         ${status
           ? html`<button class="status ${status.state}" title=${status.title} aria-label=${`${status.label}: ${status.title}`}
               @click=${() => this._go("control", "takeover")}><span class="dot"></span><span class="status-label">${status.label}</span></button>`
@@ -294,6 +347,14 @@ class SunflowAppHeader extends LitElement {
           : nothing}
       </div>
     `;
+  }
+
+  /** The areas of the page open as a second row (both menus at the top). */
+  _renderRow() {
+    return html`<svg class="frame" aria-hidden="true"><path d=${this._frame}></path></svg>
+      <nav class="row" aria-label=${t("Bereiche")}>
+        ${this.row.map((item) => html`<button class="tab ${item.active ? "active" : ""}" aria-current=${item.active ? "page" : "false"} @click=${item.go}><span class="tab-label">${item.label}</span></button>`)}
+      </nav>`;
   }
 
   /** The areas of the page open, below its entry (both menus on the left). */
@@ -346,6 +407,7 @@ class SunflowAppHeader extends LitElement {
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
     .brand { grid-column: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand svg { flex: none; }
     .brand .title { font-weight: 700; font-size: 17px; line-height: 1.2; letter-spacing: -0.01em; }
     .brand .subtitle { font-size: 13px; color: var(--sf-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -354,11 +416,14 @@ class SunflowAppHeader extends LitElement {
       background: var(--sf-subtle); border: 1px solid var(--sf-border); scrollbar-width: none;
     }
     .tab {
-      position: relative; flex: none; display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 14px;
+      position: relative; flex: none; display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px;
       border: 0; border-radius: 999px; background: transparent; cursor: pointer; font-size: 14px; color: var(--sf-muted);
     }
     .tab:hover { color: var(--sf-text); }
     .tab.active { background: var(--sf-surface); color: var(--sf-primary-text); font-weight: 600; box-shadow: var(--sf-shadow-sm); }
+    /* Emphasis without the wider letters of a bold font: the menu does not move when another entry is active */
+    :host([menu="top"]) .tab.active { font-weight: 400; -webkit-text-stroke: 0.4px currentColor; }
+    :host([menu="top"]) .tab.active :is(.tab-area, .tab-arrow, .badge) { -webkit-text-stroke: 0; }
     .tab-mark { position: relative; display: flex; }
     .tab-more { margin-left: -2px; padding: 2px 4px; border-radius: 6px; font-size: 12px; }
     .tab-more:hover { background: var(--sf-subtle); }
@@ -389,6 +454,20 @@ class SunflowAppHeader extends LitElement {
     /* What the control is doing, at its menu entry: only on a phone, where the pill has no room */
     .tab-dot { display: none; position: absolute; top: -3px; right: -5px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--sf-surface); }
 
+    /* Menu and second row stand in one frame, drawn behind both (lib/menu-frame.js) */
+    .frame { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+    .frame path { fill: var(--sf-subtle); stroke: var(--sf-border); }
+    .row {
+      grid-column: 1 / -1; grid-row: 2; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px;
+      max-width: 100%; padding: 4px; border: 1px solid transparent;
+    }
+    .row .tab { min-height: 32px; }
+    @media (min-width: 701px) {
+      :host([rowed]) { row-gap: 0; }
+      :host([rowed]) :is(.brand, .tabs, .tools) { grid-row: 1; }
+      :host([rowed]) .tabs { background: none; border-color: transparent; }
+    }
+
     .tools { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 6px; }
     .subs { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 22px; padding-left: 10px; border-left: 1px solid var(--sf-border); }
     .sub {
@@ -404,6 +483,7 @@ class SunflowAppHeader extends LitElement {
     .collapse:hover { background: var(--sf-subtle); color: var(--sf-text); }
     .collapse svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     ::slotted(*) { flex: none; }
+    .spare { flex: none; margin-right: -6px; }
     .status {
       display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; cursor: pointer;
       border: 1px solid var(--sf-border); background: transparent; font-size: 13px; font-weight: 600; color: var(--sf-neutral-text);
@@ -443,13 +523,17 @@ class SunflowAppHeader extends LitElement {
       .brand-text { display: none; }
     }
     /* With the arrows of the submenus the names need more room */
-    @media (max-width: 1500px) { .tab-area { display: none; } }
-    @media (max-width: 1220px) { :host([dropdown]) .tab { padding: 0 8px; } }
-    @media (max-width: 1320px) { :host([dropdown]) .brand-text { display: none; } }
+    @media (max-width: 1500px) {
+      .tab-area, kbd { display: none; }
+      .search { width: 34px; padding: 0; justify-content: center; }
+    }
+    @media (min-width: 701px) and (max-width: 1220px) { :host([menu="top"]) .tabs .tab { padding: 0 8px; } }
+    @media (min-width: 901px) and (max-width: 1100px) { :host([menu="top"]) .tabs .tab { padding: 0 6px; gap: 5px; } }
+    @media (max-width: 1320px) { :host([menu="top"]) .brand-text { display: none; } }
     :host([narrow][menu="top"]) :is(kbd, .status-label, .brand-text) { display: none; }
     :host([narrow][menu="top"]) :is(.search, .status) { width: 34px; padding: 0; justify-content: center; }
     @media (max-width: 900px) {
-      .tab:not(.active) .tab-label { display: none; }
+      .tabs .tab:not(.active) .tab-label { display: none; }
       .tab { padding: 0 12px; }
     }
     /* Column on the left (wider screens): the menu one below the other, the tools at its foot */
@@ -491,7 +575,7 @@ class SunflowAppHeader extends LitElement {
       /* Without the own brand (inside Home Assistant) the header is only the bottom bar */
       :host { position: static; display: flex; padding: 4px 8px; border-bottom: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
       :host([embedded]) { padding: 0; }
-      .brand-text { display: block; }
+      .brand-text, :host([menu="top"]) .brand-text { display: block; }
       .brand .subtitle { display: none; }
       .tools { margin-left: auto; }
       :host([embedded]) .tools, .status, ::slotted(*) { display: none; }
@@ -507,12 +591,12 @@ class SunflowAppHeader extends LitElement {
       .tab-mark { justify-content: center; width: 52px; padding: 3px 0; border-radius: 999px; transition: background-color var(--sf-fast); }
       .tab.active .tab-mark { background: var(--sf-primary-bg); }
       .tab-icon { width: 22px; height: 22px; }
-      .tab:not(.active) .tab-label, .tab-label {
+      .tabs .tab:not(.active) .tab-label, .tab-label {
         display: block; max-width: 100%; font-size: 10px; font-weight: 500; line-height: 1.2; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       .badge { top: 0; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--sf-surface); }
       .tab-dot { display: block; top: 2px; right: 10px; }
-      .tab-more, .tab-area, .tab-arrow, .areas, .subs, .collapse { display: none; }
+      .tab-more, .tab-area, .tab-arrow, .areas, .subs, .row, .frame, .spare, .collapse { display: none; }
       .sites { position: fixed; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
     }
   `];
