@@ -8,9 +8,9 @@ dich stimmig aus, gibst du die Steuerung frei.
 
 ## Einschalten
 
-Unter **Steuerung → Sunflow steuert**:
+Unter **Einstellungen → Sunflow steuert** (auch mit einem Klick auf den Zustand oben, z. B. „Vorschau“):
 
-1. Den Abschnitt aufklappen. Jedes steuerbare Gerät hat einen eigenen Schalter: Speicher,
+1. Jedes steuerbare Gerät hat einen eigenen Schalter: Speicher,
    Wallboxen, Warmwasser, eigene Verbraucher und Wechselrichter, die abregeln können.
 2. Die Geräte einschalten, die Sunflow steuern soll.
 3. Den Hauptschalter rechts oben einschalten und bestätigen.

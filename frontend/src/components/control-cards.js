@@ -2,6 +2,7 @@ import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { uiSheet } from "../lib/ui.js";
 import "./picker.js";
 import "./target-dial.js";
+import { confirmDialog } from "./dialog.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
 import { CATEGORY_LABELS, formatPower, formatValue } from "../lib/format.js";
@@ -9,11 +10,12 @@ import { STRATEGIES, strategyDetails } from "../lib/strategies.js";
 import { locale, t } from "../lib/i18n.js";
 import { MODES, currentMode, defaultTarget, targetRange, modeChanges, defaultDuration, deviceOverride, durationFields, untilFor, untilText } from "../lib/device-modes.js";
 import { toggleSheet } from "../lib/display-toggles.js";
-import { apply, subscribe } from "../lib/control-store.js";
+import { apply, load, setBusy, setError, setTakeover, subscribe } from "../lib/control-store.js";
 
 /**
  * The cards of the control, each usable on its own: on the page "Steuerung" and on the page of one device.
  * They share their data (lib/control-store.js): one load serves every card on a page.
+ * - sf-takeover: whether Sunflow controls, the main switch and one per device (also in the settings);
  * - sf-battery-control: strategy of the home batteries and the use of each one;
  * - sf-consumer-control device="<id>": mode, target and plan of one consumer (wallbox, heat, own load);
  * - sf-control-log [device="<id>"]: what Sunflow wrote to the devices, and changes by others.
@@ -142,6 +144,131 @@ class ControlCard extends LitElement {
     return this._state?.busy ?? false;
   }
 }
+
+/** Whether Sunflow controls: the main switch and one per device, with the state of each. */
+class SunflowTakeover extends ControlCard {
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this._takeoverTimer);
+  }
+
+  render() {
+    const takeover = this._state?.takeover;
+    return html`${this.hasAttribute("errors") && this._state?.error ? html`<div class="alert warn" role="alert">${this._state.error}</div>` : nothing}
+      ${takeover?.devices.length
+        ? this._renderTakeover(takeover)
+        : takeover ? html`<p class="muted">${t("Noch kein Gerät, das Sunflow steuern kann.")}</p>` : nothing}`;
+  }
+
+  _renderTakeover(takeover) {
+    const controlled = takeover.enabled ? takeover.devices.filter((d) => d.enabled && !d.blocked).length : 0;
+    const summary = takeover.enabled
+      ? t("{controlled} von {total} Geräten gesteuert", { controlled, total: takeover.devices.length })
+      : t("Aus: Sunflow plant nur");
+    const problems = takeover.devices.filter((d) => d.status?.error || d.status?.warning).length;
+    return html`
+      <section class="card takeover ${takeover.enabled ? "on" : ""}">
+        <div class="card-head">
+          <div>
+            <h2>${t("Sunflow steuert")}</h2>
+            <p class="small muted help">${takeover.enabled
+              ? t("Sunflow setzt den Plan an den Geräten um. Ausschalten gibt sie zurück: Speicher in Eigenverbrauch und vorherigen Modus, Ladepunkte an ihre eigene Logik.")
+              : t("Aus: Sunflow plant nur, die Geräte arbeiten wie bisher.")}</p>
+            <p class="small muted">${summary}${problems
+              ? html` · <span class="warn-text">${problems === 1 ? t("1 Gerät mit Fehler oder Warnung") : t("{count} Geräte mit Fehler oder Warnung", { count: problems })}</span>`
+              : nothing}</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" .checked=${takeover.enabled} ?disabled=${this._busy}
+              @change=${(e) => this._switchTakeover({ enabled: e.target.checked }, e.target)}>
+            <span>${takeover.enabled ? t("An") : t("Aus")}</span>
+          </label>
+        </div>
+        ${takeover.paused ? html`<div class="alert warn">⚠ ${takeover.paused}</div>` : nothing}
+        ${this._renderTakeoverDevices(takeover)}
+      </section>
+    `;
+  }
+
+  _renderTakeoverDevices(takeover) {
+    const time = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    return html`
+        <ul class="takeover-devices">
+          ${takeover.devices.map((d) => {
+            const s = d.status;
+            return html`<li>
+              <label class="switch">
+                <input type="checkbox" .checked=${d.enabled} ?disabled=${this._busy || Boolean(d.blocked)}
+                  @change=${(e) => this._switchTakeover({ device_id: d.device_id, device_enabled: e.target.checked }, e.target)}>
+                <strong>${d.name}</strong>
+                <span class="small muted">${d.kind === "battery" ? t("Speicher") : CATEGORY_LABELS[d.category] ?? ""}</span>
+              </label>
+              <span class="small status">${d.blocked
+                ? t("nicht möglich: {reason}", { reason: d.blocked })
+                : !d.enabled
+                  ? t("aus – Sunflow plant nur")
+                  : !takeover.enabled
+                    ? t("nicht gesteuert: Hauptschalter „Sunflow steuert“ (oben rechts) ist aus")
+                  : s?.active
+                    ? `${ACTION_LABELS[s.action] ?? s.action}${s.power_w ? ` · ${Math.round(s.power_w)} W` : ""}${s.grid_target_w !== null && s.grid_target_w !== undefined
+                      ? ` · ${t("Netz-Ziel {power} W", { power: Math.round(s.grid_target_w) })}`
+                      : ""}${s.phases ? ` · ${s.phases === 1 ? t("1 Phase") : t("{count} Phasen", { count: s.phases })}` : ""}${s.limit_w !== null && s.limit_w !== undefined
+                      ? ` · ${t("PV begrenzt auf {power} W", { power: Math.round(s.limit_w) })}`
+                      : ""} · ${s.reason}${s.last_write ? ` · ${t("zuletzt geschrieben {time}", { time: time(s.last_write) })}` : ""}`
+                    : s?.reason ?? t("startet mit der nächsten Minute")}</span>
+              ${d.kind === "loadpoint" && d.enabled && takeover.enabled
+                ? html`<span class="small muted help">${t("Wird der Ladepunkt auch an anderer Stelle gesteuert (z. B. eine Automation oder ein Zeitplan), dort ausschalten – sonst schalten zwei Steuerungen gegeneinander.")}</span>`
+                : nothing}
+              ${s?.error ? html`<span class="small warn-text">${t("Fehler: {error} – nächster Versuch in einer Minute", { error: s.error })}</span>` : nothing}
+              ${s?.note ? html`<span class="small muted">${s.note}</span>` : nothing}
+              ${s?.warning ? html`<span class="small warn-text">⚠ ${s.warning}</span>` : nothing}
+            </li>`;
+          })}
+        </ul>
+    `;
+  }
+
+  async _switchTakeover(body, input) {
+    const takeover = this._state.takeover;
+    // A device switched on while the main switch is off would still not be controlled
+    if (body.device_enabled === true && !takeover.enabled) body = { ...body, enabled: true };
+    const on = body.enabled === true || body.device_enabled === true;
+    const willControl = on && (body.enabled ?? takeover.enabled) && takeover.devices.some((d) => (d.device_id === body.device_id ? body.device_enabled : d.enabled));
+    if (willControl && !(await confirmDialog({
+      title: t("Sunflow steuern lassen?"),
+      text: (body.enabled && !takeover.enabled && body.device_id ? `${t("Der Hauptschalter „Sunflow steuert“ wird mit eingeschaltet.")}\n\n` : "") +
+        `${t("Sunflow schaltet dann laufend an den Geräten: am Wechselrichter Passiv-Modus mit Lade- und Entladefenster (der Betriebsmodus wird einmalig umgestellt), an Ladepunkten Laden starten und sperren.")}\n\n${t("Ausschalten gibt alles zurück.")}`,
+      confirm: t("Einschalten"),
+    }))) {
+      input.checked = !input.checked;
+      return;
+    }
+    setBusy(true);
+    try {
+      setTakeover(await api.setTakeover(body, willControl));
+      setError(null);
+      // The background loop applies it within a minute; show the result then
+      clearTimeout(this._takeoverTimer);
+      this._takeoverTimer = setTimeout(() => load(), 65_000);
+    } catch (err) {
+      setError(t("Steuerung nicht umgeschaltet: {error}", { error: err.message }));
+      input.checked = !input.checked;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  static styles = [uiSheet, toggleSheet, controlSheet, css`
+    :host { display: block; }
+    .takeover.on { border-color: var(--sf-primary); }
+    .takeover-devices { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+    .takeover-devices li { display: flex; flex-direction: column; gap: 2px; }
+    .takeover-devices .status { padding-left: 26px; }
+    .alert.warn { padding: 10px 14px; border-radius: 8px; background: var(--sf-warn-bg); color: var(--sf-warn-text); margin: 8px 0; }
+  `];
+}
+
+customElements.define("sf-takeover", SunflowTakeover);
 
 /** The home batteries: the strategy, and per battery follow the plan, hold its energy or let it run on its own. */
 class SunflowBatteryControl extends ControlCard {

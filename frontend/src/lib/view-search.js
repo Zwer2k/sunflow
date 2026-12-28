@@ -8,7 +8,6 @@ export const VIEW_ENTRIES = [
   ["live", "Energiefluss", "live fluss leistung jetzt aktuell pv netz haus batterie speicher watt power flow"],
   ["live", "Tageswerte", "heute erzeugt verbraucht netzbezug eingespeist autarkie eigenverbrauch today kwh"],
   ["live", "Wettervorhersage", "wetter weather temperatur bewölkung wolken sonne forecast"],
-  ["control", "Sunflow steuert", "steuerung einschalten ausschalten übernehmen an aus control takeover geräte", "takeover"],
   ["control", "Hausspeicher", "strategie ausgewogen autarkie pv aufnehmen speicher batterie eingriff battery strategy", "battery"],
   ["control", "Verbraucher", "wallbox auto laden warmwasser heizstab sofort nur pv pause kostenoptimal ziel consumer charge", null],
   ["control", "Priorität", "reihenfolge überschuss vorrang grenzen priority order surplus", "priority"],

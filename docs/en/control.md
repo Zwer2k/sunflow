@@ -8,9 +8,9 @@ looks right to you, you hand over control.
 
 ## Switching on
 
-Under **Control → Sunflow controls**:
+Under **Settings → Sunflow controls** (also with a click on the state at the top, e.g. "Preview"):
 
-1. Expand the section. Every controllable device has its own switch: batteries, wallboxes, hot
+1. Every controllable device has its own switch: batteries, wallboxes, hot
    water, own loads and inverters that can curtail.
 2. Switch on the devices Sunflow should control.
 3. Switch on the main switch at the top right and confirm.

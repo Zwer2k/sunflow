@@ -11,7 +11,7 @@ import { snowNote } from "../lib/snow.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
 import { ACTIONS } from "../lib/actions.js";
 import { toggleSheet } from "../lib/display-toggles.js";
-import { SECTIONS, sectionOf } from "../lib/sections.js";
+import { SECTIONS, areasOf } from "../lib/sections.js";
 
 const LOAD_QUALITY = {
   day_type: t("nach Wochentag"),
@@ -180,10 +180,13 @@ function segmentLabel(segment) {
     : one(segment.action, segment.slots[0].action_power_w);
 }
 
+// The areas with charts over time
+const CHART_AREAS = ["battery", "energy", "heating", "costs"];
+
 class SunflowPlan extends LitElement {
   static properties = {
-    // The area shown (lib/sections.js); the menu of the areas belongs to the shell
-    section: { type: String },
+    // The areas shown, one below the other (lib/sections.js); the menu of the areas belongs to the shell
+    areas: { attribute: false },
     _plan: { state: true },
     _loading: { state: true },
     _pending: { state: true },
@@ -204,7 +207,7 @@ class SunflowPlan extends LitElement {
 
   constructor() {
     super();
-    this.section = null;
+    this.areas = [];
     this._plan = null;
     this._loading = false;
     this._error = null;
@@ -324,14 +327,13 @@ class SunflowPlan extends LitElement {
     }
   }
 
-  /** The area shown: the one asked for, else the first. */
-  get _section() {
-    return sectionOf(SECTIONS.plan, this.section);
+  get _areas() {
+    return areasOf(SECTIONS.plan, this.areas);
   }
 
   render() {
     const plan = this._plan;
-    const first = this._section === SECTIONS.plan[0][0];
+    const first = this._areas.includes(SECTIONS.plan[0][0]);
     return html`
       <div class="heading">
         <div>
@@ -364,11 +366,11 @@ class SunflowPlan extends LitElement {
 
   _renderPlan(plan) {
     const slots = plan.slots;
-    const section = this._section;
+    const areas = this._areas;
     if (!slots.length) {
       return html`${this._renderWarnings(plan.warnings)}
         <p class="muted">${t("Kein Plan möglich ({status}).", { status: plan.status })}</p>
-        ${section === "heating" ? html`<section><sf-heat-pump part="plan"></sf-heat-pump></section>` : nothing}`;
+        ${areas.includes("heating") ? html`<section><sf-heat-pump part="plan"></sf-heat-pump></section>` : nothing}`;
     }
     const segs = segments(slots, plan.batteries ?? []);
     const now = segs[0];
@@ -411,9 +413,8 @@ class SunflowPlan extends LitElement {
       history.some((p) => p.loadpoint_w !== null && p.loadpoint_w !== undefined) || Boolean(plan.flex?.length);
     const colors = consumerColors(plan.flex);
     const consumers = (plan.flex ?? []).map((f) => ({ key: f.device_id, name: f.name, color: colors.get(f.device_id) }));
-    const charts = ["battery", "energy", "heating", "costs"].includes(section);
-    return html`
-      ${section === "overview" ? html`
+    const parts = {
+      overview: () => html`
       ${this._renderWarnings(plan.warnings)}
       ${plugInHints(plan.plug_in_hints)}
       ${reserveDipNote(plan, slots)}
@@ -452,9 +453,9 @@ class SunflowPlan extends LitElement {
       <p class="small muted">${tn(segs.length, "{count} Abschnitte", { count: segs.length })}${segs[1]
         ? ` · ${t("als Nächstes ab {time}: {action}", { time: dayTime.format(new Date(segs[1].start)), action: segmentLabel(segs[1]) })}`
         : ""}</p>
-      ` : nothing}
+      `,
 
-      ${section === "schedule" ? html`<section>
+      schedule: () => html`<section>
         <h2>${t("Geplante Steuerung")} ${this._controlTag(plan, plan.battery_device)}</h2>
         <ol class="timeline">
           ${segs.map(
@@ -467,13 +468,12 @@ class SunflowPlan extends LitElement {
             `,
           )}
         </ol>
-      </section>` : nothing}
+      </section>`,
 
-      ${section === "consumers"
-        ? plan.flex?.length ? this._renderFlex(plan) : html`<p class="muted">${t("Keine steuerbaren Verbraucher im Plan.")}</p>`
-        : nothing}
+      consumers: () => (plan.flex?.length ? this._renderFlex(plan) : html`<p class="muted">${t("Keine steuerbaren Verbraucher im Plan.")}</p>`),
 
-      ${charts ? html`<section>
+      // The time shown, above the first chart: all charts of the page follow it
+      window: () => html`<section>
         <div class="section-head">
           <h2>${t("Verlauf und Prognose")}</h2>
           <div class="window-nav">
@@ -503,11 +503,11 @@ class SunflowPlan extends LitElement {
           <span class="legend-item"><span class="line dashed"></span>${t("Prognose / Planung")}</span>
           <span class="legend-item muted help">${t("Klick auf eine Zahl der Leistungsachse skaliert bis dorthin, erneuter Klick zeigt wieder alles")}</span>
         </div>
-      </section>` : nothing}
+      </section>`,
 
-      ${section === "battery" ? this._renderLevels(plan, slots, capacity, nowDate) : nothing}
+      battery: () => this._renderLevels(plan, slots, capacity, nowDate),
 
-      ${section === "energy" ? html`<section>
+      energy: () => html`<section>
         <h3>${t("PV-Erzeugung und Hausverbrauch")}</h3>
         <div class="legend">
           <span class="legend-item">${this._legendButton("pv", SERIES_COLORS[1], t("PV-Erzeugung"))}
@@ -656,11 +656,11 @@ class SunflowPlan extends LitElement {
             ...this._scaling("grid"),
           },
         )}
-      </section>` : nothing}
+      </section>`,
 
-      ${section === "heating" ? this._renderHouse(plan, nowDate) : nothing}
+      heating: () => this._renderHouse(plan, nowDate),
 
-      ${section === "costs" ? html`${this._renderCostCurve(plan, slots)}
+      costs: () => html`${this._renderCostCurve(plan, slots)}
 
       <section>
         ${this._renderPrices(plan, slots, nowDate)}
@@ -671,8 +671,12 @@ class SunflowPlan extends LitElement {
               licence: plan.exchange_attribution.licence,
             })} · <a href=${plan.exchange_attribution.link} target="_blank" rel="noopener">energy-charts.info</a></p>`
           : nothing}
-      </section>` : nothing}
-    `;
+      </section>`,
+    };
+    // Beside other areas one without content says nothing
+    const filled = areas.length > 1 && !plan.house ? areas.filter((area) => area !== "heating") : areas;
+    const firstChart = filled.find((area) => CHART_AREAS.includes(area));
+    return filled.map((area) => html`${area === firstChart ? parts.window() : nothing}${parts[area]()}`);
   }
 
   _renderHouse(plan, now) {

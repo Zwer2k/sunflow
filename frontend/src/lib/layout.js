@@ -1,7 +1,7 @@
 /**
  * Where the menus stand on wider screens: the main menu ("menu") at the top or on the left, the menu of a
- * page's areas ("submenu") at the top or on the left. Both on the left: the areas open below the page's entry
- * in the column of the main menu. A phone has the main menu at the bottom and the areas as a row at the top.
+ * page's areas ("submenu") at the top or on the left. Both at the top: the areas open as a menu below the page's
+ * entry in the bar. Both on the left: they open below the page's entry in the column of the main menu. A phone has the main menu at the bottom and the areas as a row at the top.
  *
  * The configuration holds the choice for every browser (config.display.menu, .submenu); a browser may keep
  * its own instead, which then wins. The column on the left can be narrowed to its icons ("collapsed"), per
