@@ -4,6 +4,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from sunflow.config.models import SunflowConfig
+from sunflow.devices.discovery import Snapshot
+from sunflow.devices.resolver import preview
+from sunflow.heat_pump.link import links_heat_pump
 from sunflow.i18n import t
 
 # Wizard step indices the UI links to
@@ -44,18 +47,39 @@ class SetupSummary:
         return not any(i.level == "error" for i in self.issues)
 
 
+def with_newer_profile(config: SunflowConfig, profiles: dict[str, dict[str, Any]]) -> list[str]:
+    """Devices added with another version of their profile; heat pumps are checked by their link."""
+    return [
+        d.id for d in config.devices
+        if (profile := profiles.get(d.profile)) and d.profile_version != profile["version"] and not links_heat_pump(profile)
+    ]
+
+
+def values_not_found(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot) -> dict[str, list[str]]:
+    """What the current profile needs and Home Assistant does not have, by device added with another version of it."""
+    missing = {}
+    for device_id in with_newer_profile(config, profiles):
+        device = config.device(device_id)
+        overrides = {role: o.model_dump() for role, o in device.role_overrides.items()}
+        roles = preview(profiles[device.profile], snapshot, device.ha_device_id, overrides)
+        if names := [r.role for r in roles if r.missing and not r.optional]:
+            missing[device_id] = names
+    return missing
+
+
 def build_summary(
     config: SunflowConfig,
     profiles: dict[str, dict[str, Any]],
     link_status: dict[str, dict[str, Any]] | None = None,
     heat_pump_notes: list[str] | None = None,
     backup_error: str | None = None,
+    missing_values: dict[str, list[str]] | None = None,
 ) -> SetupSummary:
     """Collect configured items and open issues.
 
     link_status: whether heat pumps are found, reachable and compatible, by device id
     (HeatPumpLinks.status); heat_pump_notes: heat pumps whose set value someone else writes
-    (design/heat_pump.md, 12).
+    (design/heat_pump.md, 12); missing_values: see values_not_found.
     """
     summary = SetupSummary(
         tariff=config.tariff.import_entity_id,
@@ -77,14 +101,14 @@ def build_summary(
             )
             continue
         capabilities = profile["capabilities"]
-        if device.profile_version != profile["version"]:
+        if missing := (missing_values or {}).get(device.id):
             summary.issues.append(
                 Issue(
                     level="warning",
                     step=STEP_DEVICES,
                     message=t(
-                        "{name}: Profil {profile} liegt in Version {current} vor, übernommen wurde Version {stored} – bitte die Rollen prüfen.",
-                        name=device.name, profile=device.profile, current=profile["version"], stored=device.profile_version,
+                        "{name}: Das Geräteprofil wurde erweitert, in Home Assistant fehlt dafür: {values}. Bitte prüfen, ob die Entitäten dort deaktiviert sind.",
+                        name=device.name, values=", ".join(missing),
                     ),
                 )
             )
