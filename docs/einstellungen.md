@@ -486,8 +486,8 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.
-- **Menü**: Hauptmenü oben (Standard) oder links, Untermenü der Bereiche links (Standard) oder oben, für
-  Tablet und Computer (siehe [Bedienung](bedienung.md)); auf dem Handy steht das Hauptmenü unten. Gilt in
+- **Menü**: Hauptmenü oben (Standard) oder links, Untermenü der Bereiche links (Standard) oder oben (zum
+  Aufklappen, als zweite Zeile im Rahmen des Hauptmenüs oder abgetrennt über der Seite), für Tablet und Computer (siehe [Bedienung](bedienung.md)); auf dem Handy steht das Hauptmenü unten. Gilt in
   jedem Browser; mit „nur in diesem Browser“ behält dieser Browser eine eigene Wahl.
   Darunter: Bereiche ausblenden, auf einer Seite zusammenfassen und ordnen (für jeden Browser).
 - **Erklärtexte**: „Im Text zeigen“, „Ausblenden – ein ? zeigt sie an ihrer Stelle“ oder „Ausblenden –

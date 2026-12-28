@@ -806,7 +806,7 @@ async def test_display_settings_are_stored(tmp_path: Path) -> None:
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=store)))
     assert await api.get_display(request) == {
         "weather_mobile": True, "weather_desktop": True, "language": "auto", "live_controls": [],
-        "scene": {"roofs": {}, "inverters": [], "consumers": {}}, "site_page": True, "menu": "top", "submenu": "left", "submenus": {}, "hidden_areas": {}, "pvgis": False, "sites": [],
+        "scene": {"roofs": {}, "inverters": [], "consumers": {}}, "site_page": True, "menu": "top", "submenu": "left", "submenus": {}, "devices_together": False, "device_columns": 3, "hidden_areas": {}, "pvgis": False, "sites": [],
     }
     config = store.load()
     config.display.live_controls = ["ev"]
@@ -816,6 +816,20 @@ async def test_display_settings_are_stored(tmp_path: Path) -> None:
 
     # The quick controls pinned in the control tab stay
     assert ConfigStore(tmp_path).load().display == DisplaySettings(weather_mobile=False, weather_desktop=True, live_controls=["ev"])
+
+
+@pytest.mark.parametrize("place", [pytest.param("top", id="to open"), pytest.param("row", id="second row"), pytest.param("tabs", id="separate bar"), pytest.param("left", id="column")])
+def test_place_of_the_submenu_is_kept(tmp_path: Path, place: str) -> None:
+    """Each place the settings offer for the submenu survives saving."""
+    from sunflow.config.models import DisplaySettings
+    from sunflow.config.store import ConfigStore
+
+    store = ConfigStore(tmp_path)
+    config = store.load()
+    config.display = DisplaySettings.model_validate({"submenu": place})
+    store.save(config)
+
+    assert ConfigStore(tmp_path).load().display.submenu == place
 
 
 @pytest.mark.parametrize(
