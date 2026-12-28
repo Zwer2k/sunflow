@@ -1,1 +1,0 @@
-"Sunflow controls" (the main switch and one per device) moved from the page "Control" to the settings; it can be shown on the page as well (Settings → Display → Menu). A click on the state in the menu bar opens it.

@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.83.5
+
+### New
+
+The log below the controls of the home battery, each consumer and each heat pump can be switched off (Settings → Display → **Menu** → "Choose areas, put them together and in order" → Control); the area "Log" holds the same entries.
+
+Settings → Devices has an overview with one line per device, a page per device (with its own address, so a reload stays there) and "Newly found" for devices not taken over yet; the submenu lists the devices and groups them by category from twelve on.
+
+The first setup goes through the devices one at a time: choose which of the found ones Sunflow should know, check and take over each on its own page ("Take over and continue", or skip it), then add meters and consumers by hand if anything is missing. Stopping halfway goes on at the next open device, and a reload during the first setup stays in the open area.
+
+Control can show all consumers and heat pumps side by side on one page again, in one to three columns (Settings → Display → **Menu** → "Choose areas, put them together and in order" → Control → "all on one page").
+
+The menus: with both at the top, the areas of a page open as a submenu below its entry instead of in a second bar. Under Settings → Display → Menu the areas of a page can be hidden, put together on one page, named and ordered, for example all charts of the planning one below the other.
+
+Control, Planning, Analysis and Statistics are divided into areas like the settings, each a page of its own with its own address (e.g. `#/plan/costs`), so a reload stays where you were. Control has an area per consumer and per heat pump with everything about it and its log; search (Ctrl+K) opens the area of what it finds.
+
+Where the menus stand is your choice (Settings → Display → **Menu**): the main menu at the top or on the left, the areas as tabs above the page or as a column on the left. With both on the left the areas open below the page in the main menu. A main menu on the left collapses to icons with the button at its foot. The choice applies to every browser, or with "only in this browser" to one; on a phone the main menu stays at the bottom and the areas are a row above the page.
+
+Hidden explanations can open in a **column on the right** instead of in place (Settings → Display → **Explanations**): it shows the explanation of the ? clicked last and what the open page is about.
+
+The first setup walks through five steps only – integrations, devices, device test, tariff & forecast and the summary – with a bar showing the progress; the summary links the other areas for later. Completing the setup now shows all areas at once, without reloading the page.
+
+With both menus at the top the areas can also stand as a **second row** below the main menu, in one frame with it, or as a separate bar above the page as before (Settings → Display → **Menu** → submenu). The submenu to open stays as the other choice.
+
+"Sunflow controls" (the main switch and one per device) moved from the page "Control" to the settings; it can be shown on the page as well (Settings → Display → Menu). A click on the state in the menu bar opens it.
+
+Sunflow starts without a Home Assistant (no `SUNFLOW_HA_TOKEN`) and works with directly connected devices, without messages about a missing connection. A Home Assistant that is set up but does not answer is still reported.
+
+### Fixed
+
+The bar of areas above the page shows every area: it grows wider than the page's content where the window has room, continues in a next line where it has not, and on a phone has arrows for the areas further along.
+
+The areas "Room heating" (Planning), "Heat pump" (Analysis) and "Heating" (Statistics) are left out of the menus while no heat pump is set up.
+
+With both menus at the top, a mouse click on a main entry opens its submenu and leaves it open; the page changes only once an area is chosen.
+
+The main menu no longer moves sideways when changing between pages, whether or not they have a scrollbar or switches of their own at the right.
+
+Property: the window of the advanced module search stays open on a click beside it; it closes with ✕ or Escape.
+
 ## 0.83.4
 
 ### New

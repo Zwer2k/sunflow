@@ -1,1 +1,0 @@
-The menus: with both at the top, the areas of a page open as a submenu below its entry instead of in a second bar. Under Settings → Display → Menu the areas of a page can be hidden, put together on one page, named and ordered, for example all charts of the planning one below the other.
