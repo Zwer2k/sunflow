@@ -40,6 +40,10 @@
   --sf-radius-sm: 8px;
   --sf-radius: 12px;
   --sf-radius-lg: 16px;
+  /* Widths of the menu as a column on the left (lib/layout.js) and of the column of explanations */
+  --sf-sidebar-width: 232px;
+  --sf-rail-width: 68px;
+  --sf-help-width: 320px;
   --sf-fast: 0.15s ease;
   --sf-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.08);
   --sf-shadow-md: 0 4px 14px rgb(16 24 40 / 0.1);

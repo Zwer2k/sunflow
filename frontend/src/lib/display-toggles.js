@@ -1,24 +1,27 @@
 /**
  * Switches in the menu bar: explanations (elements with class "help") and recommendations
  * (class "suggestion") shown or hidden in every view at once. Each browser remembers its own.
- * A hidden explanation leaves a small "?" that shows it on a tap.
+ * A hidden explanation leaves a small "?" that shows it on a tap: at its place, or with "column" in
+ * the column of explanations at the right (window event "sf-help" with its title and texts). An
+ * explanation with its own links, buttons or choices always opens at its place.
  *
  * Every component adopts `toggleSheet`; changing it reaches all shadow roots without a render.
  */
 
-const KEYS = { help: "sunflow.display.help", suggestions: "sunflow.display.suggestions" };
+const KEYS = { help: "sunflow.display.help", suggestions: "sunflow.display.suggestions", column: "sunflow.display.helpColumn" };
 
 export const toggleSheet = new CSSStyleSheet();
 
-function stored(key) {
+function stored(key, fallback = true) {
   try {
-    return localStorage.getItem(KEYS[key]) !== "off";
+    const value = localStorage.getItem(KEYS[key]);
+    return value === null ? fallback : value !== "off";
   } catch {
-    return true;
+    return fallback;
   }
 }
 
-const state = { help: stored("help"), suggestions: stored("suggestions") };
+const state = { help: stored("help"), suggestions: stored("suggestions"), column: stored("column", false) };
 
 // What counts as a heading: real headings, a settings card's title and a fieldset's legend
 const HEADING = "h1, h2, h3, h4, .device-title, legend";
@@ -117,6 +120,25 @@ function headingHelp(heading) {
 }
 
 const INTERACTIVE = new Set(["A", "BUTTON", "SUMMARY", "INPUT", "SELECT", "TEXTAREA", "LABEL"]);
+const OWN_CONTROLS = "a, button, details, summary, input, select, textarea";
+
+/** The title an explanation stands under: its heading, card title, field label or checkbox label. */
+function titleOf(help, title) {
+  if (title instanceof Element && title !== help) return title.textContent.trim();
+  const field = help.closest(".field, .help-host, .device");
+  const label = field?.querySelector(":scope > .field-label, .help-title, :scope > .device-title");
+  if (label) return label.textContent.trim();
+  const previous = help.previousElementSibling;
+  return previous?.matches(HEADING) || previous?.matches(HEAD_ROW) ? previous.textContent.trim() : "";
+}
+
+/** Show explanations in the column (true), or false when one of them has controls of its own and opens at its place. */
+function toColumn(helps, title) {
+  if (!state.column || helps.some((help) => help.tagName === "DETAILS" || help.querySelector(OWN_CONTROLS))) return false;
+  const texts = helps.map((help) => help.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
+  window.dispatchEvent(new CustomEvent("sf-help", { detail: { title: titleOf(helps[0], title), texts } }));
+  return true;
+}
 
 // Through shadow roots: the path of the click names the explanation that was tapped
 document.addEventListener(
@@ -135,6 +157,7 @@ document.addEventListener(
         // Inside a label: no choice and no focus, only the text
         e.preventDefault();
         e.stopPropagation();
+        if (toColumn(targets, title)) return;
         const open = !targets[0].classList.contains("help-open");
         targets.forEach((help) => toggleHelp(help, open));
       }
@@ -148,12 +171,13 @@ document.addEventListener(
     // Inside a label or button the tap only opens or closes the text
     e.preventDefault();
     e.stopPropagation();
+    if (!help.classList.contains("help-open") && toColumn([help], help)) return;
     toggleHelp(help);
   },
   true,
 );
 
-/** Whether explanations ("help") or recommendations ("suggestions") are shown. */
+/** Whether explanations ("help") or recommendations ("suggestions") are shown, or hidden ones go to the column ("column"). */
 export function shown(key) {
   return state[key];
 }

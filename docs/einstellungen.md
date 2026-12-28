@@ -486,6 +486,11 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 - **Sprache**: „Wie Home Assistant“ (Standard: Deutsch, wenn Home Assistant auf Deutsch steht, sonst
   Englisch), „Deutsch“ oder „English“. Gilt für die Oberfläche und für Meldungen wie Planhinweise
   und Empfehlungen. Die Seite lädt danach neu.
+- **Menü**: Hauptmenü oben (Standard) oder links, Untermenü der Bereiche links (Standard) oder oben, für
+  Tablet und Computer (siehe [Bedienung](bedienung.md)); auf dem Handy steht das Hauptmenü unten. Gilt in
+  jedem Browser; mit „nur in diesem Browser“ behält dieser Browser eine eigene Wahl.
+- **Erklärtexte**: „Im Text zeigen“, „Ausblenden – ein ? zeigt sie an ihrer Stelle“ oder „Ausblenden –
+  ein ? zeigt sie in einer Spalte rechts“ (siehe [Bedienung](bedienung.md)). Gilt nur für diesen Browser.
 - **Farbschema**: „Wie Home Assistant“ (Standard: hell oder dunkel wie das Thema von Home Assistant,
   ohne Home Assistant wie das Gerät), „Hell“ oder „Dunkel“. Gilt nur für diesen Browser.
 - **Hausbilder in der Live-Ansicht**: wo die Ansichten „Haus“ und „3D“ Strings, Wechselrichter und

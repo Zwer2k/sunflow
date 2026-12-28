@@ -470,6 +470,11 @@ Assistant.
 - **Language**: "Same as Home Assistant" (default: German if Home Assistant is set to German, English
   otherwise), "Deutsch" or "English". Applies to the interface and to messages such as plan notices
   and recommendations. The page reloads afterwards.
+- **Menu**: main menu at the top (default) or on the left, submenu of the areas on the left (default) or at
+  the top, for tablets and computers (see [User interface](user-interface.md)); on a phone the main menu is
+  at the bottom. Applies to every browser; with "only in this browser" this browser keeps a choice of its own.
+- **Explanations**: "Show in the text", "Hide – a ? shows them in place" or "Hide – a ? shows them in a
+  column on the right" (see [User interface](user-interface.md)). Applies to this browser only.
 - **Colour scheme**: "Same as Home Assistant" (default: light or dark like Home Assistant's theme,
   without Home Assistant like the device), "Light" or "Dark". Applies to this browser only.
 - **House pictures in the live view**: where the "House" and "3D" views show strings, inverters and

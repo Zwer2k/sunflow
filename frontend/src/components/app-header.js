@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import { uiSheet } from "../lib/ui.js";
+import { setCollapsed } from "../lib/layout.js";
 
 // Main menu: view, label, icon (24 px line icon)
 export const VIEWS = [
@@ -42,16 +43,26 @@ export function controlState(haConnected, takeover) {
  * The menu bar: the brand (outside Home Assistant), the main menu, what Sunflow is doing and the
  * search. On a phone the menu is a bar at the bottom, within thumb reach. Asks for another page
  * with "sf-navigate" and for the search with "sf-palette"; further switches go into the slot.
+ *
+ * menu (lib/layout.js) places it on wider screens: "top" a bar, "left" a column with the names, or with
+ * "collapsed" the signs only (the button at its foot switches). subs: the areas of the page open, shown below
+ * its entry in the column (both menus on the left); a click asks for the area with "sf-navigate" {view, step}.
  */
 class SunflowAppHeader extends LitElement {
   static properties = {
     view: {},
+    menu: { reflect: true },
+    collapsed: { type: Boolean, reflect: true },
+    // [{key, label, active}] of the page open, below its entry; empty: none
+    subs: { attribute: false },
+    // Less room than the window: the column of explanations stands at the right (the narrow form, as below 1180 px)
+    narrow: { type: Boolean, reflect: true },
     embedded: { type: Boolean, reflect: true },
     haConnected: { attribute: false },
     takeover: { attribute: false },
     badge: { type: Number },
-    // Pages left out of the menu (switched off in the settings)
-    hidden: { attribute: false },
+    // The pages of the menu: [view, label, icon] (VIEWS without those switched off, or in a preview's order)
+    views: { attribute: false },
     // The properties the page "Grundstück" can switch between, and whether their list is open
     _sites: { state: true },
     _sitesOpen: { state: true },
@@ -60,11 +71,15 @@ class SunflowAppHeader extends LitElement {
   constructor() {
     super();
     this.view = null;
+    this.menu = "top";
+    this.collapsed = false;
+    this.subs = [];
+    this.narrow = false;
     this.embedded = false;
     this.haConnected = null;
     this.takeover = null;
     this.badge = 0;
-    this.hidden = [];
+    this.views = VIEWS;
     this._sites = { scenes: [], current: null };
     this._sitesOpen = false;
     this._onSites = (event) => { this._sites = event.detail; };
@@ -110,7 +125,7 @@ class SunflowAppHeader extends LitElement {
   }
 
   _renderBrand() {
-    const title = VIEWS.find(([view]) => view === this.view)?.[1] ?? "";
+    const title = this.views.find(([view]) => view === this.view)?.[1] ?? "";
     return html`<div class="brand">
       <svg width="32" height="32" viewBox="0 0 256 256" aria-hidden="true">
         <!-- Same mark as brand/sunflow.svg: the sun with three energy flows -->
@@ -141,8 +156,44 @@ class SunflowAppHeader extends LitElement {
     return html`
       ${this.embedded ? nothing : this._renderBrand()}
       <nav class="tabs" aria-label=${t("Hauptmenü")}>
-        ${VIEWS.filter(([view]) => !this.hidden.includes(view)).map(
-          ([view, label, icon]) => html`<button class="tab ${this.view === view ? "active" : ""}" title=${label}
+        ${this.views.map(
+          ([view, label, icon]) => html`${this._renderTab(view, label, icon, status)}${this.view === view && this.subs?.length ? this._renderSubs() : nothing}`,
+        )}
+      </nav>
+      ${this._sitesOpen && this.view === "site" ? this._renderSites() : nothing}
+      <div class="tools">
+        ${status
+          ? html`<button class="status ${status.state}" title=${status.title} aria-label=${`${status.label}: ${status.title}`}
+              @click=${() => this._go("control")}><span class="dot"></span><span class="status-label">${status.label}</span></button>`
+          : nothing}
+        <button class="search" title=${t("Suchen und springen ({keys})", { keys: PALETTE_KEYS })} aria-label=${t("Suchen und springen")}
+          @click=${() => this.dispatchEvent(new CustomEvent("sf-palette", { bubbles: true, composed: true }))}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+          <kbd>${PALETTE_KEYS}</kbd>
+        </button>
+        <slot></slot>
+        ${this.menu === "left"
+          ? html`<button class="collapse" aria-expanded=${String(!this.collapsed)}
+              title=${this.collapsed ? t("Menü mit Namen zeigen") : t("Menü auf Symbole einklappen")}
+              aria-label=${this.collapsed ? t("Menü mit Namen zeigen") : t("Menü auf Symbole einklappen")} @click=${() => setCollapsed(!this.collapsed)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${this.collapsed ? "M10 6l6 6-6 6" : "M14 6l-6 6 6 6"}></path></svg>
+              <span class="collapse-label">${t("Einklappen")}</span>
+            </button>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  /** The areas of the page open, below its entry (both menus on the left). */
+  _renderSubs() {
+    return html`<div class="subs" role="group" aria-label=${t("Bereiche")}>
+      ${this.subs.map((item) => html`<button class="sub ${item.active ? "active" : ""}" aria-current=${item.active ? "page" : "false"}
+        @click=${() => this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view: this.view, step: item.key }, bubbles: true, composed: true }))}>${item.label}</button>`)}
+    </div>`;
+  }
+
+  _renderTab(view, label, icon, status) {
+    return html`<button class="tab ${this.view === view ? "active" : ""}" title=${label}
             aria-current=${this.view === view ? "page" : "false"} @click=${() => this._go(view)}>
             <span class="tab-mark">
               <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${icon}></path></svg>
@@ -160,23 +211,7 @@ class SunflowAppHeader extends LitElement {
               ? html`<span class="tab-more" role="button" aria-label=${t("Grundstück wählen")} aria-expanded=${String(this._sitesOpen)}
                   @click=${(event) => { event.stopPropagation(); this._sitesOpen = !this._sitesOpen; }}>▾</span>`
               : nothing}
-          </button>`,
-        )}
-      </nav>
-      ${this._sitesOpen && this.view === "site" ? this._renderSites() : nothing}
-      <div class="tools">
-        ${status
-          ? html`<button class="status ${status.state}" title=${status.title} aria-label=${`${status.label}: ${status.title}`}
-              @click=${() => this._go("control")}><span class="dot"></span><span class="status-label">${status.label}</span></button>`
-          : nothing}
-        <button class="search" title=${t("Suchen und springen ({keys})", { keys: PALETTE_KEYS })} aria-label=${t("Suchen und springen")}
-          @click=${() => this.dispatchEvent(new CustomEvent("sf-palette", { bubbles: true, composed: true }))}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
-          <kbd>${PALETTE_KEYS}</kbd>
-        </button>
-        <slot></slot>
-      </div>
-    `;
+          </button>`;
   }
 
   static styles = [uiSheet, css`
@@ -226,6 +261,19 @@ class SunflowAppHeader extends LitElement {
     .tab-dot { display: none; position: absolute; top: -3px; right: -5px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--sf-surface); }
 
     .tools { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 6px; }
+    .subs { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 22px; padding-left: 10px; border-left: 1px solid var(--sf-border); }
+    .sub {
+      text-align: left; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+      font-size: 13px; color: var(--sf-muted);
+    }
+    .sub:hover { color: var(--sf-text); background: var(--sf-subtle); }
+    .sub.active { color: var(--sf-primary-text); font-weight: 600; background: var(--sf-primary-bg); }
+    .collapse {
+      display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--sf-border); background: transparent; color: var(--sf-muted); font-size: 13px;
+    }
+    .collapse:hover { background: var(--sf-subtle); color: var(--sf-text); }
+    .collapse svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     ::slotted(*) { flex: none; }
     .status {
       display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; cursor: pointer;
@@ -265,9 +313,46 @@ class SunflowAppHeader extends LitElement {
       .status { width: 34px; padding: 0; justify-content: center; }
       .brand-text { display: none; }
     }
+    :host([narrow][menu="top"]) :is(kbd, .status-label, .brand-text) { display: none; }
+    :host([narrow][menu="top"]) :is(.search, .status) { width: 34px; padding: 0; justify-content: center; }
     @media (max-width: 900px) {
       .tab:not(.active) .tab-label { display: none; }
       .tab { padding: 0 12px; }
+    }
+    /* Column on the left (wider screens): the menu one below the other, the tools at its foot */
+    @media (min-width: 701px) {
+      :host([menu="left"]) {
+        position: fixed; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: stretch; gap: 16px;
+        overflow: hidden auto; scrollbar-width: thin; border-bottom: 0; border-right: 1px solid var(--sf-border);
+        background: var(--sf-surface); backdrop-filter: none; -webkit-backdrop-filter: none;
+      }
+      :host([menu="left"]:not([collapsed])) { width: var(--sf-sidebar-width); padding: 16px 12px; }
+      :host([menu="left"][collapsed]) { width: var(--sf-rail-width); padding: 14px 8px; align-items: center; }
+      :host([menu="left"]:not([collapsed])) .brand { padding: 0 6px; }
+      :host([menu="left"]:not([collapsed])) .brand-text { display: block; }
+      :host([menu="left"]:not([collapsed])) .brand .subtitle, :host([menu="left"][collapsed]) .brand-text { display: none; }
+      :host([menu="left"]:not([collapsed])) .tabs, :host([menu="left"][collapsed]) .tabs {
+        flex-direction: column; max-width: none; overflow: visible; padding: 0; gap: 2px; border: 0; border-radius: 0; background: none;
+      }
+      :host([menu="left"]:not([collapsed])) .tab { justify-content: flex-start; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 10px; }
+      :host([menu="left"]:not([collapsed])) .tab .tab-label { display: block; }
+      :host([menu="left"][collapsed]) .tab { justify-content: center; width: 48px; min-height: 44px; padding: 0; border-radius: 12px; }
+      :host([menu="left"][collapsed]) .tab .tab-label, :host([menu="left"][collapsed]) .tab-more { display: none; }
+      :host([menu="left"]:not([collapsed])) .tab.active, :host([menu="left"][collapsed]) .tab.active { background: var(--sf-primary-bg); box-shadow: none; }
+      :host([menu="left"][collapsed]) .tab-dot { display: block; }
+      :host([menu="left"]:not([collapsed])) .tools, :host([menu="left"][collapsed]) .tools {
+        margin-top: auto; flex-direction: column; align-items: stretch; gap: 8px; justify-self: auto;
+      }
+      :host([menu="left"][collapsed]) .tools { align-items: center; }
+      :host([menu="left"]:not([collapsed])) .status, :host([menu="left"]:not([collapsed])) .search { width: auto; justify-content: flex-start; padding: 0 12px; }
+      :host([menu="left"]:not([collapsed])) .status-label, :host([menu="left"]:not([collapsed])) kbd { display: inline; }
+      :host([menu="left"]:not([collapsed])) kbd { margin-left: auto; }
+      :host([menu="left"][collapsed]) .status, :host([menu="left"][collapsed]) .search { width: 40px; padding: 0; justify-content: center; }
+      :host([menu="left"][collapsed]) .status-label, :host([menu="left"][collapsed]) kbd { display: none; }
+      :host([menu="left"][collapsed]) .collapse { width: 40px; padding: 0; justify-content: center; }
+      :host([menu="left"][collapsed]) .collapse-label { display: none; }
+      :host([menu="left"]:not([collapsed])) .sites { position: fixed; top: 72px; left: calc(var(--sf-sidebar-width) + 8px); transform: none; }
+      :host([menu="left"][collapsed]) .sites { position: fixed; top: 72px; left: calc(var(--sf-rail-width) + 8px); transform: none; }
     }
     @media (max-width: 700px) {
       /* Without the own brand (inside Home Assistant) the header is only the bottom bar */
@@ -294,7 +379,7 @@ class SunflowAppHeader extends LitElement {
       }
       .badge { top: 0; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--sf-surface); }
       .tab-dot { display: block; top: 2px; right: 10px; }
-      .tab-more { display: none; }
+      .tab-more, .subs, .collapse { display: none; }
       .sites { position: fixed; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
     }
   `];

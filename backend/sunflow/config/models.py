@@ -940,6 +940,10 @@ class DisplaySettings(BaseModel):
     scene: SceneSettings = Field(default_factory=SceneSettings)
     # The page "Grundstück" in the menu; off for those who do not use it
     site_page: bool = True
+    # Where the main menu and the menu of a page's areas stand on wider screens (a phone has the main menu at the
+    # bottom and the areas as a row at the top); a browser may choose its own
+    menu: Literal["top", "left"] = "top"
+    submenu: Literal["top", "left"] = "left"
     # The user allowed asking PVGIS (European Commission) for climate data of the properties' places: off until they say so
     pvgis: bool = False
     # The properties as 3D scenes (devices may stand on several plots); empty: one proposed from the configuration

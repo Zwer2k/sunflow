@@ -9,9 +9,9 @@ import { plugInHints } from "../lib/plug-in.js";
 import { chargeReason, holdReason, reasonStyles } from "../lib/charge-reason.js";
 import { snowNote } from "../lib/snow.js";
 import { decimal, locale, t, tn } from "../lib/i18n.js";
-import { isOpen, setOpen } from "../lib/collapse.js";
 import { ACTIONS } from "../lib/actions.js";
 import { toggleSheet } from "../lib/display-toggles.js";
+import { SECTIONS, sectionOf } from "../lib/sections.js";
 
 const LOAD_QUALITY = {
   day_type: t("nach Wochentag"),
@@ -182,13 +182,14 @@ function segmentLabel(segment) {
 
 class SunflowPlan extends LitElement {
   static properties = {
+    // The area shown (lib/sections.js); the menu of the areas belongs to the shell
+    section: { type: String },
     _plan: { state: true },
     _loading: { state: true },
     _pending: { state: true },
     _error: { state: true },
     _history: { state: true },
     _historyHours: { state: true },
-    _segmentsOpen: { state: true },
     _shift: { state: true },
     _pvAhead: { state: true },
     _focus: { state: true },
@@ -203,6 +204,7 @@ class SunflowPlan extends LitElement {
 
   constructor() {
     super();
+    this.section = null;
     this._plan = null;
     this._loading = false;
     this._error = null;
@@ -225,7 +227,6 @@ class SunflowPlan extends LitElement {
       this._showTotal = false;
       this._showRawPv = false;
     }
-    this._segmentsOpen = isOpen("plan.segments");
   }
 
   connectedCallback() {
@@ -323,8 +324,14 @@ class SunflowPlan extends LitElement {
     }
   }
 
+  /** The area shown: the one asked for, else the first. */
+  get _section() {
+    return sectionOf(SECTIONS.plan, this.section);
+  }
+
   render() {
     const plan = this._plan;
+    const first = this._section === SECTIONS.plan[0][0];
     return html`
       <div class="heading">
         <div>
@@ -332,8 +339,10 @@ class SunflowPlan extends LitElement {
             <h1>${t("Planung")}</h1>
             <sf-display-toggles placement="title" help></sf-display-toggles>
           </div>
-          <p class="muted help">${t("Links von „jetzt“ gemessene Werte, rechts Prognosen und die geplante Steuerung. Eingriffe im Tab „Steuerung“, Voreinstellungen unter „Einstellungen → Planung“.")}
-            ${plan ? this._controlNote(plan) : nothing}</p>
+          ${first
+            ? html`<p class="muted help">${t("Links von „jetzt“ gemessene Werte, rechts Prognosen und die geplante Steuerung. Eingriffe im Tab „Steuerung“, Voreinstellungen unter „Einstellungen → Planung“.")}
+                ${plan ? this._controlNote(plan) : nothing}</p>`
+            : nothing}
         </div>
         <button class="secondary" ?disabled=${this._loading} @click=${() => this._load(true)}>
           ${this._loading ? t("Berechne …") : t("Neu berechnen")}
@@ -355,10 +364,11 @@ class SunflowPlan extends LitElement {
 
   _renderPlan(plan) {
     const slots = plan.slots;
+    const section = this._section;
     if (!slots.length) {
       return html`${this._renderWarnings(plan.warnings)}
         <p class="muted">${t("Kein Plan möglich ({status}).", { status: plan.status })}</p>
-        <section><sf-heat-pump part="plan"></sf-heat-pump></section>`;
+        ${section === "heating" ? html`<section><sf-heat-pump part="plan"></sf-heat-pump></section>` : nothing}`;
     }
     const segs = segments(slots, plan.batteries ?? []);
     const now = segs[0];
@@ -401,7 +411,9 @@ class SunflowPlan extends LitElement {
       history.some((p) => p.loadpoint_w !== null && p.loadpoint_w !== undefined) || Boolean(plan.flex?.length);
     const colors = consumerColors(plan.flex);
     const consumers = (plan.flex ?? []).map((f) => ({ key: f.device_id, name: f.name, color: colors.get(f.device_id) }));
+    const charts = ["battery", "energy", "heating", "costs"].includes(section);
     return html`
+      ${section === "overview" ? html`
       ${this._renderWarnings(plan.warnings)}
       ${plugInHints(plan.plug_in_hints)}
       ${reserveDipNote(plan, slots)}
@@ -437,20 +449,14 @@ class SunflowPlan extends LitElement {
           <div class="small muted">${dayTime.format(new Date(slots.at(-1).end))}</div>
         </div>
       </div>
+      <p class="small muted">${tn(segs.length, "{count} Abschnitte", { count: segs.length })}${segs[1]
+        ? ` · ${t("als Nächstes ab {time}: {action}", { time: dayTime.format(new Date(segs[1].start)), action: segmentLabel(segs[1]) })}`
+        : ""}</p>
+      ` : nothing}
 
-      <section>
-        <h2>
-          <button class="toggle" aria-expanded=${this._segmentsOpen} @click=${() => this._toggleSegments()}>
-            <span class="caret" aria-hidden="true">${this._segmentsOpen ? "▾" : "▸"}</span>${t("Geplante Steuerung")}
-          </button>
-          ${this._controlTag(plan, plan.battery_device)}
-        </h2>
-        ${this._segmentsOpen
-          ? nothing
-          : html`<p class="small muted">${tn(segs.length, "{count} Abschnitte", { count: segs.length })}${segs[1]
-            ? ` · ${t("als Nächstes ab {time}: {action}", { time: dayTime.format(new Date(segs[1].start)), action: segmentLabel(segs[1]) })}`
-            : ""}</p>`}
-        ${this._segmentsOpen ? html`<ol class="timeline">
+      ${section === "schedule" ? html`<section>
+        <h2>${t("Geplante Steuerung")} ${this._controlTag(plan, plan.battery_device)}</h2>
+        <ol class="timeline">
           ${segs.map(
             (s) => html`
               <li class="seg ${s.action}">
@@ -460,12 +466,14 @@ class SunflowPlan extends LitElement {
               </li>
             `,
           )}
-        </ol>` : nothing}
-      </section>
+        </ol>
+      </section>` : nothing}
 
-      ${plan.flex?.length ? this._renderFlex(plan) : nothing}
+      ${section === "consumers"
+        ? plan.flex?.length ? this._renderFlex(plan) : html`<p class="muted">${t("Keine steuerbaren Verbraucher im Plan.")}</p>`
+        : nothing}
 
-      <section>
+      ${charts ? html`<section>
         <div class="section-head">
           <h2>${t("Verlauf und Prognose")}</h2>
           <div class="window-nav">
@@ -495,11 +503,11 @@ class SunflowPlan extends LitElement {
           <span class="legend-item"><span class="line dashed"></span>${t("Prognose / Planung")}</span>
           <span class="legend-item muted help">${t("Klick auf eine Zahl der Leistungsachse skaliert bis dorthin, erneuter Klick zeigt wieder alles")}</span>
         </div>
-      </section>
+      </section>` : nothing}
 
-      ${this._renderLevels(plan, slots, capacity, nowDate)}
+      ${section === "battery" ? this._renderLevels(plan, slots, capacity, nowDate) : nothing}
 
-      <section>
+      ${section === "energy" ? html`<section>
         <h3>${t("PV-Erzeugung und Hausverbrauch")}</h3>
         <div class="legend">
           <span class="legend-item">${this._legendButton("pv", SERIES_COLORS[1], t("PV-Erzeugung"))}
@@ -648,11 +656,11 @@ class SunflowPlan extends LitElement {
             ...this._scaling("grid"),
           },
         )}
-      </section>
+      </section>` : nothing}
 
-      ${this._renderHouse(plan, nowDate)}
+      ${section === "heating" ? this._renderHouse(plan, nowDate) : nothing}
 
-      ${this._renderCostCurve(plan, slots)}
+      ${section === "costs" ? html`${this._renderCostCurve(plan, slots)}
 
       <section>
         ${this._renderPrices(plan, slots, nowDate)}
@@ -663,15 +671,14 @@ class SunflowPlan extends LitElement {
               licence: plan.exchange_attribution.licence,
             })} · <a href=${plan.exchange_attribution.link} target="_blank" rel="noopener">energy-charts.info</a></p>`
           : nothing}
-      </section>
-
+      </section>` : nothing}
     `;
   }
 
   _renderHouse(plan, now) {
     // The room heating planned with the house (design/heat_pump.md, 14): in the plan or, with "Nur Lernen", only shown
     const house = plan.house;
-    if (!house) return nothing;
+    if (!house) return html`<p class="muted">${t("Keine Raumheizung im Plan.")}</p>`;
     const shadow = house.mode === "shadow";
     const head = html`<h3>${t("Raumheizung")}${shadow
       ? html` <span class="tag" title=${t("Der Speicher- und Verbrauchsplan rechnet noch ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.")}>${t("würde vorheizen")}</span>`
@@ -926,11 +933,6 @@ class SunflowPlan extends LitElement {
     return (plan.controlled ?? []).includes(deviceId)
       ? html`<span class="tag on">${t("wird umgesetzt")}</span>`
       : html`<span class="tag">${t("nur Plan")}</span>`;
-  }
-
-  _toggleSegments() {
-    this._segmentsOpen = !this._segmentsOpen;
-    setOpen("plan.segments", this._segmentsOpen);
   }
 
   /** Prices of the recorded past (the tariff each slot was planned with), up to the plan. */
