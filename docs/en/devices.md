@@ -290,7 +290,7 @@ return (CAN/UART)". The entities' keys (end of the
 
 Sunflow no longer supports the former ESPHome components (`daikin_rotex_can`, `daikin_rotex_uart`). A
 device added with them is removed from the configuration on update, with everything referring to it (the
-previous configuration stays as `config.v6.json`); add the heat pump again through the integration.
+previous configuration stays as `config.v<n>.json`, `<n>` being its version); add the heat pump again through the integration.
 
 ## Own loads
 

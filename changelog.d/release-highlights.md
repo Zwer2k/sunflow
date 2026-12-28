@@ -7,3 +7,5 @@
 - **Own consumers** can be controlled by a power level as a number or steplessly.
 - **Property page:** proposes the horizon from your measurements and reckons strings with different modules.
 - **Fixed:** after a restart of a Sofar inverter the battery no longer stays idle; SolarEdge StorEdge no longer counts battery power as PV.
+
+Thanks to [wrfz](https://github.com/wrfz) for the new heat pump control and to [gorbi87](https://github.com/gorbi87) for the SolarEdge reports.

@@ -45,7 +45,7 @@ Home Assistant.
   vehicle with their own targets.
 - **Statistics of the loads** like evcc's (charged energy, solar share, price, cost per month,
   load and vehicle), with a one-time import of evcc's sessions.
-- **Heat pump** (test, Rotex HPSU / Daikin Altherma with RoCon through Daikin Heat Pump Control):
+- **Heat pump** (test, Rotex HPSU / Daikin Altherma / ECH₂O with RoCon through Daikin Heat Pump Control):
   flow temperature control from the room temperatures, with "fixed" or "weather dependent"
   heating circuit function. Learns the heating curve, the inertia of the house and when the
   compressor shuts down; writes sparingly within a budget, first only learning.
@@ -59,13 +59,16 @@ Home Assistant.
   and estimates a car's state of charge between its reports.
 - **Electricity prices**: Tibber, Nord Pool, EPEX Spot (aWATTar, smartENERGY …), ENTSO-E,
   Octopus, or the built-in exchange price from Energy-Charts without any account; price
-  estimate beyond the published prices.
+  estimate beyond the published prices; time-variable grid fees (Germany: § 14a EnWG, module 3).
+- **Feed-in limit** (e.g. 60 %): the plan keeps room in the battery for the midday peak.
+- **Explains itself**: why the plan charges from the grid or holds the battery, what each day would
+  have cost without PV or battery, the measured battery capacity, and hints on sensors with gaps.
 - **Control with safeguards**: inverters, wallboxes and loads, with watchdog, fallback to
-  self-consumption and a control log.
+  self-consumption, a control log and a log of every changed setting.
 - **Home Assistant integration**: learned PV forecast for the Energy dashboard,
   entities, actions and events for your automations.
-- **Read-only MCP server** so AI assistants such as Claude Code can explain plan,
-  history and errors.
+- **MCP server** so AI assistants such as Claude Code can explain plan, history and errors.
+  It only reads, unless you allow changes to the 3D property; it never controls devices.
 
 ## Supported devices (overview)
 
@@ -74,9 +77,15 @@ Inverters and batteries: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SU
 Plenticore, Victron ESS (Modbus TCP), Deye micro inverters. Plug-in and home storage: Indevolt,
 Homevolt, Marstek Venus, Zendure. Meters: Tibber Pulse, IR reading heads (EDL21/SML),
 HomeWizard P1, powerfox, inexogy, or any sensors. Wallboxes: evcc loadpoints, go-e Charger
-(API v1 and v2). Heat pumps: Rotex HPSU / Daikin Altherma with RoCon. Optimizers: Huawei,
-Tigo. Plus generic switches, power levels and target currents. Test status per device in
-[Supported devices](docs/en/devices.md).
+(API v1 and v2), any OCPP 1.6 or EEBUS wallbox, and models of
+ABB Terra AC, Alfen, Amperfied, Bender-based wallboxes, cFos, Compleo, Easee, Fronius Wattpilot,
+Heidelberg, KEBA, Lektrico, Mennekes, NRGkick, OpenEVSE, Peblar, Phoenix Contact, SMA, V2C Trydan,
+Vestel, Wallbox Pulsar and Webasto.
+Cars: Audi, BYD, Cupra / SEAT, Fiat / Jeep / Alfa Romeo, Ford, Kia / Hyundai, Mercedes-Benz,
+Polestar, Renault / Dacia, Škoda, smart, Stellantis, Tesla, Volkswagen, Volvo, Zeekr. Heat pumps:
+Rotex HPSU / Daikin Altherma / ECH₂O with RoCon, Elco AEROTOP SPLIT (draft). Optimizers: Huawei,
+SolarEdge, Tigo. Plus generic switches, power levels and target currents. Not every profile has been
+tried on a real device yet: the test status of each is in [Supported devices](docs/en/devices.md).
 
 ## Documentation
 
@@ -234,3 +243,16 @@ Inside the App it uses the Supervisor proxy and `SUPERVISOR_TOKEN` instead.
 Copyright 2026 Zwer2k. Licensed under the [Apache License 2.0](LICENSE).
 The bundled Lit library (`frontend/vendor/`) is © Google LLC under the BSD-3-Clause license.
 Licences of works of others and the sources of device facts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Thanks
+
+Sunflow gets better through the people who contribute. Many thanks to
+
+- [wrfz](https://github.com/wrfz) for the heat pump control, from the design to the code, and for the
+  integration [Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control)
+- [gorbi87](https://github.com/gorbi87) for thorough reports on SolarEdge, Octopus Germany and
+  PV arrays on flat roofs
+- [odin8822](https://github.com/odin8822) for the Growatt and Deye profiles, tried on a real system
+
+and to the authors of the Home Assistant integrations Sunflow builds on. You want to help too?
+Device reports are as welcome as code: [CONTRIBUTING.md](CONTRIBUTING.md).
