@@ -88,7 +88,7 @@ class Module(Strict):
         level="basic", gt=0, le=30,
     )
     orientation: Literal["portrait", "landscape"] = setting("portrait", description="Long side up the slope (portrait) or along it (landscape).", level="basic")
-    color: str = setting("#1b2a4c", description="Colour of the cells.", ui="color", pattern=COLOR)
+    color: str = setting("#1b2a4c", description="Colour of the cells.", level="basic", ui="color", pattern=COLOR)
     bifacial: bool = setting(False, description="Both sides take light (e.g. glass-glass modules on a PV fence).")
     bifaciality: float = setting(0.7, description="Yield of the rear side as a share of the front side's (bifacial modules).", ge=0, le=1)
     half_cut: bool = setting(

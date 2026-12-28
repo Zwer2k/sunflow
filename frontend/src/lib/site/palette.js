@@ -128,6 +128,8 @@ export function slopesOf(roof) {
 
 /** Colours offered beside the free choice, by what is coloured. */
 export const SWATCHES = {
+  // Black, dark blue and blue as the device catalog names them
+  cells: ["#14161c", "#1b2a4c", "#24427c"],
   wall_color: ["#eceae6", "#e6d9c2", "#d9c3a0", "#b48c64", "#9b4f35", "#8e2f25", "#a9abab", "#6e7f8d"],
   roof: ["#9c4a32", "#6b4a3a", "#5f646c", "#3e4247", "#2e3236", "#5d7a45"],
   car_color: ["#e9ecef", "#8a96a8", "#2b2f36", "#b3261e", "#1f5fa8", "#2f6b3a"],

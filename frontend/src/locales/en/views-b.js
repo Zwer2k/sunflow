@@ -271,6 +271,7 @@ export default {
   "Fahrzeug „{name}“ ist": "Vehicle \"{name}\" is",
   "Fahrzeugerkennung": "Vehicle recognition",
   "Farbe": "Colour",
+  "Farbe der Zellen": "Cell colour",
   "Farbe des Autos": "Car colour",
   "Fassade": "Facade",
   "Fassade links": "Facade left",
