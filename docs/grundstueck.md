@@ -180,6 +180,15 @@ demselben Reihenabstand. Ein Ost-West-Zelt auf dem Flachdach sind zwei Felder mi
 270, deren `offset_up` so gewählt ist, dass sich ihre Rückseiten in der Mitte treffen. Mehrere
 Felder je Fläche sind möglich.
 
+An einem **Zaun oder Sichtschutz** liegen die Module flach an der gewählten Seite („Fassade/Seite
+vorn“ oder „hinten“) oder stehen dort schräg ab wie ein **Vordach**: Dafür stellst du „Vordach:
+Neigung“ über 0 (gemessen von der Waagerechten; im JSON `tilt`). Das Vordach fällt vom Zaun nach außen
+ab; mit „steigt vom Zaun weg an“ (`rising`) steigt es nach außen, und die Module schauen über den Zaun
+zurück. Es ist an der Oberkante des Zauns befestigt oder in der Höhe „Befestigung am Zaun“
+(`offset_up`), auch durch Ziehen mit der Maus. Ohne Angabe von Reihen oder Anzahl ist es eine Reihe
+tief. Reihen, die unter den Boden reichen würden, fallen weg. Für beide Seiten zugleich legst du zwei
+Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
+
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
   neben denen „laut Prognose“; weichen sie ab, stimmt die Nordrichtung, die Drehung oder die

@@ -91,6 +91,7 @@ const FIELDS = {
   roof: t("Dachform"),
   offset: t("Versatz"),
   offset_up: t("Abstand von der Traufe"),
+  rising: t("steigt vom Zaun weg an (sonst fällt es nach außen ab)"),
   facade: t("Fassade"),
   side: t("Seite"),
   floor: t("Geschoss (0 = Erdgeschoss)"),
@@ -473,15 +474,14 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** The basic settings of a definition as controls, in schema order; nested objects are left to their own sections. */
-  _fields(definition, value, path = "", filter = () => true) {
+  _fields(definition, value, path = "", filter = () => true, labels = {}) {
     return Object.entries(definition?.properties ?? {})
       .filter(([key, prop]) => !SKIP.has(key) && prop.level === "basic" && !resolve(this.schema, prop)?.properties && base(prop).type !== "array" && filter(key))
-      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`));
+      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`, labels[key]));
   }
 
   /** One control by the setting's type and hint (colour, slider, plane, device). */
-  _control(key, prop, value, path) {
-    const label = FIELDS[key] ?? key;
+  _control(key, prop, value, path, label = FIELDS[key] ?? key) {
     const type = base(prop);
     const ui = prop.ui ?? "";
     if (ui === "color") return this._color(key, label, value ?? prop.default, path);
@@ -685,8 +685,13 @@ export class SfSiteInspector extends LitElement {
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
-          // Direction and spacing of racks only matter with racks; racks stand on roofs only
-          (key) => key !== "strings" && !(["facing", "stack"].includes(key) && !(array.tilt > 0)) && !(key === "tilt" && !array.surface?.startsWith("roof_")))}
+          // Direction and spacing of racks only matter with racks, which stand on roofs only; on a fence the tilt makes a canopy
+          (key) => {
+            const roof = array.surface?.startsWith("roof_") ?? true;
+            if (["facing", "stack"].includes(key)) return roof && array.tilt > 0;
+            if (key === "rising") return object.kind === "fence" && array.tilt > 0;
+            return key !== "strings" && !(key === "tilt" && !roof && object.kind !== "fence");
+          }, object.kind === "fence" ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) } : {})}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}

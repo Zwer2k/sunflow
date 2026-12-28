@@ -48,7 +48,7 @@ def compass(pvgis_aspect: float) -> float:
 def faces_of(scene: SiteScene) -> list[tuple[int, int]]:
     """The faces the scene's PV modules lie on, as (tilt, compass direction) in whole degrees, each once.
 
-    A bifacial fence also counts its rear side, which looks the other way.
+    A bifacial fence also counts its rear side, which looks the other way (not under a canopy).
     """
     faces: set[tuple[int, int]] = set()
     for obj in scene.objects:
@@ -61,7 +61,7 @@ def faces_of(scene: SiteScene) -> list[tuple[int, int]]:
                 # Lying flat a face looks nowhere: south stands for it
                 face = (round(tilt), round(azimuth) % 360 if azimuth is not None and tilt >= 1 else 180)
                 faces.add(face)
-                if isinstance(obj, Fence) and array.module.bifacial:
+                if isinstance(obj, Fence) and array.module.bifacial and not array.tilt:
                     faces.add((face[0], (face[1] + 180) % 360))
     return sorted(faces)[:MAX_FACES]
 

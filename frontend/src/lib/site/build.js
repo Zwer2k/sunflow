@@ -293,10 +293,77 @@ function flushArray(target, array, look) {
     origin: target.p0.clone(), across: u, up: v, normal: target.normal.clone(),
     centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
     offset: array.offset ?? 0, bottom: Math.min(...ys) - probe.mh / 2,
-    // How high its lower edge may go: its rows still fit below the surface's top
-    highest: Math.max(H - (array.margin ?? 0.3) - (Math.max(...ys) - Math.min(...ys) + probe.mh), 0),
+    // How high its lower edge may go: its rows still fit below the surface's top (in whole centimetres, as it is kept)
+    highest: Math.max(Math.floor((H - (array.margin ?? 0.3) - (Math.max(...ys) - Math.min(...ys) + probe.mh)) * 100) / 100, 0),
   };
   return instanced;
+}
+
+// How deep a canopy on a fence gets at most where only the number of modules is given, in rows
+const CANOPY_ROWS = 4;
+
+/**
+ * An array sticking out from a fence side like a canopy: tilted from level, sloping down away from the
+ * fence or rising away from it. Fixed at offset_up above the side's lower edge, else at the fence's top;
+ * one row deep unless rows or the number of modules ask for more. Returns the modules and their brackets.
+ */
+function canopyArray(target, array, look) {
+  const tilt = array.tilt * RAD;
+  const [sin, cos] = [Math.sin(tilt), Math.cos(tilt)];
+  const out = target.normal;
+  const side = new THREE.Vector3().subVectors(target.p1, target.p0);
+  const W = side.length();
+  const top = target.p3.y - target.p0.y;
+  const at = Math.min(array.offset_up ?? top, top);
+  const margin = array.margin ?? 0.3;
+  const up = out.clone().multiplyScalar(array.rising ? cos : -cos).setY(sin);
+  const normal = out.clone().multiplyScalar(array.rising ? -sin : sin).setY(cos);
+  // Left to right as seen looking at the modules' face
+  const across = new THREE.Vector3().crossVectors(up, normal);
+  const { mw, mh } = panels(1, array, look);
+  // Sloping down, the rows end above the ground
+  const room = array.rising ? Infinity : at / sin;
+  const places = layout({ ...array, offset_up: 0, rows: array.rows ?? (array.count ? CANOPY_ROWS : 1) }, W, room, mw, mh);
+  if (!places.length) return null;
+  const xs = places.map(([x]) => x);
+  const reach = Math.max(...places.map(([, y]) => y)) + mh / 2;
+  // The end at the fence, clear of it by the modules' stand on their brackets
+  const fixed = target.p0.clone().addScaledVector(side, 0.5).addScaledVector(out, array.rising ? 0.06 * sin : 0);
+  fixed.y += at;
+  const origin = fixed.clone().addScaledVector(across, -W / 2).addScaledVector(up, array.rising ? 0 : -reach);
+  const { instanced } = panels(places.length, array, look);
+  const basis = new THREE.Matrix4().makeBasis(across, normal, new THREE.Vector3().crossVectors(across, normal));
+  const matrix = new THREE.Matrix4();
+  places.forEach(([x, y], index) => instanced.setMatrixAt(index, matrix.copy(basis)
+    .setPosition(origin.clone().addScaledVector(across, x).addScaledVector(up, y).addScaledVector(normal, 0.06))));
+  const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const centre = origin.clone().addScaledVector(across, middle).addScaledVector(up, reach / 2);
+  // Dragged along the fence and up and down on it
+  instanced.userData.block = {
+    origin: centre, across, up: new THREE.Vector3(0, 1, 0), normal: out.clone(), centre: [0, 0],
+    offset: array.offset ?? 0, bottom: at, highest: top, lowest: array.rising ? 0 : Math.min(Math.ceil((reach + margin) * sin * 100) / 100, at),
+  };
+  const outwards = up.clone().multiplyScalar(array.rising ? 1 : -1);
+  const [first, last] = [Math.min(...xs) - mw / 2 + 0.1, Math.max(...xs) + mw / 2 - 0.1];
+  const count = Math.max(Math.round((last - first) / 2), 1) + 1;
+  const brackets = [];
+  for (let index = 0; index < count; index++) {
+    const start = fixed.clone().addScaledVector(across, first + ((last - first) * index) / (count - 1) - W / 2);
+    const hold = start.clone().addScaledVector(outwards, reach * 0.7);
+    const foot = start.clone().setY(Math.max(Math.min(start.y, hold.y) - reach * 0.35 * cos, 0.05));
+    brackets.push(bar(start, start.clone().addScaledVector(outwards, reach)), bar(foot, hold));
+  }
+  return { modules: instanced, brackets };
+}
+
+/** A thin metal bar from one point to another. */
+function bar(from, to) {
+  const along = new THREE.Vector3().subVectors(to, from);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.04, along.length(), 0.04), material("#8a8f96", { roughness: 0.5, metalness: 0.4 }));
+  mesh.position.copy(from).addScaledVector(along, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+  mesh.castShadow = true;
+  return mesh;
 }
 
 /** An array on racks: rows tilted towards facing, spaced so they shade each other little; on a slope the racks stand on it. */
@@ -490,8 +557,11 @@ function addArrays(group, object, surfaces, look) {
   (object.pv ?? []).forEach((array, index) => {
     const target = surfaces[array.surface];
     if (!target) return;
-    const modules = array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
+    const canopy = object.kind === "fence" && array.tilt > 0 ? canopyArray(target, array, look) : null;
+    const modules = object.kind === "fence" && array.tilt > 0 ? canopy?.modules
+      : array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
     if (!modules) return;
+    if (canopy) group.add(...canopy.brackets);
     modules.userData.array = index;
     modules.userData.plane = array.plane;
     modules.userData.modules = modules.count;
