@@ -142,8 +142,19 @@ def test_release_of_fixes_keeps_the_edge_version(repo: Path) -> None:
     assert version.message(repo, "0.81.1") == "Sunflow 0.81.1\n\n- Faster planning\n"
     assert version.notes(repo, "0.81.1", "0.81.0") == (
         "## Highlights since 0.81.0\n\n- Faster planning\n\n"
-        "## 0.81.1\n\n### Highlights\n\n- Faster planning\n\n### Fixed\n\nFixed the lookup.\n"
+        "## 0.81.1\n\n### Fixed\n\nFixed the lookup.\n"
     )
+
+
+def test_notes_of_a_minor_release_name_the_highlights_once(repo: Path) -> None:
+    """The section of a minor release holds only the highlights, which stand on top of the notes."""
+    _highlights(repo)
+    version.release(repo)
+
+    notes = version.notes(repo, "0.81.0", "0.80.50")
+
+    assert notes.startswith("## Highlights since 0.80.50\n\n- Snow on the modules is planned with\n\n## 0.80.65\n")
+    assert notes.count("- Snow on the modules is planned with") == 1
 
 
 def test_sections_from_before_the_fragments_count_as_features(repo: Path) -> None:
