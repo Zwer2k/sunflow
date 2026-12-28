@@ -102,7 +102,7 @@ def test_search_uses_one_key_and_asks_once(client: TestClient, catalog: Catalog,
     assert client.get("/api/v1/device-catalog/module/search?q=Jinko").json() == first
     assert first["results"] == [{
         "id": "m1", "manufacturer": "Jinko", "model": "JKM440N", "series": None, "datasheet_date": None,
-        "pmax_w": 440, "length_mm": None, "width_mm": None, "efficiency_pct": None, "weight_kg": None, "checked": True, "source": "datasheet",
+        "pmax_w": 440, "length_mm": None, "width_mm": None, "efficiency_pct": None, "weight_kg": None, "bifacial": None, "checked": True, "source": "datasheet",
     }]
     assert catalog.asked == [("POST", "/v1/installations", None, {}), ("GET", "/v1/modules/search", "key-1", {"q": "Jinko"})]
     stored = next(tmp_path.rglob(device_catalog.KEY_FILE))
@@ -115,7 +115,7 @@ OFFER = {
         {"name": "min_w"}, {"name": "technology", "options": [{"value": "topcon", "label": "topcon"}, {"value": "new"}]},
         {"name": "cut", "options": []}, {"name": "bifacial"}, {"name": "internal"}, None,
     ],
-    "sorts": ["pmax_w", "internal"],
+    "sorts": ["pmax_w", "series", "internal"],
 }
 
 
@@ -126,7 +126,7 @@ def test_filters_the_catalog_offers(client: TestClient, catalog: Catalog) -> Non
     assert {item["name"]: [(option["label"], option["count"]) for option in item["options"]] for item in answer["filters"]} == {
         "manufacturer": [("JA Solar", 12)], "min_w": [], "technology": [("TOPCon", None), ("new", None)], "bifacial": [("ja", None), ("nein", None)],
     }
-    assert (answer["sorts"], answer["needs_text"]) == ([{"value": "-pmax_w", "label": "höchste Leistung"}], False)
+    assert (answer["sorts"], answer["sortable"], answer["needs_text"]) == ([{"value": "-pmax_w", "label": "höchste Leistung"}], ["series", "pmax_w"], False)
 
 
 @pytest.mark.usefixtures("catalog")
@@ -140,7 +140,7 @@ def test_catalog_without_filters(client: TestClient) -> None:
 def test_broken_offer_shows_no_filters(client: TestClient, catalog: Catalog, filters: object) -> None:
     """An answer of another shape offers nothing instead of failing."""
     catalog.answers["/v1/modules/filters"] = (200, 0, {"filters": filters, "sorts": 3})
-    assert client.get("/api/v1/device-catalog/module/filters").json() == {"filters": [], "sorts": [], "needs_text": False}
+    assert client.get("/api/v1/device-catalog/module/filters").json() == {"filters": [], "sorts": [], "sortable": [], "needs_text": False}
 
 
 def test_search_by_filters(client: TestClient, catalog: Catalog) -> None:
@@ -149,6 +149,13 @@ def test_search_by_filters(client: TestClient, catalog: Catalog) -> None:
     query = "manufacturer=ja&manufacturer=rec&manufacturer=ja&min_w=430,5&status=1&overhead=1&back=glass&sort=-pmax_w&page=2"
     assert client.get(f"/api/v1/device-catalog/module/search?{query}").json() == {"results": [], "total": 41, "page": 2, "pages": 3}
     assert catalog.asked[-1][3] == {"manufacturer": ["ja", "rec"], "min_w": "430.5", "status": "ok", "overhead": "1", "back": "glass", "sort": "-pmax_w", "page": "2"}
+
+
+@pytest.mark.parametrize("sort", ["series", "-series", "datasheet_date", "-size"])
+def test_columns_sort_both_ways(client: TestClient, catalog: Catalog, sort: str) -> None:
+    """Each column of the hits can be sorted up and down."""
+    assert client.get(f"/api/v1/device-catalog/module/search?min_w=400&sort={sort}").status_code == 200
+    assert catalog.asked[-1][3]["sort"] == sort
 
 
 @pytest.mark.parametrize(

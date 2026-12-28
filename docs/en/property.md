@@ -194,7 +194,8 @@ at 60 %.
   module from the device catalog brings its own if the data sheet names it.
 - **Modules from the device database**: "Search the device database" finds a module by
   manufacturer and model. **"Advanced search"** opens a window with filters such as power, size,
-  weight, cell technology, colours, snow and wind load, warranty and tests, with sorting and pages.
+  weight, cell technology, colours, snow and wind load, warranty and tests, with pages. On a computer the
+  hits stand in a table sorted by a click on a column, on a phone in a list.
   A value the data sheet does not state does not meet its filter. Which filters appear is up to the
   device database; an older one only knows text and power.
 - **Place**: the blue handle on the array moves the block of modules on its surface.
