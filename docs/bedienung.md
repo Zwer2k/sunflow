@@ -245,6 +245,10 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
 - **Empfehlungen**: Hinweise, wo eine Einstellung nicht zu den Messwerten passt, z. B. ein zu
   hoch angesetzter Warmwasserbedarf oder ein gemessener Wirkungsgrad des Speichers.
   **Öffnen** führt zur Einstellung, **Ausblenden** verwirft den Hinweis.
+  Fehlt ein Messwert in den letzten 14 Tagen regelmäßig (mindestens 10 % der Zeit, an drei oder mehr
+  Tagen), steht hier auch das, mit dem, was Sunflow dadurch nicht lernen kann: Ladestand von
+  Speicher und Auto, Netzleistung, Hausverbrauch, PV-Leistung je Fläche (nur bei Tageslicht) und
+  Außentemperatur. Zeiten, in denen Sunflow selbst nicht lief, zählen nicht.
 - **Energiebilanz**: Autarkie, Eigenverbrauch, PV, Verbrauch, Netz, Speicher und Wirkungsgrad
   für heute, 7 oder 30 Tage, aus den Energiezählern der Geräte. Dazu die Aufteilung der Verluste:
   - **Im Speicher geblieben**: Inhalt am Ende minus am Anfang, aus dem Ladestand.

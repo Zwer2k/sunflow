@@ -224,6 +224,7 @@ async def get_recommendations(request: Request) -> list[dict[str, Any]]:
         await runner.pv_correction(),
         await get_weather_entities(request),
         runner.sun_planes,
+        await _local_tz(request),
     )
 
 

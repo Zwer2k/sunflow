@@ -232,6 +232,10 @@ How well do forecasts and decisions match reality?
 - **Recommendations**: hints where a setting does not fit the measurements, e.g.
   a hot water demand set too high, or a measured battery efficiency. **Open** goes to the
   setting, **Hide** hides the hint.
+  If a measured value is missing regularly in the last 14 days (at least 10 % of the time, on three
+  or more days), it is listed here too, with what Sunflow cannot learn because of it: state of
+  charge of battery and car, grid power, house consumption, PV power per plane (in daylight only)
+  and outdoor temperature. Times when Sunflow itself was not running do not count.
 - **Energy balance**: self-sufficiency, self-consumption, PV, consumption, grid,
   battery and efficiency for today, 7 or 30 days, from the devices' energy meters. With the
   split of the losses:
