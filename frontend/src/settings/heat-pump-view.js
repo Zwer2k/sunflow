@@ -2163,6 +2163,12 @@ class SunflowHeatPump extends LitElement {
     .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
     .controls { display: grid; grid-template-columns: auto auto minmax(330px, 1fr); gap: 16px 28px; align-items: start; }
     .controls > .field { max-width: 330px; }
+    /* Beside other cards the room is narrow on a wide screen too */
+    .card:has(> .controls) { container-type: inline-size; }
+    @container (max-width: 760px) {
+      .controls { grid-template-columns: minmax(0, 1fr); }
+      .controls > .field { max-width: none; }
+    }
     .main-tiles { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
     .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--sf-border-strong); border-radius: 8px; overflow: hidden; width: fit-content; }
     .seg button { border: 0; background: var(--sf-surface); padding: 0 14px; min-height: 40px; cursor: pointer; }

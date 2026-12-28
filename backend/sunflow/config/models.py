@@ -954,9 +954,14 @@ class DisplaySettings(BaseModel):
     # Where the main menu and the menu of a page's areas stand on wider screens (a phone has the main menu at the
     # bottom and the areas as a row at the top); a browser may choose its own
     menu: Literal["top", "left"] = "top"
-    submenu: Literal["top", "left"] = "left"
+    # With the main menu at the top: "top" opens from it, "row" is a second row in its frame, "tabs" a bar of its own
+    submenu: Literal["top", "row", "tabs", "left"] = "left"
     # The submenu of a page in the user's own order and grouping; areas not named follow one by one
     submenus: dict[Literal["control", "plan", "analysis", "stats"], list[SubmenuEntry]] = Field(default_factory=dict)
+    # "Steuerung" shows all consumers and heat pumps side by side on one page instead of a page for each
+    devices_together: bool = False
+    # At most so many of them side by side where the page is wide enough
+    device_columns: int = Field(3, ge=1, le=3)
     # Areas of a page left out of its menu; a page not named hides its usual ones (frontend/src/lib/sections.js)
     hidden_areas: dict[
         Literal["control", "plan", "analysis", "stats"],

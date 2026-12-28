@@ -10,7 +10,7 @@ import { settingName, settingValue } from "../lib/setting-names.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import "../components/control-cards.js";
 import { apply, subscribe } from "../lib/control-store.js";
-import { announceSections, areasOf, controlSections } from "../lib/sections.js";
+import { DEVICE_LOG, SECTIONS, announceSections, areasOf, controlSections, hiddenOf } from "../lib/sections.js";
 import "../settings/heat-pump-view.js";
 
 const SETTINGS_REFRESH_MS = 30 * 1000;
@@ -34,6 +34,8 @@ const andList = new Intl.ListFormat(locale(), { type: "conjunction" });
 class SunflowControl extends LitElement {
   static properties = {
     areas: { attribute: false },
+    hidden: { attribute: false },
+    columns: { attribute: false },
     _state: { state: true },
     _pumps: { state: true },
     _editing: { state: true },
@@ -44,6 +46,10 @@ class SunflowControl extends LitElement {
   constructor() {
     super();
     this.areas = [];
+    // {page: [area]} of the display settings
+    this.hidden = {};
+    // At most so many consumers and heat pumps side by side
+    this.columns = 3;
     this._state = { data: null, takeover: null, error: null, busy: false };
     // The heat pumps (null until read)
     this._pumps = null;
@@ -111,6 +117,7 @@ class SunflowControl extends LitElement {
     const sections = this._sections();
     // An area not known (yet): a consumer or heat pump until the data is there, then the first
     const areas = data && this._pumps !== null || !this.areas.length ? areasOf(sections, this.areas) : this.areas;
+    const ownLog = !areas.includes("log") && !hiddenOf("control", this.hidden).includes(DEVICE_LOG);
     return html`
       <div class="heading">
         <div>
@@ -127,11 +134,25 @@ class SunflowControl extends LitElement {
       ${this._state.error ? html`<div class="alert error" role="alert">${this._state.error}</div>` : nothing}
       ${data === null && !this._state.error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
       ${plugInHints(data?.plug_in_hints)}
-      ${areas.map((area) => this._renderSection(area, data, !areas.includes("log")))}
+      ${this._rows(areas).map((row) => (Array.isArray(row)
+        ? html`<div class="devices" style="--columns: ${this.columns}">${row.map((area) => html`<div class="device">${this._renderSection(area, data, ownLog)}</div>`)}</div>`
+        : this._renderSection(row, data, ownLog)))}
     `;
   }
 
-  /** One area; ownLog: with the log of its device, not needed next to the whole log. */
+  /** The areas one below the other; consumers and heat pumps next to each other as a list of their own. */
+  _rows(areas) {
+    const fixed = new Set(SECTIONS.control.map(([key]) => key));
+    const rows = [];
+    for (const area of areas) {
+      if (fixed.has(area)) rows.push(area);
+      else if (Array.isArray(rows.at(-1))) rows.at(-1).push(area);
+      else rows.push([area]);
+    }
+    return rows;
+  }
+
+  /** One area; ownLog: with the log of its device, not needed next to the whole log and left out on request. */
   _renderSection(section, data, ownLog) {
     if (section === "takeover") {
       return html`<sf-takeover></sf-takeover>`;
@@ -285,6 +306,10 @@ class SunflowControl extends LitElement {
       border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
     }
     section { display: flex; flex-direction: column; gap: 10px; }
+    /* As many columns as fit, up to the number set */
+    .devices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, (100% - (var(--columns) - 1) * 12px) / var(--columns))), 1fr)); gap: 12px; }
+    .device { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .device > sf-consumer-control { display: grid; flex: 1 0 auto; }
     .card {
       border: 1px solid var(--sf-border); border-radius: 10px; padding: 14px 16px;
       display: flex; flex-direction: column; gap: 12px;

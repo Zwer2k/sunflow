@@ -19,9 +19,16 @@ eigene Seite:
 
 Wo die Menüs auf Tablet und Computer stehen, wählst du unter Einstellungen → Anzeige → **Menü**: das
 **Hauptmenü** oben (als Leiste) oder links (als Spalte), das **Untermenü der Bereiche** oben oder links
-(als Spalte neben der Seite). Stehen beide oben, klappt das Untermenü unter dem Eintrag der Ansicht auf:
-mit der Maus beim Zeigen, sonst beim Antippen; auf breiten Bildschirmen nennt der Eintrag den geöffneten Bereich. Steht nur das
-Untermenü oben, bilden die Bereiche Reiter über der Seite. Stehen beide links, klappen die Bereiche in der
+(als Spalte neben der Seite). Stehen beide oben, hast du für das Untermenü drei Möglichkeiten:
+
+- **„oben, zum Aufklappen“**: Es klappt unter dem Eintrag der Ansicht auf, mit der Maus beim Zeigen oder
+  Klicken, sonst beim Antippen. Die Seite wechselt erst mit der Wahl eines Bereichs. Auf breiten
+  Bildschirmen nennt der Eintrag den geöffneten Bereich.
+- **„oben, als zweite Zeile“**: Die Bereiche der geöffneten Ansicht stehen ständig sichtbar unter dem
+  Hauptmenü, im selben Rahmen. Ein Klick im Hauptmenü öffnet die Ansicht direkt.
+- **„oben, abgetrennt über der Seite“**: Die Bereiche stehen als eigene Leiste über der Seite.
+
+Steht nur das Untermenü oben, bilden die Bereiche Reiter über der Seite. Stehen beide links, klappen die Bereiche in der
 Spalte des Hauptmenüs unter der geöffneten Ansicht auf. Ein Hauptmenü links lässt sich mit dem Knopf an
 seinem Fuß auf Symbole einklappen (jeder Browser merkt sich das); die Bereiche stehen dann als Spalte
 neben der Seite. Die Wahl gilt in jedem Browser; mit „nur in diesem Browser“ behält ein Browser eine
@@ -33,7 +40,14 @@ unter „Steuerung“ zunächst ausgeblendet, es steht in den Einstellungen. Ber
 legen: „mit darüber“ stellt einen Bereich unter den vorigen, die Pfeile ändern die Reihenfolge, „Alles auf
 eine Seite“ fasst alle zusammen (dann entfällt das Untermenü). So stehen zum Beispiel unter „Planung“ die
 Diagramme von Speicher, PV & Verbrauch und Kosten untereinander und zeigen denselben Zeitraum. Einem
-zusammengefassten Eintrag kannst du einen eigenen Namen geben. Das gilt in jedem Browser.
+zusammengefassten Eintrag kannst du einen eigenen Namen geben. Unter „Steuerung“ hat jeder
+Verbraucher und jede Wärmepumpe einen Eintrag; mit „alle auf einer Seite“ stehen sie stattdessen nebeneinander,
+je nach Breite in bis zu drei Spalten (einstellbar 1 bis 3), ebenso wenn sie mit anderen Bereichen zusammengefasst sind. Außerdem lässt sich das
+Protokoll abwählen, das bei Hausspeicher, Verbrauchern und Wärmepumpen unter der jeweiligen Steuerung steht;
+dieselben Einträge zeigt der Bereich „Protokoll“. Das gilt in jedem Browser.
+
+„Raumheizung“ (Planung), „Wärmepumpe“ (Analyse) und „Heizen“ (Statistik) gibt es nur, wenn eine Wärmepumpe
+eingerichtet ist.
 
 Die geöffnete Ansicht steht mit ihrem Bereich in der Adresse (z. B. `#/plan/costs`, `#/setup/devices`): Neu laden bleibt auf
 der Seite, der Zurück-Knopf des Browsers führt zur vorherigen Ansicht, und eine Seite lässt sich als
