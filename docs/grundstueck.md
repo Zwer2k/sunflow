@@ -339,7 +339,14 @@ Zwei Verluste zieht die Schätzung außerdem ab und nennt sie unter der Tabelle:
   Minuten, mit dem Schatten jedes Moduls, angerechnet nach dem Anteil direkten Lichts. Daneben
   steht das Verhältnis von kWp zu kW, so lässt sich auch ein Wechselrichter vor dem Kauf prüfen.
 - **Alterung**: Ein PV-Feld mit „Eingebaut im Jahr“ verliert je Jahr seit dem Einbau die
-  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %). Geplante Felder sind neu.
+  „Alterung der Module“ (unter „Standort“, üblich 0,3 bis 0,7 %) oder das, was beim Modul steht. Geplante
+  Felder sind neu.
+- **Datenblattwerte**: Unter „Weitere Datenblattwerte“ beim PV-Feld stehen der Temperaturkoeffizient (wie
+  viel Leistung warme Module verlieren), die Betriebstemperatur NOCT (wie warm sie werden) und die Alterung
+  im ersten und je weiteres Jahr. Ein Modul aus der Gerätedatenbank bringt mit, was sein Datenblatt nennt;
+  „Werte neu übernehmen“ holt es für ein früher gewähltes Modul nach. Leere Felder rechnen mit üblichen
+  Werten (−0,35 %/K, 45 °C). Die Alterung im Datenblatt ist der garantierte Höchstwert, nennt es nur die
+  Leistung am Ende der Garantie, rechnet Sunflow sie daraus aus.
 
 ### Genauigkeit
 

@@ -325,7 +325,13 @@ The estimate takes two more losses off and names them below the table:
   counted by the share of direct light. Beside it stands the ratio of kWp to kW, so an inverter
   can be checked before buying too.
 - **Ageing**: a PV array with "Installed in the year" loses the "Ageing of the modules" (under
-  "Location", usually 0.3 to 0.7 %) for each year since. Planned arrays are new.
+  "Location", usually 0.3 to 0.7 %) for each year since, or what its module states. Planned arrays are new.
+- **Data sheet values**: "More from the data sheet" of a PV array holds the temperature coefficient (how much
+  power warm modules lose), the operating temperature NOCT (how warm they get) and the ageing in the first
+  and in each later year. A module from the device catalog brings what its data sheet states; "Take the values
+  again" fetches it for a module chosen earlier. Empty fields are reckoned with usual values (-0.35 %/K,
+  45 °C). The ageing on a data sheet is the guaranteed maximum; where it only states the power at the end of
+  the warranty, Sunflow works it out from that.
 
 ### Accuracy
 

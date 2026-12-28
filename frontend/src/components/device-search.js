@@ -178,10 +178,12 @@ class SunflowDeviceSearch extends LitElement {
       <div>${t("Werte übernommen von {device}", { device: `${manufacturer} ${model}` })}${date ? html` <span class="muted">(${t("Datenblatt {date}", { date })})</span>` : nothing}</div>
       <div class="links">
         ${url ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${t("Datenblatt öffnen")}</a>` : nothing}
+        ${this._catalog.available && this._catalog.allowed ? html`<button class="link" ?disabled=${this._busy} @click=${() => this._pick(this.device)}>${t("Werte neu übernehmen")}</button>` : nothing}
         <button class="link" @click=${() => this.dispatchEvent(new CustomEvent("device-clear", { bubbles: true, composed: true }))}>${t("Verweis entfernen")}</button>
       </div>
       ${picked?.missing.length ? html`<div class="alert warn">${t("Fehlt im Datenblatt, bitte selbst prüfen: {values}", { values: picked.missing.map((key) => VALUES[key] ?? key).join(", ") })}</div>` : nothing}
       ${picked && !picked.checked ? html`<div class="alert neutral">${t("Automatisch aus dem Datenblatt gelesen und noch nicht geprüft – vergleiche die Werte.")}</div>` : nothing}
+      ${this._error && !this._open ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
     </div>`;
   }
 
