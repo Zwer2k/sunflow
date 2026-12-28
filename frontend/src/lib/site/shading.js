@@ -113,10 +113,10 @@ function occluders(site, groups, ground) {
   const solids = [];
   const trees = [];
   const sphereOf = (part) => new THREE.Box3().setFromObject(part).getBoundingSphere(new THREE.Sphere());
-  const add = (root, light) => {
+  const add = (root, light, without = []) => {
     const meshes = [];
     root.traverseVisible((child) => {
-      if (child.isMesh && child.castShadow) meshes.push({ mesh: child, sphere: sphereOf(child) });
+      if (child.isMesh && child.castShadow && !without.includes(child)) meshes.push({ mesh: child, sphere: sphereOf(child) });
     });
     if (meshes.length) solids.push({ light, sphere: sphereOf(root), meshes });
   };
@@ -135,7 +135,10 @@ function occluders(site, groups, ground) {
         on, off: own ?? (object.type === "conifer" ? on : object.transmittance_leaf_off ?? 0.6),
       });
     } else {
-      add(group, own ?? (object.kind === "fence" ? FENCE_LIGHT[object.style] ?? 0 : 0));
+      // A fence lets light through by its kind, the modules on it do not
+      const modules = object.kind === "fence" && own === null ? group.userData.arrays ?? [] : [];
+      add(group, own ?? (object.kind === "fence" ? FENCE_LIGHT[object.style] ?? 0 : 0), modules);
+      for (const mesh of modules) add(mesh, 0);
     }
   }
   // The hedges, fences and walls along the plot's edges
@@ -345,9 +348,10 @@ export async function computeShading({ site, groups, ground, location, planes = 
       planned: Boolean(spec?.planned), kwp: Math.round(modules.count * (spec?.module?.power_wp ?? 425)) / 1000,
     };
     // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
-    // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks partly (the rows
+    // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks and canopies partly (they
     // shade the ground below them); flush on a roof or a facade it sees nothing
-    const free = object.kind === "fence" ? 1 : (spec?.tilt ?? 0) > 0 && spec?.surface?.startsWith("roof_") ? RACK_REAR : 0;
+    const tilted = (spec?.tilt ?? 0) > 0 && (object.kind === "fence" || spec?.surface?.startsWith("roof_"));
+    const free = tilted ? RACK_REAR : object.kind === "fence" ? 1 : 0;
     const facts = { strings: [], members: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
     yields.push([result, facts]);
     for (let index = 0; index < modules.count; index++) {

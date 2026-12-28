@@ -542,6 +542,23 @@ def test_surface_orientation(surface: str, rotation: float, racks: dict[str, flo
 
 
 @pytest.mark.parametrize(
+    ("array", "azimuth", "tilt"),
+    [
+        pytest.param({"surface": "facade_front"}, 180.0, 90.0, id="flush"),
+        pytest.param({"surface": "facade_front", "tilt": 20}, 180.0, 20.0, id="front-sloping-down"),
+        pytest.param({"surface": "facade_back", "tilt": 20}, 0.0, 20.0, id="back-sloping-down"),
+        pytest.param({"surface": "facade_front", "tilt": 20, "rising": True}, 0.0, 20.0, id="front-rising"),
+        pytest.param({"surface": "facade_back", "tilt": 20, "rising": True}, 180.0, 20.0, id="back-rising"),
+    ],
+)
+def test_canopy_on_a_fence(array: dict[str, object], azimuth: float, tilt: float) -> None:
+    """Modules tilted on a fence stick out from their side and face outwards, or back over the fence when rising."""
+    scene = SiteScene.model_validate({"north": 0, "objects": [{"id": "f", "kind": "fence", "pv": [array]}]})
+
+    assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
+
+
+@pytest.mark.parametrize(
     ("side", "surface", "azimuth", "tilt"),
     [
         pytest.param("right", "roof_left", 135.0, 35.0, id="right-wing-left-slope"),
@@ -809,3 +826,12 @@ def test_bifacial_fence_asks_for_both_its_sides() -> None:
 
     assert faces_of(scene) == [(0, 180), (90, 0), (90, 180)]
     assert [aspect(azimuth) for azimuth in (180, 270, 90, 0)] == [0, 90, -90, -180]
+
+
+def test_canopy_on_a_fence_asks_for_its_front_only() -> None:
+    """The rear side of a canopy looks at the ground, for which PVGIS has no face."""
+    from sunflow.pvgis import faces_of
+
+    fence = {"id": "f", "kind": "fence", "pv": [{"surface": "facade_front", "tilt": 20, "module": {"bifacial": True}}]}
+
+    assert faces_of(SiteScene.model_validate({"north": 0, "objects": [fence]})) == [(20, 180)]

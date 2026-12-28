@@ -150,10 +150,15 @@ class PvArray(Strict):
     offset: float = setting(0.0, description="Shift of the block along the surface (to the right), in metres; 0 centred.", level="basic", ge=-50, le=50)
     offset_up: float | None = setting(
         None, description="Distance of the block's lower edge (with racks: of the first row) from the surface's lower edge (eave), in metres; "
-        "with racks on a flat roof from the roof's edge the modules face; none: from the margin.", level="basic", ge=0, le=50
+        "with racks on a flat roof from the roof's edge the modules face; none: from the margin. "
+        "For a canopy on a fence: where it is fixed to the fence; none: at its top.", level="basic", ge=0, le=50
     )
     tilt: float = setting(
-        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface.", level="basic", ge=0, le=60
+        0.0, description="Tilt of mounting racks in degrees, on a flat roof or on any roof slope; 0: the modules lie on the surface. "
+        "On a fence above 0: the modules stick out from the chosen side like a canopy, tilted this much from level.", level="basic", ge=0, le=60
+    )
+    rising: bool = setting(
+        False, description="A canopy on a fence rises away from it, its modules facing back over the fence; off: it slopes down away from the fence, facing outwards.", level="basic"
     )
     facing: float = setting(
         0.0, description="With racks: the direction the modules face, in degrees clockwise from the object's front seen from above (90: towards its left, 180: towards its back).", level="basic", ge=-180, le=360
@@ -1221,6 +1226,8 @@ def surface_orientation(scene: SiteScene, obj: WithPv, array: PvArray, wing: Win
         return (front + array.facing) % 360, array.tilt
     if array.surface == "roof_top":
         return None, 0.0
+    if isinstance(obj, Fence) and array.tilt:
+        return (front + turn[array.surface.removeprefix("facade_")] + (180 if array.rising else 0)) % 360, array.tilt
     if array.surface.startswith("facade_"):
         return (front + turn[array.surface.removeprefix("facade_")]) % 360, 90.0
     side = array.surface.removeprefix("roof_")

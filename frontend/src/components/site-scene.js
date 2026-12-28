@@ -1701,13 +1701,13 @@ export class SfSiteScene extends LitElement {
     if (drag.handle.type === "array") {
       const here = drag.at(event);
       if (!here || !drag.from) return;
-      const { across, up, offset, bottom, highest } = drag.handle.mesh.userData.block;
+      const { across, up, offset, bottom, highest, lowest = 0 } = drag.handle.mesh.userData.block;
       const moved = here.sub(drag.from);
       const step = event.altKey ? 0.01 : fineStep(event, 0.05);
       // Not below the eave and not past the top, where rows would drop off and the block with its handle vanish;
       // sideways the layout keeps it on the surface
       const dx = Math.round(moved.dot(across) / step) * step;
-      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, -bottom), Math.max((highest ?? Infinity) - bottom, 0));
+      const dy = Math.min(Math.max(Math.round(moved.dot(up) / step) * step, lowest - bottom), Math.max((highest ?? Infinity) - bottom, 0));
       drag.handle.mesh.position.copy(across).multiplyScalar(dx).addScaledVector(up, dy);
       drag.value = { offset: Math.round((offset + dx) * 100) / 100, offset_up: Math.round((bottom + dy) * 100) / 100 };
       drag.moved = true;

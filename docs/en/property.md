@@ -169,6 +169,15 @@ they lie side by side with the narrow module gap (`gap`). Rows standing back to 
 arrays with the same row spacing. An east-west tent on a flat roof is two arrays with `facing` 90
 and 270 whose `offset_up` makes their backs meet in the middle. A surface can carry several arrays.
 
+On a **fence or privacy screen** the modules lie flat on the chosen side ("Facade/side front" or
+"back"), or they stick out from it like a **canopy**: set "Canopy: tilt" above 0 (measured from level;
+`tilt` in the JSON). The canopy slopes down away from the fence; with "rises away from the fence"
+(`rising`) it rises outwards and the modules face back over the fence. It is fixed to the fence's top
+edge, or at the height "Fixed to the fence above its lower edge" (`offset_up`), also by dragging it with the
+mouse. Without rows or a number of modules it is one row deep. Rows that would reach below the ground
+are left out. For both sides at once add two arrays. Bifacial modules on a canopy count their rear side
+at 60 %.
+
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
   model" beside those "by the forecast"; if they differ, the north direction, the rotation or the
