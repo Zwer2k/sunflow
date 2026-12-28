@@ -298,7 +298,7 @@ du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. D
 
 Die früheren ESPHome-Komponenten (`daikin_rotex_can`, `daikin_rotex_uart`) unterstützt Sunflow nicht
 mehr. Ein damit übernommenes Gerät entfernt Sunflow beim Update aus der Konfiguration, mit allem, was
-darauf verweist (die vorige Fassung bleibt als `config.v6.json`); die Wärmepumpe ist über die Integration
+darauf verweist (die vorige Fassung bleibt als `config.v<n>.json`, `<n>` ist ihr Stand); die Wärmepumpe ist über die Integration
 neu zu übernehmen.
 
 ## Eigene Verbraucher
