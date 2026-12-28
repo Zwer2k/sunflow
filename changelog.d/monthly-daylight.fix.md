@@ -1,1 +1,0 @@
-Property: the estimated yield per month knows that much of the light comes scattered from the sky, most of it in winter: flat roofs and those facing north get more in winter and all somewhat less in summer. Click "Recalculate" at the shading once.
