@@ -80,6 +80,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 6. **Wärmepumpe**: Verbrauch aus Außentemperatur und Heizgradtagen, später ein einfaches
    Wärmemodell des Hauses, damit Sunflow die Wärmepumpe in günstige oder sonnige Stunden schieben
    kann.
+   *Umgesetzt: Vorlaufregelung mit gelernter Heizkurve und Hausmodell (0.82.19); das Vorheizen wird
+   nur angezeigt.* Offen, auf Basis der neuen Regelung: SG-Ready und PV-Überschuss (mit 0.82.19
+   entfallen, kommen wieder), weitere Hersteller, Vorheizen ausführen.
 7. **Verbraucher, die nur gemessen werden**: Herd, Waschmaschine, Trockner, Spülmaschine mit
    eigenem Leistungssensor als Typ „Nur messen“. Sunflow lernt je Gerät, wann und wie viel es
    läuft, und den Grundverbrauch ohne diese Geräte; die Geräte gehen als eigene Erwartung in die
