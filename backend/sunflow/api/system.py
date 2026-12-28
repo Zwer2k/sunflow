@@ -54,7 +54,9 @@ async def health(request: Request) -> dict[str, Any]:
         "status": "ok",
         "version": __version__,
         "api": API_VERSION,
-        "ha_connected": client is not None and client.connected,
+        # False: Sunflow runs without a Home Assistant, which is no fault
+        "ha_configured": client is None or client.configured,
+        "ha_connected": client is not None and client.configured and client.connected,
         "ha_version": client.ha_version if client else None,
     }
 

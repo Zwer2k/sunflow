@@ -138,6 +138,7 @@
   "Heizkurve {value} geschrieben, die Wärmepumpe zeigt aber {actual}: nicht übernommen. Sunflow geht von ihrem Vorlauf-Soll aus.": "Heating curve {value} written, but the heat pump shows {actual}: not taken over. Sunflow goes on from its flow setpoint.",
   "Hersteller": "Manufacturer",
   "Heterojunction (HJT)": "heterojunction (HJT)",
+  "Home Assistant ist nicht eingerichtet": "Home Assistant is not set up",
   "Home-Assistant-Gerät nicht gefunden – bitte die Wärmepumpe neu übernehmen.": "Home Assistant device not found – please add the heat pump again.",
   "höchste Leistung": "highest power",
   "Höchstens {n} Schreibvorgänge je Stunde erreicht: Werte warten.": "At most {n} writes per hour reached: values wait.",

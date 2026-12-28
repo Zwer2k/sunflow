@@ -11,6 +11,11 @@
   [Electricity prices](prices.md) for what Sunflow knows.
 - Some devices without an integration (e.g. Victron GX) Sunflow connects directly via Modbus TCP.
 
+Home Assistant is not strictly needed: started as a process of its own without `SUNFLOW_HA_TOKEN` (see
+[README](../../README.md#development)), Sunflow works only with devices you connect directly. There are no
+messages about a missing connection then. Histories and learning from the database of Home Assistant are not
+available; the location comes from the property, the time zone from the computer.
+
 ## Install the App
 
 1. In Home Assistant open **Settings → Apps → App store → ⋮ → Repositories** and add
