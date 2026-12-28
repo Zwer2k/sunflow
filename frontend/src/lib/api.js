@@ -238,6 +238,9 @@ export const api = {
   deviceCatalog: () => request("GET", "/config/device-catalog"),
   setDeviceCatalog: (settings) => request("PUT", "/config/device-catalog", settings),
   searchDevices: (kind, text) => request("GET", `/device-catalog/${kind}/search?q=${encodeURIComponent(text)}`),
+  // query: URLSearchParams with q, sort, page and the filters by name
+  findModules: (query) => request("GET", `/device-catalog/module/search?${query}`),
+  moduleFilters: () => request("GET", "/device-catalog/module/filters"),
   catalogDevice: (kind, id) => request("GET", `/device-catalog/${kind}/${encodeURIComponent(id)}`),
   existingBatteryScenario: () => request("GET", "/analysis/battery-scenarios/existing"),
   batterySimulation: (days, strategies) =>

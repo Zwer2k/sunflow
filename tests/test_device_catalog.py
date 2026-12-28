@@ -102,11 +102,73 @@ def test_search_uses_one_key_and_asks_once(client: TestClient, catalog: Catalog,
     assert client.get("/api/v1/device-catalog/module/search?q=Jinko").json() == first
     assert first["results"] == [{
         "id": "m1", "manufacturer": "Jinko", "model": "JKM440N", "series": None, "datasheet_date": None,
-        "pmax_w": 440, "length_mm": None, "width_mm": None, "checked": True, "source": "datasheet",
+        "pmax_w": 440, "length_mm": None, "width_mm": None, "efficiency_pct": None, "weight_kg": None, "checked": True, "source": "datasheet",
     }]
     assert catalog.asked == [("POST", "/v1/installations", None, {}), ("GET", "/v1/modules/search", "key-1", {"q": "Jinko"})]
     stored = next(tmp_path.rglob(device_catalog.KEY_FILE))
     assert stored.stat().st_mode & 0o777 == 0o600
+
+
+OFFER = {
+    "filters": [
+        {"name": "manufacturer", "options": [{"value": "ja", "label": "JA Solar", "count": 12}, {"value": 5}, "x"]},
+        {"name": "min_w"}, {"name": "technology", "options": [{"value": "topcon", "label": "topcon"}, {"value": "new"}]},
+        {"name": "cut", "options": []}, {"name": "bifacial"}, {"name": "internal"}, None,
+    ],
+    "sorts": ["pmax_w", "internal"],
+}
+
+
+def test_filters_the_catalog_offers(client: TestClient, catalog: Catalog) -> None:
+    """Of what the catalog can filter by, Sunflow shows what it has words for."""
+    catalog.answers["/v1/modules/filters"] = (200, 0, OFFER)
+    answer = client.get("/api/v1/device-catalog/module/filters").json()
+    assert {item["name"]: [(option["label"], option["count"]) for option in item["options"]] for item in answer["filters"]} == {
+        "manufacturer": [("JA Solar", 12)], "min_w": [], "technology": [("TOPCon", None), ("new", None)], "bifacial": [("ja", None), ("nein", None)],
+    }
+    assert (answer["sorts"], answer["needs_text"]) == ([{"value": "-pmax_w", "label": "höchste Leistung"}], False)
+
+
+@pytest.mark.usefixtures("catalog")
+def test_catalog_without_filters(client: TestClient) -> None:
+    """A catalog that does not say what it filters by takes a text and the power."""
+    answer = client.get("/api/v1/device-catalog/module/filters").json()
+    assert ([item["name"] for item in answer["filters"]], answer["sorts"], answer["needs_text"]) == (["min_w", "max_w"], [], True)
+
+
+@pytest.mark.parametrize("filters", [pytest.param(None, id="none"), pytest.param({"name": "min_w"}, id="no list")])
+def test_broken_offer_shows_no_filters(client: TestClient, catalog: Catalog, filters: object) -> None:
+    """An answer of another shape offers nothing instead of failing."""
+    catalog.answers["/v1/modules/filters"] = (200, 0, {"filters": filters, "sorts": 3})
+    assert client.get("/api/v1/device-catalog/module/filters").json() == {"filters": [], "sorts": [], "needs_text": False}
+
+
+def test_search_by_filters(client: TestClient, catalog: Catalog) -> None:
+    """Filters go to the catalog in its own form, no text is needed, and the number of hits comes back."""
+    catalog.answers["/v1/modules/search"] = (200, 0, {"results": [], "total": 41, "page": 2, "pages": 3})
+    query = "manufacturer=ja&manufacturer=rec&manufacturer=ja&min_w=430,5&status=1&overhead=1&back=glass&sort=-pmax_w&page=2"
+    assert client.get(f"/api/v1/device-catalog/module/search?{query}").json() == {"results": [], "total": 41, "page": 2, "pages": 3}
+    assert catalog.asked[-1][3] == {"manufacturer": ["ja", "rec"], "min_w": "430.5", "status": "ok", "overhead": "1", "back": "glass", "sort": "-pmax_w", "page": "2"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("module/search?internal=1", id="unknown filter"),
+        pytest.param("module/search?min_w=nan", id="no number"),
+        pytest.param("module/search?min_w=1&min_w=2", id="two limits"),
+        pytest.param("module/search?back=wood", id="unknown choice"),
+        pytest.param("module/search?manufacturer=", id="empty value"),
+        pytest.param("module/search?min_w=400&sort=price", id="unknown order"),
+        pytest.param("module/search?min_w=400&q=JA", id="text too short"),
+        pytest.param("module/search", id="nothing"),
+        pytest.param("storage/search?q=byd&min_w=1", id="module filter for batteries"),
+    ],
+)
+def test_unusable_filters_are_refused(client: TestClient, catalog: Catalog, path: str) -> None:
+    """What the catalog could not answer is not sent, instead of searching for something else."""
+    assert client.get(f"/api/v1/device-catalog/{path}").status_code == 422
+    assert catalog.asked == []
 
 
 def test_search_needs_a_word(client: TestClient, catalog: Catalog) -> None:

@@ -613,7 +613,7 @@ export default {
   "öffnen": "open",
   "über {integration}": "via {integration}",
   "übernehmen": "use",
-  "Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.": "Takes over size, power and capacity of PV modules and batteries from data sheets: on the page \"Property\" and in \"Plan a battery\". Only the search text and an anonymous key of this installation are sent. Without the tick Sunflow asks nothing.",
+  "Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext, gewählte Filter und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.": "Takes over size, power and capacity of PV modules and batteries from data sheets: on the page \"Property\" and in \"Plan a battery\". Only the search text, chosen filters and an anonymous key of this installation are sent. Without the tick Sunflow asks nothing.",
   "Übernommen": "Added",
   "übernommen": "added",
   "Übersicht": "Summary",

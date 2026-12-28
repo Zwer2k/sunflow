@@ -1,0 +1,1 @@
+Property: "Advanced search" opens a window to find modules in the device database by filters such as power, size, weight, cell technology, colours, loads, warranty and tests, sorted and page by page. It shows the filters the database offers; an older one only takes text and power.

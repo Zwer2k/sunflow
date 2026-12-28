@@ -203,6 +203,11 @@ Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
   oder quer, Anzahl, Reihen und Module je Reihe. „Anzahl und Strings aus der Konfiguration“
   übernimmt, was Sunflow von der Anlage schon weiß. Die **Farbe der Zellen** ändert nur das Aussehen;
   ein Modul aus der Gerätedatenbank bringt seine mit, wenn das Datenblatt sie nennt.
+- **Module aus der Gerätedatenbank**: „In der Gerätedatenbank suchen“ findet ein Modul nach
+  Hersteller und Modell. **„Erweiterte Suche“** öffnet ein Fenster mit Filtern, etwa Leistung,
+  Maße, Gewicht, Zelltechnik, Farben, Schnee- und Windlast, Garantie und Prüfungen, dazu
+  Sortierung und Seiten. Ein Wert, den das Datenblatt nicht nennt, erfüllt seinen Filter nicht. Welche
+  Filter erscheinen, bestimmt die Gerätedatenbank; eine ältere kennt nur Text und Leistung.
 - **Lage**: Der blaue Anfasser auf dem Feld verschiebt den Block der Module auf seiner Fläche.
 - **Strings**: Abschnitte ordnen die Module Strings zu. Gezählt wird reihenweise von unten links;
   ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.

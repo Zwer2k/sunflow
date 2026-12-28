@@ -192,6 +192,11 @@ at 60 %.
   landscape, the number, rows and modules per row. "Number and strings from the configuration"
   takes over what Sunflow already knows of the plant. The **cell colour** only changes the look; a
   module from the device catalog brings its own if the data sheet names it.
+- **Modules from the device database**: "Search the device database" finds a module by
+  manufacturer and model. **"Advanced search"** opens a window with filters such as power, size,
+  weight, cell technology, colours, snow and wind load, warranty and tests, with sorting and pages.
+  A value the data sheet does not state does not meet its filter. Which filters appear is up to the
+  device database; an older one only knows text and power.
 - **Place**: the blue handle on the array moves the block of modules on its surface.
 - **Strings**: sections assign the modules to strings. They are counted row by row from the
   bottom left; a section without a number takes the rest. Without sections the strings of the
