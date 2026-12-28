@@ -30,20 +30,64 @@ export function usualYield(latitude) {
   return Math.round(Math.min(Math.max(2600 - 32 * Math.abs(latitude), 600), 1900) / 10) * 10;
 }
 
+// The light of the months in central Europe, January first. How much of the light outside the atmosphere arrives on
+// level ground, from the German weather service's mean of 1991 to 2020 over Germany (DWD, Climate Data Center, CC BY 4.0),
+const CLEARNESS = [0.317, 0.382, 0.424, 0.478, 0.477, 0.479, 0.481, 0.487, 0.459, 0.405, 0.321, 0.288];
+// and what share of it comes from the sky without direct sun, measured at ten of its stations since 1991: most of it in winter
+const DIFFUSE_MONTHS = [0.7, 0.62, 0.53, 0.47, 0.46, 0.46, 0.46, 0.46, 0.48, 0.56, 0.69, 0.73];
+// Cool modules give more: the power against the rated one at the modules' usual temperature by day (-0.35 % per degree from 25 °C)
+const COOLNESS = [1.046, 1.037, 1.015, 0.99, 0.972, 0.96, 0.953, 0.958, 0.98, 1.006, 1.033, 1.046];
+
 /**
- * The light of a year on a face against the light on level ground: its direct part by the sun's
- * path under a clear sky, the sky's own light by how much sky the face sees, and what the ground
- * throws back. direct: the part that shade can take.
+ * A usual year of light at a place, not a clear one: the moments of clearYear, each with the direct
+ * light, the sky's light and both on level ground, scaled to what the months bring (kWh/m²), cloudy
+ * hours included. diffuse_share of the scene moves the share of the sky's light in every month.
  */
-function yearlyLight(normal, cells, suns, diffuse, albedo) {
-  let onFace = 0;
-  let onGround = 0;
-  cells.forEach((cell, at) => {
-    onFace += (cell.on + cell.off) * Math.max(normal.dot(suns[at].vector), 0);
-    onGround += (cell.on + cell.off) * suns[at].vector.y;
+function usualYear(site, location, cells) {
+  const moments = [];
+  const outside = new Array(12).fill(0);
+  const direct = new Array(12).fill(0);
+  const days = Array.from({ length: 12 }, () => new Set());
+  clearYear(site, location, cells, (moment) => {
+    moments.push(moment);
+    outside[moment.month] += moment.sun.y;
+    days[moment.month].add(moment.day);
+    direct[moment.month] += moment.direct * moment.sun.y;
   });
-  const direct = onGround ? ((1 - diffuse) * onFace) / onGround : 0;
-  return { direct, total: direct + (diffuse * (1 + normal.y)) / 2 + (albedo * (1 - normal.y)) / 2 };
+  const south = location.latitude < 0 ? 6 : 0;
+  const more = (site.diffuse_share ?? 0.5) / 0.5;
+  for (const moment of moments) {
+    const month = (moment.month + south) % 12;
+    // Ten minutes each, on some of the month's days, which stand for all of them
+    const all = new Date(Date.UTC(2025, moment.month + 1, 0)).getUTCDate() / days[moment.month].size;
+    const light = (outside[moment.month] * SOLAR_CONSTANT * CLEARNESS[month] * COOLNESS[month] * all) / 6 / 1000;
+    const diffuse = Math.min(DIFFUSE_MONTHS[month] * more, 0.95);
+    moment.beam = (light * (1 - diffuse) * moment.direct) / direct[moment.month];
+    moment.sky = (light * diffuse * moment.sun.y) / outside[moment.month];
+    moment.level = (light * moment.sun.y) / outside[moment.month];
+  }
+  return moments;
+}
+
+/** The sun's light a face takes, by its angle: the flatter it comes in, the more the glass throws back (ASHRAE's formula). */
+function taken(normal, sun) {
+  const facing = normal.dot(sun);
+  return facing > 0 ? Math.max(facing - 0.05 * (1 - facing), 0) : 0;
+}
+
+/** The light on a face at a moment of the usual year: the sun's as far as it reaches the modules, the sky's by how much of it the face sees, and the ground's. */
+const usualLight = (normal, moment, albedo, reaching = 1) => moment.beam * taken(normal, moment.sun) * reaching
+  + (moment.sky * (1 + normal.y)) / 2 + (moment.level * albedo * (1 - normal.y)) / 2;
+
+/** The light of a usual year on a face: its total, by months, and the direct part that shade can take. */
+function yearlyLight(normal, moments, albedo) {
+  const months = new Array(12).fill(0);
+  let direct = 0;
+  for (const moment of moments) {
+    months[moment.month] += usualLight(normal, moment, albedo);
+    direct += moment.beam * taken(normal, moment.sun);
+  }
+  return { direct, months, total: months.reduce((sum, value) => sum + value, 0) };
 }
 const BLOCKED = { on: 0, off: 0 };
 
@@ -421,7 +465,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
   const strings = stringLosses(members, cells);
   // A year's yield of each array, roughly: the place's yield per kWp, scaled by how much light the array's face gets against the best
   // face there, less what shade costs its strings as wired, which only counts for the direct part of the light
-  const diffuse = site.diffuse_share ?? 0.5;
+  const moments = usualYear(site, location, cells);
   const albedo = ALBEDO[site.ground ?? "lawn"] ?? 0.2;
   // Climate data of this place, unless the scene names its own yield per kWp
   const here = climate && Math.abs(climate.latitude - location.latitude) < 0.02 && Math.abs(climate.longitude - location.longitude) < 0.02;
@@ -440,20 +484,21 @@ export async function computeShading({ site, groups, ground, location, planes = 
   const candidates = Array.from({ length: 13 }, (_, step) => {
     const tilt = step * 5 * RAD;
     const normal = new THREE.Vector3(south.x * Math.sin(tilt), Math.cos(tilt), south.z * Math.sin(tilt));
-    return { normal, total: yearlyLight(normal, cells, suns, diffuse, albedo).total };
+    return { normal, total: yearlyLight(normal, moments, albedo).total };
   });
   const best = Math.max(...candidates.map((candidate) => candidate.total));
-  const bestFace = candidates.find((candidate) => candidate.total === best).normal;
   for (const [result, facts] of yields) {
     if (!facts.normal) continue;
     // The ground an array sees is the ground around it: what covers it there throws back its share
     const albedo = groundAround(site, facts.places);
-    const front = yearlyLight(facts.normal, cells, suns, diffuse, albedo);
+    const front = yearlyLight(facts.normal, moments, albedo);
     const behind = facts.normal.clone().negate();
     // Per kWp: the face's own yield from the climate data, else the place's yield scaled by the light the face gets
     const frontYield = fetched(facts.normal) ?? (specific * front.total) / best;
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
-    const rearYield = facts.rear ? facts.rear * (fetched(behind) ?? (specific * yearlyLight(behind, cells, suns, diffuse, albedo).total) / best) : 0;
+    const back = facts.rear ? yearlyLight(behind, moments, albedo) : null;
+    const rearYield = back ? facts.rear * (fetched(behind) ?? (specific * back.total) / best) : 0;
+    Object.assign(facts, { albedo, front, back, behind });
     // Per kWp of each module: shade takes from the direct part of the front's light only, as its string is wired;
     // a string of different module types holds back those that could carry more current, in any light
     const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade) + rearYield) * member.matched);
@@ -484,7 +529,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
     return measured.faces.find((face) => Math.abs(face.tilt - tilt) <= 1.5 && (tilt < 1.5 || apart(face.azimuth, azimuth) <= 2))?.monthly ?? null;
   };
-  const profile = months(site, location, cells, yields, { normal: bestFace }, fetchedMonths);
+  const profile = months(moments, cells, yields, specific / best, fetchedMonths);
   // A string's yield: its parts of the arrays' yields after ageing and clipping, which may span several arrays
   for (const string of strings) {
     string.kwp = 0;
@@ -536,7 +581,7 @@ function clearYear(site, location, cells, visit) {
       const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
       const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
       const season = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
-      visit({ month: moment.getUTCMonth(), hour: moment.getHours(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
+      visit({ day, month: moment.getUTCMonth(), hour: moment.getHours(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
     }
   }
 }
@@ -549,48 +594,37 @@ function arrayFaces(cells, yields) {
   });
 }
 
-/** The light on a face at a moment of a clear year (W/m²): the sun's as far as it reaches the modules, and the sky's. */
-const faceLight = (face, moment, shaded = true) => {
-  const reaching = !shaded ? 1 : moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at];
+/** The light on an array's face at a moment of a clear year (W/m²): the sun's as far as it reaches the modules, and the sky's. */
+const faceLight = (face, moment) => {
+  const reaching = moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at];
   return moment.direct * Math.max(face.normal.dot(moment.sun), 0) * reaching + (SKY * (1 + face.normal.y)) / 2;
 };
 
-// How a year's yield of a well placed array in central Europe falls on the months (January first), from long-term
-// yield maps; its weather against the clear sky gives each month its share where no climate data were fetched
-const MONTHS_TYPICAL = [0.025, 0.045, 0.08, 0.11, 0.125, 0.125, 0.13, 0.115, 0.09, 0.065, 0.03, 0.02];
-
 /**
- * A year's yield of each array spread over the months (kWh, January first, monthly_kwh): by the light its
- * face gets in each month of a clear year as shaded, weighed by the weather of the months, from PVGIS for
- * the array's face where it was fetched, else by MONTHS_TYPICAL against a clear year on the best face.
+ * A year's yield of each array spread over the months (kWh, January first, monthly_kwh): by the light of a
+ * usual year its face gets in each month as shaded, or by PVGIS's months for its face where they were
+ * fetched, less the scene's shade month by month. Shade takes from the direct light only, of which winter
+ * has little. perLight: the place's yield per kWp for that light. Returns how each month falls on the hours.
  */
-function months(site, location, cells, yields, best, fetchedMonths) {
+function months(moments, cells, yields, perLight, fetchedMonths) {
   const faces = arrayFaces(cells, yields);
   if (!faces.length) return null;
   const shaded = faces.map(() => new Array(12).fill(0));
-  const unshaded = faces.map(() => new Array(12).fill(0));
-  const reference = new Array(12).fill(0);
   // How a month's power of all arrays falls on the hours of its days (local time), by their kWp
   const hours = Array.from({ length: 12 }, () => new Array(24).fill(0));
-  clearYear(site, location, cells, (moment) => {
+  for (const moment of moments) {
     faces.forEach((face, at) => {
-      const light = faceLight(face, moment);
+      const light = usualLight(face.normal, moment, face.facts.albedo, moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at]);
       shaded[at][moment.month] += light;
-      unshaded[at][moment.month] += faceLight(face, moment, false);
       hours[moment.month][moment.hour] += light * face.array.kwp;
     });
-    reference[moment.month] += faceLight(best, moment, false);
-  });
-  // The months the other way round south of the equator
-  const typical = MONTHS_TYPICAL.map((_, month) => MONTHS_TYPICAL[(month + (location.latitude < 0 ? 6 : 0)) % 12]);
-  const clearTotal = reference.reduce((sum, value) => sum + value, 0) || 1;
-  const weather = typical.map((share, month) => (reference[month] ? share / (reference[month] / clearTotal) : 0));
+  }
   faces.forEach((face, at) => {
+    const { front, back, behind, rear } = face.facts;
     const pvgis = fetchedMonths(face.normal);
-    // PVGIS gives a month's weather and geometry unshaded: the scene adds its shade month by month
-    const weight = shaded[at].map((light, month) => (pvgis
-      ? (unshaded[at][month] ? pvgis[month] * (light / unshaded[at][month]) : 0)
-      : light * weather[month]));
+    const pvgisRear = back ? fetchedMonths(behind) : null;
+    const weight = shaded[at].map((light, month) => (pvgis ? (front.months[month] ? (pvgis[month] * light) / front.months[month] : 0) : light * perLight)
+      + (back ? rear * (pvgisRear?.[month] ?? back.months[month] * perLight) : 0));
     const total = weight.reduce((sum, value) => sum + value, 0);
     face.array.monthly_kwh = weight.map((value) => (total ? Math.round(((face.array.yield_kwh ?? 0) * value) / total) : 0));
   });

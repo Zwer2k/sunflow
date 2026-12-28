@@ -312,7 +312,11 @@ Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach de
 
 Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das
 Licht auf jedes Feld Monat für Monat mit seinem Schatten, gewichtet mit dem Wetter der Monate, aus
-PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa. Zuerst steht dort die Summe aller Strings. Ein
+PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa (Monatsmittel 1991 bis 2020 des Deutschen
+Wetterdienstes). Im Dezember kommen dort fast drei Viertel des Lichts gestreut vom ganzen Himmel, im
+Sommer knapp die Hälfte: Flache und nach Norden geneigte Dächer bringen darum im Winter mehr, als der
+Lauf der Sonne erwarten lässt, und Schatten kostet dann weniger. Auch dass kühle Module mehr leisten,
+zählt mit. Zuerst steht dort die Summe aller Strings. Ein
 Klick auf einen oder mehrere Strings, am Diagramm oder in der String-Tabelle, zeigt nur deren Summe; ein
 weiterer Klick wählt den String wieder ab, „Summe aller“ alle. Fährst du mit der Maus über einen Monat
 (oder tippst ihn an), steht dort sein Wert.
