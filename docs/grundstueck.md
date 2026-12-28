@@ -299,7 +299,8 @@ Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder hell
 Licht auf jedes Feld Monat für Monat mit seinem Schatten, gewichtet mit dem Wetter der Monate, aus
 PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa. Zuerst steht dort die Summe aller Strings. Ein
 Klick auf einen oder mehrere Strings, am Diagramm oder in der String-Tabelle, zeigt nur deren Summe; ein
-weiterer Klick wählt den String wieder ab, „Summe aller“ alle.
+weiterer Klick wählt den String wieder ab, „Summe aller“ alle. Fährst du mit der Maus über einen Monat
+(oder tippst ihn an), steht dort sein Wert.
 
 **Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
 Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den Überschuss bis zu
