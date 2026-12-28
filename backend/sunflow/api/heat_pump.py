@@ -627,7 +627,9 @@ async def house_model(request: Request, device_id: str) -> dict[str, Any]:
         "used": uses_model(setting, model),
         "reason": model.reason(),
         "model": house_model_status(model),
-        "everyday": everyday(model.params, power / 1000, config.house.climate.setpoint_c, model.room_c, model.outside_c),
+        "everyday": everyday(
+            model.params, power / 1000 if power is not None else None, config.house.climate.setpoint_c, model.room_c, model.outside_c,
+        ),
         "chart": model.chart,
     }
 

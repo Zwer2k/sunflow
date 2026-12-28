@@ -27,6 +27,7 @@ from sunflow.planning.house_plan import (
     NO_HEAT_PUMP,
     NO_MODEL,
     NO_OUTSIDE,
+    NO_POWER,
     NO_ROOM,
     NO_SAMPLE,
     PROGRAM,
@@ -217,6 +218,7 @@ def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecas
         pytest.param(_config(), _input(program="summer"), PROGRAM, SHADOW, id="program_summer"),
         pytest.param(_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, SHADOW, id="no_room"),
         pytest.param(_config(), _input(outside_c=None), NO_OUTSIDE, SHADOW, id="no_outside"),
+        pytest.param(_config(), _input(max_heat_w=None), NO_POWER, SHADOW, id="output_not_learned"),
     ],
 )
 def test_setup_why_not_planned(config: SunflowConfig, house: HouseInput | None, reason: str, mode: str | None) -> None:
@@ -258,7 +260,7 @@ def test_a_model_not_usable_says_why() -> None:
 def test_input_from_the_first_heat_pump_and_its_last_sample() -> None:
     now = START + timedelta(minutes=3)
     minute = SimpleNamespace(
-        at=START, outside_c=-2.5, reading=Reading(program="heating"), control=ControlSettings(power_max_w=5000.0),
+        at=START, outside_c=-2.5, reading=Reading(program="heating"), control=ControlSettings(),
     )
     flow = SimpleNamespace(last_minutes={"hp": minute}, room=SimpleNamespace(value_c=20.7), learned={"hp": Learned(computed_at=START, power_max_w=7000.0)})
 
@@ -277,8 +279,8 @@ def test_input_without_a_recent_sample() -> None:
     house = house_input(_config(), PROFILES, flow, None, START + timedelta(minutes=11))
 
     assert house is not None
-    # Nothing learned: the profile's start value (6 kW)
-    assert (house.program, house.outside_c, house.inside_c, house.max_heat_w) == (None, None, None, 6000.0)
+    # Nothing learned: no highest output, the planning does not assume one
+    assert (house.program, house.outside_c, house.inside_c, house.max_heat_w) == (None, None, None, None)
     assert house_input(SunflowConfig(), PROFILES, flow, None, START) is None
 
 

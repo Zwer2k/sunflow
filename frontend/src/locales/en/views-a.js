@@ -182,6 +182,7 @@ export default {
   "Lastprognose": "Load forecast",
   "Leistung": "Power",
   "Leistung der Module": "Power of the modules",
+  "Leistung der Wärmepumpe noch nicht gelernt (braucht etwa einen Tag gleichmäßiges Heizen) – Planziel ist der Raum-Soll.": "Heat pump output not learned yet (needs about a day of steady heating) – the plan target is the room setpoint.",
   "Leistung je Modul über den Tag": "Power per module over the day",
   "Leistungsmittelwerte (keine Energiezähler gefunden)": "power averages (no energy meters found)",
   "Lernen (PV-Korrektur, Verbrauch)": "Learning (PV correction, consumption)",

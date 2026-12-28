@@ -34,6 +34,7 @@ from .defaults import (
     CORRECTION_DEADBAND_K,
     CORRECTION_LIMIT_K,
     CORRECTION_MAX_STEP_S,
+    CURVE_WINDOW_MIN_H,
     OUTSIDE_MEAN_S,
     ROOM_BLEND_S,
     ROOM_MARGIN_MAX_K,
@@ -792,7 +793,7 @@ class FlowShadow:
         data = GuardInput(
             at=now, reading=minute.reading, evaluation=minute.evaluation, settings=settings,
             values=values,
-            tv_peak_c=minute.tv_peak_c, heat_w=minute.heat_w, target_c=target,
+            tv_peak_c=minute.tv_peak_c, target_c=target,
             room_c=room_c, plan_c=config.house.climate.setpoint_c, mode=config.house.climate.mode,
             surface=config.house.heating_surface,
         )
@@ -1081,6 +1082,8 @@ class FlowShadow:
             "setpoint_c": setpoint, "share": round(share, 2), "inertia_h": round(curve.inertia_h),
             "since": device.curve_learn_since.isoformat() if device and device.curve_learn_since else None,
             "hours": round(curve.hours, 1), "learned_pct": round(100 * curve.learned_share),
+            # Hours in a row with room and outside temperature before the first observation
+            "window_min_h": CURVE_WINDOW_MIN_H,
             "limits": {"min_c": limits[0], "max_c": limits[1]},
             "curve": [{"outside_c": a, "flow_c": round(curve.flow_c(setpoint, a), 2)} for a in outside],
             "start": [{"outside_c": a, "flow_c": round(start_c(a), 2)} for a in (low_c, high_c)],

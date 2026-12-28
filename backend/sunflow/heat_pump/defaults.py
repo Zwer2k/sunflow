@@ -176,17 +176,14 @@ CURVE_POINT_RANGE_K = (-5.0, 45.0)
 FLOW_LIMIT_LOW_C = 15.0
 FLOW_LIMIT_HIGH_C = 70.0
 DEFAULT_SETPOINT_STEP_K = MAX_SETPOINT_STEP_K
-# Heat output range of the heat pump (kW): the profile's start values until learned from steady running
-# in heat_pump_samples (POWER_LEARN_DAYS, at least POWER_MIN_ROWS rows): the minimum is a low quantile of
-# the heat; the maximum is only raised by a high quantile (mild days do not show it). A heat within
-# POWER_AT_LIMIT_SHARE of a limit counts as at the limit.
+# Heat output of the heat pump, learned from steady running in heat_pump_samples (POWER_LEARN_DAYS, at least
+# POWER_MIN_ROWS rows): the minimum is a low quantile of the heat (the profile's start value until learned); the
+# highest is a high quantile, what the heat pump has delivered so far, not what it could (no start value)
 POWER_MIN_KW_DEFAULT = 0.6
-POWER_MAX_KW_DEFAULT = 6.0
 POWER_LEARN_DAYS = 28
 POWER_MIN_ROWS = 288
 POWER_MIN_QUANTILE = 0.05
 POWER_MAX_QUANTILE = 0.99
-POWER_AT_LIMIT_SHARE = 0.05
 # Heat counted for the output range (W)
 POWER_HEAT_MIN_W = 200.0
 POWER_HEAT_MAX_W = 30_000.0

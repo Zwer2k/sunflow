@@ -197,8 +197,9 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
 - Per 15 minutes Sunflow computes the room temperature ahead with the house model (heating surface and house
   as two heat stores, heat loss to outside, internal gains, heat of the heat pump); heat that goes into the
   screed thus reaches the room only hours later; the heat pump's power is a variable of the plan, the COP is
-  estimated from the outside temperature (Carnot), the highest power comes from the highest heat output
-  learned (else the profile's start value). The outside temperature comes from the weather forecast; without
+  estimated from the outside temperature (Carnot), the highest power is the highest output the heat pump has
+  delivered so far (learned after about a day of steady heating; until then Sunflow does not plan the heat
+  pump). The outside temperature comes from the weather forecast; without
   a forecast the measured one stays. The sun is left out – on sunny days Sunflow plans a little too much
   heat, the room correction makes up for it.
 - Every kelvin above or below the room setpoint costs 0.05 € per hour: without a saving the plan target

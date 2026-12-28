@@ -52,7 +52,6 @@ from .defaults import (
     LOWER_AFTER_S,
     OWN_WRITE_CONFIRM_S,
     PEAK_LOOKBACK_S,
-    POWER_AT_LIMIT_SHARE,
     RESTART_AFTER_S,
     RESTART_DEMAND_K,
     RESTART_UNKNOWN_SWINGS,
@@ -160,7 +159,6 @@ class GuardInput:
     values: Values
     # Highest tv_max published since the last minute (events between the samples)
     tv_peak_c: float | None = None
-    heat_w: float | None = None
     target_c: float | None = None
     room_c: float | None = None
     plan_c: float | None = None
@@ -182,7 +180,7 @@ class GuardResult:
     # The lowest set value the rules allow now (shutdown bound) or the value of a restart
     floor_c: float | None = None
     limits: tuple[float, float] | None = None
-    # Limits the flow target or the heat pump reached (limit_max, limit_min, power_max) and the shutdown bound
+    # Limits the flow target reached (limit_max, limit_min) and the shutdown bound
     # holding the set value above the flow target (protect)
     limited: tuple[str, ...] = ()
     freeze_up: bool = False
@@ -519,7 +517,7 @@ class Guard:
 
     @staticmethod
     def _limits(data: GuardInput, result: GuardResult, low: float, high: float) -> None:
-        """Which limit the flow target or the heat pump reached; the correction does not move beyond it."""
+        """Which limit of the range the flow target reached; the correction does not move beyond it."""
         limited = []
         target = data.target_c
         if target is not None:
@@ -530,10 +528,6 @@ class Guard:
                 limited.append("limit_min")
                 result.freeze_down = True
             result.desired_c = clamp(round_near(target, data.settings.step), low, high, data.settings.step)
-        if data.reading.compressor and data.reading.activity == HEATING and data.heat_w is not None:
-            if data.heat_w >= data.values.power_max_w * (1 - POWER_AT_LIMIT_SHARE):
-                limited.append("power_max")
-                result.freeze_up = True
         result.limited = tuple(limited)
 
     @classmethod

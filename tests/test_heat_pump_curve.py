@@ -25,7 +25,7 @@ from sunflow.heat_pump.curve import (
     start_curve,
     start_values,
 )
-from sunflow.heat_pump.defaults import CURVE_PRIOR_HOURS, CURVE_RANGE_K, HEATING_SURFACES, curve_inertia_h, curve_slope
+from sunflow.heat_pump.defaults import CURVE_PRIOR_HOURS, CURVE_RANGE_K, CURVE_WINDOW_MIN_H, HEATING_SURFACES, curve_inertia_h, curve_slope
 from sunflow.heat_pump.samples import Minute
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
@@ -661,6 +661,8 @@ async def test_curve_chart_points_and_restart_api(tmp_path: Path, library: Any) 
     # The start curve: 21 + 0.5 · 19.5
     assert (handle, chart["start"][0]) == ({"outside_c": 1.5, "flow_c": 30.75, "hours": 0.0, "user": False}, {"outside_c": -20, "flow_c": 41.5})
     assert chart["limits"] == {"min_c": 25.0, "max_c": 40.0}
+    # How long the first observation takes, for the sentence while nothing is observed
+    assert chart["window_min_h"] == CURVE_WINDOW_MIN_H
     assert chart["now"] == {"outside_c": 5.0, "flow_c": 29.0, "target_c": 29.0}
     assert next(h for h in moved["handles"] if h["outside_c"] == 1.5) == {"outside_c": 1.5, "flow_c": 27.0, "hours": 24.0, "user": True}
     # A second point in the same range replaces the first

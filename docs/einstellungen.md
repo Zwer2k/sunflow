@@ -98,10 +98,11 @@ diesen; offen oder zu merkt sich der Browser.
     welchem Wetter sie gelernt ist, dazu „Lernen neu beginnen“; zugeklappt darunter Startwerte und
     Einzelheiten (Trägheit, Anteil Heizbetrieb, „Raum zuletzt“, Startwerte mit Vorschau). Dann **Dein Haus**:
     was das Hausmodell sagt, in Sätzen – wie viel kälter das Haus ohne Heizung bei 0 °C außen in 12 Stunden
-    wird, wie lange 1 K wärmer bei 5 °C außen mit voller Leistung dauert, bis zu welcher Außentemperatur die
-    Wärmepumpe reicht und wie viel Wärme Personen, Geräte und Sonne im Mittel bringen. Das Bild darunter
-    zeigt den Raum der nächsten 24 Stunden, wenn die Heizung aus bliebe oder mit voller Leistung liefe – so
-    sieht man, wie träge das Haus ist.
+    wird, wie lange 1 K wärmer bei 5 °C außen mit der bisher höchsten Leistung der Wärmepumpe dauert und wie
+    viel Wärme Personen, Geräte und Sonne im Mittel bringen. Das Bild darunter zeigt den Raum der nächsten 24
+    Stunden, wenn die Heizung aus bliebe oder mit der bisher höchsten Leistung liefe – so sieht man, wie träge
+    das Haus ist. Die bisher höchste Leistung ist, was die Wärmepumpe geliefert hat, nicht was sie kann; sie
+    steht dort nach etwa einem Tag gleichmäßigen Heizens.
   - **Einzelheiten der Regelung**, zum Nachsehen, wenn etwas unklar ist: **Wie weit Sunflow absenkt** (ein
     Maßstab, wie weit der Vorlauf über dem Stellwert liegen darf: das normale Schwanken, bis wohin Sunflow
     absenkt, was die Wärmepumpe schon ohne Abschalten überstanden hat und wo sie abschaltet, dazu der Vorlauf
@@ -289,8 +290,9 @@ geht an die Wärmepumpe. Der Stellwert bleibt in den **Grenzen des Stellwerts**,
 einstellbar sind (Mindestens/Höchstens; Höchstens ist zugleich der höchste Vorlauf für Estrich bzw.
 Heizflächen). Leer gilt der Startwert des Heizflächentyps (Fußboden 25–40 °C, gemischt 25–50 °C,
 Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein.
-Erreicht das Vorlauf-Ziel eine Grenze oder die Wärmepumpe ihre Höchstleistung, oder hält der Schutz den
-Stellwert über dem Vorlauf-Ziel, läuft der langsame Anteil der Korrektur nicht weiter in diese Richtung.
+Erreicht das Vorlauf-Ziel eine Grenze oder hält der Schutz den Stellwert über dem Vorlauf-Ziel, läuft der
+langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der Wärmepumpe ist keine Grenze:
+Was sie leisten kann, hängt vom Wetter ab und ist nicht bekannt.
 
 **Schutz vor Abschaltungen:** Eine Wärmepumpe schaltet den Kompressor ab, wenn der Vorlauf zu weit über dem
 Soll liegt. Senkt Sunflow den Stellwert zu weit, löst es das selbst aus. Wie weit „zu weit“ ist, steht nicht
@@ -329,7 +331,7 @@ Stellwert, wenn dieser so tief liegt, dass sie sicher aus bleibt. Wieder frei is
 Raum-Soll – jeder Zustand mindestens 20 Minuten. Eine Raumthermostat-Sperre, die nicht
 Sunflow gesetzt hat (von Hand, eine Automation, ein anderer Regler), hebt Sunflow nicht auf: Sie wird im
 Bereich Wärmepumpe deutlich angezeigt und im Journal vermerkt, und Sunflow regelt erst wieder, wenn sie
-aufgehoben ist. Der Leistungsbereich der Wärmepumpe wird ebenfalls aus der Aufzeichnung gelernt. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7
+aufgehoben ist. Die kleinste und die bisher höchste Leistung der Wärmepumpe werden ebenfalls aus der Aufzeichnung gelernt; sie werden angezeigt, die höchste begrenzt nur die Planung. Die Tabelle **Schreibvorgänge je Tag** zählt für die letzten 7
 Tage die Schreibvorgänge (normal, Wiederanlauf, Nachführen, Sperre an/aus) und die Kompressor-Stopps im
 Heizbetrieb – zum Vergleich mit dem Budget von 48 normalen und 24 Schreibvorgängen für Wiederanlauf und
 Nachführen je

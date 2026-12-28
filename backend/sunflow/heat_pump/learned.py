@@ -394,8 +394,10 @@ class Values:
     start_margin: float | None
     restart_wait_s: float
     power_min_w: float
-    power_max_w: float
-    # Where the heat output range comes from: start, learned
+    # The highest heat output delivered so far (learned; None before): shown and the bound of the planning, no limit
+    # of the control
+    power_max_w: float | None
+    # Where the lowest heat output comes from: start, learned
     sources: dict[str, str]
 
     @property
@@ -427,16 +429,17 @@ class Values:
             "allowed": two(self.allowed()), "allowed_probing": two(self.allowed(probing=True)),
             "start_margin": two(self.start_margin), "restart_margin": two(self.restart_margin()),
             "restart_wait_s": round(self.restart_wait_s),
-            "power_min_w": round(self.power_min_w), "power_max_w": round(self.power_max_w),
+            "power_min_w": round(self.power_min_w),
+            "power_max_w": round(self.power_max_w) if self.power_max_w is not None else None,
             "sources": self.sources,
         }
 
 
 def values(settings: ControlSettings, learned: Learned | None) -> Values:
-    """The learned distances (None where not learned yet); the heat output range learned, else the start
-    values of the profile."""
+    """The learned distances (None where not learned yet); the lowest heat output learned, else the start value
+    of the profile; the highest heat output delivered so far, None before it is learned."""
     power_min = learned.power_min_w if learned and learned.power_min_w is not None else settings.power_min_w
-    power_max = max(settings.power_max_w, learned.power_max_w) if learned and learned.power_max_w is not None else settings.power_max_w
+    power_max = learned.power_max_w if learned else None
     return Values(
         steady_swing=learned.steady_swing if learned else None,
         survived=learned.survived if learned else None,
@@ -444,6 +447,6 @@ def values(settings: ControlSettings, learned: Learned | None) -> Values:
         start_margin=learned.start_margin if learned else None,
         restart_wait_s=learned.restart_wait_s if learned else float(RESTART_AFTER_S),
         power_min_w=power_min,
-        power_max_w=max(power_max, power_min),
+        power_max_w=max(power_max, power_min) if power_max is not None else None,
         sources={"power": "learned" if learned and learned.power_min_w is not None else "start"},
     )

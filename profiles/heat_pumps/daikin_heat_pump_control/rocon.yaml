@@ -115,7 +115,7 @@ flow_control:
   adopt_delay: 60s
   # Start values for underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 40}
-  heat_power: {min: 0.6, max: 6.0}
+  heat_power: {min: 0.6}
   settle_after_bypass: 10min
   # Quoted: YAML 1.1 reads a bare on/off as true/false
   heating_block: {"on": "on", "off": "off", min_duration: 20min}

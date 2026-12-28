@@ -52,6 +52,8 @@ NO_SAMPLE = "no_sample"
 PROGRAM = "program"
 NO_ROOM = "no_room"
 NO_OUTSIDE = "no_outside"
+# The highest heat output is not learned yet: the planning assumes no more than the heat pump has delivered
+NO_POWER = "no_power"
 FAILED = "failed"
 
 
@@ -86,8 +88,8 @@ class HouseInput:
     outside_c: float | None
     # Program of the last sample (None: no recent sample)
     program: str | None
-    # Highest heat output (W): learned, else the profile's start value
-    max_heat_w: float
+    # Highest heat output delivered so far (W); None before it is learned
+    max_heat_w: float | None
     # The user's switch of the heat pump: "Lernen + Regeln"
     writing: bool
 
@@ -173,6 +175,8 @@ def house_setup(
         return HouseSetup(mode=mode, reason=PROGRAM, detail=house.program)
     if house.inside_c is None:
         return HouseSetup(mode=mode, reason=NO_ROOM)
+    if house.max_heat_w is None:
+        return HouseSetup(mode=mode, reason=NO_POWER)
     outside = _outside(list(temperatures[: len(inputs)]) + [None] * (len(inputs) - len(temperatures)), house.outside_c)
     if outside is None or not inputs:
         return HouseSetup(mode=mode, reason=NO_OUTSIDE)

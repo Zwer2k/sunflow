@@ -332,8 +332,11 @@ Beginn 25–40 °C). Der Bereich ist je Wärmepumpe einstellbar.
   25–50, Heizkörper 30–55), immer im Bereich der Entity (min/max laut Home Assistant). Max ist zugleich der höchste
   Vorlauf für die Heizflächen (Estrich) und darf die WP-eigene Grenze nicht überschreiten.
 - Rundung auf die Schrittweite der Entity; Schutzwerte aufwärts.
-- An einer Grenze (Vorlauf-Ziel am Rand des Bereichs; Wärme ≥ 95 % der höchsten Leistung der WP: nicht
-  weiter hoch) läuft der langsame Anteil der Korrektur nicht weiter in diese Richtung.
+- An einer Grenze (Vorlauf-Ziel am Rand des Bereichs) läuft der langsame Anteil der Korrektur nicht weiter in
+  diese Richtung. Die Leistung der WP ist keine Grenze: Was sie leisten kann, hängt von Außen- und
+  Vorlauftemperatur und vom Abtauen ab und ist nicht bekannt; eine gelernte Zahl zeigt nur, was sie bisher
+  geliefert hat. Läuft die WP am Anschlag, steigt der langsame Anteil weiter, begrenzt auf ±6 K (9) und den
+  Bereich des Stellwerts (17).
 
 ## 11. Schutz gegen Abschaltungen
 
@@ -471,13 +474,18 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
 |---|---|---|
 | Heizkurve (Gerade, Wissen je Bereich), Trägheit, Anteil | Vorlauf-Ziel, Stärke der Korrektur | 8, 9 |
 | Schwankung, überstandener und gestoppter Abstand, Einschaltabstand, Wartezeit | Schutz, Totzone | 11, 12 |
-| Leistungsbereich der WP | Grenzen (höchste Leistung), Planung | 10 |
+| Leistung der WP (kleinste, bisher höchste) | Anzeige, Planung (bisher höchste) | 13, 14.3 |
 | Übergang Wasser → Haus | Hausmodell (aus Heizkurve und Trägheit) | 14 |
 | Vorausschau, Güte der Prognose | Außen (Regelung), später | 7 |
 
 Gelernt wird aus den 5-min-Messwerten (`heat_pump_samples`), stündlich neu; was gelernt ist, ist ein
 verwerfbarer Cache (die Beobachtungen der Heizkurve werden nach einem Neustart aus der Tabelle neu gebildet). Bei „Aus“ wird nichts aufgezeichnet und nichts gelernt. Das Hausmodell wird nicht
 eigens angepasst: Es ist die Heizkurve mit ihrer Trägheit, in Kennwerte des Hauses umgerechnet (14).
+
+**Leistung der WP:** aus der Wärme in Dauerlauf-Zeilen (11) der letzten 28 Tage, ab 288 Zeilen (ein Tag): die
+kleinste als 5-%-Quantil (bis dahin der Startwert des Profils), die bisher höchste als 99-%-Quantil (bis dahin
+unbekannt). Die bisher höchste ist, was die WP geliefert hat, nicht was sie kann – eine überdimensionierte WP
+zeigt ihre Grenze nie. Deshalb begrenzt sie nur die Planung (14.3), nicht die Regelung (10).
 
 ## 14. Hausmodell und Planung (Vorheizen)
 
@@ -524,10 +532,9 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
   den Beobachtungen bis dahin, Kf aus den Zeilen bis dahin); verglichen mit „Temperatur bleibt“.
 - **Daten:** die Zeilen seit Beginn des Lernens der Heizkurve, höchstens ein Jahr.
 - **In Sätzen** (Gelernt, für jeden verständlich): ohne Heizung bei 0 °C außen in 12 h um so viel K kälter;
-  1 K wärmer bei 5 °C außen mit der höchsten Heizleistung der WP (11) in so vielen Stunden (über 72 h: „nicht
-  in drei Tagen“); bis zu welcher Außentemperatur die WP den Raum-Soll hält (Kf · H(Raum-Soll − Außen) ≤
-  höchste Heizleistung, in 0,5-K-Schritten ab 20 °C bis −30 °C gesucht); die mittleren Gewinne. Dazu als Bild
-  der Raum der nächsten 24 h ab dem Raum-Ist ohne Heizung und mit voller Leistung, außen wie jetzt. Die
+  1 K wärmer bei 5 °C außen mit der bisher höchsten Leistung der WP (13) in so vielen Stunden (über 72 h:
+  „nicht in drei Tagen“; ohne gelernte Leistung entfällt der Satz); die mittleren Gewinne. Dazu als Bild der
+  Raum der nächsten 24 h ab dem Raum-Ist ohne Heizung und mit der bisher höchsten Leistung, außen wie jetzt. Die
   Bedingungen (0 °C, 5 °C, 12 h) sind feste Bezugspunkte der Anzeige, keine Werte einer Anlage.
 - **Anzeige** (Analyse, Einzelheiten der Regelung): die Kennwerte in Einheiten mit ihrer Herkunft („aus der Heizkurve, n Stunden“, „gemessen, R²“),
   Güte des Tests, Datenumfang (Stunden, Spanne außen), die letzten 7 Tage gemessen und Modell (alle 24 h ab
@@ -554,8 +561,9 @@ und ein Überschuss darüber lässt ihn mit (Überschuss − H) / Trägheit stei
   (für den linearen Optimierer U und G als Gerade durch Kf · H am mittleren Raum − Außen des Plans):
   bei PV-Überschuss oder billigem Strom bis „Vorheizen bis“ über den Soll, bei teurem Strom bis „Absenken bis“
   darunter. Jedes Kelvin Abweichung kostet 0,05 € je Stunde; ohne Ersparnis bleibt es beim Soll.
-- Strom der WP = Q / COP, COP geschätzt (40 % von Carnot bei 35 °C Vorlauf); Q höchstens die gelernte höchste
-  Heizleistung. Bedarf ohne Planung (Soll halten): Q = Kf · H(Soll − A).
+- Strom der WP = Q / COP, COP geschätzt (40 % von Carnot bei 35 °C Vorlauf); Q höchstens die bisher höchste
+  Leistung (13): Die Planung nimmt nie mehr an, als die WP gezeigt hat. Ohne gelernte Leistung wird die WP nicht
+  eingeplant. Bedarf ohne Planung (Soll halten): Q = Kf · H(Soll − A).
 - Wärme, die am Ende des Plans im Haus bleibt (höchstens bis „Vorheizen bis“), zählt mit dem mittleren Preis
   und COP.
 - Das Planziel je Viertelstunde ist der Eingang R der Heizkurve (8) und der Sollwert der Korrektur (9).
@@ -696,9 +704,9 @@ Offen, in dieser Reihenfolge:
      Soll + 0,5 K (9, 11; künftig aus dem Rauschen des Raum-Ist), „die WP begrenzt selbst“ ab 0,5 K (4),
      schnelle Änderung 0,8 / 0,5 K (6, einstellbar), Unempfindlichkeit 0,05 K und Grenze ±6 K des langsamen
      Anteils (9), Prognose-Änderung höchstens ±5 K (7).
-   - Startwerte, die nicht gelernt werden: Vorausschau je Heizflächentyp (7). Noch im Profil: Startwerte des
-     Leistungsbereichs (10).
-   - Nach dem Kalender begrenzt: Leistungsbereich (28 Tage, 10).
+   - Startwerte, die nicht gelernt werden: Vorausschau je Heizflächentyp (7). Noch im Profil: Startwert der
+     kleinsten Leistung (13).
+   - Nach dem Kalender begrenzt: Leistung der WP (28 Tage, 13).
    - Die festen Zeiten des Schutzes (11).
 12. Kennzahlen im UI: Anteil der Zeit im Zielbereich, Takte und Schreibvorgänge je Tag, Zeit bis zum Soll
     nach einer Änderung – und die erwartete Zeit vorab (braucht den Ausblick, Punkt 2).
@@ -708,3 +716,8 @@ Offen, in dieser Reihenfolge:
    PV-Leistung je String Heizkurve und Hausmodell genauer machen (Hausmodell auch mit der Prognose der Sonne);
    erst dann ins Lernen oder Regeln.
 15. Später: COP der WP lernen (Strom aufzeichnen) statt Carnot-Schätzung (14).
+16. Läuft die WP am Anschlag (Wärme steigt nicht mehr, Raum bleibt unter dem Soll), steigt der langsame Anteil
+    der Korrektur, ohne dass das Wärme bringt; wird es milder, steht das Ziel zu hoch, bis er zurückläuft (10).
+    Beobachten; wenn es stört, den langsamen Anteil nicht weiter anheben, solange eine Anhebung nicht wirkt
+    (weder Vorlauf noch Wärme steigen danach). Eine Leistungsgrenze oder „Vorlauf unter dem Soll“ taugen dafür
+    nicht: Die Leistung hängt vom Wetter ab, und manche WP halten den Vorlauf auch mit wenig Last unter dem Soll.

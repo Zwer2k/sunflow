@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from heat_pump_node import infos
+import jsonschema
 import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, SunflowConfig
@@ -52,7 +53,6 @@ class Sim:
         self.target: float | None = written
         self.room: float | None = 21.0
         self.plan = 21.0
-        self.heat: float | None = None
         self.surface = "underfloor"
         self.mode = "heat"
         # Further role values of the reading
@@ -81,7 +81,7 @@ class Sim:
         evaluation = Evaluation(valid=valid, frozen=() if valid else ("activity_idle",))
         result = write_step(self.guard, self.writer, GuardInput(
             at=self.now, reading=reading, evaluation=evaluation, settings=self.settings,
-            values=values(self.settings, self.learned), tv_peak_c=peak, heat_w=self.heat,
+            values=values(self.settings, self.learned), tv_peak_c=peak,
             target_c=self.target, room_c=self.room, plan_c=self.plan, mode=self.mode,
             surface=self.surface,
         ), active=self.active, budget=self.budget)
@@ -574,15 +574,24 @@ def test_user_limits_within_the_entity_range() -> None:
     assert setpoint_range("radiator", ControlSettings(user_max=28.0)) == (28.0, 28.0)
 
 
-def test_highest_output_holds_the_correction_up_a_low_output_does_not_hold_it() -> None:
-    sim = Sim(written=30.0)
-    sim.heat = 5900.0
-    top = sim.minute(30.0)
-    sim.heat = 600.0
-    bottom = sim.minute(30.0)
+@pytest.mark.parametrize(
+    ("learned", "lowest", "highest", "source"),
+    [
+        pytest.param(None, 600, None, "start", id="nothing_learned"),
+        # What it delivered so far, also below any start value of a profile: no profile value raises it
+        pytest.param(Learned(computed_at=NOW, power_min_w=900.0, power_max_w=4000.0), 900.0, 4000.0, "learned", id="learned_below_start"),
+        pytest.param(Learned(computed_at=NOW, power_min_w=1200.0, power_max_w=14500.0), 1200.0, 14500.0, "learned", id="large_heat_pump"),
+        # Never below the lowest
+        pytest.param(Learned(computed_at=NOW, power_min_w=1500.0, power_max_w=1000.0), 1500.0, 1500.0, "learned", id="highest_below_lowest"),
+    ],
+)
+def test_heat_output_learned_only(learned: Learned | None, lowest: float, highest: float | None, source: str) -> None:
+    """The lowest output starts from the profile; the highest is only what the heat pump delivered so far."""
+    used = values(ControlSettings(), learned)
 
-    assert (top.limited, top.freeze_up, top.freeze_down) == (("power_max",), True, False)
-    assert (bottom.limited, bottom.freeze_up, bottom.freeze_down) == ((), False, False)
+    assert (used.power_min_w, used.power_max_w, used.sources) == (lowest, highest, {"power": source})
+    assert used.as_dict()["power_max_w"] == (round(highest) if highest is not None else None)
+
 
 
 @pytest.mark.parametrize(
@@ -867,9 +876,26 @@ def test_settings_from_the_profile_and_the_entities(library: Any) -> None:
     settings = ControlSettings.from_profile(library.profiles[PROFILE], infos(library.profiles[PROFILE]))
 
     assert (settings.step, settings.entity_min, settings.entity_max) == (0.1, 20.0, 90.0)
-    assert (settings.power_min_w, settings.power_max_w, settings.block_min_s, settings.has_block) == (600, 6000, 1200, True)
+    assert (settings.power_min_w, settings.block_min_s, settings.has_block) == (600, 1200, True)
     # Without the entity's step: the coarsest allowed step, rounding stays safe
     assert ControlSettings.from_profile(library.profiles[PROFILE], None).step == 0.5
+
+
+@pytest.mark.parametrize(
+    ("heat_power", "valid"),
+    [
+        pytest.param({"min": 1.0}, True, id="lowest_only"),
+        # A profile written for the former output range still loads; its highest value is not used
+        pytest.param({"min": 1.0, "max": 8.0}, True, id="former_range"),
+        pytest.param({"max": 8.0}, False, id="highest_only"),
+    ],
+)
+def test_heat_power_of_a_profile(schema: dict[str, Any], heat_power: dict[str, float], valid: bool) -> None:
+    rule = schema["properties"]["flow_control"]["properties"]["heat_power"]
+
+    assert jsonschema.Draft202012Validator(rule).is_valid(heat_power) is valid
+    if valid:
+        assert ControlSettings.from_profile({"flow_control": {"heat_power": heat_power}}, None).power_min_w == 1000.0
 
 
 # Daily counts

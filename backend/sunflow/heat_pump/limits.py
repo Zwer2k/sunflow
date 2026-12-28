@@ -23,7 +23,6 @@ from .defaults import (
     DEFAULT_SETPOINT_STEP_K,
     HEATING_SURFACE_DEFAULT,
     HEATING_SURFACES,
-    POWER_MAX_KW_DEFAULT,
     POWER_MIN_KW_DEFAULT,
     WRITE_INTERVAL_FLOOR_S,
     WRITE_MIN_INTERVAL_S,
@@ -52,9 +51,8 @@ def _optional(value: Any) -> float | None:
 class ControlSettings:
     """What the protection layer takes from the profile and the entities of one heat pump."""
 
-    # Heat output range (start values, W)
+    # Lowest heat output (start value, W)
     power_min_w: float = POWER_MIN_KW_DEFAULT * 1000
-    power_max_w: float = POWER_MAX_KW_DEFAULT * 1000
     block_min_s: float = BLOCK_MIN_S
     # The heat pump has the room thermostat input (role heating_block)
     has_block: bool = True
@@ -120,7 +118,6 @@ class ControlSettings:
         return cls(
             labels=role_labels(profile),
             power_min_w=_number(power.get("min"), POWER_MIN_KW_DEFAULT) * 1000,
-            power_max_w=_number(power.get("max"), POWER_MAX_KW_DEFAULT) * 1000,
             block_min_s=duration(block.get("min_duration"), BLOCK_MIN_S).total_seconds(),
             has_block="heating_block" in profile.get("roles", {}) and bool(block),
             deadband=_number(writes.get("deadband"), DEADBAND_K),

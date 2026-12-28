@@ -221,9 +221,7 @@ def test_everyday_sentences_follow_the_house(power_kw: float) -> None:
 
     assert result["cool_k"] > 0 and result["cool_hours"] == 12
     assert result["heat_hours"] is not None and result["heat_hours"] > 0
-    reach = result["reach_c"]
-    assert reach is not None
-    assert params.hold_kw(21.0, reach) <= power_kw < params.hold_kw(21.0, reach - 0.5)
+    assert "reach_c" not in result
     assert result["gains_w"] == round(G * 1000) and result["power_max_w"] == round(power_kw * 1000)
     trend = result["trend"]
     assert len(trend["off"]) == len(trend["full"]) == 24
@@ -231,22 +229,26 @@ def test_everyday_sentences_follow_the_house(power_kw: float) -> None:
     assert all(a < b for a, b in zip(trend["full"], trend["full"][1:], strict=False))
 
 
-def test_more_power_heats_sooner_and_reaches_colder() -> None:
+def test_more_power_heats_sooner() -> None:
     params = Params.of(curve(), KF)
 
     small, large = everyday(params, 4.0, 21.0, 21.0, 5.0), everyday(params, 9.0, 21.0, 21.0, 5.0)
 
-    assert large["heat_hours"] < small["heat_hours"] and large["reach_c"] < small["reach_c"]
+    assert large["heat_hours"] < small["heat_hours"]
 
 
-def test_everyday_without_limits() -> None:
-    params = Params.of(curve(), KF)
+def test_everyday_too_weak_for_three_days() -> None:
+    weak = everyday(Params.of(curve(), KF), 0.1, 21.0, 21.0, 5.0)
 
-    strong = everyday(params, 50.0, 21.0, 21.0, 5.0)
-    weak = everyday(params, 0.1, 21.0, 21.0, 5.0)
+    assert weak["heat_hours"] is None and weak["power_max_w"] == 100
 
-    assert strong["reach_c"] is None
-    assert weak["heat_hours"] is None
+
+def test_everyday_without_a_learned_output() -> None:
+    """Before the heat output is learned: cooling and gains only, no heating up and no trend at full output."""
+    result = everyday(Params.of(curve(), KF), None, 21.0, 21.0, 5.0)
+
+    assert (result["heat_hours"], result["power_max_w"], result["trend"]["full"]) == (None, None, None)
+    assert result["cool_k"] > 0 and len(result["trend"]["off"]) == 24
 
 
 def test_crossing_between_the_hours() -> None:
@@ -336,7 +338,7 @@ def test_house_model_endpoint(tmp_path: Path, library: Any, learned: Learning) -
     assert model["curve"]["inertia_h"] == round(C / KF)
     assert model["test_rms_k"] < model["stay_rms_k"] and model["usable"] and model["implausible"] == []
     assert answer["chart"]
-    assert {"cool_k", "heat_hours", "reach_c", "gains_w", "trend"} <= answer["everyday"].keys()
+    assert {"cool_k", "heat_hours", "power_max_w", "gains_w", "trend"} <= answer["everyday"].keys()
     assert (other["state"], other["first"]) == ("other_heat_pump", "HPSU 0")
     assert client.get("/api/v1/heat_pump/nope/house_model").status_code == 404
 

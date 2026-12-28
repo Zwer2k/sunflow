@@ -96,9 +96,10 @@ browser remembers open or closed.
     with "Begin learning anew"; collapsed below, start values and details (inertia, share of heating, "Room
     lately", start values with the preview). Then **Your house**: what the house model says, in sentences –
     how much colder the house gets without heating at 0 °C outside in 12 hours, how long 1 K warmer takes at
-    5 °C outside at full power, down to which outside temperature the heat pump suffices and how much heat
-    people, appliances and sun bring on average. The chart below shows the room of the next 24 hours if the
-    heating stayed off or ran at full power – that shows how sluggish the house is.
+    5 °C outside with the heat pump's highest output so far and how much heat people, appliances and sun bring
+    on average. The chart below shows the room of the next 24 hours if the heating stayed off or ran at the
+    highest output so far – that shows how sluggish the house is. The highest output so far is what the heat
+    pump has delivered, not what it can; it shows after about a day of steady heating.
   - **Details of the control**, to look up when something is unclear: **How far Sunflow lowers** (a scale of
     how far the flow may be above the set value: the normal swing, how far Sunflow lowers, what the heat pump
     already ran through without stopping and where it stops, with the flow now; below, when and with what
@@ -279,8 +280,9 @@ heat pump. The set value stays within the **limits of the set value**, which can
 (at least/at most; at most is also the highest flow for the screed or heating surfaces). Empty, the
 start value of the heating surface type applies (underfloor 25–40 °C, mixed 25–50 °C, radiators
 30–55 °C); the entity's range always narrows it further. When the flow
-target reaches a limit or the heat pump its maximum output, or the protection keeps the set value above the
-flow target, the slow part of the correction does not move further in that direction.
+target reaches a limit or the protection keeps the set value above the flow target, the slow part of the
+correction does not move further in that direction. The heat pump's output is no limit: what it can deliver
+depends on the weather and is not known.
 
 **Protection against shutdowns:** a heat pump stops the compressor when the flow lies too far above the
 setpoint. When Sunflow lowers the set value too far, it causes that itself. How far "too far" is, is not in the
@@ -315,8 +317,8 @@ reached, or the compressor is off) does Sunflow switch the heat pump off: by the
 for a heat pump without a block and with a fixed flow – by the lowest set value, if that is low enough for it
 to stay off for sure. It is released at 0.2 K above the setpoint – each state for at least 20 minutes. A room thermostat block Sunflow did not set (by hand, an automation,
 another controller) is not released by Sunflow: it is shown prominently in the heat pump section and noted
-in the journal, and Sunflow controls again only once it is released. The heat pump's output range is learned
-from the recording as well. The table **Writes per day**
+in the journal, and Sunflow controls again only once it is released. The heat pump's lowest and highest output
+so far are learned from the recording as well; they are shown, the highest only bounds the planning. The table **Writes per day**
 counts for the last 7 days the writes (normal, restart, tracking, block on/off) and the compressor stops in
 heating – to
 compare with the budget of 48 normal writes and 24 for restart and tracking per day. The **minimum
