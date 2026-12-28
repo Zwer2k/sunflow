@@ -1009,6 +1009,7 @@ export default {
   "{label}: ±{mae} je Viertelstunde, im Mittel {bias}": "{label}: ±{mae} per quarter hour, {bias} on average",
   "{modules} Module in Reihe": "{modules} modules in series",
   "{modules} Module, {optimizers} mit Optimierer": "{modules} modules, {optimizers} with an optimizer",
+  "{month}: {kwh} kWh, davon {planned} kWh geplant": "{month}: {kwh} kWh, {planned} kWh of it planned",
   "{name} bekommt PV- und Speicherenergie erst ab:": "{name} only gets PV and battery energy once:",
   "{name} eingesteckt": "{name} plugged in",
   "{name} in {unit}": "{name} in {unit}",

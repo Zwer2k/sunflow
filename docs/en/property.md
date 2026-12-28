@@ -288,7 +288,7 @@ Below the table the **yield per month** shows as bars (planned arrays lighter on
 each array month by month with its shade, weighed by the months' weather, from PVGIS where fetched,
 else typical for central Europe. It starts with the sum of all strings. Click one or several strings, at
 the chart or in the table of strings, to see only their sum; another click takes a string out again,
-"Sum of all" all of them.
+"Sum of all" all of them. Pointing at a month (or tapping it) shows its value.
 
 **Self-use and savings** are reckoned against your consumption measured over the last year: an
 average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size

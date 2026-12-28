@@ -177,6 +177,10 @@ class SunflowSite extends LitElement {
       .shade .months .picks button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
       .shade .months figcaption { font-size: 12px; color: var(--sf-muted); margin-bottom: 2px; }
       .shade .months svg { width: 100%; height: auto; display: block; }
+      .shade .months .plot { position: relative; padding-top: 24px; }
+      .shade .months .tip { position: absolute; top: 0; padding: 3px 8px; border-radius: 6px; background: var(--sf-text); color: var(--sf-surface); font-size: 11px; white-space: nowrap; pointer-events: none; }
+      .shade .months .hit { fill: transparent; }
+      .shade .months g.now .hit { fill: var(--sf-text); fill-opacity: 0.07; }
       .shade .months .axis { stroke: var(--sf-border); stroke-width: 1; }
       .shade .months rect.present, .shade .months i.present { fill: #e0a100; background: #e0a100; }
       .shade .months rect.planned, .shade .months i.planned { fill: #9fb4d8; background: #9fb4d8; }
@@ -319,7 +323,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, strings: [] };
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, strings: [], month: null };
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1587,7 +1591,14 @@ class SunflowSite extends LitElement {
     const stringNames = this._stringNames(strings);
     const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
     const [width, height, bar] = [300, 90, 16];
-    const y = (value) => (top ? (value / top) * (height - 14) : 0);
+    const y = (kwh) => (top ? (kwh / top) * (height - 14) : 0);
+    const shown = this._shade.month;
+    const show = (month) => { if (this._shade.month !== month) this._shade = { ...this._shade, month }; };
+    const value = (month) => (planned[month]
+      ? t("{month}: {kwh} kWh, davon {planned} kWh geplant", { month: names[month], kwh: number(present[month] + planned[month]), planned: number(planned[month]) })
+      : `${names[month]}: ${number(present[month])} kWh`);
+    // Shifted by the same share of its own width, the tip never reaches beyond the sides
+    const along = ((shown ?? 0) + 0.5) / 0.12;
     return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat")}>
       <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
       ${pickable
@@ -1598,17 +1609,19 @@ class SunflowSite extends LitElement {
               ? t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
               : t("Alle Strings: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })}</p>`
         : strings.length > 1 ? html`<p>${t("Für die Auswahl einzelner Strings einmal neu berechnen.")}</p>` : nothing}
-      <svg viewBox="0 0 ${width} ${height + 14}" role="img">
+      <div class="plot" @pointerleave=${() => show(null)}><svg viewBox="0 0 ${width} ${height + 14}" role="img">
         <line x1="0" x2=${width} y1=${height} y2=${height} class="axis"></line>
         ${names.map((name, month) => {
           const x = month * (width / 12) + (width / 12 - bar) / 2;
           const [a, b] = [y(present[month]), y(planned[month])];
-          return svg`<g><title>${name}: ${number(present[month])} kWh${planned[month] ? ` + ${number(planned[month])} kWh ${t("geplant")}` : ""}</title>
+          return svg`<g class=${month === shown ? "now" : ""} aria-label=${value(month)} @pointerenter=${() => show(month)} @click=${() => show(month)}>
+            <rect class="hit" x=${month * (width / 12)} y="0" width=${width / 12} height=${height + 14}></rect>
             <rect class="present" x=${x} y=${height - a} width=${bar} height=${Math.max(a, 0)} rx="2"></rect>
             ${b ? svg`<rect class="planned" x=${x} y=${height - a - b - (a ? 2 : 0)} width=${bar} height=${b} rx="2"></rect>` : nothing}
             <text x=${x + bar / 2} y=${height + 11}>${name.slice(0, 1)}</text></g>`;
         })}
       </svg>
+      ${shown === null ? nothing : html`<div class="tip" style="left: ${along}%; transform: translateX(-${along}%)">${value(shown)}</div>`}</div>
       ${planned.some(Boolean) ? html`<div class="legend"><i class="present"></i>${t("vorhanden")}<i class="planned"></i>${t("geplant")}</div>` : nothing}
     </figure>`;
   }
