@@ -42,9 +42,82 @@ export const SECTIONS = {
   ],
 };
 
-/** The area to show: the one asked for when the page has it, else its first. */
-export function sectionOf(sections, wanted) {
-  return sections.some(([key]) => key === wanted) ? wanted : sections[0]?.[0] ?? null;
+/** Stands in the settings for the areas of all consumers and heat pumps of the page "Steuerung". */
+export const DEVICES = "devices";
+
+/** The areas a page is set up with: the fixed ones, for "Steuerung" with one entry for all its devices. */
+export function configurable(view) {
+  if (view !== "control") return SECTIONS[view];
+  const [takeover, battery, ...rest] = SECTIONS.control;
+  return [takeover, battery, [DEVICES, t("Verbraucher und Wärmepumpen (je einer)")], ...rest];
+}
+
+/** The entries of a page's submenu as set up, [{name, areas}], with every area in it once: those not named follow one by one. */
+export function entriesOf(view, entries = []) {
+  const known = configurable(view).map(([key]) => key);
+  const kept = entries.map(({ name = "", areas }) => ({ name, areas: areas.filter((key) => known.includes(key)) })).filter((entry) => entry.areas.length);
+  const named = new Set(kept.flatMap((entry) => entry.areas));
+  return entries.length ? [...kept, ...known.filter((key) => !named.has(key)).map((key) => ({ name: "", areas: [key] }))] : known.map((key) => ({ name: "", areas: [key] }));
+}
+
+/** What an entry is called: its own name, else its areas. */
+export function entryLabel(name, labels) {
+  if (name) return name;
+  return labels.length > 2 ? t("{first} und {count} weitere", { first: labels[0], count: labels.length - 1 }) : labels.join(" · ");
+}
+
+/** Areas not in the menu until the user shows them: whether Sunflow controls is set in the settings. */
+const USUALLY_HIDDEN = { control: ["takeover"] };
+
+/** The areas of a page left out of its menu; hidden: {page: [area]} of the display settings. */
+export function hiddenOf(view, hidden) {
+  return hidden?.[view] ?? USUALLY_HIDDEN[view] ?? [];
+}
+
+/** The submenu to show, [{key, label, areas}], from the areas the page has now ([key, label]), the entries set up and the areas hidden. */
+export function submenuOf(view, all, entries, hidden) {
+  const left = hiddenOf(view, hidden);
+  const own = new Set(SECTIONS[view].map(([key]) => key));
+  const visible = all.filter(([key]) => !left.includes(own.has(key) ? key : DEVICES));
+  // Only areas this installation lacks were left: better all than an empty page
+  const sections = visible.length ? visible : all;
+  if (!entries?.length) return sections.map(([key, label]) => ({ key, label, areas: [key] }));
+  const labels = new Map(sections);
+  const devices = sections.map(([key]) => key).filter((key) => !own.has(key));
+  return entriesOf(view, entries).flatMap(({ name, areas }) => {
+    // Alone the devices keep an entry each
+    if (areas.length === 1 && areas[0] === DEVICES) return devices.map((key) => ({ key, label: labels.get(key), areas: [key] }));
+    const shown = areas.flatMap((key) => (key === DEVICES ? devices : labels.has(key) ? [key] : []));
+    return shown.length ? [{ key: shown[0], label: entryLabel(name, shown.map((key) => labels.get(key))), areas: shown }] : [];
+  });
+}
+
+/** The areas a page shows: those asked for that it has, else its first. */
+export function areasOf(sections, wanted) {
+  const found = (wanted ?? []).filter((key) => sections.some(([known]) => known === key));
+  return found.length ? found : sections.slice(0, 1).map(([key]) => key);
+}
+
+/**
+ * The areas of the page "Steuerung": the fixed ones, with the home batteries only when there are some, each
+ * consumer in the order of priority and each heat pump. data: api.control(), pumps: [{id, name}]; null until read.
+ */
+export function controlSections(data, pumps) {
+  const [takeover, battery, priority, log, settings] = SECTIONS.control;
+  return [
+    takeover,
+    ...(data && !data.strategy.available ? [] : [battery]),
+    ...(data ? orderedDevices(data).map((d) => [d.id, d.name]) : []),
+    ...(pumps ?? []).map((p) => [p.id, p.name]),
+    ...(data && data.priorities.length < 2 ? [] : [priority]),
+    log,
+    settings,
+  ];
+}
+
+function orderedDevices(data) {
+  const rank = Object.fromEntries(data.priorities.map((p, i) => [p.id, i]));
+  return [...data.devices].sort((a, b) => (rank[a.id] ?? 99) - (rank[b.id] ?? 99));
 }
 
 /** Tell the shell the areas of a page (the menu shows them). */

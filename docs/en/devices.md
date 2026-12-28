@@ -67,7 +67,7 @@ Notes:
   Sunflow sets the command again with its next control step, usually within a minute.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
-- **Curtailment:** Sunflow only curtails systems released under "Control", and only
+- **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only
   when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
 - **Sub-devices:** What an integration creates as part of a device (battery, meter, battery modules,
   for Huawei "Batteries" and "Power meter") counts for the device above it. Several Huawei inverters
@@ -354,7 +354,7 @@ needs a power measurement.
   the next cheap window.
 - **Full or unplugged**: if the power stays below the threshold for the set time while charging,
   Sunflow switches off. Only the next trigger or plugging in makes it ready again.
-- Switching only happens while Sunflow controls the load (Control → Sunflow controls).
+- Switching only happens while Sunflow controls the load (Settings → Sunflow controls).
 
 ## Battery modules
 

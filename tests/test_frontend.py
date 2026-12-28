@@ -806,7 +806,7 @@ async def test_display_settings_are_stored(tmp_path: Path) -> None:
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=store)))
     assert await api.get_display(request) == {
         "weather_mobile": True, "weather_desktop": True, "language": "auto", "live_controls": [],
-        "scene": {"roofs": {}, "inverters": [], "consumers": {}}, "site_page": True, "menu": "top", "submenu": "left", "pvgis": False, "sites": [],
+        "scene": {"roofs": {}, "inverters": [], "consumers": {}}, "site_page": True, "menu": "top", "submenu": "left", "submenus": {}, "hidden_areas": {}, "pvgis": False, "sites": [],
     }
     config = store.load()
     config.display.live_controls = ["ev"]
@@ -816,6 +816,31 @@ async def test_display_settings_are_stored(tmp_path: Path) -> None:
 
     # The quick controls pinned in the control tab stay
     assert ConfigStore(tmp_path).load().display == DisplaySettings(weather_mobile=False, weather_desktop=True, live_controls=["ev"])
+
+
+@pytest.mark.parametrize(
+    ("submenus", "valid"),
+    [
+        pytest.param({"plan": [{"name": "Grafiken", "areas": ["battery", "energy"]}, {"areas": ["costs"]}]}, True, id="two together"),
+        pytest.param({"control": [{"areas": ["battery", "devices"]}]}, True, id="devices"),
+        pytest.param({"plan": [{"areas": ["battery"]}, {"areas": ["battery"]}]}, False, id="area twice"),
+        pytest.param({"plan": [{"areas": []}]}, False, id="empty entry"),
+        pytest.param({"live": [{"areas": ["flow"]}]}, False, id="page without areas"),
+    ],
+)
+def test_submenus_hold_each_area_once(submenus: dict[str, object], valid: bool) -> None:
+    """The user's grouping of a page's areas is stored; an area stands in one entry only."""
+    from pydantic import TypeAdapter, ValidationError
+
+    from sunflow.config.models import DisplaySettings
+
+    adapter = TypeAdapter(DisplaySettings)
+    refused = []
+    try:
+        adapter.validate_python({"submenus": submenus})
+    except ValidationError as err:
+        refused.append(err)
+    assert (not refused) is valid
 
 
 async def test_kept_fresh_answers_at_once_and_refreshes_behind() -> None:

@@ -489,6 +489,7 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 - **Menü**: Hauptmenü oben (Standard) oder links, Untermenü der Bereiche links (Standard) oder oben, für
   Tablet und Computer (siehe [Bedienung](bedienung.md)); auf dem Handy steht das Hauptmenü unten. Gilt in
   jedem Browser; mit „nur in diesem Browser“ behält dieser Browser eine eigene Wahl.
+  Darunter: Bereiche ausblenden, auf einer Seite zusammenfassen und ordnen (für jeden Browser).
 - **Erklärtexte**: „Im Text zeigen“, „Ausblenden – ein ? zeigt sie an ihrer Stelle“ oder „Ausblenden –
   ein ? zeigt sie in einer Spalte rechts“ (siehe [Bedienung](bedienung.md)). Gilt nur für diesen Browser.
 - **Farbschema**: „Wie Home Assistant“ (Standard: hell oder dunkel wie das Thema von Home Assistant,
