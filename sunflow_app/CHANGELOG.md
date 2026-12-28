@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.83.1
+
+### New
+
+Property editor: the colour of the modules can be set in the form of each PV array; before, only in the JSON of all settings.
+
+Property → Shading of the modules: the estimated yield per month can be shown for one or several strings; click them at
+the chart or in the table of strings. It starts with the sum of all. Compute the shading again once to use it.
+
+### Fixed
+
+The setup summary no longer asks to "check the roles" of a device just because its profile has a newer version: Sunflow
+uses the newer one anyway, and the hint could not be confirmed. It now warns only if Home Assistant lacks a value the
+newer profile needs, and names it.
+
 ## 0.83.0
 
 Stable release with the changes of the Edge versions below.
