@@ -1,1 +1,0 @@
-Property: modules lying flat on a sloped roof may stick out past the eave, the ridge and a little past the verges, and a module too big for its roof no longer disappears; the editor tells by how much they stick out.
