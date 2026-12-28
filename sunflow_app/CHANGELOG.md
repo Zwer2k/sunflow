@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.82.21
+
+### New
+
+**Hints on missing measurements.** If a sensor leaves gaps again and again (at least 10 % of the
+last 14 days, on three or more days), Analysis → Recommendations now says so, with what Sunflow
+cannot learn because of it: state of charge of battery and car, grid power, house consumption,
+PV power per plane and outdoor temperature.
+
+### Fixed
+
+**PV forecast by the sun's position: clear hours are recognised as clear.** Sunflow learns from
+hourly values, but plans in quarter hours, in which the sun also stands at positions no hourly value
+ever hit. There Sunflow had nothing to compare the forecast with and used the factor for cloudy
+weather, even under a clear sky. Planes with a short history were affected most. It now takes the
+neighbouring positions.
+
 ## 0.82.20
 
 ### Fixed
