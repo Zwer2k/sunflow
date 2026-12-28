@@ -1,1 +1,0 @@
-Control can show all consumers and heat pumps side by side on one page again, in one to three columns (Settings → Display → **Menu** → "Choose areas, put them together and in order" → Control → "all on one page").

@@ -1,1 +1,0 @@
-The bar of areas above the page shows every area: it grows wider than the page's content where the window has room, continues in a next line where it has not, and on a phone has arrows for the areas further along.

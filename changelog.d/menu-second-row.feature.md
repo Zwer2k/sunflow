@@ -1,1 +1,0 @@
-With both menus at the top the areas can also stand as a **second row** below the main menu, in one frame with it, or as a separate bar above the page as before (Settings → Display → **Menu** → submenu). The submenu to open stays as the other choice.
