@@ -485,6 +485,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
   for (const string of strings) {
     string.kwp = 0;
     string.yield_kwh = 0;
+    if (profile) string.monthly_kwh = new Array(12).fill(0);
   }
   const byKey = new Map(strings.map((string) => [string.string, string]));
   for (const [result, facts] of yields) {
@@ -492,12 +493,20 @@ export async function computeShading({ site, groups, ground, location, planes = 
     for (const [key, part] of facts.parts ?? []) {
       const string = byKey.get(key);
       string.kwp += (result.kwp * part.modules) / result.modules;
-      string.yield_kwh += total ? ((result.yield_kwh ?? 0) * part.kwh) / total : 0;
+      const share = total ? part.kwh / total : 0;
+      string.yield_kwh += (result.yield_kwh ?? 0) * share;
+      if (!result.monthly_kwh) continue;
+      if (result.planned) string.monthly_planned_kwh ??= new Array(12).fill(0);
+      result.monthly_kwh.forEach((kwh, month) => {
+        string.monthly_kwh[month] += kwh * share;
+        if (result.planned) string.monthly_planned_kwh[month] += kwh * share;
+      });
     }
   }
   for (const string of strings) {
     string.kwp = Math.round(string.kwp * 100) / 100;
     string.yield_kwh = Math.round(string.yield_kwh);
+    for (const name of ["monthly_kwh", "monthly_planned_kwh"]) if (string[name]) string[name] = string[name].map((kwh) => Math.round(kwh * 10) / 10);
   }
   return {
     computed: new Date().toISOString(), cells: cells.map((cell) => [cell.elevation, cell.azimuth]), arrays, strings, inverters, profile,
