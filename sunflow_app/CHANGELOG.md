@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.83.4
+
+### New
+
+Property: "Advanced search" opens a window to find modules in the device database by filters such as power, size, weight, cell technology, colours, loads, warranty and tests, sorted and page by page. It shows the filters the database offers; an older one only takes text and power.
+
+Property: the yield estimate uses more of a module's data sheet: temperature coefficient, operating temperature (NOCT) and guaranteed ageing. Modules from the device catalog bring them ("Take the values again" for those chosen earlier), or enter them under "More from the data sheet".
+
+Property: on a computer the hits of the advanced module search stand in a table that sorts by a click on a column; phones keep a list. New filter for whether a module is still in production.
+
+### Fixed
+
+Property: the shading view colours the modules from light yellow to violet and hides their cell grid; the brick red looked like roof tiles.
+
 ## 0.83.3
 
 ### Fixed
