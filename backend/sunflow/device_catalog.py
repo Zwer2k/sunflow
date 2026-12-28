@@ -182,7 +182,8 @@ def _hit(kind: Kind, item: Any) -> dict[str, Any] | None:
     texts = {name: item[name][:200] if isinstance(item.get(name), str) else None for name in HIT_TEXTS}
     texts["model"] = _model(item)
     numbers = {name: _number(item.get(name)) for name in HIT_NUMBERS[kind]}
-    return texts | numbers | {"checked": item.get("status") == "ok", "source": "cec" if item.get("source") == "cec" else "datasheet"}
+    sides = {"bifacial": item["bifacial"] if isinstance(item.get("bifacial"), bool) else None} if kind == "module" else {}
+    return texts | numbers | sides | {"checked": item.get("status") == "ok", "source": "cec" if item.get("source") == "cec" else "datasheet"}
 
 
 def _model(data: dict[str, Any]) -> str:

@@ -206,7 +206,8 @@ Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
 - **Module aus der Gerätedatenbank**: „In der Gerätedatenbank suchen“ findet ein Modul nach
   Hersteller und Modell. **„Erweiterte Suche“** öffnet ein Fenster mit Filtern, etwa Leistung,
   Maße, Gewicht, Zelltechnik, Farben, Schnee- und Windlast, Garantie und Prüfungen, dazu
-  Sortierung und Seiten. Ein Wert, den das Datenblatt nicht nennt, erfüllt seinen Filter nicht. Welche
+  Seiten. Die Treffer stehen am PC in einer Tabelle, ein Klick auf eine Spalte sortiert sie, auf dem
+  Handy in einer Liste. Ein Wert, den das Datenblatt nicht nennt, erfüllt seinen Filter nicht. Welche
   Filter erscheinen, bestimmt die Gerätedatenbank; eine ältere kennt nur Text und Leistung.
 - **Lage**: Der blaue Anfasser auf dem Feld verschiebt den Block der Module auf seiner Fläche.
 - **Strings**: Abschnitte ordnen die Module Strings zu. Gezählt wird reihenweise von unten links;

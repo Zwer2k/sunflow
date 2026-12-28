@@ -40,11 +40,13 @@ class Filter:
 POWER, SIZE, CELLS, LOOK, BUILD = N_("Leistung"), N_("Maße und Gewicht"), N_("Zellen"), N_("Aussehen"), N_("Bauart und Belastung")
 WARRANTY, CERTIFICATES, SHEET = N_("Temperatur und Garantie"), N_("Prüfungen"), N_("Datenblatt")
 COLORS = (("black", N_("schwarz")), ("dark_blue", N_("dunkelblau")), ("blue", N_("blau")), ("white", N_("weiß")), ("silver", N_("silber")), ("transparent", N_("durchsichtig")), ("other", N_("andere")))
-TECHNOLOGIES = (("topcon", "TOPCon"), ("back_contact", N_("Rückkontakt (IBC, ABC, HPBC)")), ("hjt", N_("Heterojunction (HJT)")), ("perc", "PERC"), ("mono_other", N_("monokristallin, nicht näher genannt")), ("other", N_("andere")))
+TECHNOLOGIES = (("topcon", "TOPCon"), ("back_contact", N_("Rückkontakt (IBC, ABC, HPBC)")), ("hjt", N_("Heterojunction (HJT)")), ("perc", "PERC"), ("mono_other", N_("monokristallin, nicht näher genannt")), ("poly", N_("polykristallin")), ("thin_film", N_("Dünnschicht")), ("other", N_("andere")))
 CUTS = (("full", N_("ganze Zellen")), ("half", N_("Halbzellen")), ("third", N_("Drittelzellen")), ("shingled", N_("Schindeln")))
 
 FILTERS = (
     Filter("manufacturer", "multi", N_("Hersteller"), N_("Hersteller")),
+    Filter("production", "choice", N_("Hersteller"), N_("Produktion"),
+           labels=(("listed", N_("beim Hersteller gelistet")), ("series_listed", N_("nur die Serie gelistet")), ("discontinued", N_("nicht mehr im Programm")))),
     Filter("min_w", "number", POWER, N_("Leistung von"), "W"),
     Filter("max_w", "number", POWER, N_("Leistung bis"), "W"),
     Filter("min_eff", "number", POWER, N_("Wirkungsgrad ab"), "%"),
@@ -89,6 +91,9 @@ BY_NAME = {item.name: item for item in FILTERS}
 # What a catalog without the answer about its filters takes
 BASIC = ("min_w", "max_w")
 
+# The columns of the hits, each up- and downwards
+SORT_KEYS = ("manufacturer", "series", "model", "pmax_w", "efficiency_pct", "size", "weight_kg", "status", "datasheet_date")
+# Where there are no columns to click
 SORTS = (
     ("manufacturer", N_("Hersteller")),
     ("-pmax_w", N_("höchste Leistung")),
@@ -128,7 +133,7 @@ def offered(answer: dict[str, Any] | None) -> dict[str, Any]:
         filters.append({"name": item.name, "kind": item.kind, "group": t(item.group), "label": t(item.label), "unit": t(item.unit) if item.unit else "", "options": options})
     known = answer.get("sorts") if answer else None
     sorts = [{"value": value, "label": t(label)} for value, label in SORTS if isinstance(known, list) and value.lstrip("-") in known]
-    return {"filters": filters, "sorts": sorts, "needs_text": answer is None}
+    return {"filters": filters, "sorts": sorts, "sortable": [key for key in SORT_KEYS if isinstance(known, list) and key in known], "needs_text": answer is None}
 
 
 def _value(item: Filter, text: str) -> str:
@@ -165,6 +170,6 @@ def read(query: Iterable[tuple[str, str]]) -> dict[str, str | list[str]]:
 
 def sort_key(sort: str) -> str:
     """A sort order Sunflow knows; ValueError for any other."""
-    if sort not in dict(SORTS):
+    if sort.removeprefix("-") not in SORT_KEYS:
         raise ValueError(sort)
     return sort

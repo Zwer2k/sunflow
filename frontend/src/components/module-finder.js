@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
 import { hitDetails, moduleExtras } from "../lib/device-catalog.js";
-import { decimal, t, tn } from "../lib/i18n.js";
+import { decimal, lang, t, tn } from "../lib/i18n.js";
 import { showModal } from "../lib/modal.js";
 import { uiSheet } from "../lib/ui.js";
 import "./picker.js";
@@ -13,6 +13,37 @@ const TICKED = 6;
 const OPEN_GROUPS = 3;
 // On a phone the hits stand below the filters: those start closed
 const NARROW = window.matchMedia("(max-width: 720px)");
+
+// Without a sorting catalog at most this many hits come back, whatever else fits
+const CATALOG_LIMIT = 20;
+const date = (text) => (lang() === "de" ? text.split("-").reverse().join(".") : text);
+const figure = (value, digits) => (value === null ? "–" : decimal(String(Number(value.toFixed(digits)))));
+const area = (hit) => (hit.length_mm && hit.width_mm ? hit.length_mm * hit.width_mm : null);
+
+/** The columns of the hits by the catalog's sort key: heading, unit, what stands there and what it is sorted by here. */
+const COLUMNS = {
+  manufacturer: { label: t("Hersteller"), show: (hit) => hit.manufacturer, by: (hit) => hit.manufacturer.toLowerCase() },
+  series: { label: t("Serie"), show: (hit) => hit.series ?? "–", by: (hit) => hit.series?.toLowerCase() ?? null },
+  model: { label: t("Modell"), show: (hit) => hit.model, by: (hit) => hit.model.toLowerCase() },
+  pmax_w: { label: t("Leistung"), unit: "Wp", number: true, show: (hit) => figure(hit.pmax_w, 1), by: (hit) => hit.pmax_w },
+  efficiency_pct: { label: t("Wirkungsgrad"), unit: "%", number: true, show: (hit) => figure(hit.efficiency_pct, 2), by: (hit) => hit.efficiency_pct },
+  size: { label: t("Maße"), unit: "mm", number: true, show: (hit) => (area(hit) ? `${figure(hit.length_mm, 0)} × ${figure(hit.width_mm, 0)}` : "–"), by: area },
+  weight_kg: { label: t("Gewicht"), unit: "kg", number: true, show: (hit) => figure(hit.weight_kg, 1), by: (hit) => hit.weight_kg },
+  bifacial: { label: t("Bifazial"), show: (hit) => (hit.bifacial === null ? "–" : hit.bifacial ? t("ja") : t("nein")), by: (hit) => hit.bifacial },
+  status: { label: t("Werte"), show: (hit) => (hit.checked ? t("geprüft") : t("ungeprüft")), by: (hit) => (hit.checked ? 0 : 1) },
+  datasheet_date: { label: t("Datenblatt vom"), show: (hit) => (hit.datasheet_date ? date(hit.datasheet_date) : "–"), by: (hit) => hit.datasheet_date },
+};
+
+/** The hits sorted here, missing values last, as the catalog does it. */
+function sorted(hits, sort) {
+  const { by } = COLUMNS[sort.replace("-", "")];
+  const turn = sort.startsWith("-") ? -1 : 1;
+  return hits.toSorted((a, b) => {
+    const [x, y] = [by(a), by(b)];
+    if (x === null || y === null) return (x === null) - (y === null);
+    return x === y ? 0 : (x < y ? -1 : 1) * turn;
+  });
+}
 
 /**
  * The advanced search for modules: a dialog with every filter the catalog offers.
@@ -32,6 +63,7 @@ class SunflowModuleFinder extends LitElement {
     _answer: { state: true },
     _searching: { state: true },
     _error: { state: true },
+    _narrow: { state: true },
   };
 
   constructor() {
@@ -48,10 +80,19 @@ class SunflowModuleFinder extends LitElement {
     this._searching = false;
     this._error = null;
     this._asked = 0;
+    this._narrow = NARROW.matches;
+    this._resized = () => (this._narrow = NARROW.matches);
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    NARROW.addEventListener("change", this._resized);
+    this._resized();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    NARROW.removeEventListener("change", this._resized);
     clearTimeout(this._timer);
   }
 
@@ -90,6 +131,17 @@ class SunflowModuleFinder extends LitElement {
     this._set(name, on ? [...values, value] : values);
   }
 
+  /** A click on a column's heading: upwards, and downwards on the next. */
+  _sortBy(key) {
+    this._sort = this._sort === key ? `-${key}` : key;
+    if (this._byCatalog(key)) this._search();
+  }
+
+  /** Whether the catalog sorts by a column, over all pages; else only the hits at hand are. */
+  _byCatalog(key) {
+    return this._offer?.sortable.includes(key.replace("-", "")) ?? false;
+  }
+
   _reset() {
     this._text = "";
     this._chosen = {};
@@ -114,7 +166,7 @@ class SunflowModuleFinder extends LitElement {
     }
     const query = new URLSearchParams(Object.entries(this._chosen).flatMap(([name, values]) => values.map((value) => [name, value])));
     if (this._text.trim()) query.set("q", this._text.trim());
-    if (this._sort) query.set("sort", this._sort);
+    if (this._sort && this._byCatalog(this._sort)) query.set("sort", this._sort);
     if (page > 1) query.set("page", page);
     this._searching = true;
     try {
@@ -146,7 +198,7 @@ class SunflowModuleFinder extends LitElement {
           <input type="search" maxlength="100" aria-label=${t("Hersteller und Modell")} placeholder=${t("Hersteller und Modell")} .value=${this._text}
             @input=${(event) => { this._text = event.target.value; this._changed(); }}
             @keydown=${(event) => event.key === "Enter" && this._search()}>
-          ${this._offer?.sorts.length ? html`<select aria-label=${t("Sortieren nach")} @change=${(event) => { this._sort = event.target.value; this._search(); }}>
+          ${this._narrow && this._offer?.sorts.length ? html`<select aria-label=${t("Sortieren nach")} @change=${(event) => { this._sort = event.target.value; this._search(); }}>
             <option value="" ?selected=${!this._sort}>${t("Sortieren nach …")}</option>
             ${this._offer.sorts.map((sort) => html`<option value=${sort.value} ?selected=${this._sort === sort.value}>${sort.label}</option>`)}
           </select>` : nothing}
@@ -158,7 +210,7 @@ class SunflowModuleFinder extends LitElement {
           <div class="results">
             ${error ? html`<div class="alert error" role="alert">${error}</div>` : nothing}
             <div role="status" class="muted">${this._status()}</div>
-            ${this._answer?.results.length ? html`<ul>${this._answer.results.map((hit) => this._renderHit(hit))}</ul>${this._renderPages()}` : nothing}
+            ${this._answer?.results.length ? html`${this._narrow ? html`<ul>${this._answer.results.map((hit) => this._renderHit(hit))}</ul>` : this._renderTable()}${this._renderPages()}` : nothing}
           </div>
         </div>
       </div>
@@ -172,7 +224,7 @@ class SunflowModuleFinder extends LitElement {
     const { results, total } = this._answer;
     if (!results.length) return t("Nichts gefunden.");
     if (total !== null) return tn(total, "{count} Treffer", { count: total });
-    return results.length >= 20 ? t("Mehr Treffer – gib das Modell genauer ein.") : "";
+    return results.length >= CATALOG_LIMIT ? t("Mehr Treffer – gib das Modell genauer ein.") : "";
   }
 
   _words(filter, value) {
@@ -197,7 +249,7 @@ class SunflowModuleFinder extends LitElement {
     const groups = Map.groupBy(this._offer.filters, (filter) => filter.group);
     return [...groups].map(([group, filters], index) => {
       const active = filters.filter((filter) => this._chosen[filter.name]).length;
-      return html`<details ?open=${index < OPEN_GROUPS && !NARROW.matches}>
+      return html`<details ?open=${index < OPEN_GROUPS && !this._narrow}>
         <summary>${group}${active ? html` <span class="count">${active}</span>` : nothing}</summary>
         <div class="fields">${filters.map((filter) => this._renderFilter(filter))}</div>
       </details>`;
@@ -232,8 +284,32 @@ class SunflowModuleFinder extends LitElement {
     }
   }
 
+  _pick(hit) {
+    if (!this.busy) this.dispatchEvent(new CustomEvent("hit-pick", { detail: hit }));
+  }
+
+  _renderTable() {
+    const { results, pages } = this._answer;
+    const local = this._sort && !this._byCatalog(this._sort);
+    const key = this._sort.replace("-", "");
+    // Sorting one page of several would look like sorting all of them
+    const columns = Object.entries(COLUMNS).map(([name, column]) => ({ name, ...column, sortable: this._byCatalog(name) || !(pages > 1) }));
+    return html`<table>
+      <thead><tr>${columns.map((column) => {
+        const heading = html`${column.label}${column.unit ? html` <small>(${column.unit})</small>` : nothing}`;
+        const way = key === column.name ? (this._sort.startsWith("-") ? "descending" : "ascending") : "none";
+        return html`<th scope="col" class=${column.number ? "number" : ""} aria-sort=${way}>${column.sortable
+          ? html`<button @click=${() => this._sortBy(column.name)}>${heading}<span aria-hidden="true">${{ ascending: " ▲", descending: " ▼", none: "" }[way]}</span></button>`
+          : heading}</th>`;
+      })}</tr></thead>
+      <tbody>${(local ? sorted(results, this._sort) : results).map((hit) => html`<tr @click=${() => this._pick(hit)}>${columns.map((column) => html`<td class=${column.number ? "number" : ""}>${column.name === "model"
+        ? html`<button class="link" title=${t("Werte übernehmen")} ?disabled=${this.busy} @click=${(event) => { event.stopPropagation(); this._pick(hit); }}>${column.show(hit)}</button>`
+        : column.show(hit)}</td>`)}</tr>`)}</tbody>
+    </table>`;
+  }
+
   _renderHit(hit) {
-    return html`<li><button class="hit" ?disabled=${this.busy} @click=${() => this.dispatchEvent(new CustomEvent("hit-pick", { detail: hit }))}>
+    return html`<li><button class="hit" ?disabled=${this.busy} @click=${() => this._pick(hit)}>
       <span>${hit.manufacturer} <strong>${hit.model}</strong></span><span class="muted">${hitDetails("module", hit, moduleExtras(hit))}</span></button></li>`;
   }
 
@@ -248,7 +324,7 @@ class SunflowModuleFinder extends LitElement {
   }
 
   static styles = [uiSheet, css`
-    dialog { padding: 0; border: 0; border-radius: 12px; width: min(980px, calc(100vw - 24px)); height: min(820px, calc(100dvh - 24px)); max-height: none;
+    dialog { padding: 0; border: 0; border-radius: 12px; width: min(1500px, calc(100vw - 24px)); height: calc(100dvh - 24px); max-width: none; max-height: none;
       background: var(--sf-surface); color: var(--sf-text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); font-size: 14px; }
     dialog::backdrop { background: rgb(0 0 0 / 0.4); }
     .box { display: flex; flex-direction: column; gap: 10px; height: 100%; box-sizing: border-box; padding: 14px 18px; }
@@ -264,8 +340,18 @@ class SunflowModuleFinder extends LitElement {
     .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-height: 90px; overflow-y: auto; flex: none; }
     .chip { border: 0; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; background: var(--sf-primary-bg); color: var(--sf-primary-text); cursor: pointer; }
     .link { border: 0; background: none; padding: 6px; font: inherit; font-size: 13px; color: var(--sf-primary-text); text-decoration: underline; cursor: pointer; }
-    .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; }
-    .filters, .results { overflow-y: auto; min-height: 0; }
+    .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; }
+    .filters, .results { overflow: auto; min-height: 0; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 6px; font-size: 13px; white-space: nowrap; }
+    th { position: sticky; top: 0; z-index: 1; padding: 0; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border-strong); text-align: left; font-weight: 600; }
+    th small { font-weight: 400; color: var(--sf-muted); }
+    th button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-height: 40px; padding: 0 10px; }
+    th:not(:has(button)) { padding: 0 10px; height: 40px; }
+    td { padding: 7px 10px; border-bottom: 1px solid var(--sf-border); }
+    td .link { padding: 0; text-align: left; white-space: normal; min-width: 130px; }
+    .number:is(th, td) { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: var(--sf-subtle); }
     .filters { padding-right: 8px; }
     details { border-top: 1px solid var(--sf-border); }
     summary { min-height: 40px; align-content: center; font-weight: 600; }
