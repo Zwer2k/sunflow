@@ -83,6 +83,14 @@ Außerdem findest du hier:
 
 ![Geräte](images/settings-devices.png)
 
+Bei der ersten Einrichtung geht es Gerät für Gerät: Zuerst wählst du aus, welche der gefundenen
+Geräte Sunflow kennen soll („Auswahl“), dann prüfst du jedes auf einer eigenen Seite („Gerät 2 von 4“)
+und übernimmst es mit **Übernehmen und weiter**; **Überspringen** lässt es weg. Zum Schluss legst du
+unter **Fehlt etwas?** bei Bedarf Zähler und Verbraucher von Hand an. Hörst du mittendrin auf, geht es
+beim nächsten offenen Gerät weiter. Später stehen unter **Geräte** eine **Übersicht** mit einer Zeile je
+Gerät, je Gerät eine eigene Seite und **Neu gefunden** für Geräte, die noch nicht übernommen sind; ab
+zwölf Geräten gruppiert das Untermenü sie nach Kategorie.
+
 Für jedes Gerät der gewählten Integrationen schlägt Sunflow ein Profil vor und zeigt die Live-Werte.
 Prüfe, ob sie zu dem passen, was deine Anlage gerade tut, etwa ob Laden positiv und Entladen
 negativ erscheint. Dann:

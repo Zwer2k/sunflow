@@ -4,4 +4,6 @@ Where the menus stand is your choice (Settings → Display → **Menu**): the ma
 
 Hidden explanations can open in a **column on the right** instead of in place (Settings → Display → **Explanations**): it shows the explanation of the ? clicked last and what the open page is about.
 
-The first setup walks through five steps only – integrations, devices, device test, tariff & forecast and the summary – with a bar showing the progress; the summary links the other areas for later. Completing the setup now shows all areas at once, without reloading the page.
+The first setup walks through five steps only – integrations, devices, device test, tariff & forecast and the summary – with a bar showing the progress; the summary links the other areas for later. Devices go one at a time: choose which of the found ones Sunflow should know, check and take over each on its own page, then add meters and consumers by hand if anything is missing; stopping halfway goes on at the next open device.
+
+Settings → Devices has an overview with one line per device, a page per device (with its own address) and "Newly found" for devices not taken over yet; the submenu lists the devices and groups them by category from twelve on. Completing the setup now shows all areas at once, without reloading the page.

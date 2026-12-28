@@ -41,7 +41,7 @@ import {
   toDisplay,
 } from "./lib/format.js";
 import { catalogState, changeCatalog } from "./lib/device-catalog.js";
-import { decimal, locale, t, tn } from "./lib/i18n.js";
+import { decimal, locale, t, tc, tn } from "./lib/i18n.js";
 import { isOpen, setOpen } from "./lib/collapse.js";
 import { setShown, shown, toggleSheet } from "./lib/display-toggles.js";
 import { uiSheet } from "./lib/ui.js";
@@ -125,6 +125,26 @@ function summaryValues(preview) {
     .join(" · ");
 }
 
+const SETUP_DEVICES_KEY = "sunflow.setup.devices";
+
+/** The first setup's choice of devices in this browser: {chosen: the choice was made, skipped: device ids left out}. */
+function readSetupDevices() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SETUP_DEVICES_KEY) ?? "null");
+    return { chosen: stored?.chosen === true, skipped: new Set(Array.isArray(stored?.skipped) ? stored.skipped : []) };
+  } catch {
+    return { chosen: false, skipped: new Set() };
+  }
+}
+
+function writeSetupDevices({ chosen, skipped }) {
+  try {
+    localStorage.setItem(SETUP_DEVICES_KEY, JSON.stringify({ chosen, skipped: [...skipped] }));
+  } catch {
+    // Not remembered: the setup starts the choice again
+  }
+}
+
 function readSetting(key) {
   try {
     return localStorage.getItem(key);
@@ -159,6 +179,8 @@ const STEPS = [
 ];
 // The first setup walks through these areas only; the others wait under Einstellungen until needed
 const FIRST_STEPS = ["integrations", "devices", "test", "sources", "summary"];
+// From this many devices the submenu of "Geräte" lists them under their categories
+const DEVICE_MENU_GROUP_FROM = 12;
 const stepIndex = (step) => (typeof step === "number" ? step : Math.max(STEPS.findIndex(([key]) => key === step), 0));
 const PREVIEW_INTERVAL_MS = 5000;
 // Where a menu stands (lib/layout.js)
@@ -284,6 +306,10 @@ class SunflowApp extends LitElement {
     // Per page the area open (#/<page>/<area>), and the areas a page reported (the consumers of "Steuerung")
     _sections: { state: true },
     _reported: { state: true },
+    // The page within the settings' devices (#/setup/devices/<item>): "" all devices, "new" those found but not taken
+    // over, a device's id; during the first setup "choose", a device or "missing". null: the usual one (_deviceItem)
+    _deviceChoice: { state: true },
+    _setupDevices: { state: true },
     _step: { state: true },
     _navMore: { state: true },
     _setupCompleted: { state: true },
@@ -412,6 +438,9 @@ class SunflowApp extends LitElement {
     this._helpOpen = false;
     this._sections = {};
     this._reported = {};
+    this._deviceChoice = null;
+    // The first setup's choice of devices, kept in this browser to go on where it stopped
+    this._setupDevices = readSetupDevices();
     this._timer = null;
     this._balanceHistory = {};
     // Areas hidden left/right of the sideways scrolling row (phones)
@@ -441,7 +470,7 @@ class SunflowApp extends LitElement {
     };
     window.addEventListener("sf-help", this._onHelp);
     window.addEventListener("sf-display-toggles", this._onDisplayToggles);
-    this.addEventListener("sf-navigate", (e) => this._setView(e.detail.view, e.detail.step));
+    this.addEventListener("sf-navigate", (e) => this._setView(e.detail.view, e.detail.step, e.detail.item));
     this.addEventListener("sf-palette", () => this._palette?.open());
     this._loadStatus();
     this._stopStatus = poll(() => this._loadStatus(), STATUS_INTERVAL_MS);
@@ -512,10 +541,10 @@ class SunflowApp extends LitElement {
     return VIEWS.filter(([view]) => view !== "site" || this._sitePage);
   }
 
-  async _followRoute({ view, step }) {
+  async _followRoute({ view, step, item }) {
     if (!this._views().some(([key]) => key === view)) return;
     const area = view === "setup" ? (STEPS.some(([key]) => key === step) ? step : undefined) : step ?? undefined;
-    await this._setView(view, area);
+    await this._setView(view, area, item ?? "");
     await this.updateComplete;
     this._syncRoute(true);
   }
@@ -523,7 +552,8 @@ class SunflowApp extends LitElement {
   _syncRoute(replace = false) {
     if (!this._view) return;
     const step = this._view === "setup" ? STEPS[this._step][0] : this._sectionOf(this._view);
-    setRoute({ view: this._view, step }, { replace });
+    const item = this._view === "setup" && step === "devices" && this._deviceItem !== "loading" ? this._deviceItem || null : null;
+    setRoute({ view: this._view, step, item }, { replace });
   }
 
   async _loadRecommendationCount() {
@@ -562,12 +592,15 @@ class SunflowApp extends LitElement {
       this._sitePage = config.display?.site_page !== false;
       setConfiguredMenu(config.display);
       if (!this._view) {
-        // A reload or a link opens the page in the address; an unfinished setup always starts in the wizard
+        // A reload or a link opens the page in the address; an unfinished setup stays in the settings, where it was
         const route = currentRoute();
-        const linked = config.setup_completed && this._views().some(([key]) => key === route.view);
+        const linked = (config.setup_completed || route.view === "setup") && this._views().some(([key]) => key === route.view);
         this._view = linked ? route.view : config.setup_completed ? "live" : "setup";
         if (linked && route.step && SECTIONS[route.view]) this._sections = { ...this._sections, [route.view]: route.step };
-        if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) this._routeStep = route.step;
+        if (linked && route.view === "setup" && STEPS.some(([key]) => key === route.step)) {
+          this._routeStep = route.step;
+          this._routeItem = route.item;
+        }
       }
       this._error = null;
     } catch (err) {
@@ -579,8 +612,9 @@ class SunflowApp extends LitElement {
       return;
     }
     if (this._routeStep) {
-      this._goTo(this._routeStep);
+      this._goTo(this._routeStep, this._routeItem ?? undefined);
       this._routeStep = null;
+      this._routeItem = null;
     }
     this._loadPendingRestore();
     api.latestPlan().then((plan) => (this._usages = plan.usages ?? {})).catch(() => {});
@@ -704,10 +738,15 @@ class SunflowApp extends LitElement {
     return true;
   }
 
-  async _goTo(step) {
+  /** Open an area of the settings; item: the page within "Geräte" (undefined: the usual one, _deviceItem). */
+  async _goTo(step, item) {
     step = stepIndex(step);
     // Moving on keeps the edits of this area instead of dropping them silently
     if (step !== this._step && !(await this._savePending())) return;
+    if (STEPS[step][0] === "devices") {
+      if (step === this._step && item !== undefined && item !== this._deviceItem && !(await this._savePending())) return;
+      this._deviceChoice = item ?? null;
+    }
     // An error of the area left (e.g. a price history that did not load) does not follow to the next
     if (step !== this._step) this._error = null;
     this._step = step;
@@ -1197,8 +1236,11 @@ class SunflowApp extends LitElement {
   async _refreshPreviews() {
     // Edits and the timer both refresh; an older, slower response must not win
     const sequence = (this._previewSequence = (this._previewSequence ?? 0) + 1);
+    // On a device's own page only that one is asked for
+    const item = STEPS[this._step][0] === "devices" ? this._deviceItem : "";
+    const one = this._devices.filter((d) => d.device_id === item);
     const results = await Promise.all(
-      this._devices.map(async (d) => {
+      (one.length ? one : this._devices).map(async (d) => {
         try {
           return [d.device_id, await api.preview(d.device_id, d.profile, this._overrides[d.device_id])];
         } catch (err) {
@@ -1212,7 +1254,7 @@ class SunflowApp extends LitElement {
       const history = [...(this._balanceHistory[deviceId] ?? []), preview.balance];
       this._balanceHistory[deviceId] = history.slice(-BALANCE_SAMPLES);
     }
-    this._previews = Object.fromEntries(results);
+    this._previews = { ...(one.length ? this._previews : {}), ...Object.fromEntries(results) };
   }
 
   /** The integration's devices (and components) taken over, active or not. */
@@ -1467,13 +1509,13 @@ class SunflowApp extends LitElement {
   }
 
   /** Open a page; step: the area to open with it (of the settings, or of a page with areas). */
-  async _setView(view, step) {
+  async _setView(view, step, item) {
     if (SECTIONS[view] && step !== undefined && step !== null) {
       if (this._sections[view] !== step) window.scrollTo({ top: 0 });
       this._sections = { ...this._sections, [view]: step };
     }
     if (view === this._view) {
-      if (view === "setup" && step !== undefined) await this._goTo(step);
+      if (view === "setup" && step !== undefined) await this._goTo(step, item);
       return;
     }
     // Leaving the settings keeps their unsaved edits as well
@@ -1481,7 +1523,7 @@ class SunflowApp extends LitElement {
     this._view = view;
     // Coming from another page nothing is unsaved: page and area change in one go (one entry for the back button)
     if (view === "setup" && step !== undefined) this._step = stepIndex(step);
-    if (view === "setup") this._goTo(this._step);
+    if (view === "setup") this._goTo(this._step, item);
     else this._stopPreview();
     window.scrollTo({ top: 0 });
     // The control page may just have switched Sunflow on or off
@@ -1496,7 +1538,9 @@ class SunflowApp extends LitElement {
       this._collectIntro();
     }
     // The first page replaces the address it was opened with; every further one can be gone back to
-    if (changed.has("_view") || changed.has("_step") || changed.has("_sections")) this._syncRoute(changed.has("_view") && !changed.get("_view"));
+    if (changed.has("_view") || changed.has("_step") || changed.has("_sections") || changed.has("_deviceChoice")) {
+      this._syncRoute(changed.has("_view") && !changed.get("_view"));
+    }
   }
 
   _updateNavMore() {
@@ -1561,11 +1605,20 @@ class SunflowApp extends LitElement {
   _subItems(view) {
     if (view === "setup") {
       const first = !this._setupCompleted;
-      return this._wizardSteps().map(([i, key, label], n) => ({
-        key, label, active: i === this._step,
-        dot: first ? { done: i < this._step, text: i < this._step ? "✓" : String(n + 1) } : null,
-        go: () => this._goTo(i),
-      }));
+      return this._wizardSteps().map(([i, key, label], n) => {
+        const active = i === this._step;
+        // The pages within "Geräte" below it, while it is open
+        const children = active && key === "devices"
+          ? this._deviceMenu().map((entry) => entry.group
+            ? entry
+            : { ...entry, active: entry.key === this._deviceItem, go: () => this._openDeviceItem(entry.key) })
+          : [];
+        return {
+          key, label, active, children,
+          dot: first ? { done: i < this._step, text: i < this._step ? "✓" : String(n + 1) } : null,
+          go: () => this._goTo(i, key === "devices" ? null : undefined),
+        };
+      });
     }
     const sections = this._sectionsOf(view);
     if (!sections) return [];
@@ -1579,8 +1632,15 @@ class SunflowApp extends LitElement {
       ${item.dot ? html`<span class="dot ${item.dot.done ? "done" : ""}">${item.dot.text}</span>` : nothing}
       <span>${item.label}</span>
     </button>`;
+    // A third level (the devices of "Geräte"): below its entry, or a row of its own (tabs at the top, phones)
+    const child = (entry) => entry.group
+      ? html`<span class="child-group">${entry.group}</span>`
+      : html`<button class="child ${entry.active ? "active" : ""}" aria-current=${entry.active ? "page" : "false"} @click=${entry.go}>
+          ${entry.done ? html`<span class="child-done" aria-label=${t("erledigt")}>✓</span>` : nothing}<span>${entry.label}</span></button>`;
+    const children = items.find((item) => item.active)?.children ?? [];
+    const row = children.length ? html`<nav class="children-row" aria-label=${t("Geräte")}>${children.map(child)}</nav>` : nothing;
     if (this.submenu === "top") {
-      return html`<nav class="subtabs" aria-label=${t("Bereiche")}>${items.map(button)}</nav>`;
+      return html`<div class="subtabs-wrap"><nav class="subtabs" aria-label=${t("Bereiche")}>${items.map(button)}</nav>${row}</div>`;
     }
     return html`<aside class="sidebar">
       <button class="find" @click=${() => this._palette?.open()}>
@@ -1591,11 +1651,14 @@ class SunflowApp extends LitElement {
         ${this._navMore.left
           ? html`<button class="nav-more left" aria-label=${t("Weitere Bereiche links")} @click=${() => this._scrollNav(-1)}>‹</button>`
           : nothing}
-        <nav aria-label=${t("Bereiche")} @scroll=${() => this._updateNavMore()}>${items.map(button)}</nav>
+        <nav aria-label=${t("Bereiche")} @scroll=${() => this._updateNavMore()}>${items.map((item) => html`${button(item)}${item.active && item.children?.length
+          ? html`<div class="children">${item.children.map(child)}</div>`
+          : nothing}`)}</nav>
         ${this._navMore.right
           ? html`<button class="nav-more right" aria-label=${t("Weitere Bereiche rechts")} @click=${() => this._scrollNav(1)}>›</button>`
           : nothing}
       </div>
+      ${row}
     </aside>`;
   }
 
@@ -1607,7 +1670,7 @@ class SunflowApp extends LitElement {
       ${first ? this._renderFirstSetupHead() : nothing}
       ${this._displayToggles("title")}
       ${this._renderStep()}
-      ${first
+      ${first && STEPS[this._step][0] === "devices" ? this._renderDevicesFooter() : first
         ? html`<div class="footer">
             ${this._firstStep(-1) !== undefined && this._step !== stepIndex(FIRST_STEPS[0])
               ? html`<button class="secondary" @click=${() => this._goTo(this._firstStep(-1))}>${t("Zurück")}</button>`
@@ -1624,16 +1687,26 @@ class SunflowApp extends LitElement {
   }
 
   _deviceEntries() {
-    return (this._devices ?? []).map((d) => ({ step: "devices", label: d.name, keywords: "gerät device", hint: t("Gerät") }));
+    return (this._devices ?? []).map((d) => ({ step: "devices", device: d.device_id, label: d.name, keywords: "gerät device", hint: t("Gerät") }));
   }
 
   /** Opens the area of a result and shows the setting: scrolled into view, opened and highlighted. */
   async _openSearchResult(result) {
-    await this._goTo(result.step);
+    await this._goTo(result.step, result.device ?? (result.step === "devices" ? "" : undefined));
     if (STEPS[this._step][0] !== result.step) return;
-    if (result.area) {
+    if (result.area || result.device) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
+    }
+    // A setting of the devices may stand on any device's page: all devices first, then each one
+    if (result.step === "devices") {
+      for (const item of ["", ...this._sortedDevices.filter((d) => this._taken(d)).map((d) => d.device_id)]) {
+        if (item) await this._openDeviceItem(item);
+        await this.updateComplete;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const page = this.renderRoot.querySelector(".layout main");
+        if (page && findLabel(page, result.label)) break;
+      }
     }
     this._reveal(result.label, true);
   }
@@ -2290,32 +2363,279 @@ class SunflowApp extends LitElement {
     `;
   }
 
+  // The devices area: one page per device, reached from its submenu (_deviceMenu)
+
+  /** Found devices with a profile, in the order of their categories, then by name. */
+  get _sortedDevices() {
+    const order = Object.fromEntries(CATEGORIES.map(([key], i) => [key, i]));
+    return [...this._devices].sort((a, b) =>
+      (order[this._categoryOf(a)] ?? 99) - (order[this._categoryOf(b)] ?? 99) || a.name.localeCompare(b.name));
+  }
+
+  /** The devices the first setup goes through: those found and not left out. */
+  get _chosenDevices() {
+    return this._sortedDevices.filter((d) => !this._setupDevices.skipped.has(d.device_id));
+  }
+
+  _taken(device) {
+    return Boolean(this._configDevices[device.device_id]);
+  }
+
+  /** Planning cannot do without these Kenndaten (others, e.g. a learned daily need, may stay empty). */
+  _missingFacts(stored) {
+    return Boolean(stored) && (this._params[stored.id] ?? []).some(
+      (p) => REQUIRED_PARAMS.has(p.name) && (p.effective === null || p.effective === undefined),
+    );
+  }
+
+  /** Done in the first setup: taken over and nothing it needs missing. */
+  _deviceDone(device) {
+    const stored = this._configDevices[device.device_id];
+    return Boolean(stored) && !this._dirty.has(device.device_id) && !this._missingFacts(stored);
+  }
+
+  /** The page open within "Geräte": the one chosen, else where the first setup goes on, else all devices. */
+  get _deviceItem() {
+    if (this._deviceChoice !== null && this._deviceChoice !== undefined) return this._deviceChoice;
+    if (this._setupCompleted) return "";
+    if (!this._setupDevices.chosen) return "choose";
+    // Where to go on is known once the devices are found
+    if (!this._integrations) return "loading";
+    return this._chosenDevices.find((d) => !this._deviceDone(d))?.device_id ?? "missing";
+  }
+
+  /** Open a page within "Geräte"; the edits of the one left are kept. */
+  async _openDeviceItem(item) {
+    if (!(await this._savePending())) return;
+    this._deviceChoice = item;
+    window.scrollTo({ top: 0 });
+    this._refreshPreviews();
+  }
+
+  _chooseDevices(chosen, skipped = this._setupDevices.skipped) {
+    this._setupDevices = { chosen, skipped };
+    writeSetupDevices(this._setupDevices);
+  }
+
+  _skipDevice(device, skip) {
+    const skipped = new Set(this._setupDevices.skipped);
+    if (skip) skipped.add(device.device_id);
+    else skipped.delete(device.device_id);
+    this._chooseDevices(this._setupDevices.chosen, skipped);
+  }
+
+  /** The pages within "Geräte" for the submenu: {key, label, done, group}. */
+  _deviceMenu() {
+    if (!this._setupCompleted) {
+      return [
+        { key: "choose", label: t("Auswahl"), done: this._setupDevices.chosen },
+        ...(this._setupDevices.chosen
+          ? this._chosenDevices.map((d) => ({ key: d.device_id, label: d.name, done: this._deviceDone(d) }))
+          : []),
+        { key: "missing", label: t("Fehlt etwas?") },
+      ];
+    }
+    const taken = this._sortedDevices.filter((d) => this._taken(d));
+    const found = this._devices.filter((d) => !this._taken(d));
+    // Many devices: under the names of their categories
+    const grouped = taken.length > DEVICE_MENU_GROUP_FROM;
+    const labels = Object.fromEntries(CATEGORIES);
+    const items = [{ key: "", label: t("Übersicht") }];
+    let group = null;
+    for (const device of taken) {
+      const category = this._categoryOf(device);
+      if (grouped && category !== group) {
+        group = category;
+        items.push({ group: labels[category] ?? t("Weitere") });
+      }
+      items.push({ key: device.device_id, label: device.name });
+    }
+    if (found.length) items.push({ key: "new", label: t("Neu gefunden ({count})", { count: found.length }) });
+    return items;
+  }
+
   _renderDevices() {
-    const devices = this._devices;
+    const item = this._deviceItem;
+    if (item === "loading") return html`<h1>${t("Geräte")}</h1><p class="muted">${t("Lade …")}</p>`;
+    if (item === "choose") return this._renderDeviceChoice();
+    if (item === "missing") return this._renderDevicesMissing();
+    if (item === "new") return this._renderDevicesFound();
+    const device = item ? this._devices.find((d) => d.device_id === item) : null;
+    if (device) return this._renderDevicePage(device);
+    if (item && this._integrations) return html`<h1>${t("Geräte")}</h1><p class="muted">${t("Dieses Gerät meldet Home Assistant nicht (mehr).")}</p>
+      <button class="link" @click=${() => this._openDeviceItem("")}>${t("Alle Geräte")}</button>`;
+    return this._renderDeviceOverview();
+  }
+
+  /** State of a device in a word: for the lists and the submenu. */
+  _deviceChip(device) {
+    const stored = this._configDevices[device.device_id];
+    if (stored?.disabled) return html`<span class="chip neutral">${t("deaktiviert")}</span>`;
+    if (!stored || this._dirty.has(device.device_id)) return html`<span class="chip warn">${t("noch nicht übernommen")}</span>`;
+    if (this._missingFacts(stored)) return html`<span class="chip warn">${t("Angabe fehlt")}</span>`;
+    return html`<span class="chip ok">✓ ${t("übernommen")}</span>`;
+  }
+
+  /** One line per device, a click opens its page. */
+  _renderDeviceRows(devices) {
+    const labels = Object.fromEntries(CATEGORIES);
+    return html`<div class="device-rows">${devices.map((d) => {
+      const preview = this._previews[d.device_id];
+      return html`<button class="device-row" @click=${() => this._openDeviceItem(d.device_id)}>
+        <span class="row-main"><strong>${d.name}</strong>
+          <span class="small muted">${labels[this._categoryOf(d)] ?? ""} · ${t("über {integration}", { integration: d.integration })}</span>
+          ${preview?.roles ? html`<span class="small">${summaryValues(preview)}</span>` : nothing}</span>
+        ${this._deviceChip(d)}
+        <span class="row-go" aria-hidden="true">›</span>
+      </button>`;
+    })}</div>`;
+  }
+
+  /** All devices: one line each, then what is no single device (meters and consumers by hand, optimizers, leftovers). */
+  _renderDeviceOverview() {
+    const taken = this._sortedDevices.filter((d) => this._taken(d));
+    const found = this._sortedDevices.filter((d) => !this._taken(d));
+    const optimizerSources = (this._integrations ?? []).filter((i) => this._selected.has(i.entry_id) && i.optimizers);
     return html`
       <div class="heading">
         <h1>${t("Geräte")}</h1>
-        <p class="muted help">${t("Profile wurden automatisch erkannt. Prüfe die Live-Werte – passen sie zu dem, was deine Anlage gerade tut?")}
+        <p class="muted help">${t("Ein Klick auf ein Gerät öffnet seine Seite: Live-Werte, Zuordnung der Entitäten und Kenndaten.")}
           <button class="link" @click=${() => openCatalog()}>${t("Unterstützte Geräte")}</button></p>
       </div>
-      ${devices.length === 0 ? html`<p class="muted">${t("Keine Geräte mit passendem Profil ausgewählt.")}</p>` : nothing}
-      ${CATEGORIES.map(([key, title]) => {
-        const members = devices.filter((d) => this._categoryOf(d) === key);
-        const hasBattery = devices.some((d) => (d.capabilities ?? []).includes("battery"));
-        const optimizerSources = (this._integrations ?? []).filter((i) => this._selected.has(i.entry_id) && i.optimizers);
-        const extra =
-          key === "battery" && hasBattery ? html`<sf-batteries></sf-batteries>`
-          : key === "load" ? this._renderManualDevices()
-          : key === "meter" ? this._renderGridMeters()
-          : key === "inverter" && optimizerSources.length ? optimizerSources.map((i) => this._renderOptimizerSource(i))
-          : nothing;
-        if (!members.length && key !== "load" && key !== "meter" && !(key === "battery" && hasBattery) && !(key === "inverter" && optimizerSources.length)) {
-          return nothing;
-        }
-        return html`<h2 class="category">${title}</h2>${members.map((d) => this._renderDevice(d))}${extra}`;
-      })}
-      ${this._renderOrphans(devices)}
+      ${this._devices.length === 0 ? html`<p class="muted">${t("Keine Geräte mit passendem Profil ausgewählt.")}</p>` : nothing}
+      ${taken.length ? html`<h2 class="category">${t("Übernommen")}</h2>${this._renderDeviceRows(taken)}` : nothing}
+      ${found.length ? html`<h2 class="category">${t("Neu gefunden")}</h2>${this._renderDeviceRows(found)}` : nothing}
+      ${optimizerSources.length ? html`<h2 class="category">${t("Optimierer")}</h2>${optimizerSources.map((i) => this._renderOptimizerSource(i))}` : nothing}
+      <h2 class="category">${tc("group", "Zähler")}</h2>
+      ${this._renderGridMeters()}
+      <h2 class="category">${tc("group", "Verbraucher")}</h2>
+      ${this._renderManualDevices()}
+      ${this._renderOrphans(this._devices)}
     `;
+  }
+
+  /** Found by Sunflow, not taken over yet. */
+  _renderDevicesFound() {
+    const found = this._sortedDevices.filter((d) => !this._taken(d));
+    return html`
+      <div class="heading">
+        <h1>${t("Neu gefunden")}</h1>
+        <p class="muted help">${t("Geräte, für die Sunflow ein Profil hat, die aber noch nicht übernommen sind. Auf seiner Seite prüfst du die Live-Werte und übernimmst es.")}</p>
+      </div>
+      ${found.length ? this._renderDeviceRows(found) : html`<p class="muted">${t("Nichts Neues gefunden.")}</p>`}
+    `;
+  }
+
+  /** One device on a page of its own: the card, during the first setup with where it stands. */
+  _renderDevicePage(device) {
+    const first = !this._setupCompleted;
+    const chosen = this._chosenDevices;
+    const at = chosen.findIndex((d) => d.device_id === device.device_id);
+    const batteries = (device.capabilities ?? []).includes("battery") && this._taken(device);
+    return html`
+      <div class="heading">
+        ${first
+          ? html`<div class="small muted">${at >= 0 ? t("Gerät {n} von {count}", { n: at + 1, count: chosen.length }) : t("Gerät")}</div>
+              <h1>${device.name}</h1>
+              <p class="muted help">${t("Passen die Live-Werte zu dem, was deine Anlage gerade tut? Dann „Übernehmen und weiter“. Fehlt etwas, zeigt die Karte es an; „Entitäten zuordnen“ ändert, welche Werte Sunflow nimmt.")}</p>`
+          : html`<button class="link back" @click=${() => this._openDeviceItem("")}>‹ ${t("Alle Geräte")}</button><h1>${device.name}</h1>`}
+      </div>
+      ${this._renderDevice(device, true)}
+      ${batteries ? html`<sf-batteries></sf-batteries>` : nothing}
+    `;
+  }
+
+  /** First setup, devices: which of the found ones Sunflow shall know. */
+  _renderDeviceChoice() {
+    const devices = this._sortedDevices;
+    const labels = Object.fromEntries(CATEGORIES);
+    return html`
+      <div class="heading">
+        <h1>${t("Welche Geräte soll Sunflow kennen?")}</h1>
+        <p class="muted help">${t("Gefunden in den gewählten Integrationen. Danach prüfst du jedes gewählte Gerät einzeln. Lass weg, was Sunflow nicht braucht; aufnehmen lässt es sich jederzeit später.")}
+          <button class="link" @click=${() => openCatalog()}>${t("Unterstützte Geräte")}</button></p>
+      </div>
+      ${this._discoveryError ? html`<div class="alert error">${this._discoveryError}</div>` : nothing}
+      ${devices.length
+        ? html`<div class="device-rows">${devices.map((d) => {
+            const preview = this._previews[d.device_id];
+            const taken = this._taken(d);
+            return html`<label class="device-row choose">
+              <input type="checkbox" .checked=${taken || !this._setupDevices.skipped.has(d.device_id)} ?disabled=${taken}
+                title=${taken ? t("Schon übernommen; entfernen lässt es sich auf seiner Seite.") : ""}
+                @change=${(e) => this._skipDevice(d, !e.target.checked)}>
+              <span class="row-main"><strong>${d.name}</strong>
+                <span class="small muted">${labels[this._categoryOf(d)] ?? ""} · ${[d.manufacturer, d.model].filter(Boolean).join(" ")}</span>
+                ${preview?.roles ? html`<span class="small">${summaryValues(preview)}</span>` : nothing}</span>
+              ${taken ? html`<span class="chip ok">✓ ${t("übernommen")}</span>` : nothing}
+            </label>`;
+          })}</div>`
+        : html`<p class="muted">${t("Keine Geräte mit passendem Profil gefunden. Zurück zu den Integrationen, oder unter „Fehlt etwas?“ Zähler und Verbraucher von Hand anlegen.")}</p>`}
+    `;
+  }
+
+  /** First setup, devices: meters and consumers no integration brings, added by hand (mostly nothing to do). */
+  _renderDevicesMissing() {
+    const optimizerSources = (this._integrations ?? []).filter((i) => this._selected.has(i.entry_id) && i.optimizers);
+    return html`
+      <div class="heading">
+        <h1>${t("Fehlt etwas?")}</h1>
+        <p class="muted help">${t("Meist ist hier nichts zu tun. Einen Zähler oder Verbraucher, den keine Integration mit Profil liefert (z. B. Tibber Pulse, Shelly), legst du hier von Hand an.")}</p>
+      </div>
+      ${optimizerSources.length ? html`<h2 class="category">${t("Optimierer")}</h2>${optimizerSources.map((i) => this._renderOptimizerSource(i))}` : nothing}
+      <h2 class="category">${tc("group", "Zähler")}</h2>
+      ${this._renderGridMeters()}
+      <h2 class="category">${tc("group", "Verbraucher")}</h2>
+      ${this._renderManualDevices()}
+    `;
+  }
+
+  /** First setup, devices: back and on through choice, devices and "missing", then to the next step. */
+  _renderDevicesFooter() {
+    const item = this._deviceItem;
+    const chosen = this._chosenDevices;
+    const at = chosen.findIndex((d) => d.device_id === item);
+    const order = ["choose", ...(this._setupDevices.chosen ? chosen.map((d) => d.device_id) : []), "missing"];
+    const index = order.indexOf(item);
+    const back = index > 0 ? () => this._openDeviceItem(order[index - 1]) : () => this._goTo(this._firstStep(-1));
+    const next = async () => {
+      if (item === "missing") return this._goTo(this._firstStep(1));
+      if (item === "choose") this._chooseDevices(true);
+      const following = item === "choose" ? chosen[0]?.device_id ?? "missing" : order[index + 1] ?? "missing";
+      return this._openDeviceItem(following);
+    };
+    if (at < 0) {
+      return html`<div class="footer">
+        <button class="secondary" @click=${back}>${t("Zurück")}</button>
+        <span class="spacer"></span>
+        <button class="primary" ?disabled=${item === "choose" && !this._integrations} @click=${next}>${t("Weiter")}</button>
+      </div>`;
+    }
+    const device = chosen[at];
+    const preview = this._previews[device.device_id];
+    const done = this._deviceDone(device);
+    return html`<div class="footer">
+      <button class="secondary" @click=${back}>${t("Zurück")}</button>
+      <span class="spacer"></span>
+      ${this._taken(device) ? nothing : html`<button class="secondary" @click=${async () => { this._skipDevice(device, true); await this._openDeviceItem(order[index + 1] ?? "missing"); }}>${t("Überspringen")}</button>`}
+      ${done
+        ? html`<button class="primary" @click=${next}>${t("Weiter")}</button>`
+        : html`<button class="primary" ?disabled=${this._busy.has(device.device_id) || !preview?.complete} @click=${() => this._takeAndGoOn(device, next)}>
+            ${t("Übernehmen und weiter")}</button>`}
+    </div>`;
+  }
+
+  /** First setup: take the device over (with its edits), then on to the next unless a Kenndatum is still missing. */
+  async _takeAndGoOn(device, next) {
+    if (!this._taken(device) || this._dirty.has(device.device_id)) await this._accept(device);
+    if (this._error) return;
+    await this._savePending();
+    await this._loadParameters();
+    if (this._missingFacts(this._configDevices[device.device_id])) {
+      this._error = t("Für {name} fehlt noch eine Angabe in den Kenndaten (z. B. die Kapazität).", { name: device.name });
+      return;
+    }
+    await next();
   }
 
   /** Devices taken over that the list above does not show (gone from Home Assistant, integration unsupported): only removing is left. */
@@ -2734,7 +3054,8 @@ class SunflowApp extends LitElement {
     }
   }
 
-  _renderDevice(device) {
+  /** A device's card; page: on its own page (always open, no collapsing). */
+  _renderDevice(device, page = false) {
     const id = device.device_id;
     const preview = this._previews[id];
     const stored = this._configDevices[id];
@@ -2742,25 +3063,24 @@ class SunflowApp extends LitElement {
     const disabled = Boolean(stored?.disabled);
     const editing = this._editing.has(id);
     const dirty = this._dirty.has(id);
-    // Planning cannot do without these Kenndaten (others, e.g. a learned daily need, may stay empty)
-    const missing = Boolean(stored) && (this._params[stored.id] ?? []).some(
-      (p) => REQUIRED_PARAMS.has(p.name) && (p.effective === null || p.effective === undefined),
-    );
+    const missing = this._missingFacts(stored);
     const factsChanged = Boolean(stored) && (Object.keys(this._paramEdits[stored.id] ?? {}).length > 0 || this._nameEdits[stored.id] !== undefined);
     // Needs attention: not taken over yet, values missing or being edited
-    const open = (!disabled && (!configured || dirty || editing || missing || factsChanged || (preview && !preview.complete))) ||
+    const open = page || (!disabled && (!configured || dirty || editing || missing || factsChanged || (preview && !preview.complete))) ||
       isOpen(`device:${id}`, !disabled);
+    const title = html`<span>
+        <span class="device-title">${device.name}</span>
+        <span class="muted small device-sub">${[device.manufacturer, device.model].filter(Boolean).join(" ")} · ${t("über {integration}", { integration: device.integration })}${open
+          ? ` · ${t("Profil {profile}", { profile: device.profile })}`
+          : ""}</span>
+      </span>`;
     const head = html`
       <div class="device-head">
-        <button class="device-toggle" aria-expanded=${open} @click=${() => this._toggleExpanded(id, open)}>
-          <span class="caret" aria-hidden="true">${open ? "▾" : "▸"}</span>
-          <span>
-            <span class="device-title">${device.name}</span>
-            <span class="muted small device-sub">${[device.manufacturer, device.model].filter(Boolean).join(" ")} · ${t("über {integration}", { integration: device.integration })}${open
-              ? ` · ${t("Profil {profile}", { profile: device.profile })}`
-              : ""}</span>
-          </span>
-        </button>
+        ${page
+          ? title
+          : html`<button class="device-toggle" aria-expanded=${open} @click=${() => this._toggleExpanded(id, open)}>
+              <span class="caret" aria-hidden="true">${open ? "▾" : "▸"}</span>${title}
+            </button>`}
         <span class="device-chips">
           ${disabled
             ? html`<span class="chip neutral">${t("deaktiviert")}</span>`
@@ -2806,6 +3126,9 @@ class SunflowApp extends LitElement {
             ? html`<span class="small muted">${t("Deaktiviert – zum Bearbeiten wieder auf „aktiv“ stellen.")}</span>`
             : configured && !dirty
             ? html`<span class="chip ok">✓ ${t("Übernommen")}</span>`
+            // The first setup takes it over with "Übernehmen und weiter" below the page
+            : page && !this._setupCompleted
+            ? nothing
             : html`<button class="ok" ?disabled=${this._busy.has(id) || !preview?.complete}
                 @click=${() => this._accept(device)}>
                 ${configured ? t("Anpassungen speichern") : dirty ? t("Mit Anpassungen übernehmen") : t("Werte passen")}
@@ -4188,6 +4511,39 @@ class SunflowApp extends LitElement {
       border: 1px solid var(--sf-border); border-radius: var(--sf-radius);
     }
     .subtabs .step { width: auto; flex: none; min-height: 38px; padding: 4px 12px; white-space: nowrap; gap: 8px; }
+    .subtabs-wrap { position: sticky; top: var(--sf-sticky-top); z-index: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .layout.sub-top > * { min-width: 0; max-width: 100%; }
+    .subtabs-wrap .subtabs { position: static; }
+    /* The third level (devices of "Geräte"): below its entry in a column, else a row of its own */
+    .children { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--sf-border); }
+    .child {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 8px;
+      background: transparent; cursor: pointer; text-align: left; font-size: 13px; color: var(--sf-muted);
+    }
+    .child:hover { color: var(--sf-text); background: var(--sf-subtle); }
+    .child.active { color: var(--sf-primary-text); font-weight: 600; background: var(--sf-primary-bg); }
+    .child-done { color: var(--sf-ok); font-weight: 700; }
+    .child-group { padding: 8px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sf-muted); }
+    .children-row {
+      display: none; gap: 2px; padding: 4px; overflow-x: auto; scrollbar-width: none;
+      background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: var(--sf-radius);
+    }
+    .subtabs-wrap .children-row { display: flex; }
+    .children-row .child { width: auto; flex: none; white-space: nowrap; }
+    .children-row .child-group { display: none; }
+    /* Devices as rows: one line each, opening the device's page */
+    .device-rows { display: flex; flex-direction: column; border: 1px solid var(--sf-border); border-radius: var(--sf-radius); overflow: hidden; }
+    .device-row {
+      display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--sf-border);
+      background: var(--sf-surface); cursor: pointer; text-align: left; font: inherit; color: inherit;
+    }
+    .device-row:first-child { border-top: 0; }
+    .device-row:hover { background: var(--sf-subtle); }
+    .device-row.choose { cursor: default; }
+    .device-row input { width: 18px; height: 18px; flex: none; }
+    .row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .row-go { color: var(--sf-muted); font-size: 20px; }
+    .link.back { align-self: flex-start; }
     .subtabs .dot { width: 22px; height: 22px; font-size: 12px; }
     /* A page opened from the menu comes in softly */
     @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
@@ -4249,6 +4605,9 @@ class SunflowApp extends LitElement {
         justify-content: center; border: 0; padding: 0; cursor: pointer; font-size: 26px; line-height: 1;
         color: var(--sf-primary);
       }
+      /* The third level as a row below the areas */
+      .children { display: none; }
+      .children-row { display: flex; margin-top: 4px; }
       .nav-more.left { left: 1px; border-radius: 12px 0 0 12px; background: linear-gradient(to right, var(--sf-surface) 60%, transparent); }
       .nav-more.right { right: 1px; border-radius: 0 12px 12px 0; background: linear-gradient(to left, var(--sf-surface) 60%, transparent); }
     }

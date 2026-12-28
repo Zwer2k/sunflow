@@ -1,17 +1,17 @@
 /**
- * The open page in the address (#/plan, #/setup/devices): a reload stays where it was, the
+ * The open page in the address (#/plan, #/setup/devices, #/setup/devices/<device>): a reload stays where it was, the
  * browser's back button works and a page can be linked. Inside Home Assistant the hash belongs
  * to the App's own frame, so it does not touch Home Assistant's address.
  */
 
-/** {view, step} of the address; view is null without a page in it. */
+/** {view, step, item} of the address (item: e.g. one device in the settings' devices); null where missing. */
 export function currentRoute() {
-  const [view, step] = window.location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  return { view: view || null, step: step || null };
+  const [view, step, item] = window.location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  return { view: view || null, step: step || null, item: item || null };
 }
 
-function hashOf({ view, step }) {
-  return `#/${[view, step].filter(Boolean).map(encodeURIComponent).join("/")}`;
+function hashOf({ view, step, item }) {
+  return `#/${[view, step, step ? item : null].filter(Boolean).map(encodeURIComponent).join("/")}`;
 }
 
 /** Put the page into the address; replace: without a new entry for the back button. */

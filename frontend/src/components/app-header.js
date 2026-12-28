@@ -186,9 +186,16 @@ class SunflowAppHeader extends LitElement {
 
   /** The areas of the page open, below its entry (both menus on the left). */
   _renderSubs() {
+    const go = (detail) => this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view: this.view, ...detail }, bubbles: true, composed: true }));
     return html`<div class="subs" role="group" aria-label=${t("Bereiche")}>
       ${this.subs.map((item) => html`<button class="sub ${item.active ? "active" : ""}" aria-current=${item.active ? "page" : "false"}
-        @click=${() => this.dispatchEvent(new CustomEvent("sf-navigate", { detail: { view: this.view, step: item.key }, bubbles: true, composed: true }))}>${item.label}</button>`)}
+        @click=${() => go({ step: item.key })}>${item.label}</button>
+        ${item.active && item.children?.length
+          ? html`<div class="subs third">${item.children.map((child) => child.group
+              ? html`<span class="sub-group">${child.group}</span>`
+              : html`<button class="sub ${child.active ? "active" : ""}" aria-current=${child.active ? "page" : "false"}
+                  @click=${() => go({ step: item.key, item: child.key })}>${child.done ? "✓ " : ""}${child.label}</button>`)}</div>`
+          : nothing}`)}
     </div>`;
   }
 
@@ -268,6 +275,8 @@ class SunflowAppHeader extends LitElement {
     }
     .sub:hover { color: var(--sf-text); background: var(--sf-subtle); }
     .sub.active { color: var(--sf-primary-text); font-weight: 600; background: var(--sf-primary-bg); }
+    .subs.third { margin: 2px 0 4px 10px; }
+    .sub-group { padding: 6px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sf-muted); }
     .collapse {
       display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer;
       border: 1px solid var(--sf-border); background: transparent; color: var(--sf-muted); font-size: 13px;
