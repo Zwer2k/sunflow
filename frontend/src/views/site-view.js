@@ -6,7 +6,7 @@ import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
 import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
-import { PALETTE } from "../lib/site/palette.js";
+import { PALETTE, shadeColor } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
 import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
@@ -1474,7 +1474,7 @@ class SunflowSite extends LitElement {
                   <button aria-pressed=${state.mode === "moment"} @click=${() => set({ mode: "moment" })}>${t("Schatten zum Zeitpunkt")}</button>
                 </div>
                 ${state.mode === "moment" ? this._renderMoment() : nothing}
-                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: color-mix(in oklab, #b23a0a ${share}%, #f6eee4)"></i>`)}
+                <div class="legend"><span>${state.mode === "moment" ? t("frei") : "0 %"}</span>${[0, 25, 50, 75, 100].map((share) => html`<i style="background: ${shadeColor(share / 100)}"></i>`)}
                   <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
               : nothing}
             <table>

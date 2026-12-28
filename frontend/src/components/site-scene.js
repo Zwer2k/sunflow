@@ -4,6 +4,7 @@ import {
   buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
+import { shadeColor } from "../lib/site/palette.js";
 import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -849,18 +850,21 @@ export class SfSiteScene extends LitElement {
           && array.index === modules.userData.array && array.modules === modules.count);
         const material = modules.material;
         if (found) {
-          // The cells' own colour and glow would hide the tint
-          modules.userData.shown ??= { color: material.color.clone() };
+          // The cells' own colour, grid and glow would hide the tint
+          modules.userData.shown ??= { color: material.color.clone(), map: material.map };
           material.color.set("#ffffff");
+          material.map = null;
           material.emissiveIntensity = 0;
           for (let index = 0; index < modules.count; index++) {
             const value = found.values[index];
-            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.lerpColors(SHADE_NONE, SHADE_FULL, Math.min(Math.max(value, 0), 1)));
+            modules.setColorAt(index, value === null ? color.set(SHADE_UNKNOWN) : color.set(shadeColor(value)));
           }
           modules.instanceColor.needsUpdate = true;
           material.needsUpdate = true;
         } else if (modules.userData.shown) {
           material.color.copy(modules.userData.shown.color);
+          material.map = modules.userData.shown.map;
+          material.needsUpdate = true;
           modules.userData.shown = null;
           for (let index = 0; index < modules.count; index++) modules.setColorAt(index, color.set("#ffffff"));
           modules.instanceColor.needsUpdate = true;
@@ -2386,9 +2390,6 @@ export class SfSiteScene extends LitElement {
 }
 
 /** Dots of the energy flows: hidden where the still picture's depth is nearer than they are. */
-// Modules by the direct light they lose to shade: none to much (one hue, light to dark, as the shade maps)
-const SHADE_NONE = new THREE.Color("#f6eee4");
-const SHADE_FULL = new THREE.Color("#b23a0a");
 const SHADE_UNKNOWN = "#8d96a0";
 
 const HANDLE_ICONS = {

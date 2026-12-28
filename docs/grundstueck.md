@@ -283,7 +283,7 @@ wird im Browser; das dauert je nach Szene und Gerät von Sekunden bis zu ein paa
 Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu rechnen ist.
 
 - **Module einfärben**: „Verlust im Jahr“ färbt jedes Modul nach dem Anteil des direkten Lichts,
-  den es übers Jahr verliert; „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
+  den es übers Jahr verliert, von Hellgelb (0 %) bis Violett (ab 40 %); „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
   gewählten Uhrzeit.
 - **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
   stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
