@@ -218,11 +218,23 @@ def _answer(data: dict[str, Any], values: dict[str, Any], wanted: tuple[str, ...
     return {"ref": _ref(data), "values": values, "missing": [name for name in wanted if name not in values], "checked": data.get("status") == "ok"}
 
 
+def _yearly_losses(warranty: dict[str, Any]) -> tuple[float | None, float | None]:
+    """The most a module may lose in its first and in each later year, in percent; the later years from the guaranteed end where only that is stated."""
+    first, later = _number(warranty.get("degradation_first_year_pct")), _number(warranty.get("degradation_annual_pct"))
+    years, end = _number(warranty.get("power_years")), _number(warranty.get("power_end_pct"))
+    if later is None and years and end and years > 1:
+        later = round((100 - end) / years if first is None else (100 - first - end) / (years - 1), 3)
+    return first, later
+
+
 def module_values(data: dict[str, Any]) -> dict[str, Any]:
     """A PV module of the catalog as a module of the property."""
     listed = data.get("cec")
     electric = listed or data["class"]
     fields = listed or data["fields"]
+    # The CEC list names its few values without sections
+    temperature = listed or fields.get("temperature") or {}
+    first_year_loss, yearly_loss = _yearly_losses(fields.get("warranty") or {})
     values = _accepted(Module, {
         "width": _scaled(fields.get("width_mm"), 0.001),
         "height": _scaled(fields.get("length_mm"), 0.001),
@@ -231,6 +243,10 @@ def module_values(data: dict[str, Any]) -> dict[str, Any]:
         "bifacial": fields.get("bifacial"),
         "bifaciality": _scaled(fields.get("bifaciality_pct"), 0.01),
         "half_cut": HALF_CUT.get((fields.get("cell") or {}).get("cut")),
+        "temp_coefficient": _number(temperature.get("pmax_pct_per_k")),
+        "noct": _number(temperature.get("noct_c")),
+        "first_year_loss": first_year_loss,
+        "yearly_loss": yearly_loss,
         "color": CELL_COLORS.get((fields.get("appearance") or {}).get("cell_color")),
     })
     return _answer(data, values, ("width", "height", "power_wp", "current_a"))

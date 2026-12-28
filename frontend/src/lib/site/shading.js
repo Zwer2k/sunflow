@@ -35,8 +35,17 @@ export function usualYield(latitude) {
 const CLEARNESS = [0.317, 0.382, 0.424, 0.478, 0.477, 0.479, 0.481, 0.487, 0.459, 0.405, 0.321, 0.288];
 // and what share of it comes from the sky without direct sun, measured at ten of its stations since 1991: most of it in winter
 const DIFFUSE_MONTHS = [0.7, 0.62, 0.53, 0.47, 0.46, 0.46, 0.46, 0.46, 0.48, 0.56, 0.69, 0.73];
-// Cool modules give more: the power against the rated one at the modules' usual temperature by day (-0.35 % per degree from 25 °C)
-const COOLNESS = [1.046, 1.037, 1.015, 0.99, 0.972, 0.96, 0.953, 0.958, 0.98, 1.006, 1.033, 1.046];
+// Air temperature by day (°C) and how much warmer than it the modules get in the light of the month (at a NOCT of 45 °C)
+const AIR = [3.9, 4.5, 7.6, 12, 16.1, 19.4, 21.3, 21, 16.8, 12.4, 7.7, 4.8];
+const WARMING = [8, 10, 13, 16, 17, 17, 17, 16, 14, 11, 8, 7];
+// Temperature coefficient of the power (% per degree) and nominal operating temperature (°C) of usual modules
+const USUAL = { coefficient: -0.35, noct: 45 };
+
+/** The power of a module against its rated one at its usual temperature in a month (0 January, by the seasons of the north). */
+function coolness(month, { temp_coefficient: coefficient, noct } = {}) {
+  const warmth = AIR[month] + (WARMING[month] * ((noct ?? USUAL.noct) - 20)) / (USUAL.noct - 20);
+  return 1 + ((coefficient ?? USUAL.coefficient) / 100) * (warmth - 25);
+}
 
 /**
  * A usual year of light at a place, not a clear one: the moments of clearYear, each with the direct
@@ -60,7 +69,7 @@ function usualYear(site, location, cells) {
     const month = (moment.month + south) % 12;
     // Ten minutes each, on some of the month's days, which stand for all of them
     const all = new Date(Date.UTC(2025, moment.month + 1, 0)).getUTCDate() / days[moment.month].size;
-    const light = (outside[moment.month] * SOLAR_CONSTANT * CLEARNESS[month] * COOLNESS[month] * all) / 6 / 1000;
+    const light = (outside[moment.month] * SOLAR_CONSTANT * CLEARNESS[month] * coolness(month) * all) / 6 / 1000;
     const diffuse = Math.min(DIFFUSE_MONTHS[month] * more, 0.95);
     moment.beam = (light * (1 - diffuse) * moment.direct) / direct[moment.month];
     moment.sky = (light * diffuse * moment.sun.y) / outside[moment.month];
@@ -283,6 +292,13 @@ export function moduleCurrent(module = {}) {
   return (module.power_wp ?? 425) / (long < 1.9 ? 31.5 : 41.5);
 }
 
+/** What a module keeps of its power after some years: by its data sheet's guarantee, else losing the scene's percentage each year. */
+function powerKept({ first_year_loss: first, yearly_loss: yearly } = {}, years, usual) {
+  if (years < 1) return 1;
+  if (yearly == null) return (1 - usual / 100) ** years;
+  return Math.max(1 - ((first ?? yearly) + yearly * (years - 1)) / 100, 0);
+}
+
 /** The string a module of an array hangs on: by the array's parts in order, else the plane's one string, else a key of its own. */
 function stringOf(spec, index, plane, fallback) {
   const parts = spec?.strings ?? [];
@@ -494,10 +510,16 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const front = yearlyLight(facts.normal, moments, albedo);
     const behind = facts.normal.clone().negate();
     // Per kWp: the face's own yield from the climate data, else the place's yield scaled by the light the face gets
-    const frontYield = fetched(facts.normal) ?? (specific * front.total) / best;
+    // How its modules bear the months' warmth against usual ones, for which both yields are meant
+    facts.warmth = front.months.map((_, month) => {
+      const season = (month + (location.latitude < 0 ? 6 : 0)) % 12;
+      return coolness(season, facts.spec?.module) / coolness(season);
+    });
+    const warmed = (light) => (light.total ? light.months.reduce((sum, value, month) => sum + value * facts.warmth[month], 0) / light.total : 1);
+    const frontYield = (fetched(facts.normal) ?? (specific * front.total) / best) * warmed(front);
     // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
     const back = facts.rear ? yearlyLight(behind, moments, albedo) : null;
-    const rearYield = back ? facts.rear * (fetched(behind) ?? (specific * back.total) / best) : 0;
+    const rearYield = back ? facts.rear * (fetched(behind) ?? (specific * back.total) / best) * warmed(back) : 0;
     Object.assign(facts, { albedo, front, back, behind });
     // Per kWp of each module: shade takes from the direct part of the front's light only, as its string is wired;
     // a string of different module types holds back those that could carry more current, in any light
@@ -516,7 +538,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
     result.yield_kwh = Math.round((result.kwp * perKwp.reduce((sum, value) => sum + value, 0)) / perKwp.length);
     // Ageing: an installed array has lost its share for each year since
     const age = facts.spec?.installed && !result.planned ? Math.max(0, new Date().getFullYear() - facts.spec.installed) : 0;
-    facts.kept = (1 - (site.degradation ?? 0.5) / 100) ** age;
+    facts.kept = powerKept(facts.spec?.module, age, site.degradation ?? 0.5);
     result.aged_kwh = Math.round(result.yield_kwh * (1 - facts.kept));
     result.yield_kwh -= result.aged_kwh;
   }
@@ -623,8 +645,8 @@ function months(moments, cells, yields, perLight, fetchedMonths) {
     const { front, back, behind, rear } = face.facts;
     const pvgis = fetchedMonths(face.normal);
     const pvgisRear = back ? fetchedMonths(behind) : null;
-    const weight = shaded[at].map((light, month) => (pvgis ? (front.months[month] ? (pvgis[month] * light) / front.months[month] : 0) : light * perLight)
-      + (back ? rear * (pvgisRear?.[month] ?? back.months[month] * perLight) : 0));
+    const weight = shaded[at].map((light, month) => face.facts.warmth[month] * ((pvgis ? (front.months[month] ? (pvgis[month] * light) / front.months[month] : 0) : light * perLight)
+      + (back ? rear * (pvgisRear?.[month] ?? back.months[month] * perLight) : 0)));
     const total = weight.reduce((sum, value) => sum + value, 0);
     face.array.monthly_kwh = weight.map((value) => (total ? Math.round(((face.array.yield_kwh ?? 0) * value) / total) : 0));
   });

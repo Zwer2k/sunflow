@@ -17,7 +17,8 @@ BASE = "https://catalog.example"
 MODULE = {
     "id": "m1", "kind": "module", "manufacturer": "Jinko", "model": "JKM440N", "status": "ok", "datasheet_date": "2024-05",
     "class": {"pmax_w": 440, "imp_a": 13.4, "voc_v": 39.2},
-    "fields": {"length_mm": 1762, "width_mm": 1134, "bifacial": True, "bifaciality_pct": 80, "cell": {"cut": "half"}, "appearance": {"cell_color": "black"}},
+    "fields": {"length_mm": 1762, "width_mm": 1134, "bifacial": True, "bifaciality_pct": 80, "cell": {"cut": "half"}, "appearance": {"cell_color": "black"},
+               "temperature": {"pmax_pct_per_k": -0.29, "noct_c": 44, "nmot_c": None}, "warranty": {"degradation_first_year_pct": 1, "degradation_annual_pct": 0.4}},
     "links": {"url": "https://jinko.example/sheet.pdf"},
 }
 STORAGE = {
@@ -170,6 +171,7 @@ def test_module_values() -> None:
     answer = module_values(MODULE)
     assert answer["values"] == {
         "width": 1.134, "height": 1.762, "power_wp": 440, "current_a": 13.4, "bifacial": True, "bifaciality": 0.8, "half_cut": True, "color": "#14161c",
+        "temp_coefficient": -0.29, "noct": 44, "first_year_loss": 1, "yearly_loss": 0.4,
     }
     assert answer["ref"] == {"id": "m1", "manufacturer": "Jinko", "model": "JKM440N", "datasheet_date": "2024-05", "datasheet_url": "https://jinko.example/sheet.pdf"}
     assert (answer["missing"], answer["checked"]) == ([], True)
@@ -178,9 +180,26 @@ def test_module_values() -> None:
 
 def test_listed_module() -> None:
     """A module only known from the CEC list has its values in another place."""
-    answer = module_values({"id": "c1", "manufacturer": "A", "model": "B", "links": None, "cec": {"pmax_w": 400, "imp_a": 12, "length_mm": 1700, "width_mm": None}})
-    assert answer["values"] == {"height": 1.7, "power_wp": 400, "current_a": 12}
+    answer = module_values({"id": "c1", "manufacturer": "A", "model": "B", "links": None, "cec": {"pmax_w": 400, "imp_a": 12, "length_mm": 1700, "width_mm": None, "pmax_pct_per_k": -0.34, "noct_c": 45.2}})
+    assert answer["values"] == {"height": 1.7, "power_wp": 400, "current_a": 12, "temp_coefficient": -0.34, "noct": 45.2}
     assert answer["missing"] == ["width"]
+
+
+@pytest.mark.parametrize(
+    ("warranty", "first", "later"),
+    [
+        pytest.param({"degradation_first_year_pct": 2, "degradation_annual_pct": 0.45, "power_years": 30, "power_end_pct": 84}, 2, 0.45, id="stated"),
+        pytest.param({"degradation_first_year_pct": 1, "power_years": 30, "power_end_pct": 87.4}, 1, 0.4, id="from the guaranteed end"),
+        pytest.param({"power_years": 25, "power_end_pct": 80}, None, 0.8, id="only the end"),
+        pytest.param({"power_years": 25}, None, None, id="no end stated"),
+        pytest.param({"power_years": 25, "power_end_pct": 101}, None, None, id="impossible end"),
+        pytest.param(None, None, None, id="nothing"),
+    ],
+)
+def test_ageing_from_the_warranty(warranty: dict[str, float] | None, first: float | None, later: float | None) -> None:
+    """How fast a module may age, stated or from the power guaranteed at the end."""
+    values = module_values(MODULE | {"fields": MODULE["fields"] | {"warranty": warranty}})["values"]
+    assert (values.get("first_year_loss"), values.get("yearly_loss")) == (first, later)
 
 
 def test_impossible_values_and_links_are_left_out() -> None:

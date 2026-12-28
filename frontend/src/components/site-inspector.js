@@ -107,6 +107,13 @@ const FIELDS = {
   columns: t("Module je Reihe"),
   power_wp: t("Leistung"),
   current_a: t("Strom im Arbeitspunkt (Impp)"),
+  temp_coefficient: t("Temperaturkoeffizient (Pmax)"),
+  noct: t("Betriebstemperatur (NOCT)"),
+  first_year_loss: t("Alterung im ersten Jahr"),
+  yearly_loss: t("Alterung je weiteres Jahr"),
+  bifacial: t("bifazial (beide Seiten nehmen Licht auf)"),
+  bifaciality: t("Rückseite gegenüber der Vorderseite"),
+  half_cut: t("Halbzellen"),
   planned: t("geplant (noch nicht installiert)"),
   foreign: t("fremde Anlage (wirft nur Schatten)"),
   specific_yield: t("Ertrag einer optimalen Anlage hier"),
@@ -119,10 +126,14 @@ const COVERS = {
   paving: t("Pflaster"), stone: t("Steinplatten"), concrete: t("Beton"), asphalt: t("Asphalt"), wood: t("Holzdeck"), water: t("Wasser"),
 };
 const UNITS = {
-  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A",
+  x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A", temp_coefficient: "%/K", noct: "°C", first_year_loss: "%", yearly_loss: "%",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
   thickness: "m", railing_height: "m",
 };
+// Finer steps than a tenth
+const STEPS = { temp_coefficient: 0.01, first_year_loss: 0.05, yearly_loss: 0.05 };
+// More of a module's data sheet, folded away below its sizes
+const SHEET = ["temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality"];
 // Angles get a slider beside their number: [from, to, step]
 const ANGLES = { tilt: [0, 60, 1], facing: [0, 345, 15], rotation: [0, 345, 15], north: [0, 359, 1], direction: [0, 345, 15], pitch_front: [0, 75, 1], pitch_back: [0, 75, 1], pitch: [0, 45, 1] };
 export const OPTIONS = {
@@ -335,6 +346,8 @@ export class SfSiteInspector extends LitElement {
       .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; background: var(--sf-subtle); }
       .card > * { grid-column: 1 / -1; min-width: 0; }
       .card > .half { grid-column: auto; }
+      .sheet > * + * { margin-top: 8px; }
+      .sheet > summary { cursor: pointer; }
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
@@ -530,7 +543,7 @@ export class SfSiteInspector extends LitElement {
     }
     if (type.type === "number" || type.type === "integer") {
       const whole = type.type === "integer" || UNITS[key] === "°";
-      const input = html`<span class="num"><input type="number" step=${whole ? 1 : 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
+      const input = html`<span class="num"><input type="number" step=${whole ? 1 : STEPS[key] ?? 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
         placeholder=${nullable(prop) ? t("automatisch") : ""} .value=${value === null || value === undefined ? "" : String(value)} aria-label=${label}
         @change=${(event) => this._set(path, this._number(event.target.value, prop, type))} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
       const angle = ANGLES[key];
@@ -705,6 +718,7 @@ export class SfSiteInspector extends LitElement {
           }, object.kind === "fence" ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) } : {})}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
+        ${this._renderSheet(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
         ${this._renderOrientation(object, index, wing)}
         ${array.plane
@@ -721,7 +735,7 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${t("Modul")}</span>
       <select @change=${(event) => {
         const preset = MODULES[Number(event.target.value)];
-        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, ref: null }; });
+        if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, temp_coefficient: null, noct: null, first_year_loss: null, yearly_loss: null, ref: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
         ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
@@ -733,6 +747,14 @@ export class SfSiteInspector extends LitElement {
           target(site).module = { ...(orientation && { orientation }), ...(color && { color }), ...event.detail.values, ref: event.detail.ref };
         })}
         @device-clear=${() => this._edit((site) => { target(site).module = { ...target(site).module, ref: null }; })}></sf-device-search>`;
+  }
+
+  /** What else the data sheet tells and the yield estimate uses. */
+  _renderSheet(definition, module, path) {
+    if (!definition) return nothing;
+    return html`<details class="sheet"><summary>${t("Weitere Datenblattwerte (für den Ertrag)")}</summary>
+      ${SHEET.filter((key) => key !== "bifaciality" || module.bifacial).map((key) => this._control(key, definition.properties[key], module[key], `${path}${key}`))}
+      <p>${t("Leere Felder rechnen mit üblichen Werten. Die Alterung zählt ab dem Jahr des Einbaus; Datenblätter nennen den garantierten Höchstwert, meist altern Module langsamer.")}</p></details>`;
   }
 
   _renderStrings(array, path, target) {

@@ -1,0 +1,1 @@
+Property: the yield estimate uses more of a module's data sheet: temperature coefficient, operating temperature (NOCT) and guaranteed ageing. Modules from the device catalog bring them ("Take the values again" for those chosen earlier), or enter them under "More from the data sheet".
