@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.83.2
+
+### New
+
+Property: modules on a fence or privacy screen can stick out at an angle like a canopy, to the front or the back, sloping down away from the fence or rising ("Canopy: tilt" of the PV array).
+
+Property → Shading of the modules: pointing at a month of the estimated yield (or tapping it) shows its value at once.
+
+Property: modules lying flat on a sloped roof may stick out past the eave, the ridge and a little past the verges, and a module too big for its roof no longer disappears; the editor tells by how much they stick out.
+
 ## 0.83.1
 
 ### New
