@@ -1675,7 +1675,7 @@ class SunflowApp extends LitElement {
           @change=${(e) => this._setDeviceCatalog({ url: e.target.value })}></span></label>
       <span class="choices"><label class="inline"><input type="checkbox" .checked=${live(catalog.allowed)} ?disabled=${!catalog.available}
         @change=${(e) => this._setDeviceCatalog({ allowed: e.target.checked })}> ${t("Abfrage erlauben")}</label></span>
-      <p class="small muted help">${t("Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.")}</p>
+      <p class="small muted help">${t("Übernimmt Maße, Leistung und Kapazität von PV-Modulen und Speichern aus Datenblättern: auf der Seite „Grundstück“ und bei „Speicher planen“. Gesendet werden nur der Suchtext, gewählte Filter und ein anonymer Schlüssel dieser Installation. Ohne Haken fragt Sunflow nichts ab.")}</p>
     </section>`;
   }
 

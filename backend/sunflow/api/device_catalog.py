@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from sunflow import catalog_filters
 from sunflow.config.models import DeviceCatalogSettings
 from sunflow.device_catalog import DEFAULT_URL, CatalogError, DeviceCatalog, Kind, NotFoundError, QuotaError
 from sunflow.i18n import t
@@ -63,16 +64,35 @@ def _problem(err: CatalogError) -> HTTPException:
     return HTTPException(status_code=502, detail=t("Die Gerätedatenbank antwortet nicht wie erwartet: {error}", error=str(err)))
 
 
-@router.get("/device-catalog/{kind}/search")
-async def search_catalog(request: Request, kind: Kind, q: Annotated[str, Query(max_length=100)]) -> dict[str, Any]:
-    """Devices of a kind by manufacturer and model."""
+@router.get("/device-catalog/module/filters")
+async def get_filters(request: Request) -> dict[str, Any]:
+    """What the advanced search can filter and sort modules by."""
     catalog, base = _client(request)
+    try:
+        return await catalog.filters(base)
+    except CatalogError as err:
+        raise _problem(err) from err
+
+
+@router.get("/device-catalog/{kind}/search")
+async def search_catalog(
+    request: Request, kind: Kind, q: Annotated[str, Query(max_length=100)] = "", sort: str = "", page: Annotated[int, Query(ge=1, le=1000)] = 1
+) -> dict[str, Any]:
+    """Devices of a kind by manufacturer and model; modules also by filters (repeated for several values), sorted and page by page."""
+    catalog, base = _client(request)
+    try:
+        params = catalog_filters.read(item for item in request.query_params.multi_items() if item[0] not in ("q", "sort", "page"))
+        if params and kind != "module":
+            raise ValueError(next(iter(params)))
+        order = {"sort": catalog_filters.sort_key(sort)} if sort else {}
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=t("Diese Filter passen nicht: {error}", error=str(err)[:100])) from err
     # Words too short for the catalog are left out instead of refusing the whole search ("BYD HVS 10")
     words = [word for word in q.split() if len(word) >= MIN_WORD][:MAX_WORDS]
-    if not words:
+    if not words and (q.strip() or not params):
         raise HTTPException(status_code=422, detail=t("Mindestens ein Wort mit drei Zeichen eingeben"))
     try:
-        return {"results": await catalog.search(base, kind, " ".join(words))}
+        return await catalog.search(base, kind, params | ({"q": " ".join(words)} if words else {}) | order | ({"page": str(page)} if page > 1 else {}))
     except CatalogError as err:
         raise _problem(err) from err
 
