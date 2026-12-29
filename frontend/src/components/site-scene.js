@@ -374,11 +374,7 @@ export class SfSiteScene extends LitElement {
     this._raycaster = new THREE.Raycaster();
     // A new size (the editor's panels, a turned phone) keeps the scale: metres per pixel stay as they were
     this._resize = new ResizeObserver(() => {
-      const unit = this._unit;
-      this._fit();
-      if (!unit || !this._unit) return;
-      this._zoom = Math.min(Math.max((this._zoom * this._unit) / unit, 0.4), MAX_ZOOM);
-      this._fit();
+      this._around(this._moved ? this._pivot() : { ground: null, unit: this._unit });
     });
     this._resize.observe(this);
     // Out of sight (scrolled away, another tab of the App) nothing is drawn
@@ -438,6 +434,7 @@ export class SfSiteScene extends LitElement {
 
   /** The view from above (a plan, the plot's back at the top) or back to the slanted one. */
   view(mode) {
+    const pivot = this._moved ? this._pivot() : null;
     if (mode === "top") {
       this._azimuth = 180;
       this._tilt = VIEW_TILT.top;
@@ -445,25 +442,60 @@ export class SfSiteScene extends LitElement {
       this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
       this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
     }
-    this._fit();
+    if (pivot) this._around(pivot);
+    else this._fit();
   }
 
   /** The view as it is now, to keep as the scene's own (SceneView in config/site.py). */
   currentView() {
-    const round = (value, step) => Math.round(value / step) * step;
+    const round = (value, step) => Number((Math.round(value / step) * step).toFixed(2));
+    // Moved or nearer than the whole plot: what is in the middle of the view belongs to it
+    const middle = this._moved ? this._pivot().ground : null;
     return {
       azimuth: ((round(this._azimuth, 1) % 360) + 360) % 360,
       tilt: Math.min(Math.max(round(this._tilt, 0.01), VIEW_TILT.min), VIEW_TILT.max),
       zoom: Math.min(Math.max(round(this._zoom, 0.01), 0.3), MAX_ZOOM),
+      ...(middle ? { x: round(middle.x, 0.1), z: round(middle.z, 0.1) } : {}),
     };
   }
 
-  /** Back to the scene's own view (or the usual one): its direction, tilt and nearness, the plot in the middle. */
+  /** Whether the view shows a part of the plot rather than all of it as it opens. */
+  get _moved() {
+    return this._target.lengthSq() > 0.01 || this._zoom > 1.05;
+  }
+
+  /** What stays in place while the view turns, tilts or zooms: the ground under a point of the screen (none: the middle). */
+  _pivot(event = null) {
+    this._camera.updateMatrixWorld();
+    return { ground: this._groundAt(event).ground, unit: this._unit };
+  }
+
+  /** Take over a new direction, tilt or scale (times the pivot's) with the pivot under the point of the screen (none: the middle). */
+  _around({ ground, unit }, event = null, scale = 1) {
+    this._fit();
+    if (unit && this._unit) {
+      // The fitted frame changes with the direction; the metres per pixel do not
+      this._zoom = Math.min(Math.max((this._zoom * this._unit) / (unit * scale), 0.4), MAX_ZOOM);
+      this._fit();
+    }
+    if (!ground) return;
+    this._camera.updateMatrixWorld();
+    const now = this._groundAt(event).ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.y), new THREE.Vector3());
+    if (!now) return;
+    this._target.add(new THREE.Vector3(ground.x - now.x, 0, ground.z - now.z));
+    this._fit();
+  }
+
+  /** Back to the scene's own view (or the usual one): its direction, tilt, nearness and place, else the plot in the middle. */
   _homeView() {
+    const { x, z } = this.site?.view ?? {};
     this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
     this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
     this._target.set(0, 0, 0);
     this._zoom = this.site?.view?.zoom ?? 1;
+    if (!this.site || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    this._bounds = siteBounds(this.site);
+    this._around({ ground: this._onGround(x, z, 0), unit: null });
   }
 
   get topView() {
@@ -475,7 +507,12 @@ export class SfSiteScene extends LitElement {
     if (step === 0) {
       this._homeView();
     } else {
+      const pivot = this._moved ? this._pivot() : null;
       this._azimuth = Math.round((this._azimuth + step * 90) / 45) * 45;
+      if (pivot) {
+        this._around(pivot);
+        return;
+      }
     }
     this._fit();
   }
@@ -495,16 +532,10 @@ export class SfSiteScene extends LitElement {
   }
 
   zoom(factor, event = null) {
-    const before = event && this._groundAt(event).ground;
-    this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
-    this._fit();
-    if (!before) return;
     // Around the pointer: the ground under it stays there
-    this._camera.updateMatrixWorld();
-    const after = this._groundAt(event).ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -before.y), new THREE.Vector3());
-    if (!after) return;
-    this._target.add(new THREE.Vector3(before.x - after.x, 0, before.z - after.z));
-    this._fit();
+    const ground = event && this._pivot(event).ground;
+    this._zoom = Math.min(Math.max(this._zoom * factor, 0.4), MAX_ZOOM);
+    this._around({ ground, unit: null }, event);
   }
 
   _now() {
@@ -954,7 +985,9 @@ export class SfSiteScene extends LitElement {
     if (!this._renderer) return;
     const width = this.clientWidth || 600;
     const height = this.clientHeight || 400;
-    this._renderer.setSize(width, height, false);
+    // Setting the size empties the picture, also the same one
+    const size = this._renderer.getSize(new THREE.Vector2());
+    if (size.x !== width || size.y !== height) this._renderer.setSize(width, height, false);
     const angle = this._azimuth * RAD;
     const offset = new THREE.Vector3(Math.sin(angle), this._tilt, -Math.cos(angle)).normalize().multiplyScalar(160);
     const bounds = this._bounds ?? siteBounds(this.site);
@@ -2138,9 +2171,12 @@ export class SfSiteScene extends LitElement {
     element.style.top = `${Math.round(((1 - middle.y) / 2) * rect.height)}px`;
   }
 
+  /** The ground under a point of the screen, without one under its middle. */
   _groundAt(event) {
     const rect = this.getBoundingClientRect();
-    const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    const pointer = event
+      ? new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      : new THREE.Vector2(0, 0);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, this._camera);
     let ground = ray.ray.intersectPlane(new THREE.Plane(groundNormal(this.site), 0), new THREE.Vector3());
@@ -2174,13 +2210,14 @@ export class SfSiteScene extends LitElement {
         const [a, b] = [...this._pointers.values()];
         this._drag = {
           pinch: true, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, angle: Math.atan2(b.y - a.y, b.x - a.x),
-          zoom: this._zoom, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max),
-          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, target: this._target.clone(), mode: null,
+          azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max),
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, mode: null,
+          pivot: this._pivot({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }),
         };
         return;
       }
       if (event.button === 2) {
-        this._drag = { orbit: true, x: event.clientX, y: event.clientY, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max) };
+        this._drag = { orbit: true, x: event.clientX, y: event.clientY, azimuth: this._azimuth, tilt: Math.min(this._tilt, VIEW_TILT.max), pivot: this._moved ? this._pivot() : null };
         return;
       }
       const pan = { pan: true, x: event.clientX, y: event.clientY, target: this._target.clone() };
@@ -2265,27 +2302,28 @@ export class SfSiteScene extends LitElement {
         let turn = Math.atan2(b.y - a.y, b.x - a.x) - drag.angle;
         turn = Math.atan2(Math.sin(turn), Math.cos(turn));
         // Two fingers moved up or down together tilt; anything else zooms, turns and moves
-        if (!drag.mode && Math.hypot(dx, dy, spread) > TOUCH_DECIDE) {
+        const fingers = { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 };
+        if (!drag.mode && (Math.hypot(dx, dy, spread) > TOUCH_DECIDE || Math.abs(turn) > TOUCH_TURN)) {
           drag.mode = Math.abs(dy) > 2 * Math.abs(dx) && Math.abs(spread) < TOUCH_DECIDE && Math.abs(turn) < TOUCH_TURN ? "tilt" : "free";
         }
         if (drag.mode === "tilt") {
           this._tilt = Math.min(Math.max(drag.tilt + dy * 0.006, VIEW_TILT.min), VIEW_TILT.max);
-          this._fit();
+          this._around(drag.pivot, { clientX: drag.x, clientY: drag.y });
           return;
         }
         if (!drag.mode) return;
         // A turn starts only past a small angle, so zooming does not twist the view
         if (!drag.turning && Math.abs(turn) > TOUCH_TURN) drag.turning = Math.sign(turn) * TOUCH_TURN;
         if (drag.turning) this._azimuth = drag.azimuth - ((turn - drag.turning) * 180) / Math.PI;
-        this._zoom = Math.min(Math.max((drag.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance, 0.4), MAX_ZOOM);
-        panBy(dx, dy);
-        this._fit();
+        // The ground between the fingers stays between them
+        this._around(drag.pivot, fingers, drag.distance / Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1));
         return;
       }
       if (drag.orbit) {
         this._azimuth = drag.azimuth - (event.clientX - drag.x) * 0.4;
         this._tilt = Math.min(Math.max(drag.tilt + (event.clientY - drag.y) * 0.006, VIEW_TILT.min), VIEW_TILT.max);
-        this._fit();
+        if (drag.pivot) this._around(drag.pivot);
+        else this._fit();
         return;
       }
       if (drag.lineInsert) {

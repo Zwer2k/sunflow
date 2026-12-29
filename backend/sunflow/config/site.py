@@ -822,6 +822,8 @@ class SceneView(Strict):
     azimuth: float = setting(225.0, description="Where the viewer stands around the plot, in degrees clockwise seen from above: 180 in front of it (street), 0 behind it, 225 front left.", ge=0, lt=360)
     tilt: float = setting(0.82, description="How steeply the viewer looks down: 0.3 nearly level, 2.2 nearly from above (the scene's own scale).", ge=0.3, le=2.2)
     zoom: float = setting(1.0, description="How near: 1 the whole plot in view, more is nearer.", ge=0.3, le=30)
+    x: float | None = setting(None, description="What is in the middle of the view: metres right of the plot's middle; none: the whole plot.", ge=-1000, le=1000)
+    z: float | None = setting(None, description="What is in the middle of the view: metres towards the street from the plot's middle; none: the whole plot.", ge=-1000, le=1000)
 
 
 class SiteScene(Strict):
