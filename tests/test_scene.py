@@ -358,6 +358,9 @@ def test_scene_view() -> None:
     assert SiteScene.model_validate({}).view is None
     assert SiteScene.model_validate({"view": {"azimuth": 135, "tilt": 1.1, "zoom": 1.6}}).view.azimuth == 135
     assert not _valid({"view": {"azimuth": 400}})
+    # Views kept before the place was part of them still load
+    placed = SiteScene.model_validate({"view": {"zoom": 3, "x": 4.5, "z": -2}}).view
+    assert (placed.x, placed.z) == (4.5, -2) and SiteScene.model_validate({"view": {"zoom": 3}}).view.x is None
 
 
 def test_shading_key_ignores_view_and_labels() -> None:

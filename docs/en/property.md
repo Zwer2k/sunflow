@@ -30,7 +30,7 @@ under "Edit".
   AC side (PV less what the battery takes). Everything else runs straight to the house connection.
 - **Moving the view**: dragging empty space or an object not selected shifts it, the right mouse button turns and tilts it,
   the mouse wheel (towards the pointer) or two fingers zoom. On a phone, twisting two fingers turns the view, sliding them up or down
-  together tilts it.
+  together tilts it. It turns and zooms around the spot between the fingers, with mouse and buttons around the middle of the picture.
 
 The toolbar below the scene, from the left:
 
@@ -41,7 +41,7 @@ The toolbar below the scene, from the left:
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
 | Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
-| Open with this view (editor only, under "More" on a phone) | keeps direction, tilt and zoom as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
+| Open with this view (editor only, under "More" on a phone) | keeps direction, tilt, zoom and the part of the plot as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
