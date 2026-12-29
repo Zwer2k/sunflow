@@ -3249,6 +3249,11 @@ class SunflowApp extends LitElement {
         ${device.components.length
           ? html`<span class="chip neutral">${t("{count} Komponenten", { count: device.components.length })}</span>`
           : nothing}
+        ${device.recommendation && !disabled
+          ? html`<div class="alert info">ℹ ${device.recommendation.text}
+              ${device.recommendation.url
+                ? html`<a href=${device.recommendation.url} target="_blank" rel="noopener">${t("Zur Integration")}</a>` : nothing}</div>`
+          : nothing}
         ${device.disabled_entities?.length && !configured
           ? html`<p class="small muted" title=${device.disabled_entities.join(", ")}>${t("{count} benötigte Entitäten sind in Home Assistant deaktiviert. Sunflow aktiviert sie beim Übernehmen; die Integration lädt danach kurz neu, bis dahin fehlen ihre Werte.", { count: device.disabled_entities.length })}</p>`
           : nothing}

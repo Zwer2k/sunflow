@@ -39,6 +39,17 @@
       }
     },
     "match": {"$ref": "#/$defs/match"},
+    "recommends": {
+      "description": "Another profile that serves the same device better, shown when setting the device up and on its page in the settings.",
+      "type": "object",
+      "required": ["profile", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "profile": {"type": "string", "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"},
+        "reason": {"type": "string", "description": "What it does better, a sentence about the integration (German)."},
+        "reason_en": {"type": "string", "description": "The same in English."}
+      }
+    },
     "connection": {
       "description": "Sunflow talks to the device itself (no integration). Each point becomes an entity whose unique_id ends with its key, so roles name points by key as for integrations. The address (host, port, unit id) is entered when adding the device.",
       "type": "object",

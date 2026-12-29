@@ -67,7 +67,7 @@ treffen (`charge_current_limit`, nicht `current`).
 
 `phase_switch` hat `one` und `three` und optional `remember`.
 
-Laufzeitwerte in Schritten: `current_a`, `power_w`, `transaction`, `device_serial`,
+Laufzeitwerte in Schritten: `current_a`, `power_w`, `transaction`, `device_serial`, `serial_number`,
 `device_id_<Untergerät>`, `role_<Rolle>` (Wert der Rolle) und alle Kenndaten.
 
 ## Regeln

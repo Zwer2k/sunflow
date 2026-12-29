@@ -374,9 +374,18 @@ def current_phases(profile: dict[str, Any], device: DeviceConfig, snapshot: Snap
     """Phases the charger is set to (its phase mode), else the configured phases."""
     if snapshot is not None:
         option = phase_option(profile.get("phase_switch", {}).get("remember", {}).get("key"), device, snapshot)
-        if option in PHASE_OPTIONS:
-            return PHASE_OPTIONS[option]
+        if (phases := phase_options(profile).get(option or "")) is not None:
+            return phases
     return int(params.get("phases") or 3)
+
+
+def phase_options(profile: dict[str, Any]) -> dict[str, int]:
+    """Phases by option of the charger's phase mode: those the profile switches with, named by each integration."""
+    switch = profile.get("phase_switch", {})
+    return PHASE_OPTIONS | {
+        step["select"]["option"]: phases
+        for name, phases in (("one", 1), ("three", 3)) for step in switch.get(name, []) if "select" in step
+    }
 
 
 def phase_option(key: str | None, device: DeviceConfig, snapshot: Snapshot | None) -> str | None:
@@ -729,6 +738,8 @@ def device_variables(profile: dict[str, Any], device: DeviceConfig, snapshot: Sn
     values |= {f"role_{r.role}": round(r.value) for r in roles if isinstance(r.value, int | float)}
     if serial is not None:
         values["device_serial"] = serial
+    if serial_number := ha_device.get("serial_number"):
+        values["serial_number"] = serial_number
     # Integrations whose actions take a (sub-)device, e.g. Huawei's battery: device_id_batteries
     values["device_id"] = device.ha_device_id
     parts = set(part_ids(snapshot, device.ha_device_id))
@@ -1418,10 +1429,11 @@ class PlanController:
             and now - status.last_current_write >= CURRENT_ARRIVES
         ):
             overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
-            allowed = next(
-                (r.value for r in preview(profile, snapshot, device.ha_device_id, overrides) if r.role == "allowed_current"), None
-            )
-            if isinstance(allowed, int | float) and allowed < status.current_a - 1:
+            values = preview(profile, snapshot, device.ha_device_id, overrides)
+            allowed = next((r.value for r in values if r.role == "allowed_current"), None)
+            # Without a car some chargers report 0 A, which says nothing about the current
+            waiting = allowed == 0 and any(r.role == "connected" and r.raw_state == "off" for r in values)
+            if isinstance(allowed, int | float) and not waiting and allowed < status.current_a - 1:
                 warning = t(
                     "Wallbox erlaubt nur {allowed} A statt der vorgegebenen {current} A – der Ladestrom kommt nicht an (z. B. Logikmodus oder Lastmanagement der Wallbox)",
                     allowed=f"{allowed:.0f}", current=status.current_a,

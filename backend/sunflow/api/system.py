@@ -25,6 +25,7 @@ from sunflow.devices.catalog import catalog
 from sunflow.devices.discovery import discover
 from sunflow.devices.optimizers import discover as discover_optimizers
 from sunflow.devices.optimizers import used_entries
+from sunflow.devices.recommendation import recommendation
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.diagnosis import diagnosis
 from sunflow.i18n import t
@@ -147,13 +148,15 @@ async def discovery(request: Request) -> list[dict[str, Any]]:
     used = used_entries(request.app.state.store.load(), found)
     # An integration with optimizers only (e.g. Tigo) can be chosen for them
     with_optimizers = frozenset(entry for o in found for entry in o.entry_ids)
+    library = _library(request)
     return [
         asdict(integration)
         | {
+            "devices": [asdict(d) | {"recommendation": recommendation(library, snapshot, d.profile)} for d in integration.devices],
             "optimizers": sum(integration.entry_id in o.entry_ids for o in found),
             "optimizers_used": integration.entry_id in used,
         }
-        for integration in discover(snapshot, _library(request), with_optimizers)
+        for integration in discover(snapshot, library, with_optimizers)
     ]
 
 

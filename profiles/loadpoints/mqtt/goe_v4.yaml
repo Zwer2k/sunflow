@@ -1,0 +1,80 @@
+# go-e Charger with API v2 through Home Assistant's own MQTT integration: the charger announces itself
+# ("MQTT Homeassistant" in the go-e app). Unique ids look like "go-e_<serial>_<name>", the device has the
+# manufacturer "go-e" and carries the serial number.
+# Entities from the diagnostics of a go-eCharger_V4 with firmware 60.5.
+# The charger announces no entity for the requested current (API key amp); "set_max_ampere_limit" is ama, the
+# limit of the installation, and must not be used for control. amp is therefore sent to its topic
+# (github.com/goecharger/go-eCharger-API-v2, mqtt-en.md). The topic starts with "go-eCharger", the charger's
+# default; with a prefix of its own (mtp) the current does not arrive, which "allowed_current" shows.
+# amp cannot be read: on hand-back it is set to the largest current of the Kenndaten, not to the user's value.
+# The charger does not tell whether it requires a card, and its transaction is a plain number: no card roles.
+# Charging is started and stopped with the force state. evcc must not control the same charger then.
+profile: mqtt/goe_v4
+name: "go-e Charger V4 über MQTT (ohne Zusatz-Integration)"
+name_en: "go-e Charger V4 via MQTT (without an extra integration)"
+source: {kind: core}
+verified: {measure: simulated, control: simulated}
+version: 1
+match:
+  integration: mqtt
+  manufacturer: go-e
+  requires: [car_state, force_state, phase_switch_mode]
+recommends:
+  profile: goecharger_mqtt/charger
+  reason: "Sie liest auch den eingestellten Ladestrom, stellt ihn beim Zurückgeben wieder her und kennt die Ladekarten."
+  reason_en: "It also reads the charging current you set, restores it on hand-back and knows the charging cards."
+
+capabilities: [loadpoint]
+
+roles:
+  charge_power: {key: power_total, unit: W}
+  connected: {key: car_state, on_states: ["Charging", "WaitCar", "Complete"]}
+  charged_energy: {key: energy_charged, unit: Wh, optional: true}
+  # Current the charger allows right now (0 without a car): shows whether the current Sunflow sends arrives
+  allowed_current: {key: allowed_charge_current, unit: A, optional: true}
+  phase_mode: {key: phase_switch_mode, optional: true}
+  # The charger does not know the vehicle's SoC: bind a sensor of the car's integration
+  vehicle_soc: {key: vehicle_soc, unit: "%", optional: true}
+
+parameters:
+  # From the charger's absolute maximum current (ama, set by the installer) on three phases
+  max_power: {unit: W, default: 11000, min: 0, derive: {sum_key: set_max_ampere_limit, factor: 690}}
+  vehicle_capacity_wh: {unit: Wh, min: 0}
+  charge_efficiency_pct: {unit: "%", default: 90, min: 50, max: 100}
+  # Phases of the connection when the charger does not switch them
+  phases: {unit: "", default: 3, min: 1, max: 3, advanced: true}
+  # Phase switching: 0 automatic (Sunflow switches), 1 or 3 always
+  phase_mode: {unit: "", default: 0, min: 0, max: 3}
+  phase_up_w: {unit: W, default: 4500, min: 1500, max: 22000}
+  phase_down_w: {unit: W, default: 4000, min: 1000, max: 22000}
+  # Never immediate: every switch interrupts charging
+  phase_up_delay_min: {unit: min, default: 5, min: 1, max: 60, advanced: true}
+  phase_down_delay_min: {unit: min, default: 2, min: 1, max: 60, advanced: true}
+  phase_min_interval_min: {unit: min, default: 15, min: 5, max: 240, advanced: true}
+  phase_max_switches_day: {unit: "", default: 12, min: 1, max: 100, advanced: true}
+  min_current_a: {unit: A, default: 6, min: 6, max: 32}
+  max_current_a: {unit: A, default: 16, min: 6, max: 32, derive: {sum_key: set_max_ampere_limit}}
+  # The requested current is kept by the charger: not changed more often than this
+  current_interval_min: {unit: min, default: 3, min: 1, max: 60, advanced: true}
+
+charge_control:
+  charge:
+    - service: {action: mqtt.publish, data: {topic: "go-eCharger/{{ serial_number }}/amp/set", payload: "{{ current_a }}"}}
+    - select: {key: force_state, option: "On", write: if_differs}
+  stop:
+    - select: {key: force_state, option: "Off", write: if_differs}
+  # The charger's own logic again (charges when plugged in, unless its schedule says otherwise)
+  release:
+    - service: {action: mqtt.publish, data: {topic: "go-eCharger/{{ serial_number }}/amp/set", payload: "{{ max_current_a }}"}}
+    - select: {key: force_state, option: "Neutral", write: if_differs}
+
+# The phase switch mode is a setting of the charger (kept in flash): only on change
+phase_switch:
+  remember: {key: phase_switch_mode}
+  one:
+    - select: {key: phase_switch_mode, option: "Force_1", storage: eeprom, write: if_differs}
+  three:
+    - select: {key: phase_switch_mode, option: "Force_3", storage: eeprom, write: if_differs}
+
+eeprom_guard:
+  max_writes_per_day: 20
