@@ -1479,21 +1479,23 @@ class SunflowSite extends LitElement {
               : nothing}
             <table>
               <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
-                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th></tr></thead>
+                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th>
+                <th title=${t("Licht vom Himmel (diffus), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel")}>${t("Himmel")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
                 <td><button class="link" aria-pressed=${array === chosen}>${names[index]}</button><br />
                   <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
                 <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
-                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td></tr>`)}</tbody>
+                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td>
+                <td>${array.sky_lost ? `${Math.round(array.sky_lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %` : "–"}</td></tr>`)}</tbody>
               <tfoot>${[[t("vorhanden"), false], [t("geplant"), true]].map(([label, planned]) => {
                 const part = arrays.filter((array) => Boolean(array.planned) === planned);
                 return part.length && arrays.some((array) => array.planned)
                   ? html`<tr><td>${label}</td><td>${number(part.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
-                      <td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr>`
+                      <td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td><td></td></tr>`
                   : nothing;
               })}
                 <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
-                  <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td></tr></tfoot>
+                  <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td><td></td></tr></tfoot>
             </table>
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })

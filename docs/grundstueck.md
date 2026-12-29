@@ -286,13 +286,19 @@ Klick darauf öffnet die Liste aller. Im Editor wechseln auch die Reiter über d
 Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht: Gebäude, Gauben, Zäune, Mauern,
 andere Module, Gelände, der Horizont und Bäume, mit Laub (Mai bis Oktober) und ohne. Gerechnet
 wird im Browser; das dauert je nach Szene und Gerät von Sekunden bis zu ein paar Minuten. Das
-Ergebnis bleibt gespeichert. Änderst du die Szene, meldet Sunflow, dass neu zu rechnen ist.
+Ergebnis bleibt gespeichert.
+
+Weitere Strahlen gehen von jedem Modul über seine Hälfte des Himmels. Sie zeigen, wie viel vom
+**Himmelslicht** (dem diffusen Licht aus allen Richtungen, in Mitteleuropa etwa die Hälfte des
+Jahreslichts) Gebäude, Bäume, Gelände und Horizont dem Modul nehmen. Ein Hochhaus vor einem Carport
+kostet so auch an trüben Tagen Ertrag, nicht nur, wenn es die Sonne verdeckt. Änderst du die Szene, meldet Sunflow, dass neu zu rechnen ist.
 
 - **Module einfärben**: „Verlust im Jahr“ färbt jedes Modul nach dem Anteil des direkten Lichts,
   den es übers Jahr verliert, von Hellgelb (0 %) bis Violett (ab 40 %); „Schatten zum Zeitpunkt“ zeigt den Schatten am gewählten Tag zur
   gewählten Uhrzeit.
-- **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust und das am
-  stärksten verschattete Modul; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
+- **Tabelle der PV-Felder**: je Feld kWp, geschätzter Jahresertrag, mittlerer Verlust an direktem
+  Licht, das am stärksten verschattete Modul und unter „Himmel“ der mittlere Verlust an
+  Himmelslicht; darunter die Summen für Vorhandenes und Geplantes. Zum Namen
   gehört die Prognosefläche; lesen sich zwei Felder trotzdem gleich, werden sie nummeriert.
 - **Strings: Ertrag und Verlust durch Schatten**: je String kWp und Jahresertrag, auch wenn er
   über mehrere Felder geht, und was der Schatten elektrisch kostet. In Reihe bremst

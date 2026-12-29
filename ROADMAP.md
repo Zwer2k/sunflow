@@ -206,8 +206,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    gemessene Sonnenstände braucht die Planung die Szene nicht: Das tägliche Lernen deckt die
    Nachbarfelder mit ab, im simulierten Jahr lagen unter 0,1 % der geplanten Energie außerhalb.
    Offen: ob die Szene neuen Flächen in den ersten 60 Tagen hilft, bevor die Korrektur nach
-   Sonnenstand plant (`plane_power` liefert den Anteil einer Fläche je Sonnenstand);
-   Himmelslicht (Diffusanteil) mitrechnen.*
+   Sonnenstand plant (`plane_power` liefert den Anteil einer Fläche je Sonnenstand).
+   Das Himmelslicht rechnet die Szene mit: Strahlen über die Himmelshälfte jedes Moduls zeigen,
+   wie viel diffuses Licht Gebäude, Bäume, Gelände und Horizont nehmen; Ertrag, Monatswerte und
+   Kappung ziehen es ab (Spalte „Himmel“ in der Tabelle, `sky_lost` je Modul).*
 5. **Elektrik der Module**: Bypass-Dioden und Teilverschattung je String, Optimierer je Modul,
    Kappung am Wechselrichter, Alterung der Module.
    *Umgesetzt: je Modul drei Zellfelder mit Bypass-Diode (Halbzellen oder volle

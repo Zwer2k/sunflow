@@ -4,7 +4,8 @@
  * Sunflow learns from measurements) and meet what the scene holds: buildings with dormers and
  * chimneys, fences, walls, other modules, the terrain, and trees, which let some light through,
  * more without leaves. The result per module: the share of direct light arriving from each cell,
- * and how much of a year's direct light under a clear sky is lost.
+ * and how much of a year's direct light under a clear sky is lost. Rays over the module's half of the
+ * sky tell how much of the sky's own light (diffuse) still reaches it.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { coverAt, crownBody, evenGround, groundNormal, heightAt, siteBounds } from "./build.js";
@@ -20,6 +21,9 @@ const FENCE_LIGHT = { metal: 0.8, chain_link: 0.9, planted: 0.1 };
 const RACK_REAR = 0.6;
 // Light from the sky without the sun, against the direct light on a face turned to it (a clear day)
 const DIFFUSE = 0.12;
+// Rays a module sends over its half of the sky, in rings around its face's normal, spread by how much each part lights it
+const SKY_RINGS = 8;
+const SKY_SPOKES = 12;
 // Share of the light the ground throws back, by its cover (as ALBEDO in config/site.py)
 const ALBEDO = {
   lawn: 0.23, meadow: 0.2, soil: 0.15, bed: 0.15, bark: 0.12, gravel: 0.25, sand: 0.35, paving: 0.25, stone: 0.3, concrete: 0.3, asphalt: 0.1, wood: 0.2, water: 0.07,
@@ -84,19 +88,64 @@ function taken(normal, sun) {
   return facing > 0 ? Math.max(facing - 0.05 * (1 - facing), 0) : 0;
 }
 
-/** The light on a face at a moment of the usual year: the sun's as far as it reaches the modules, the sky's by how much of it the face sees, and the ground's. */
-const usualLight = (normal, moment, albedo, reaching = 1) => moment.beam * taken(normal, moment.sun) * reaching
-  + (moment.sky * (1 + normal.y)) / 2 + (moment.level * albedo * (1 - normal.y)) / 2;
+/**
+ * The light on a face at a moment of the usual year: the sun's as far as it reaches the modules, the sky's
+ * by how much of it the face sees (sky: the share of that the scene leaves it), and the ground's.
+ */
+const usualLight = (normal, moment, albedo, reaching = 1, sky = 1) => moment.beam * taken(normal, moment.sun) * reaching
+  + (moment.sky * sky * (1 + normal.y)) / 2 + (moment.level * albedo * (1 - normal.y)) / 2;
 
-/** The light of a usual year on a face: its total, by months, and the direct part that shade can take. */
+/** The light of a usual year on a face: its total, by months, the direct part that shade can take, and the sky's part with and without leaves on the trees. */
 function yearlyLight(normal, moments, albedo) {
   const months = new Array(12).fill(0);
   let direct = 0;
+  const sky = { on: 0, off: 0 };
   for (const moment of moments) {
     months[moment.month] += usualLight(normal, moment, albedo);
     direct += moment.beam * taken(normal, moment.sun);
+    sky[moment.leaves ? "on" : "off"] += (moment.sky * (1 + normal.y)) / 2;
   }
-  return { direct, months, total: months.reduce((sum, value) => sum + value, 0) };
+  return { direct, sky, months, total: months.reduce((sum, value) => sum + value, 0) };
+}
+
+/**
+ * Directions over a face's half of the sky, as many from each part as it lights the face (cosine-weighed):
+ * rings around the normal, the spokes of each ring turned by half a step against the last. across and
+ * along: the face's own axes.
+ */
+function skyRays(normal, across, along) {
+  const rays = [];
+  for (let ring = 0; ring < SKY_RINGS; ring++) {
+    const r = Math.sqrt((ring + 0.5) / SKY_RINGS);
+    const up = Math.sqrt(1 - r * r);
+    for (let spoke = 0; spoke < SKY_SPOKES; spoke++) {
+      const angle = ((spoke + (ring % 2) / 2) / SKY_SPOKES) * 2 * Math.PI;
+      rays.push(new THREE.Vector3().addScaledVector(across, r * Math.cos(angle)).addScaledVector(along, r * Math.sin(angle)).addScaledVector(normal, up).normalize());
+    }
+  }
+  return rays;
+}
+
+/**
+ * The share of the sky's light that reaches a point on a face (0 to 1), with and without leaves: of the rays
+ * over its half of the sky those above the horizon, as far as they get through. Those below look at the
+ * ground, which the ground's light accounts for. 1 for a face that sees no sky.
+ */
+function skyShare(point, rays, site, world) {
+  let open = 0;
+  let on = 0;
+  let off = 0;
+  for (const ray of rays) {
+    if (ray.y <= 0) continue;
+    open += 1;
+    const elevation = Math.asin(Math.min(ray.y, 1)) / RAD;
+    const azimuth = ((site.north ?? 0) + Math.atan2(ray.x, -ray.z) / RAD + 720) % 360;
+    if (elevation < horizonAt(site, azimuth)) continue;
+    const reaching = light(point, ray, world);
+    on += reaching.on;
+    off += reaching.off;
+  }
+  return open ? { on: on / open, off: off / open } : { on: 1, off: 1 };
 }
 const BLOCKED = { on: 0, off: 0 };
 
@@ -419,6 +468,10 @@ export async function computeShading({ site, groups, ground, location, planes = 
       matrix.premultiply(modules.matrixWorld);
       normal.setFromMatrixColumn(matrix, 1).normalize();
       facts.normal ??= normal.clone();
+      const centre = new THREE.Vector3(0, 0.07, 0).applyMatrix4(matrix);
+      const across = new THREE.Vector3().setFromMatrixColumn(matrix, 0).normalize();
+      const along = new THREE.Vector3().setFromMatrixColumn(matrix, 2).normalize();
+      const sky = skyShare(centre, skyRays(normal, across, along), site, world);
       // Where the array stands, for the ground it sees
       (facts.places ??= []).push(new THREE.Vector3().setFromMatrixPosition(matrix));
       // Just above the glass, so a module does not shade itself
@@ -464,7 +517,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
       if (!members.has(string)) members.set(string, []);
       const member = {
         ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)),
-        power: spec?.module?.power_wp ?? 425, current: moduleCurrent(spec?.module),
+        power: spec?.module?.power_wp ?? 425, current: moduleCurrent(spec?.module), sky,
       };
       members.get(string).push(member);
       facts.members.push(member);
@@ -521,9 +574,13 @@ export async function computeShading({ site, groups, ground, location, planes = 
     const back = facts.rear ? yearlyLight(behind, moments, albedo) : null;
     const rearYield = back ? facts.rear * (fetched(behind) ?? (specific * back.total) / best) * warmed(back) : 0;
     Object.assign(facts, { albedo, front, back, behind });
-    // Per kWp of each module: shade takes from the direct part of the front's light only, as its string is wired;
-    // a string of different module types holds back those that could carry more current, in any light
-    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade) + rearYield) * member.matched);
+    // Per kWp of each module: shade takes from the direct part of the front's light as its string is wired, and
+    // from the sky's part as far as the scene hides the sky from the module; a string of different module types
+    // holds back those that could carry more current, in any light
+    const skyLost = (member) => front.sky.on * (1 - member.sky.on) + front.sky.off * (1 - member.sky.off);
+    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade - skyLost(member) / front.total) + rearYield) * member.matched);
+    const skyAll = front.sky.on + front.sky.off;
+    result.sky_lost = facts.members.map((member) => (skyAll ? Math.round((skyLost(member) / skyAll) * 100) : 0));
     // Each string's part of the array: its modules, with what shade and mismatch cost that string
     facts.parts = new Map();
     facts.strings.forEach((string, index) => {
@@ -612,14 +669,15 @@ function clearYear(site, location, cells, visit) {
 function arrayFaces(cells, yields) {
   return yields.filter(([, facts]) => facts.normal).map(([array, facts]) => {
     const share = (rows) => cells.map((_, at) => rows.reduce((sum, row) => sum + Math.max(row[at], 0), 0) / (rows.length * 100));
-    return { array, facts, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off) };
+    const sky = (leaves) => facts.members.reduce((sum, member) => sum + member.sky[leaves], 0) / facts.members.length;
+    return { array, facts, normal: facts.normal, on: share(array.leaf_on), off: share(array.leaf_off), sky: { on: sky("on"), off: sky("off") } };
   });
 }
 
 /** The light on an array's face at a moment of a clear year (W/m²): the sun's as far as it reaches the modules, and the sky's. */
 const faceLight = (face, moment) => {
   const reaching = moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at];
-  return moment.direct * Math.max(face.normal.dot(moment.sun), 0) * reaching + (SKY * (1 + face.normal.y)) / 2;
+  return moment.direct * Math.max(face.normal.dot(moment.sun), 0) * reaching + (SKY * face.sky[moment.leaves ? "on" : "off"] * (1 + face.normal.y)) / 2;
 };
 
 /**
@@ -636,7 +694,7 @@ function months(moments, cells, yields, perLight, fetchedMonths) {
   const hours = Array.from({ length: 12 }, () => new Array(24).fill(0));
   for (const moment of moments) {
     faces.forEach((face, at) => {
-      const light = usualLight(face.normal, moment, face.facts.albedo, moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at]);
+      const light = usualLight(face.normal, moment, face.facts.albedo, moment.at === undefined ? 0 : (moment.leaves ? face.on : face.off)[moment.at], face.sky[moment.leaves ? "on" : "off"]);
       shaded[at][moment.month] += light;
       hours[moment.month][moment.hour] += light * face.array.kwp;
     });

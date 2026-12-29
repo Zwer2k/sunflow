@@ -51,6 +51,10 @@ class ArrayShading(Strict):
     leaf_on: list[list[int]] = Field(description="Per module and sun cell: percent of the direct light arriving with leaves on the trees; -1: the sun stands behind the module.")
     leaf_off: list[list[int]] = Field(description="The same without leaves on deciduous trees.")
     lost: list[int] = Field(description="Per module: percent of a year's direct light under a clear sky lost to shade (leaves on from May to October).")
+    sky_lost: list[int] | None = Field(
+        default=None,
+        description="Per module: percent of a usual year's light from the sky (diffuse) that the scene keeps from it, by rays over its half of the sky above the horizon. None: computed before Sunflow reckoned it.",
+    )
     planned: bool = Field(default=False, description="The array is planned, not installed.")
     kwp: float = Field(default=0, ge=0, le=1000, description="Rated power of the array in kWp: its modules times their watt peak.")
     yield_kwh: float | None = Field(
@@ -68,6 +72,8 @@ class ArrayShading(Strict):
             raise ValueError("leaf_on, leaf_off and lost need one entry per module")
         if any(not -1 <= value <= 100 for rows in (self.leaf_on, self.leaf_off) for row in rows for value in row):
             raise ValueError("shares are percent from 0 to 100, or -1")
+        if self.sky_lost is not None and (len(self.sky_lost) != self.modules or any(not 0 <= value <= 100 for value in self.sky_lost)):
+            raise ValueError("sky_lost needs one percent from 0 to 100 per module")
         return self
 
 
@@ -245,7 +251,9 @@ def summary(shading: SiteShading) -> dict[str, Any]:
         arrays.append({
             "object": array.object, "wing": array.wing, "index": array.index, "plane": array.plane, "modules": array.modules,
             "planned": array.planned, "kwp": array.kwp, "yield_kwh": array.yield_kwh, "unshaded_kwh": array.unshaded_kwh,
-            "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1), "cells": cells,
+            "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1),
+            "sky_lost_pct": array.sky_lost, "mean_sky_lost_pct": None if array.sky_lost is None else round(sum(array.sky_lost) / array.modules, 1),
+            "cells": cells,
         })
     strings = [string.model_dump(exclude={"leaf_on", "leaf_off"}) for string in shading.strings]
     return {
