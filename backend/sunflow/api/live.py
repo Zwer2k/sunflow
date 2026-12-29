@@ -270,6 +270,8 @@ def _scene_planes(request: Request, config: SunflowConfig, snapshot: Snapshot) -
                 for string in plane.strings
                 if by_string.get(string)
             },
+            # For choosing the optimizer of each module in the editor
+            "optimizer_names": {o.id: o.label or o.name for string in plane.strings for o in by_string.get(string, [])},
         })
     return planes
 

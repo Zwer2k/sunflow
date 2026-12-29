@@ -1,0 +1,1 @@
+Property: the optimizer of each module can be chosen in the editor (a device of its plane, planned, or none; all at once too), and a click on a string leaves it out of the yield per month instead of showing it alone.

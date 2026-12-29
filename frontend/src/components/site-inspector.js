@@ -194,6 +194,8 @@ const GENERAL = new Set(["device", "hub", "entity", "ac_power_kw"]);
 // An area's own height and slope have their section
 const GROUND = new Set(["height", "slope", "direction", "edge"]);
 // The roof's edges modules can stick out past
+// What an optimizer planned but not yet installed is called in the scene, numbered by its module
+const PLANNED_OPTIMIZER = "geplant-";
 const ROOF_EDGES = { ridge: t("First"), eave: t("Traufe"), left: t("Ortgang links"), right: t("Ortgang rechts") };
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
 const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -350,6 +352,10 @@ export class SfSiteInspector extends LitElement {
       .sheet > summary { cursor: pointer; }
       .card .card-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sf-text); }
       .part { display: grid; grid-template-columns: 1fr 76px 26px; gap: 6px; align-items: end; }
+      details.optimizers { margin: 8px 0; }
+      details.optimizers > summary { cursor: pointer; font-weight: 600; }
+      details.optimizers .row { display: flex; gap: 6px; margin: 6px 0; }
+      details.optimizers sf-picker { display: block; margin: 4px 0; }
       .corner { display: grid; grid-template-columns: 20px 1fr 1fr 1.4fr 26px; gap: 5px; align-items: center; }
       .corner.line { grid-template-columns: 20px 2fr 1.4fr 26px; }
       .corner.head { font-size: 11px; color: var(--sf-muted); }
@@ -718,12 +724,13 @@ export class SfSiteInspector extends LitElement {
           }, object.kind === "fence"
             ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) }
             : array.surface?.startsWith("facade_")
-              ? { tilt: t("Vordach: Neigung (0: flach an der Wand)"), ...(array.tilt > 0 && { offset_up: t("Befestigung über der Unterkante der Fassade (leer: an der Dachkante)") }) }
+              ? { tilt: t("Vordach: Neigung (0: flach an der Wand)"), ...(array.tilt > 0 && { offset_up: t("Befestigung über der Unterkante der Fassade (leer: an der Dachkante)"), rising: t("steigt von der Wand weg an (sonst fällt es nach außen ab)") }) }
               : {})}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderSheet(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderStrings(array, `${prefix}pv.${index}`, (site) => ownerIn(site).pv[index])}
+        ${this._renderOptimizers(object, array, index, wing, (site) => ownerIn(site).pv[index])}
         ${this._renderOrientation(object, index, wing)}
         ${array.plane
           ? html`<button class="secondary wide" @click=${() => this._fromConfig(array, (site) => ownerIn(site).pv[index])}>${t("Anzahl und Strings aus der Konfiguration")}</button>`
@@ -777,6 +784,53 @@ export class SfSiteInspector extends LitElement {
         target(site).strings = [...(target(site).strings ?? []), { string: this._stringOptions()[0]?.value ?? "" }];
       })}>${icon("plus", 16)}${t("String-Abschnitt hinzufügen")}</button>
       <p>${t("Die Module werden reihenweise von unten links gezählt; ein Abschnitt ohne Anzahl nimmt den Rest. Ohne Abschnitte gelten die Strings der Prognosefläche.")}</p>`;
+  }
+
+  /**
+   * Which module carries an optimizer: per module (counted row by row from the lower left) one of the
+   * plane's optimizers, a planned one not yet installed, or none; with all at once.
+   */
+  _renderOptimizers(object, array, index, wing, target) {
+    const drawn = this.fit?.id === object.id ? this.fit.drawn[`${wing ?? "own"}-${index}`] : undefined;
+    const keys = Object.keys(array.optimizers ?? {}).map(Number);
+    const modules = drawn ?? array.count ?? (array.rows && array.columns ? array.rows * array.columns : Math.max(0, ...keys.map((key) => key + 1)));
+    if (!modules) return nothing;
+    const plane = this.planes.find((entry) => entry.key === array.plane);
+    const names = plane?.optimizer_names ?? {};
+    const assigned = array.optimizers ?? {};
+    const planned = (at) => `${PLANNED_OPTIMIZER}${at + 1}`;
+    // Devices Home Assistant does not tell about now stay as they are, by their id
+    const unknown = [...new Set(Object.values(assigned).filter((id) => !id.startsWith(PLANNED_OPTIMIZER) && !(id in names)))];
+    const options = [
+      { value: "", label: t("kein Optimierer") },
+      { value: PLANNED_OPTIMIZER, label: t("geplant (noch nicht verbaut)") },
+      ...Object.entries(names).map(([id, name]) => ({ value: id, label: name })),
+      ...unknown.map((id) => ({ value: id, label: id })),
+    ];
+    const valueOf = (at) => {
+      const id = assigned[at];
+      return id === undefined ? "" : id.startsWith(PLANNED_OPTIMIZER) ? PLANNED_OPTIMIZER : id;
+    };
+    const set = (at, value) => this._edit((site) => {
+      const optimizers = { ...(target(site).optimizers ?? {}) };
+      if (value) optimizers[at] = value === PLANNED_OPTIMIZER ? planned(at) : value;
+      else delete optimizers[at];
+      target(site).optimizers = optimizers;
+    });
+    const all = (fill) => this._edit((site) => {
+      target(site).optimizers = fill ? Object.fromEntries(Array.from({ length: modules }, (_, at) => [at, assigned[at] ?? planned(at)])) : {};
+    });
+    const count = Array.from({ length: modules }, (_, at) => at).filter((at) => assigned[at] !== undefined).length;
+    return html`<details class="optimizers">
+      <summary>${t("Optimierer: {count} von {modules} Modulen", { count, modules })}</summary>
+      <div class="row">
+        <button class="secondary" ?disabled=${count === modules} @click=${() => all(true)}>${t("An allen Modulen")}</button>
+        <button class="secondary" ?disabled=${!count} @click=${() => all(false)}>${t("Keine")}</button>
+      </div>
+      ${Array.from({ length: modules }, (_, at) => html`<sf-picker label=${t("Modul {number}", { number: at + 1 })} hide-values
+        .options=${options} .value=${valueOf(at)} @change=${(event) => set(at, event.detail.value)}></sf-picker>`)}
+      <p>${t("Die Module werden reihenweise von unten links gezählt. Ein String mit Optimierern verliert durch Schatten weniger; „geplant“ rechnet so, bis die Geräte verbaut sind.")}</p>
+    </details>`;
   }
 
   _renderOrientation(object, index, wing = null) {

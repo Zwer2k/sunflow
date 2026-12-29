@@ -303,7 +303,9 @@ yield on dull days too, not only when it hides the sun. When you change the scen
   group of cells slows all others down until its bypass diode bridges it; modules with an
   optimizer are free of that. The columns show the loss by the light alone, as the string is
   wired, without optimizers and with an optimizer on every module. That tells whether optimizers
-  pay off. With **modules of different types** in one string (for example old and new ones after an
+  pay off. Which module carries an optimizer is set at the PV array under **Optimizers**: per module
+  one of its forecast plane's devices, "planned" for one still to be installed, or none; "On all
+  modules" sets them all at once. With **modules of different types** in one string (for example old and new ones after an
   extension) it still carries one current: modules that could carry more are held back, weaker ones
   are passed by through their bypass diode when that brings more. The table names this loss at the
   string; it holds in any light and is part of the yield. Reckoned with each module's "Current at
@@ -326,9 +328,8 @@ each array month by month with its shade, weighed by the months' weather, from P
 else typical for central Europe (the German weather service's monthly means of 1991 to 2020). In December
 almost three quarters of the light there come scattered from the whole sky, in summer just under half: flat
 roofs and those facing north therefore give more in winter than the sun's path suggests, and shade costs
-less then. That cool modules give more power counts too. It starts with the sum of all strings. Click one or several strings, at
-the chart or in the table of strings, to see only their sum; another click takes a string out again,
-"Sum of all" all of them. Pointing at a month (or tapping it) shows its value.
+less then. That cool modules give more power counts too. At first all strings count. A click on a string, at the
+chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. Pointing at a month (or tapping it) shows its value.
 
 **Self-use and savings** are reckoned against your consumption measured over the last year: an
 average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size

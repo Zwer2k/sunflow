@@ -197,7 +197,7 @@ class PvArray(Strict):
         description="Free gap between neighbouring modules in a row, in metres (e.g. room between racks); none: the gap.",
         level="basic", ge=0, le=20,
     )
-    optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it.")
+    optimizers: dict[int, str] = setting(default_factory=dict, description="Per module (counted row by row from the lower left) the optimizer device on it; 'geplant-<number>' for one planned but not yet installed.")
 
 
 class Labels(Strict):

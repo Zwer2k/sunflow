@@ -110,7 +110,7 @@ def test_site_scene_brings_location_planes_and_schema(tmp_path: Path) -> None:
 
     assert data["location"] == {"latitude": 50.1, "longitude": 8.7, "elevation": 120}
     assert data["planes"] == [
-        {"key": "solcast:se-ref", "name": "Süd-Ost", "device_id": "inv", "strings": ["inv:1"], "azimuth": 135.0, "tilt": 10.0, "capacity_kw": 6.8, "optimizers": {}}
+        {"key": "solcast:se-ref", "name": "Süd-Ost", "device_id": "inv", "strings": ["inv:1"], "azimuth": 135.0, "tilt": 10.0, "capacity_kw": 6.8, "optimizers": {}, "optimizer_names": {}}
     ]
     assert data["site"] is None
     # Every setting tells what it is and whether the editor shows it

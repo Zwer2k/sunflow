@@ -222,6 +222,7 @@ class SunflowSite extends LitElement {
       .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
       .shade td:not(:first-child) { white-space: nowrap; }
       .shade tr.chosen td { background: var(--sf-primary-bg); }
+      .shade tr.left-out td { opacity: 0.5; }
       .shade tfoot td { font-weight: 600; border-bottom: 0; }
       .shade tbody tr { cursor: pointer; }
       .shade .link { border: 0; background: none; padding: 0; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
@@ -323,7 +324,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, strings: [], month: null };
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, off: [], month: null };
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1439,11 +1440,10 @@ class SunflowSite extends LitElement {
     });
   }
 
-  /** The strings the monthly yield is shown for; none: the sum of all. */
+  /** The strings left out of the monthly yield, one more or one less; null takes all in again. */
   _pickString(key) {
-    const picked = this._shade.strings;
-    const strings = key === null ? [] : picked.includes(key) ? picked.filter((other) => other !== key) : [...picked, key];
-    this._shade = { ...this._shade, strings };
+    const off = this._shade.off;
+    this._shade = { ...this._shade, off: key === null ? [] : off.includes(key) ? off.filter((other) => other !== key) : [...off, key] };
   }
 
   _renderShade() {
@@ -1582,14 +1582,16 @@ class SunflowSite extends LitElement {
   _renderMonths(arrays, strings) {
     // A shading computed before the strings had their months only shows the sum
     const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
-    const picked = pickable ? strings.filter((string) => this._shade.strings.includes(string.string)) : [];
+    // Strings left out by a click on their name; with none left out the arrays give the sum of all
+    const left = pickable && this._shade.off.length ? strings.filter((string) => !this._shade.off.includes(string.string)) : null;
+    const picked = left ?? [];
     const months = (value) => Array.from({ length: 12 }, (_, month) => value(month));
     const total = (items, value) => items.reduce((sum, item) => sum + value(item), 0);
     const ofArrays = (wanted) => months((month) => total(arrays.filter((array) => Boolean(array.planned) === wanted && array.monthly_kwh), (array) => array.monthly_kwh[month]));
-    const planned = picked.length ? months((month) => total(picked, (string) => string.monthly_planned_kwh?.[month] ?? 0)) : ofArrays(true);
-    const present = picked.length ? months((month) => Math.max(total(picked, (string) => string.monthly_kwh[month]) - planned[month], 0)) : ofArrays(false);
+    const planned = left ? months((month) => total(picked, (string) => string.monthly_planned_kwh?.[month] ?? 0)) : ofArrays(true);
+    const present = left ? months((month) => Math.max(total(picked, (string) => string.monthly_kwh[month]) - planned[month], 0)) : ofArrays(false);
     const top = Math.max(...present.map((value, month) => value + planned[month]));
-    if (!top && !picked.length) return nothing;
+    if (!top && !left) return nothing;
     const stringNames = this._stringNames(strings);
     const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
     const [width, height, bar] = [300, 90, 16];
@@ -1605,9 +1607,10 @@ class SunflowSite extends LitElement {
       <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
       ${pickable
         ? html`<div class="picks" role="group" aria-label=${t("Strings auswählen")}>
-            <button aria-pressed=${!picked.length} @click=${() => this._pickString(null)}>${t("Summe aller")}</button>
-            ${strings.map((string, index) => html`<button aria-pressed=${picked.includes(string)} @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>`)}</div>
-            <p>${picked.length
+            <button aria-pressed=${!left} @click=${() => this._pickString(null)}>${t("Alle")}</button>
+            ${strings.map((string, index) => html`<button aria-pressed=${!this._shade.off.includes(string.string)} title=${t("Weglassen oder wieder mitzählen")}
+              @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>`)}</div>
+            <p>${left
               ? t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
               : t("Alle Strings: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })}</p>`
         : strings.length > 1 ? html`<p>${t("Für die Auswahl einzelner Strings einmal neu berechnen.")}</p>` : nothing}
@@ -1671,16 +1674,16 @@ class SunflowSite extends LitElement {
   _renderStrings(strings) {
     const names = this._stringNames(strings);
     const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
-    const picked = (string) => pickable && this._shade.strings.includes(string.string);
+    const picked = (string) => pickable && this._shade.off.includes(string.string);
     return html`
       <h4>${t("Strings: Ertrag und Verlust durch Schatten")}</h4>
       <table>
         <thead><tr><th>${t("String")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
           <th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
           <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
-        <tbody>${strings.map((string, index) => html`<tr class=${picked(string) ? "chosen" : ""} @click=${() => { if (pickable) this._pickString(string.string); }}>
+        <tbody>${strings.map((string, index) => html`<tr class=${picked(string) ? "left-out" : ""} @click=${() => { if (pickable) this._pickString(string.string); }}>
           <td>${pickable
-            ? html`<button class="link" aria-pressed=${picked(string)} title=${t("Im Ertrag je Monat zeigen")}>${names[index]}</button>`
+            ? html`<button class="link" aria-pressed=${!picked(string)} title=${t("Im Ertrag je Monat weglassen oder wieder mitzählen")}>${names[index]}</button>`
             : names[index]}<br /><span class="note">${string.optimizers
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
             : t("{modules} Module in Reihe", { modules: string.modules })}${string.lost_mismatch
