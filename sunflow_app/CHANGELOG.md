@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.1
+
+### Fixed
+
+With the areas as a column on the left, the page itself stays in the middle of the window and the column stands at its left edge, as long as there is room; before, both together were centred and the page stood too far right.
+
 ## 0.84.0
 
 Stable release with the changes of the Edge versions below.
