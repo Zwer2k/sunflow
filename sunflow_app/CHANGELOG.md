@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.84.7
+
+### New
+
+Property: PV arrays on a building's facade can stick out like a canopy (tilt above 0), hanging from the roof's edge or at a set height on the wall; under a shed roof the back facade now reaches up to the high eave.
+
+Learning and planning reckon the sun of a forecast plane at the location of the property its PV arrays stand on, when that property has a location of its own, instead of Home Assistant's.
+
 ## 0.84.6
 
 ### New
