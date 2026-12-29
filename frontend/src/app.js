@@ -3254,6 +3254,11 @@ class SunflowApp extends LitElement {
               ${device.recommendation.url
                 ? html`<a href=${device.recommendation.url} target="_blank" rel="noopener">${t("Zur Integration")}</a>` : nothing}</div>`
           : nothing}
+        ${device.profile_change && configured
+          ? html`<div class="alert info">ℹ ${device.profile_change.text}
+              <div class="actions"><button class="secondary" ?disabled=${this._busy.has(id)} @click=${() => this._changeProfile(device)}>${device.profile_change.battery === "missing"
+                ? t("Ohne Speicher führen") : t("Mit Speicher führen")}</button></div></div>`
+          : nothing}
         ${device.disabled_entities?.length && !configured
           ? html`<p class="small muted" title=${device.disabled_entities.join(", ")}>${t("{count} benötigte Entitäten sind in Home Assistant deaktiviert. Sunflow aktiviert sie beim Übernehmen; die Integration lädt danach kurz neu, bis dahin fehlen ihre Werte.", { count: device.disabled_entities.length })}</p>`
           : nothing}
@@ -3327,6 +3332,31 @@ class SunflowApp extends LitElement {
   _toggleExpanded(id, open) {
     setOpen(`device:${id}`, !open);
     this.requestUpdate();
+  }
+
+  async _changeProfile(device) {
+    const { profile, battery } = device.profile_change;
+    if (!(await confirmDialog({
+      title: battery === "missing" ? t("„{name}“ ohne Speicher führen?", { name: device.name }) : t("„{name}“ mit Speicher führen?", { name: device.name }),
+      text: battery === "missing"
+        ? t("Kenndaten, Verschleißkosten und Module des Speichers entfallen, und Sunflow steuert das Gerät nicht mehr. PV, Netz, Einspeisevergütung und die bisherige Aufzeichnung bleiben.")
+        : t("PV, Netz, Einspeisevergütung und die bisherige Aufzeichnung bleiben. Bitte danach die Kenndaten des Speichers prüfen und den Gerätetest ausführen."),
+      confirm: t("Umstellen"),
+    }))) return;
+    this._busy = new Set([...this._busy, device.device_id]);
+    try {
+      await api.setDeviceProfile(this._configDevices[device.device_id].id, profile);
+      this._configDevices = configuredDevices(await api.config());
+      this._loadCategories();
+      await this._loadDiscovery();
+      this._error = null;
+    } catch (err) {
+      this._error = t("Gerät nicht umgestellt: {error}", { error: err.message });
+    } finally {
+      const busy = new Set(this._busy);
+      busy.delete(device.device_id);
+      this._busy = busy;
+    }
   }
 
   async _setEnabled(device, enabled, input) {

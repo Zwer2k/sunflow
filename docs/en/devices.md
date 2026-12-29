@@ -39,6 +39,7 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | Device | Connection | Profile | Measures | Battery actions | PV curtailment | Requirements | Measuring tested | Control tested |
 |---|---|---|---|---|---|---|---|---|
 | Sofar HYD-KTL (2nd gen.) | solax_modbus (Sofar plugin) | `solax_modbus/sofar` | PV per string, external PV, battery, grid, consumption, meters | all, power-exact (passive mode window) | – | Passive mode (set on takeover) | ✅ | ✅ |
+| Sofar HYD-KTL (2nd gen.) without battery | solax_modbus (Sofar plugin) | `solax_modbus/sofar_without_battery` | PV per string, external PV, grid, consumption, meters | – | – | – | 🧪 | – |
 | SolaX X1/X3 Hybrid Gen4/Gen5 | solax_modbus (SolaX plugin) | `solax_modbus/solax_gen4_5` | PV, battery, grid, consumption, meters | Auto, Hold, Charge, Discharge | – | Remote Control Mode 1 of the integration | 🧪 | 🧪 |
 | Growatt SPH with battery (e.g. SPH 4000–10000TL3 BH-UP) | solax_modbus (Growatt plugin) | `solax_modbus/growatt_hybrid` | PV, PV per string, battery, grid (import minus export), consumption, meters | Auto, Charge, Discharge (VPP remote control) | – | VPP function (set by Sunflow on takeover and in the device test) | ✅ | ✅ (charge, auto) |
 | Growatt MOD/MIN and SPH without battery | solax_modbus (Growatt plugin) | `solax_modbus/growatt_pv` | PV, PV per string, meters | – | – | – | ✅ | – |
@@ -88,6 +89,10 @@ Notes:
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only
   when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
+- **Hybrid inverters without a battery:** Many integrations create the battery's values even when none is
+  connected; the state of charge then reads exactly 0 %. Sunflow then picks the profile without a battery where there
+  is one. If the device was already taken over with a battery, or one is added later, the device's page under
+  Settings → Devices offers to change it.
 - **Sub-devices:** What an integration creates as part of a device (battery, meter, battery modules,
   for Huawei "Batteries" and "Power meter") counts for the device above it. Several Huawei inverters
   on one dongle (cascade) hang below each other in Home Assistant; Sunflow shows each as a device of

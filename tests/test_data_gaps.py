@@ -108,3 +108,13 @@ def test_recommendation_names_the_sensor_and_its_page() -> None:
     hint = next(r for r in found if r["id"] == "data_gap:vehicle_soc:car")
     assert hint["title"].startswith("Fiat: Ladestand fehlt in 21")
     assert hint["action"] == {"type": "navigate", "view": "setup", "step": "vehicles"}
+
+
+def test_state_of_charge_that_never_came_names_the_reasons() -> None:
+    """No capacity or no battery at all: the sensor is not blamed."""
+    found = build(_config(), None, {}, _changed(_without_soc, hours=range(24)), DAYS, None, [])
+
+    hint = next(r for r in found if r["id"] == "data_gap:battery_soc:bat")
+    assert hint["title"].endswith("Kein Ladestand des Speichers")
+    assert "kein Speicher angeschlossen" in hint["text"]
+    assert "Prüfe in Home Assistant" not in hint["text"]

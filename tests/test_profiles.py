@@ -20,7 +20,7 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "generic/stepped", "generic/level_number", "generic/setpoint", "generic/current", "solax_modbus/solax_gen4_5", "huawei_solar/sun2000_luna2000", "modbus/victron_gx",
         "solaredge_modbus/storedge", "fronius/gen24", "goodwe/hybrid", "kostal_plenticore/plenticore", "indevolt/indevolt",
         "homevolt/homevolt", "marstek_modbus/venus", "zendure_ha/manager", "generic/relays",
-        "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solarman/deye_micro",
+        "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solax_modbus/sofar_without_battery", "solarman/deye_micro",
         "solaredge_modbus_multi/storedge", "solaredge_modbus/without_battery", "solaredge_modbus_multi/without_battery",
         "solaredge_modbus/binsentsu_storedge", "solaredge_modbus/binsentsu_without_battery", "daikin_heat_pump_control/rocon", "mqtt/ebusd_elco_aerotop", "mqtt/goe_v4",
         "e3dc_rscp/home_power_station", "e3dc/home_power_station",

@@ -360,6 +360,12 @@ def pv_soiling(planes: list[PlaneSun]) -> list[Recommendation]:
 def _gap_text(gap: Gap) -> tuple[str, str, str]:
     """Title, what cannot be learned, and the settings page with the sensor."""
     pct = _pct(round(gap.share * 100))
+    if gap.kind == "battery_soc" and gap.share == 1:
+        return (
+            t("{name}: Kein Ladestand des Speichers", name=gap.name),
+            t("Entweder fehlt die Kapazität in den Kenndaten, dann kann Sunflow den Speicher weder planen noch auswerten. Oder es ist gar kein Speicher angeschlossen: Dann bietet die Seite des Geräts an, es ohne Speicher zu führen, sofern Sunflow dafür ein Profil hat."),
+            "devices",
+        )
     if gap.kind == "battery_soc":
         return (
             t("{name}: Ladestand fehlt in {pct} der Zeit", name=gap.name, pct=pct),
@@ -407,7 +413,9 @@ def data_gaps(gaps: list[Gap]) -> list[Recommendation]:
                 id=f"data_gap:{gap.kind}:{gap.key}",
                 severity="warn",
                 title=title,
-                text=t("Aufzeichnung der letzten 14 Tage, Lücken an {days} Tagen.", days=gap.days) + " " + effect
+                # Never a state of charge: the capacity or the battery is missing, not the sensor now and then
+                text=effect if gap.kind == "battery_soc" and gap.share == 1
+                else t("Aufzeichnung der letzten 14 Tage, Lücken an {days} Tagen.", days=gap.days) + " " + effect
                 + " " + t("Prüfe in Home Assistant, ob der Sensor zeitweise nicht verfügbar ist."),
                 action={"type": "navigate", "view": "setup", "step": step},
                 # Steps of a quarter: the share moves a little every day
