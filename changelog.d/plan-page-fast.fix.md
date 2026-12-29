@@ -1,1 +1,0 @@
-The planning page opens at once: it shows the plan there is while a newer one is computed after a changed setting. Planning itself is several times faster for a battery with a learned charging loss whose priority conditions hold other consumers back.
