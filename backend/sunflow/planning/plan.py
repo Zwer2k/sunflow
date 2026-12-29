@@ -20,6 +20,7 @@ from sunflow.config.models import (
     SunflowConfig,
     Vehicle,
 )
+from sunflow.config.site import plane_places
 from sunflow.control.charger import ChargerReady, ChargerWatch
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import (
@@ -2354,6 +2355,8 @@ async def compute_plan(
     sun = {key: c for key, c in (sun_corrections or {}).items() if key in plane_slots} if config.optimizer.pv_sun else {}
     if site or own or sun:
         location = await timed("weather", client.command("get_config")) if sun else {}
+        # A plane on a property of its own place sees the sun from there
+        places = plane_places(config.display.sites, (location["latitude"], location["longitude"])) if sun else None
         corrected = []
         for index, (slot, cloud) in enumerate(zip(inputs, clouds, strict=True)):
             hour, kind = slot.start.astimezone(tz).hour, cloud_class(cloud)
@@ -2363,7 +2366,7 @@ async def compute_plan(
             factors, range_factors = {}, {}
             for key, powers in plane_slots.items():
                 if key in sun:
-                    position = (slot.start + SLOT / 2, powers[index], location["latitude"], location["longitude"])
+                    position = (slot.start + SLOT / 2, powers[index], *places.of(key))
                     factors[key] = sun[key].factor_at(*position, plane_slots10[key][index])
                     range_factors[key] = sun[key].factor_at(*position)
                 else:

@@ -266,6 +266,10 @@ adds another one in the editor (12 at most), "Delete this property …" removes 
 menu at the top: the tab "Property" then carries the name of the one shown, a click on it opens the
 list of all. In the editor the tabs above the scene switch too.
 
+When a property has a location of its own, learning and planning reckon the sun for the forecast
+planes of its PV arrays at that location, not at Home Assistant's. A plane on several properties
+with locations of their own takes the first.
+
 ## Shading and yield
 
 ![Shading](../images/en/property-shading.png)

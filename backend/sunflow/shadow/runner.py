@@ -24,6 +24,7 @@ from sunflow.analysis.review import (
 from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.shading import load_shadings, plane_power
+from sunflow.config.site import Places, plane_places
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
 from sunflow.control.controller import PlanController
@@ -247,9 +248,12 @@ def expected_pv_w(
     site: PvCorrection | None,
     own: dict[str, PvCorrection],
     sun: dict[str, SunCorrection],
-    location: tuple[float, float] | None,
+    location: Places | None,
 ) -> float:
-    """What the plan expects for a recorded slot's raw forecast: each plane with the correction the plan uses."""
+    """What the plan expects for a recorded slot's raw forecast: each plane with the correction the plan uses.
+
+    location: where the sun stands for each plane (its property's place, else home).
+    """
     start = datetime.fromisoformat(row["start"])
     hour, kind = start.astimezone(tz).hour, cloud_class(row.get("weather_cloud"))
     site_factor = site.factor(hour, kind) if site is not None and site.slots else 1.0
@@ -259,7 +263,7 @@ def expected_pv_w(
     total = 0.0
     for key, power in planes.items():
         if key in sun and location is not None:
-            factor = sun[key].factor_at(start + SLOT / 2, power, *location)
+            factor = sun[key].factor_at(start + SLOT / 2, power, *location.of(key))
         elif key in own and own[key].slots:
             factor = own[key].factor(hour, kind)
         else:
@@ -428,7 +432,7 @@ class ShadowRunner:
         self._snow_logged: frozenset[str] = frozenset()
         # Snow the weather forecast expects in the next days
         self.snow_ahead: dict[str, Any] | None = None
-        self._location: tuple[float, float] | None = None
+        self._location: Places | None = None
         self.sun_learned_at: datetime | None = None
         # The house model (design/heat_pump.md, 14.1), learned hourly from the first heat pump's samples
         self.house: Learning | None = None
@@ -824,7 +828,7 @@ class ShadowRunner:
             )
             self.seasons = season_profile(self.soiling, datetime.now(tz).date())
             location = await self._client.command("get_config")
-            self._location = (location["latitude"], location["longitude"])
+            self._location = plane_places(config.display.sites, (location["latitude"], location["longitude"]))
             # The planes' states then compare with what each plane has learned to deliver
             self.relearn()
             self.snow_ahead = await self._snow_ahead(config, snapshot)
@@ -944,7 +948,7 @@ class ShadowRunner:
 
     def _plane_expected(self) -> Expected | None:
         """The forecast per plane as its history corrects it; None until learned."""
-        return learned_expectation(self.sun_planes, *self._location) if self._location is not None else None
+        return learned_expectation(self.sun_planes, self._location) if self._location is not None else None
 
     def _store_dayahead(self, result: PlanResult, tz: tzinfo) -> None:
         """From DAYAHEAD_HOUR on, keep what the plan expects for every slot of the next local day."""

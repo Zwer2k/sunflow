@@ -17,6 +17,7 @@ import logging
 from typing import Any
 
 from sunflow.config.models import ForecastPlane, SunflowConfig
+from sunflow.config.site import Places, plane_places
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import pv_strings
@@ -520,8 +521,11 @@ def sun_shift(samples: list[Sample]) -> float | None:
     return sum(s.azimuth * s.actual_wh for s in clear) / actual - sum(s.azimuth * s.forecast_wh for s in clear) / forecast
 
 
-def learned_expectation(planes: list[PlaneSun], latitude: float, longitude: float) -> Expected | None:
-    """What each plane with a long history delivers for a forecast when clean; other planes keep the raw forecast."""
+def learned_expectation(planes: list[PlaneSun], places: Places) -> Expected | None:
+    """What each plane with a long history delivers for a forecast when clean; other planes keep the raw forecast.
+
+    places: where the sun stands for each plane (its property's place, else home).
+    """
     learned = {p.key: p.correction for p in planes if p.correction is not None and p.correction.days >= MIN_DAYS_TO_PLAN}
     if not learned:
         return None
@@ -529,7 +533,7 @@ def learned_expectation(planes: list[PlaneSun], latitude: float, longitude: floa
     def expected(key: str, start: datetime, forecast_w: float) -> float:
         if (correction := learned.get(key)) is None:
             return forecast_w
-        elevation, azimuth = sun_position(start + EXPECTED_SLOT / 2, latitude, longitude)
+        elevation, azimuth = sun_position(start + EXPECTED_SLOT / 2, *places.of(key))
         if elevation <= 0:
             return forecast_w
         return forecast_w * correction.factor(elevation, azimuth, is_clear(forecast_w, elevation, azimuth, correction.top))
@@ -613,7 +617,8 @@ async def learn_planes(
     from .pv_scene import compare as compare_scene  # noqa: PLC0415
 
     ha_config = await client.command("get_config")
-    latitude, longitude = ha_config["latitude"], ha_config["longitude"]
+    # A plane on a property of its own place sees the sun from there
+    places = plane_places(config.display.sites, (ha_config["latitude"], ha_config["longitude"]))
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     planes = []
     history: dict[str, list[Sample]] = {}
@@ -634,6 +639,7 @@ async def learn_planes(
         start = max(now - timedelta(days=HISTORY_DAYS), plane.learn_since or datetime.min.replace(tzinfo=UTC))
         forecast, forecast10 = await solcast_hours(client, plane.ref, start, now)
         measured = await measured_hours(client, entities, start, now)
+        latitude, longitude = places.of(plane.key)
         samples = await asyncio.to_thread(samples_from, forecast, measured, latitude, longitude, forecast10)
         history[plane.key] = samples
         state = (states or {}).get(plane.key)
@@ -717,6 +723,7 @@ async def refresh_levels(
     frost: days with frost while the sun was up, left out of the state.
     """
     ha_config = await client.command("get_config")
+    places = plane_places(config.display.sites, (ha_config["latitude"], ha_config["longitude"]))
     now = datetime.now(UTC)
     start = now.replace(minute=0, second=0, microsecond=0) - timedelta(days=LEVEL_DAYS)
     by_key = {p.key: p for p in config.forecast_planes}
@@ -728,7 +735,7 @@ async def refresh_levels(
             continue
         forecast, forecast10 = await solcast_hours(client, forecast_plane.ref, start, now)
         measured = await measured_hours(client, entities, start, now)
-        samples = samples_from(forecast, measured, ha_config["latitude"], ha_config["longitude"], forecast10)
+        samples = samples_from(forecast, measured, *places.of(plane.key), forecast10)
         # Clear or cloudy by the learned clear-sky values, not by these few days
         samples = [
             Sample(

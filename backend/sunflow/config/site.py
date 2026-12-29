@@ -11,6 +11,7 @@ direction its back (-z) faces; so the front of an object turned by r faces north
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 import itertools
 import math
 from typing import Annotated, Any, Literal
@@ -1282,3 +1283,27 @@ def deviation(model: dict[str, Any], plane: dict[str, Any]) -> dict[str, float] 
     azimuth = 0.0 if model["azimuth"] is None or model["tilt"] < 3 else abs((model["azimuth"] - plane["azimuth"] + 540) % 360 - 180)
     return {"azimuth": round(azimuth, 1), "tilt": round(tilt, 1)}
 
+
+
+@dataclass(frozen=True)
+class Places:
+    """Where the sun is reckoned for each forecast plane: the place of the property its arrays stand on, else home."""
+
+    home: tuple[float, float]
+    planes: dict[str, tuple[float, float]] = field(default_factory=dict)
+
+    def of(self, key: str) -> tuple[float, float]:
+        """Latitude and longitude for a plane's sun."""
+        return self.planes.get(key, self.home)
+
+
+def plane_places(sites: list[SiteScene], home: tuple[float, float]) -> Places:
+    """The places of the planes whose arrays stand on a property with a place of its own; the first property wins."""
+    planes: dict[str, tuple[float, float]] = {}
+    for scene in sites:
+        if scene.latitude is None or scene.longitude is None:
+            continue
+        for entry in orientations(scene):
+            if entry["plane"]:
+                planes.setdefault(entry["plane"], (scene.latitude, scene.longitude))
+    return Places(home, planes)
