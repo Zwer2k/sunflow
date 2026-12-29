@@ -251,20 +251,37 @@ def test_site_orientation(attributes: dict[str, object], expected: dict[str, flo
 
 def test_learned_expectation_only_for_planes_with_a_long_history() -> None:
     """A plane learned from many days is expected at its factor for the sun's position; others at the raw forecast."""
+    from sunflow.config.site import Places
     from sunflow.planning.pv_sun import PlaneSun, SunCorrection, learned_expectation
 
     planes = [
         PlaneSun(key="roof", name="Roof", source="solcast", correction=SunCorrection(overall=0.6, days=400)),
         PlaneSun(key="carport", name="Carport", source="solcast", correction=SunCorrection(overall=0.3, days=6)),
     ]
-    expected = learned_expectation(planes, 50.0, 8.0)
+    expected = learned_expectation(planes, Places((50.0, 8.0)))
     noon = datetime(2026, 6, 1, 11, tzinfo=UTC)
     assert expected is not None
     assert expected("roof", noon, 1000.0) == pytest.approx(600.0)
     assert expected("carport", noon, 1000.0) == 1000.0
     # At night nothing is corrected
     assert expected("roof", datetime(2026, 6, 1, 0, tzinfo=UTC), 1000.0) == 1000.0
-    assert learned_expectation(planes[1:], 50.0, 8.0) is None
+    assert learned_expectation(planes[1:], Places((50.0, 8.0))) is None
+
+
+def test_a_plane_far_away_is_expected_by_the_sun_at_its_place() -> None:
+    """At 6:00 UTC in June the sun is down at home in Seattle but up at a plane's property in Germany: that plane is corrected."""
+    from sunflow.config.site import Places
+    from sunflow.planning.pv_sun import PlaneSun, SunCorrection, learned_expectation
+
+    planes = [
+        PlaneSun(key="home", name="Home", source="solcast", correction=SunCorrection(overall=0.6, days=400)),
+        PlaneSun(key="far", name="Far", source="solcast", correction=SunCorrection(overall=0.6, days=400)),
+    ]
+    expected = learned_expectation(planes, Places((47.6, -122.3), {"far": (50.0, 8.0)}))
+    morning = datetime(2026, 6, 21, 6, tzinfo=UTC)
+
+    assert expected is not None
+    assert (expected("home", morning, 1000.0), expected("far", morning, 1000.0)) == (1000.0, pytest.approx(600.0))
 
 
 PV_DEVICE = "inv"

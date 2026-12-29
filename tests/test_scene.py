@@ -777,6 +777,34 @@ def test_shading_summary_tells_the_sky_light_lost(tmp_path: Path, given: dict[st
     assert (array["sky_lost_pct"], array["mean_sky_lost_pct"]) == (given.get("sky_lost"), mean)
 
 
+GARDEN = {"id": "garden", "name": "Garten", "width": 20.0, "depth": 20.0, "objects": [
+    {"id": "shed", "kind": "building", "x": 0.0, "z": 0.0, "width": 4.0, "depth": 3.0, "pv": [{"surface": "roof_front", "plane": "solcast:shed"}]},
+]}
+
+
+@pytest.mark.parametrize(
+    ("sites", "places"),
+    [
+        pytest.param([SITE | {"id": "home"}], {}, id="property-without-a-place-of-its-own"),
+        pytest.param([SITE | {"id": "home"}, GARDEN | {"latitude": 47.5, "longitude": 11.1}], {"solcast:shed": (47.5, 11.1)}, id="garden-far-away"),
+        # A plane on two properties with places of their own: the first one counts
+        pytest.param(
+            [SITE | {"id": "home", "latitude": 50.2, "longitude": 8.7}, GARDEN | {"latitude": 47.5, "longitude": 11.1}],
+            {"solcast:se-ref": (50.2, 8.7), "solcast:nw-ref": (50.2, 8.7), "solcast:shed": (47.5, 11.1)},
+            id="both-with-a-place",
+        ),
+    ],
+)
+def test_each_plane_sees_the_sun_from_its_property(sites: list[dict[str, object]], places: dict[str, tuple[float, float]]) -> None:
+    """Learning and planning reckon the sun of a plane at the place of the property its arrays stand on, else at home."""
+    from sunflow.config.site import SiteScene, plane_places
+
+    found = plane_places([SiteScene.model_validate(site) for site in sites], (50.1, 8.6))
+
+    assert found.planes == places
+    assert found.of("solcast:other") == (50.1, 8.6)
+
+
 PVCALC = {
     "inputs": {
         "mounting_system": {"fixed": {"slope": {"value": 39, "optimal": True}, "azimuth": {"value": 3, "optimal": True}}},

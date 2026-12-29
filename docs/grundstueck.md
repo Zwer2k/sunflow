@@ -278,6 +278,10 @@ Namen legt im Editor ein weiteres an (höchstens 12), „Dieses Grundstück lös
 Gewechselt wird oben im Menü: Der Reiter „Grundstück“ trägt dann den Namen des gezeigten, ein
 Klick darauf öffnet die Liste aller. Im Editor wechseln auch die Reiter über der Szene.
 
+Hat ein Grundstück einen eigenen Standort, rechnen Lernen und Planung den Sonnenstand für die
+Prognoseflächen seiner PV-Felder an diesem Standort, nicht an dem von Home Assistant. Liegt eine
+Fläche auf mehreren Grundstücken mit eigenem Standort, zählt das erste.
+
 ## Verschattung und Ertrag
 
 ![Verschattung](images/property-shading.png)

@@ -191,8 +191,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    mit eigenem Standort.
    *Umgesetzt: bis zu 12 Szenen als Reiter, auch über MCP; Standort (GPS) je
    Grundstück aus Home Assistant, einer Zone, eigenen Koordinaten oder vom Gerät in der Hand.
-   Offen: Lernen und Planung rechnen den Sonnenstand weiter mit dem Standort von Home Assistant;
-   Flächen auf einem weit entfernten Grundstück sollten den Standort ihrer Szene nehmen.*
+   Lernen und Planung rechnen den Sonnenstand einer Prognosefläche am Standort des Grundstücks,
+   auf dem ihre PV-Felder stehen, sonst an dem von Home Assistant.*
 4. **Verschattung je Modul**: aus der Szene im Browser (Strahlen gegen alle Objekte) eine Karte
    je Modul über Sonnenhöhe und -richtung, mit und ohne Laub; Vergleich mit der gelernten
    PV-Korrektur nach Sonnenstand und der Verschattungskarte (6.3). Später dieselbe Rechnung im
