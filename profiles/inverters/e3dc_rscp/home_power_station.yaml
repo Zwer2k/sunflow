@@ -1,5 +1,6 @@
-# E3/DC home power stations (S10 and others) via the e3dc_rscp custom integration (HACS, torbennehmer).
+# E3/DC home power stations (S10, S20, Quattroporte, E3/DC one …) via the e3dc_rscp custom integration (HACS, torbennehmer).
 # Source of the entity keys and signs: the integration's sensor.py and coordinator.py (facts only, AGPL).
+# All models have the same entities, a farm controller (several stations together) too.
 # Control: set_power_mode (0 normal, 2 discharge, 4 charge from grid). The integration repeats the
 # mode every 10 s itself until normal is set, but forgets it when it or Home Assistant restarts.
 # No hold: mode 1 (idle) also stops charging from PV, while Sunflow only wants to stop discharging.
@@ -10,12 +11,12 @@
 # PV, grid and battery.
 # Battery and grid are two sensors each; the signed ones (…-netchange) are disabled by default.
 # Not verified on hardware yet.
-profile: e3dc_rscp/s10
-name: "E3/DC Hauskraftwerk (S10)"
-name_en: "E3/DC home power station (S10)"
+profile: e3dc_rscp/home_power_station
+name: "E3/DC Hauskraftwerk"
+name_en: "E3/DC home power station"
 source: {kind: hacs, repo: torbennehmer/hacs-e3dc}
 verified: {measure: simulated, control: simulated}
-version: 1
+version: 2
 match:
   integration: e3dc_rscp
   requires: [soc, solar-production, battery-charge, battery-discharge]

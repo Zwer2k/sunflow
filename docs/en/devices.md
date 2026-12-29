@@ -55,8 +55,8 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV per string, battery, grid, consumption | Auto, Hold | yes | – | 🧪 | 🧪 |
 | Victron ESS (GX with Multi/Quattro) | direct, Modbus TCP | `modbus/victron_gx` | PV (MPPT and AC-coupled), battery, grid | Auto, Hold, Charge (full power only) | – | Enable Modbus TCP in the GX | 🧪 | 🧪 |
-| E3/DC home power station (e.g. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, further inverters, battery, grid, consumption (calculated), meters | Auto, Charge, Discharge | – | Sunflow switches the weather regulation off while it controls | 🧪 | 🧪 |
-| E3/DC home power station (e.g. S10 E) | e3dc (Core, from Home Assistant 2026.12) | `e3dc/s10` | PV, battery, grid, consumption (calculated) | – | – | Enable Modbus TCP in the power station | 🧪 | – |
+| E3/DC home power stations, all models (e.g. S10 E, S10 E Pro, S10 Mini, S10 X, Quattroporte) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/home_power_station` | PV, further inverters, battery, grid, consumption (calculated), meters | Auto, Charge, Discharge | – | Sunflow switches the weather regulation off while it controls | 🧪 | 🧪 |
+| E3/DC home power stations, all models (e.g. S10 E, S10 E Pro, S10 X, S20 X Pro, E3/DC one) | e3dc (Core, from Home Assistant 2026.12) | `e3dc/home_power_station` | PV, battery, grid, consumption (calculated) | – | – | Turn on Modbus in the power station, protocol "E3DC" | 🧪 | – |
 | Indevolt SolidFlex / PowerFlex (plug-in storage with PV inputs) | indevolt (Core) | `indevolt/indevolt` | PV, PV per input, battery, AC output, meters | Auto, Hold, Limit discharging, Charge, Discharge | – | – | 🧪 | 🧪 |
 | Homevolt | homevolt (Core) | `homevolt/homevolt` | Battery | Auto, Hold, Charge, Discharge | – | Local Mode (Sunflow sets it, not stored) | 🧪 | 🧪 |
 | Marstek Venus E / D / A (plug-in storage) | marstek_modbus (HACS, Modbus via RS485 gateway or Ethernet) | `marstek_modbus/venus` | Battery, AC power, meters | Auto, Hold, Charge, Discharge | – | RS485 control (Sunflow sets it) | 🧪 | 🧪 |
@@ -83,7 +83,8 @@ Notes:
   missing. The station's weather regulation would hold back charging against the plan: Sunflow switches it
   off on takeover and restores its previous state when handing back. Only `e3dc_rscp` also measures a second
   inverter; with Home Assistant's own integration take it over as a device of its own. Take the power
-  station over through one of the two integrations only.
+  station over through one of the two integrations only, and of several in a farm either the farm controller
+  or the single stations, not both.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only

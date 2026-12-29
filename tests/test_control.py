@@ -810,7 +810,7 @@ async def test_e3dc_weather_regulation_gets_its_state_back(
     tmp_path: Path, weather: str, taken: list[tuple[str, str, dict[str, Any]]], returned: list[tuple[str, str, dict[str, Any]]]
 ) -> None:
     """Off while Sunflow controls, afterwards as it was; the integration only takes whole watts."""
-    profile = load_profiles(REPO / "profiles", load_schema(REPO / "schema")).profiles["e3dc_rscp/s10"]
+    profile = load_profiles(REPO / "profiles", load_schema(REPO / "schema")).profiles["e3dc_rscp/home_power_station"]
     ha = _E3dcHA(weather)
     controller = PlanController(
         TakeoverMarker(tmp_path), lambda d: device_access(ha, profile, d, EepromGuard(tmp_path, 10)), lambda: {"sofar": profile}

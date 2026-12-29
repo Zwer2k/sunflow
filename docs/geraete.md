@@ -57,8 +57,8 @@ Laden aus dem Netz.
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Laden, Entladen (nur volle Leistung) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV je String, Speicher, Netz, Verbrauch | Automatik, Halten | ja | – | 🧪 | 🧪 |
 | Victron ESS (GX mit Multi/Quattro) | direkt, Modbus TCP | `modbus/victron_gx` | PV (MPPT und AC-gekoppelt), Speicher, Netz | Automatik, Halten, Laden (nur volle Leistung) | – | Modbus TCP im GX freigeben | 🧪 | 🧪 |
-| E3/DC Hauskraftwerk (z. B. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, weitere Wechselrichter, Speicher, Netz, Verbrauch (berechnet), Zähler | Automatik, Laden, Entladen | – | Wetterprognose-Regelung schaltet Sunflow aus, solange es steuert | 🧪 | 🧪 |
-| E3/DC Hauskraftwerk (z. B. S10 E) | e3dc (Core, ab Home Assistant 2026.12) | `e3dc/s10` | PV, Speicher, Netz, Verbrauch (berechnet) | – | – | Modbus TCP im Hauskraftwerk freigeben | 🧪 | – |
+| E3/DC Hauskraftwerke, alle Modelle (z. B. S10 E, S10 E Pro, S10 Mini, S10 X, Quattroporte) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/home_power_station` | PV, weitere Wechselrichter, Speicher, Netz, Verbrauch (berechnet), Zähler | Automatik, Laden, Entladen | – | Wetterprognose-Regelung schaltet Sunflow aus, solange es steuert | 🧪 | 🧪 |
+| E3/DC Hauskraftwerke, alle Modelle (z. B. S10 E, S10 E Pro, S10 X, S20 X Pro, E3/DC one) | e3dc (Core, ab Home Assistant 2026.12) | `e3dc/home_power_station` | PV, Speicher, Netz, Verbrauch (berechnet) | – | – | Modbus im Hauskraftwerk einschalten, Protokoll „E3DC“ | 🧪 | – |
 | Indevolt SolidFlex / PowerFlex (Steckerspeicher mit PV-Eingängen) | indevolt (Core) | `indevolt/indevolt` | PV, PV je Eingang, Speicher, AC-Ausgang, Zähler | Automatik, Halten, Entladen begrenzen, Laden, Entladen | – | – | 🧪 | 🧪 |
 | Homevolt | homevolt (Core) | `homevolt/homevolt` | Speicher | Automatik, Halten, Laden, Entladen | – | Local Mode (setzt Sunflow selbst, wird nicht gespeichert) | 🧪 | 🧪 |
 | Marstek Venus E / D / A (Steckerspeicher) | marstek_modbus (HACS, Modbus über RS485-Gateway oder Ethernet) | `marstek_modbus/venus` | Speicher, AC-Leistung, Zähler | Automatik, Halten, Laden, Entladen | – | RS485-Steuerung (setzt Sunflow selbst) | 🧪 | 🧪 |
@@ -86,7 +86,8 @@ Hinweise:
   Wetterprognose-Regelung des Geräts hielte das Laden gegen den Plan zurück: Sunflow schaltet sie beim
   Übernehmen aus und stellt beim Zurückgeben den vorherigen Zustand wieder her. Einen zweiten
   Wechselrichter misst nur `e3dc_rscp` mit; bei der Integration von Home Assistant bitte als eigenes Gerät
-  übernehmen. Bitte das Hauskraftwerk nur über eine der beiden Integrationen übernehmen.
+  übernehmen. Bitte das Hauskraftwerk nur über eine der beiden Integrationen übernehmen und bei mehreren
+  im Verbund (Farm) entweder den Farm-Controller oder die einzelnen Geräte, nicht beides.
 - **Nur volle Leistung:** GoodWe und Victron laden bzw. entladen auf Befehl immer mit voller
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.

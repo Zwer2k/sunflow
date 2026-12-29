@@ -94,7 +94,7 @@ DUMMIES: dict[str, dict[str, Any]] = {
             ],
         },
     },
-    "e3dc_rscp/s10": {
+    "e3dc_rscp/home_power_station": {
         "integration": "e3dc_rscp",
         "prefix": "S10-123456789012",
         "keys": {
@@ -107,7 +107,7 @@ DUMMIES: dict[str, dict[str, Any]] = {
             "switch": ["pset-weatherregulationenabled"],
         },
     },
-    "e3dc/s10": {
+    "e3dc/home_power_station": {
         "integration": "e3dc",
         "prefix": "S10-123456789012",
         "keys": {
@@ -547,7 +547,7 @@ def test_deye_micro_reads_the_ac_output(library: ProfileLibrary) -> None:
     ("profile_id", "states", "expected"),
     [
         pytest.param(
-            "e3dc_rscp/s10",
+            "e3dc_rscp/home_power_station",
             {
                 "solar-production": ("4200", "W"), "additional-production": ("800", "W"), "battery-charge": ("0", "W"),
                 "battery-discharge": ("1500", "W"), "grid-consumption": ("0", "W"), "grid-production": ("2000", "W"),
@@ -557,7 +557,7 @@ def test_deye_micro_reads_the_ac_output(library: ProfileLibrary) -> None:
             id="rscp-discharging-and-exporting",
         ),
         pytest.param(
-            "e3dc_rscp/s10",
+            "e3dc_rscp/home_power_station",
             {
                 "solar-production": ("0", "W"), "battery-charge": ("2000", "W"), "battery-discharge": ("0", "W"),
                 "grid-consumption": ("2400", "W"), "grid-production": ("0", "W"),
@@ -567,7 +567,7 @@ def test_deye_micro_reads_the_ac_output(library: ProfileLibrary) -> None:
             id="rscp-charging-from-the-grid",
         ),
         pytest.param(
-            "e3dc/s10",
+            "e3dc/home_power_station",
             {
                 "pv_power": ("4200", "W"), "battery_power": ("1500", "W"), "grid_power": ("-2000", "W"),
                 "full_charge_energy": ("13.8", "kWh"),
@@ -595,3 +595,20 @@ def test_e3dc_reads_battery_and_grid_signed(
 
     assert {role: values[role] for role in expected} == expected
     assert derive_parameter(profile["parameters"]["capacity_wh"], snapshot, "dev") == 13800
+
+
+@pytest.mark.parametrize(
+    ("profile_id", "model"),
+    [
+        *(
+            pytest.param("e3dc_rscp/home_power_station", model, id=f"rscp-{model}")
+            for model in ("S10E", "S10E_Compact", "S10_Mini", "S10E_Pro", "S10E_Pro_Compact", "S10X", "Quattroporte", "NA", "S10E Farm Controller")
+        ),
+        *(pytest.param("e3dc/home_power_station", model, id=f"core-{model}") for model in ("S10 E", "S20 X PRO", "E3/DC one", None)),
+    ],
+)
+def test_e3dc_models_share_one_profile(library: ProfileLibrary, profile_id: str, model: str | None) -> None:
+    """The integrations create the same entities for every model, also for one they do not know (NA)."""
+    device = {"id": "dev", "manufacturer": "E3DC", "model": model}
+
+    assert match_profile(library, DUMMIES[profile_id]["integration"], device, dummy_entities(profile_id), True) == profile_id
