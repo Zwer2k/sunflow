@@ -8,8 +8,9 @@ it shows more than the capacity; discharging counts it after them, so less:
 
 With the same efficiency both ways their geometric mean is the capacity, whatever the efficiency:
 C = sqrt((E_c / dSoC_c) * (E_d / dSoC_d)). The standby draw is taken out before: it weighs far more
-on a slow discharge than on a fast charge and would make the battery look smaller. Per month the medians of its runs give one value; with the capacity set
-for the battery, its share is the state of health. Shadow mode: shown, not planned with.
+on a slow discharge than on a fast charge and would make the battery look smaller. Per month the
+medians of its runs give one value; with the capacity set for the battery, its share is the state
+of health. Planning takes what several months agree on (planning/battery_measured.py).
 """
 
 from dataclasses import dataclass

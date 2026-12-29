@@ -1124,15 +1124,15 @@ class SunflowAnalysis extends LitElement {
     `;
   }
 
-  /** The battery's usable capacity as measured, month by month (shadow mode: planning keeps the capacity set). */
+  /** The battery's usable capacity as measured, month by month and the one planned with. */
   _renderCapacity() {
     if (!this._capacity?.length) return nothing;
     return html`
       <section>
         <h2>${t("Kapazität der Speicher (Test)")}</h2>
-        <p class="small muted help">${t("Aus Lade- und Entladeläufen über mindestens {pct} % Ladestand: wie viel Energie je Prozent geladen und entladen wurde. Laden zählt die Energie vor den Verlusten, Entladen danach; das Mittel aus beiden ist die nutzbare Kapazität, unabhängig vom Wirkungsgrad. Der Eigenverbrauch des Speichers ist herausgerechnet. Ein Monat braucht mindestens zwei Läufe in jede Richtung. Die Planung rechnet weiter mit der eingestellten Kapazität.", { pct: this._capacity[0].min_sweep_pct })}</p>
+        <p class="small muted help">${t("Aus Lade- und Entladeläufen über mindestens {pct} % Ladestand: wie viel Energie je Prozent geladen und entladen wurde. Laden zählt die Energie vor den Verlusten, Entladen danach; das Mittel aus beiden ist die nutzbare Kapazität, unabhängig vom Wirkungsgrad. Der Eigenverbrauch des Speichers ist herausgerechnet. Ein Monat braucht mindestens zwei Läufe in jede Richtung. Sind sich drei Monate einig, rechnet die Planung damit, außer du hast in den Kenndaten eine eigene Kapazität eingetragen.", { pct: this._capacity[0].min_sweep_pct })}</p>
         ${this._capacity.map((battery) => html`
-          <h3>${battery.name} · ${t("eingestellt {capacity}", { capacity: formatValue(battery.set_wh, "Wh") })}</h3>
+          <h3>${battery.name} · ${t("eingestellt {capacity}", { capacity: formatValue(battery.set_wh, "Wh") })}${battery.planned_wh ? ` · ${t("geplant mit {capacity}", { capacity: formatValue(battery.planned_wh, "Wh") })}` : ""}</h3>
           <div class="table-wrap"><table class="review">
             <thead><tr><th>${t("Monat")}</th><th>${t("nutzbar")}</th><th>${t("Anteil")}</th><th>${t("Wirkungsgrad je Richtung")}</th><th>${t("Läufe")}</th></tr></thead>
             <tbody>${battery.months.map((month) => html`<tr>

@@ -108,7 +108,8 @@ negativ erscheint. Dann:
 
 </details>
 
-- **Kenndaten** ergänzen, was Sunflow nicht messen kann: nutzbare Kapazität, Mindest-Ladestand,
+- **Kenndaten** ergänzen, was Sunflow nicht messen kann: nutzbare Kapazität (ohne eigenen Wert misst
+  Sunflow sie nach einigen Monaten selbst, wenn der Speicher Lade- und Entladezähler hat), Mindest-Ladestand,
   höchste Lade- und Entladeleistung, Wirkungsgrad, Eigenverbrauch des Speichers (BMS und Wandler
   im Leerlauf; ohne eigenen Wert lernt Sunflow ihn einmal am Tag aus den Energiezählern), bei der Wallbox Phasen und Ströme, beim
   Warmwasser Volumen und Tagesbedarf. Felder mit „eigener Wert“ überschreiben den Vorschlag des

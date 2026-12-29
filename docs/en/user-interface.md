@@ -346,7 +346,11 @@ How well do forecasts and decisions match reality?
   before the losses, discharging after them; the mean of both is the capacity, whatever the
   efficiency. The battery's standby use is taken out, or it would look smaller where it discharges
   slowly. Beside it the share of the capacity set (ageing) and the efficiency each way.
-  Planning keeps reckoning with the capacity set.
+  Once a day Sunflow evaluates the last year. When at least three of the last six measured months
+  agree within 10 %, planning uses their median instead of what the device reports. If it is
+  implausibly far from the reported value (below 70 % or above 115 %), the reported one applies. A
+  capacity entered in the parameters always comes first; when it is off by 5 % or more, a
+  recommendation appears.
 - **Learning**: how much of the PV forecast actually arrives (overall, per cloud cover,
   per hour, per plane) and how far the house consumption model is. Per roof plane, "Relearn from
   today" resets learning, e.g. after trimming a tree. Sunflow notices snow, leaves and cleaning itself

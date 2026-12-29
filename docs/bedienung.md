@@ -361,7 +361,11 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Verlusten, Entladen danach; das Mittel aus beiden ist die Kapazität, unabhängig vom Wirkungsgrad.
   Der Eigenverbrauch des Speichers ist herausgerechnet, sonst wirkte er bei langsamem Entladen kleiner.
   Daneben der Anteil an der eingestellten Kapazität (Alterung) und der Wirkungsgrad je Richtung.
-  Die Planung rechnet weiter mit der eingestellten Kapazität.
+  Einmal am Tag wertet Sunflow das letzte Jahr aus. Stimmen von den letzten sechs gemessenen Monaten
+  mindestens drei auf 10 % überein, rechnet die Planung mit ihrem Mittelwert (Median) statt mit dem, was
+  das Gerät meldet. Weicht er vom gemeldeten Wert unplausibel weit ab (unter 70 % oder über 115 %), gilt der
+  gemeldete. Eine in den Kenndaten eingetragene Kapazität geht immer vor; weicht sie um 5 % oder mehr
+  ab, erscheint eine Empfehlung.
 - **Lernen**: wie gut die PV-Prognose ankommt (gesamt, je Bewölkung, je Stunde, je Fläche) und
   wie weit das Modell für den Hausverbrauch ist. Je Dachfläche setzt „Neu lernen ab heute“ das
   Lernen zurück, z. B. nach einem Baumschnitt. Schnee, Laub und Säubern erkennt Sunflow selbst im

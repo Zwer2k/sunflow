@@ -292,9 +292,9 @@ class BatteryCounters:
 
 
 def battery_counters(
-    config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot
+    config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot, need_capacity: bool = True
 ) -> list[BatteryCounters]:
-    """Batteries with charge and discharge counters, SoC and capacity."""
+    """Batteries with charge and discharge counters, SoC and capacity (0 where unknown and not needed)."""
     result = []
     for device in config.devices:
         profile = profiles[device.profile]
@@ -307,8 +307,12 @@ def battery_counters(
         ids = [roles[r].entity_id if r in roles else None for r in ("battery_charge_energy", "battery_discharge_energy", "battery_soc")]
         params = device_parameters(profile, device, snapshot, config.battery_modules.get(device.id))
         capacity = {p["name"]: p["effective"] for p in params}.get("capacity_wh")
-        if all(ids) and capacity:
-            result.append(BatteryCounters(device_id=device.id, name=device.name, charge=ids[0], discharge=ids[1], soc=ids[2], capacity_wh=capacity))
+        if all(ids) and (capacity or not need_capacity):
+            result.append(
+                BatteryCounters(
+                    device_id=device.id, name=device.name, charge=ids[0], discharge=ids[1], soc=ids[2], capacity_wh=capacity or 0.0
+                )
+            )
     return result
 
 

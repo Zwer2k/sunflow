@@ -649,7 +649,7 @@ async def get_parameters(request: Request, device_id: str) -> list[dict[str, Any
 
 @router.get("/config/devices/{device_id}/capacity")
 async def get_capacity(request: Request, device_id: str) -> dict[str, Any] | None:
-    """The battery's usable capacity month by month from its energy counters (shadow mode: shown, not planned with)."""
+    """The battery's usable capacity month by month from its energy counters, and the capacity planned with."""
     device = _configured_device(request, device_id)
     profile = _library(request).profiles[device.profile]
     snapshot = await _snapshot(request)
@@ -658,15 +658,20 @@ async def get_capacity(request: Request, device_id: str) -> dict[str, Any] | Non
         for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
     }
     modules = request.app.state.store.load().battery_modules.get(device.id)
-    params = {p["name"]: p["effective"] for p in device_parameters(profile, device, snapshot, modules)}
+    parameters = {p["name"]: p for p in device_parameters(profile, device, snapshot, modules)}
+    params = {name: p["effective"] for name, p in parameters.items()}
     soc, charge, discharge = roles.get("battery_soc"), roles.get("battery_charge_energy"), roles.get("battery_discharge_energy")
     if not (soc and soc.entity_id and charge and charge.entity_id and discharge and discharge.entity_id and params.get("capacity_wh")):
         return None
     try:
-        return await capacity_history(
-            request.app.state.ha, charge.entity_id, discharge.entity_id, soc.entity_id, params["capacity_wh"], await _local_tz(request),
+        # Ageing shows against what the user set or the device reports, not against the measurement itself
+        capacity = parameters["capacity_wh"]
+        history = await capacity_history(
+            request.app.state.ha, charge.entity_id, discharge.entity_id, soc.entity_id,
+            capacity["stored"] or capacity["reported"] or capacity["effective"], await _local_tz(request),
             standby_w=params.get("standby_w") or 0.0,
         )
+        return history | {"planned_wh": capacity["effective"]}
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err
 
