@@ -235,7 +235,7 @@ flow_control:
   adopt_delay: 60s
   # Start values for underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 40}
-  heat_power: {min: 0.6, max: 6.0}
+  heat_power: {min: 0.6}
   settle_after_bypass: 10min
   # Quoted: YAML 1.1 reads a bare on/off as true/false
   heating_block: {"on": "on", "off": "off", min_duration: 20min}
@@ -253,9 +253,9 @@ flow_control:
   (`heating_limit: {role, off_above_k}`) und die Heizkurvenadaption (`adaptation`). Geschrieben wird über
   **Rollen**, nicht über Schlüssel: Sie müssen in `roles` stehen und werden in der Kompatibilitätsprüfung als
   beschreibbar geprüft (1.3; die Rollen der Kurve nur als `number`, in ihrem eigenen Bereich).
-- `limits` (Stellwertbereich, Startwerte), `heat_power`,
-  `adopt_delay`, `settle_after_bypass`, `frozen_after`: Parameter für Zustände, Grenzen und Schutz
-  (heat_pump.md, 4, 10, 11).
+- `limits` (Stellwertbereich, Startwerte), `heat_power` (Startwert der kleinsten Leistung in kW; die höchste
+  wird nur gelernt, ein `max` wird nicht verwendet), `adopt_delay`, `settle_after_bypass`, `frozen_after`:
+  Parameter für Zustände, Grenzen und Schutz (heat_pump.md, 4, 10, 11, 13).
 - `heating_block`: Zustände für gesperrt/frei der Rolle `heating_block` (bei einem `select` die Option,
   bei einem `switch` on/off), Mindestdauer.
 - `writes`: Mindestabstände und Budget (heat_pump.md, 12). Die Totzone des Schreibens steht nicht im Profil:

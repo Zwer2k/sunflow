@@ -16,7 +16,7 @@ from sunflow.api.plan import plan_response
 from sunflow.config.models import ClimateSettings, DeviceConfig, HouseSettings, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.heat_pump.defaults import PLAN_DEVIATION_EUR_PER_KH, PLAN_MAX_LOAD_SHARE
-from sunflow.heat_pump.learned import Learned
+from sunflow.heat_pump.learned import HeatOutput, Learned
 from sunflow.heat_pump.limits import ControlSettings
 from sunflow.heat_pump.states import Reading
 from sunflow.planning.house_plan import (
@@ -27,6 +27,7 @@ from sunflow.planning.house_plan import (
     NO_HEAT_PUMP,
     NO_MODEL,
     NO_OUTSIDE,
+    NO_POWER,
     NO_ROOM,
     NO_SAMPLE,
     PROGRAM,
@@ -136,7 +137,7 @@ def test_lowering_within_the_margin_in_dear_hours() -> None:
 def test_heat_output_limits_the_power_per_slot() -> None:
     """The electric power stays below the highest heat output / COP in every slot."""
     inputs = _slots(4, [0.10] * 2 + [0.50] * 2)
-    house = _house(len(inputs), inside=20.0, max_heat_w=3000.0, cop=[3.0] * 8 + [2.0] * 8)
+    house = _house(len(inputs), inside=20.0, max_heat_w=[3000.0] * 16, cop=[3.0] * 8 + [2.0] * 8)
 
     plan = optimize(inputs, BATTERY, thermal=[house])
 
@@ -156,7 +157,7 @@ def _config(mode: str = "heat", writing: bool = False, **climate: Any) -> Sunflo
 def _input(**changes: Any) -> HouseInput:
     values: dict[str, Any] = {
         "device_id": "hp", "name": "HPSU", "model": MODEL, "inside_c": 21.0, "outside_c": 2.0,
-        "program": "heating", "max_heat_w": 12000.0, "writing": False,
+        "program": "heating", "max_heat": HeatOutput(((0, 12000.0),)), "writing": False,
     }
     return HouseInput(**(values | changes))
 
@@ -187,11 +188,22 @@ def test_setup_band_target_and_the_heat_pump_out_of_the_load() -> None:
 
 
 def test_setup_lets_the_output_cap_the_baseline() -> None:
-    setup = house_setup(_config(), _input(max_heat_w=2000.0), _slots(1, [0.3], load=10000.0), [-10.0] * 4)
+    setup = house_setup(_config(), _input(max_heat=HeatOutput(((0, 2000.0),))), _slots(1, [0.3], load=10000.0), [-10.0] * 4)
 
     assert setup.load is not None
     assert setup.load.baseline_w[0] == pytest.approx(2000.0 / carnot_cop(-10.0))
     assert setup.load.power_limit(0) == pytest.approx(2000.0 / carnot_cop(-10.0))
+
+
+def test_setup_takes_the_output_at_each_slots_outside_temperature() -> None:
+    """Per slot the highest output delivered so far at its outside temperature; unknown ranges take the nearest."""
+    output = HeatOutput(((-2, 5000.0), (2, 8000.0)))
+    temperatures: list[float | None] = [-5.0, 7.0, 20.0, -20.0]
+
+    setup = house_setup(_config(), _input(max_heat=output), _slots(1, [0.3], load=10000.0), temperatures)
+
+    assert setup.load is not None and setup.load.max_heat_w == [5000.0, 8000.0, 8000.0, 5000.0]
+    assert [setup.load.power_limit(t) for t in range(4)] == pytest.approx([h / carnot_cop(o) for h, o in zip(setup.load.max_heat_w, [-5.0, 7.0, 20.0, -20.0], strict=True)])
 
 
 def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecast() -> None:
@@ -217,6 +229,7 @@ def test_setup_fills_forecast_gaps_and_uses_the_measured_value_without_a_forecas
         pytest.param(_config(), _input(program="summer"), PROGRAM, SHADOW, id="program_summer"),
         pytest.param(_config(writing=True), _input(inside_c=None, writing=True), NO_ROOM, SHADOW, id="no_room"),
         pytest.param(_config(), _input(outside_c=None), NO_OUTSIDE, SHADOW, id="no_outside"),
+        pytest.param(_config(), _input(max_heat=None), NO_POWER, SHADOW, id="output_not_learned"),
     ],
 )
 def test_setup_why_not_planned(config: SunflowConfig, house: HouseInput | None, reason: str, mode: str | None) -> None:
@@ -258,15 +271,15 @@ def test_a_model_not_usable_says_why() -> None:
 def test_input_from_the_first_heat_pump_and_its_last_sample() -> None:
     now = START + timedelta(minutes=3)
     minute = SimpleNamespace(
-        at=START, outside_c=-2.5, reading=Reading(program="heating"), control=ControlSettings(power_max_w=5000.0),
+        at=START, outside_c=-2.5, reading=Reading(program="heating"), control=ControlSettings(),
     )
-    flow = SimpleNamespace(last_minutes={"hp": minute}, room=SimpleNamespace(value_c=20.7), learned={"hp": Learned(computed_at=START, power_max_w=7000.0)})
+    flow = SimpleNamespace(last_minutes={"hp": minute}, room=SimpleNamespace(value_c=20.7), learned={"hp": Learned(computed_at=START, power_ranges={-1: 7000.0})})
 
     house = house_input(_config(writing=True), PROFILES, flow, MODEL, now)
 
     assert house == HouseInput(
         device_id="hp", name="HPSU", model=MODEL, inside_c=20.7, outside_c=-2.5, program="heating",
-        max_heat_w=7000.0, writing=True,
+        max_heat=HeatOutput(((-1, 7000.0),)), writing=True,
     )
 
 
@@ -277,8 +290,8 @@ def test_input_without_a_recent_sample() -> None:
     house = house_input(_config(), PROFILES, flow, None, START + timedelta(minutes=11))
 
     assert house is not None
-    # Nothing learned: the profile's start value (6 kW)
-    assert (house.program, house.outside_c, house.inside_c, house.max_heat_w) == (None, None, None, 6000.0)
+    # Nothing learned: no highest output, the planning does not assume one
+    assert (house.program, house.outside_c, house.inside_c, house.max_heat) == (None, None, None, None)
     assert house_input(SunflowConfig(), PROFILES, flow, None, START) is None
 
 

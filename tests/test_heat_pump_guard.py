@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from heat_pump_node import infos
+import jsonschema
 import pytest
 from sunflow.api.heat_pump import router
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.heat_pump.defaults import SWING_MIN_ROWS
 from sunflow.heat_pump.guard import Guard, GuardInput, GuardResult, daily_counts
-from sunflow.heat_pump.learned import Learned, classify_stops, learn, values
+from sunflow.heat_pump.learned import HeatOutput, Learned, classify_stops, learn, values
 from sunflow.heat_pump.limits import ControlSettings, clamp, round_up, setpoint_range
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
@@ -52,7 +53,6 @@ class Sim:
         self.target: float | None = written
         self.room: float | None = 21.0
         self.plan = 21.0
-        self.heat: float | None = None
         self.surface = "underfloor"
         self.mode = "heat"
         # Further role values of the reading
@@ -81,7 +81,7 @@ class Sim:
         evaluation = Evaluation(valid=valid, frozen=() if valid else ("activity_idle",))
         result = write_step(self.guard, self.writer, GuardInput(
             at=self.now, reading=reading, evaluation=evaluation, settings=self.settings,
-            values=values(self.settings, self.learned), tv_peak_c=peak, heat_w=self.heat,
+            values=values(self.settings, self.learned), tv_peak_c=peak,
             target_c=self.target, room_c=self.room, plan_c=self.plan, mode=self.mode,
             surface=self.surface,
         ), active=self.active, budget=self.budget)
@@ -574,15 +574,41 @@ def test_user_limits_within_the_entity_range() -> None:
     assert setpoint_range("radiator", ControlSettings(user_max=28.0)) == (28.0, 28.0)
 
 
-def test_highest_output_holds_the_correction_up_a_low_output_does_not_hold_it() -> None:
-    sim = Sim(written=30.0)
-    sim.heat = 5900.0
-    top = sim.minute(30.0)
-    sim.heat = 600.0
-    bottom = sim.minute(30.0)
+@pytest.mark.parametrize(
+    ("learned", "lowest", "highest", "source"),
+    [
+        pytest.param(None, 600, None, "start", id="nothing_learned"),
+        # What it delivered so far, also below any start value of a profile: no profile value raises it
+        pytest.param(Learned(computed_at=NOW, power_min_w=900.0, power_ranges={1: 4000.0}), 900.0, 4000.0, "learned", id="learned_below_start"),
+        pytest.param(Learned(computed_at=NOW, power_min_w=1200.0, power_ranges={-2: 14500.0, 2: 9000.0}), 1200.0, 14500.0, "learned", id="large_heat_pump"),
+        # Never below the lowest
+        pytest.param(Learned(computed_at=NOW, power_min_w=1500.0, power_ranges={1: 1000.0}), 1500.0, 1500.0, "learned", id="highest_below_lowest"),
+    ],
+)
+def test_heat_output_learned_only(learned: Learned | None, lowest: float, highest: float | None, source: str) -> None:
+    """The lowest output starts from the profile; the highest is only what the heat pump delivered so far."""
+    used = values(ControlSettings(), learned)
 
-    assert (top.limited, top.freeze_up, top.freeze_down) == (("power_max",), True, False)
-    assert (bottom.limited, bottom.freeze_up, bottom.freeze_down) == ((), False, False)
+    assert (used.power_min_w, used.power_max_w, used.sources) == (lowest, highest, {"power": source})
+    assert used.as_dict()["power_max_w"] == (round(highest) if highest is not None else None)
+
+
+@pytest.mark.parametrize(
+    ("outside", "power"),
+    [
+        pytest.param(-2.0, 7000.0, id="own_range"),
+        pytest.param(4.5, 6000.0, id="own_range_warm"),
+        # Between two known ranges as near to both: the colder
+        pytest.param(1.0, 7000.0, id="between_takes_colder"),
+        pytest.param(-15.0, 7000.0, id="colder_than_known"),
+        pytest.param(20.0, 6000.0, id="warmer_than_known"),
+    ],
+)
+def test_heat_output_at_an_outside_temperature(outside: float, power: float) -> None:
+    output = HeatOutput(((-1, 7000.0), (1, 6000.0)))
+
+    assert (output.at(outside), output.highest) == (power, 7000.0)
+    assert output.as_list() == [{"from_c": -3.0, "to_c": 0.0, "power_w": 7000}, {"from_c": 3.0, "to_c": 6.0, "power_w": 6000}]
 
 
 @pytest.mark.parametrize(
@@ -606,6 +632,40 @@ def _steady_rows(count: int, swing: float = 0.3, heat: float = 2000.0) -> list[d
          "setpoint_c": 30.0, "heat_w": heat + 10 * (i % 50), "compressor": 1.0, "activity": "heating", "flags": {"valid": True}, "events": []}
         for i in range(count)
     ]
+
+
+def _heating(spells: list[tuple[int, float, float]], end: datetime = NOW) -> list[dict[str, Any]]:
+    """Steady heating without a break, ending at end: spells of (rows, outside °C, heat W), oldest first."""
+    flat = [(outside, heat) for count, outside, heat in spells for _ in range(count)]
+    return [
+        {"start": (end - (len(flat) - i) * FIVE).isoformat(), "samples": 5, "tv_c": 30.0, "tv_max_c": 30.2, "setpoint_c": 30.0,
+         "heat_w": heat, "outside_c": outside, "compressor": 1.0, "activity": "heating", "flags": {"valid": True}, "events": []}
+        for i, (outside, heat) in enumerate(flat)
+    ]
+
+
+DAY_ROWS = 288
+
+
+@pytest.mark.parametrize(
+    ("rows", "ranges"),
+    [
+        # A cold week, then a mild month: the mild days do not push out what the cold week showed
+        pytest.param(_heating([(7 * DAY_ROWS, -5.0, 12000.0), (30 * DAY_ROWS, 7.0, 4000.0)]), {-2: 12000.0, 2: 4000.0}, id="cold_week_then_mild_month"),
+        # Heated last before the summer: still known
+        pytest.param(_heating([(DAY_ROWS, 3.0, 5000.0)], end=NOW - timedelta(days=150)), {1: 5000.0}, id="heated_before_summer"),
+        # Newer rows displace older ones of their range only
+        pytest.param(_heating([(2 * DAY_ROWS, 4.0, 3000.0), (2 * DAY_ROWS, 4.5, 5000.0)]), {1: 5000.0}, id="newer_displace_own_range"),
+        # Too few rows in a range (6 h at least)
+        pytest.param(_heating([(DAY_ROWS, 4.0, 3000.0), (60, -4.0, 8000.0)]), {1: 3000.0}, id="too_few_rows"),
+        pytest.param(_steady_rows(DAY_ROWS), {}, id="no_outside_temperature"),
+    ],
+)
+def test_highest_output_per_outside_range(rows: list[dict[str, Any]], ranges: dict[int, float]) -> None:
+    learned = learn(rows, NOW)
+
+    assert learned.power_ranges == ranges
+    assert Learned.from_dict(learned.as_dict()) == learned
 
 
 def _stop(at: datetime, margin: float, **extra: Any) -> dict[str, Any]:
@@ -867,9 +927,34 @@ def test_settings_from_the_profile_and_the_entities(library: Any) -> None:
     settings = ControlSettings.from_profile(library.profiles[PROFILE], infos(library.profiles[PROFILE]))
 
     assert (settings.step, settings.entity_min, settings.entity_max) == (0.1, 20.0, 90.0)
-    assert (settings.power_min_w, settings.power_max_w, settings.block_min_s, settings.has_block) == (600, 6000, 1200, True)
+    assert (settings.power_min_w, settings.block_min_s, settings.has_block) == (600, 1200, True)
     # Without the entity's step: the coarsest allowed step, rounding stays safe
     assert ControlSettings.from_profile(library.profiles[PROFILE], None).step == 0.5
+
+
+@pytest.mark.parametrize(
+    ("heat_power", "valid"),
+    [
+        pytest.param({"min": 1.0}, True, id="lowest_only"),
+        # A profile written for the former output range is still valid
+        pytest.param({"min": 1.0, "max": 8.0}, True, id="former_range"),
+        pytest.param({"max": 8.0}, False, id="highest_only"),
+    ],
+)
+def test_heat_power_in_the_profile_schema(schema: dict[str, Any], heat_power: dict[str, float], valid: bool) -> None:
+    rule = schema["properties"]["flow_control"]["properties"]["heat_power"]
+
+    assert jsonschema.Draft202012Validator(rule).is_valid(heat_power) is valid
+
+
+@pytest.mark.parametrize(
+    "heat_power",
+    [pytest.param({"min": 1.0}, id="lowest_only"), pytest.param({"min": 1.0, "max": 8.0}, id="former_range_max_not_used")],
+)
+def test_heat_power_from_the_profile(heat_power: dict[str, float]) -> None:
+    settings = ControlSettings.from_profile({"flow_control": {"heat_power": heat_power}}, None)
+
+    assert settings.power_min_w == 1000.0 and values(settings, None).power_max_w is None
 
 
 # Daily counts

@@ -74,7 +74,7 @@ flow_control:
   adopt_delay: 60s
   # Underfloor heating; the user sets them per heat pump
   limits: {min: 25, max: 35}
-  heat_power: {min: 1.0, max: 8.0}
+  heat_power: {min: 1.0}
   # Whether the Energy Manager keeps its parameters in EEPROM is not known: counted as if it did
   writes: {min_interval: 5min, protect_interval: 2min, per_day: 48, emergency_per_day: 24, per_hour: 6}
   frozen_after: {hot_water: 10min, defrost: 10min}

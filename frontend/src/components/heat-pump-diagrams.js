@@ -495,12 +495,12 @@ export function marginGauge(values, nowK = null) {
   </svg>`;
 }
 
-// ---------- The house from now: without heating and at full power ----------
+// ---------- The house from now: without heating and at the highest output so far ----------
 
 /**
- * The room over the next hours from now (design/heat_pump.md 14.1): without heating and with the heat pump at
- * full power, the outside temperature held; the room setpoint as a line. trend: everyday.trend of
- * /heat_pump/<id>/house_model.
+ * The room over the next hours from now (design/heat_pump.md 14.1): without heating and with the heat pump at the
+ * highest output it delivered so far at this outside temperature (left out before one is learned), the outside
+ * temperature held; the room setpoint as a line. trend: everyday.trend of /heat_pump/<id>/house_model.
  */
 export function trendChart(trend) {
   if (!trend?.off?.length) return nothing;
@@ -512,7 +512,8 @@ export function trendChart(trend) {
   const B = 34;
   const plotH = H - top - B;
   const hours = trend.off.length;
-  const all = [trend.room_c, trend.setpoint_c, ...trend.off, ...trend.full];
+  const full = trend.full ?? null;
+  const all = [trend.room_c, trend.setpoint_c, ...trend.off, ...(full ?? [])];
   const yRange = range(all, 0.3, 2) ?? [18, 24];
   const x = (h) => L + (h / hours) * (W - L - R);
   const y = (v) => top + plotH - ((Math.min(Math.max(v, yRange[0]), yRange[1]) - yRange[0]) / (yRange[1] - yRange[0])) * plotH;
@@ -521,15 +522,17 @@ export function trendChart(trend) {
   const xTicks = [];
   for (let h = 0; h <= hours; h += 6) xTicks.push(h);
   return svg`<svg class="diagram-svg trend" viewBox=${`0 0 ${W} ${H}`} role="img"
-      aria-label=${t("Raumtemperatur der nächsten {hours} Stunden ohne Heizung und mit voller Leistung", { hours })}>
+      aria-label=${full
+        ? t("Raumtemperatur der nächsten {hours} Stunden ohne Heizung und mit der bisher höchsten Leistung", { hours })
+        : t("Raumtemperatur der nächsten {hours} Stunden ohne Heizung", { hours })}>
     ${ticks(yRange).map((v) => svg`<line class="grid dotted" x1=${L} x2=${x(hours)} y1=${y(v)} y2=${y(v)}></line>
       <text class="axis" x="4" y=${y(v) + 4}>${decimal(v.toFixed(1))}°</text>`)}
     ${xTicks.map((h) => svg`<text class="axis" x=${x(h)} y=${H - 18} text-anchor="middle">${h ? `+${h} h` : t("jetzt")}</text>`)}
     <line class="ln room-set" x1=${L} x2=${x(hours)} y1=${y(trend.setpoint_c)} y2=${y(trend.setpoint_c)}></line>
     <text class="axis" x=${x(hours) + 8} y=${y(trend.setpoint_c) + 4}>${t("Raum-Soll")}</text>
-    <polyline class="ln trend-full" points=${line(trend.full)}></polyline>
+    ${full ? svg`<polyline class="ln trend-full" points=${line(full)}></polyline>` : nothing}
     <polyline class="ln trend-off" points=${line(trend.off)}></polyline>
-    ${end(trend.full, "t-hot", t("volle Leistung"))}
+    ${full ? end(full, "t-hot", t("bisher höchste")) : nothing}
     ${end(trend.off, "t-cold", t("Heizung aus"))}
     <circle class="dot" cx=${x(0)} cy=${y(trend.room_c)} r="4"></circle>
     <text class="axis" x=${(W - R + L) / 2} y=${H - 2} text-anchor="middle">${t("bei außen {outside} °C wie jetzt", { outside: one(trend.outside_c) })}</text>

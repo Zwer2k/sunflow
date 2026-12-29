@@ -351,7 +351,13 @@
           "description": "Start values of the set value range in the role's unit; the written role's min/max must cover them.",
           "$ref": "#/$defs/range"
         },
-        "heat_power": {"description": "Heat output range in kW (start values).", "$ref": "#/$defs/range"},
+        "heat_power": {
+          "description": "Lowest heat output in kW (start value until learned). The highest is learned only; a max is accepted and not used.",
+          "type": "object",
+          "required": ["min"],
+          "additionalProperties": false,
+          "properties": {"min": {"type": "number"}, "max": {"type": "number"}}
+        },
         "settle_after_bypass": {"$ref": "#/$defs/duration"},
         "heating_block": {
           "description": "Role heating_block: value keys for blocked (on) and released (off).",

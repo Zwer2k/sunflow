@@ -244,8 +244,8 @@ class ThermalLoad:
     # The temperature the plan keeps to without a saving (per slot), and € per K and hour away from it
     target: list[float] | None = None
     deviation_cost: float = 0.0
-    # Highest heat output (W): the electric power per slot is at most max_heat_w / COP
-    max_heat_w: float | None = None
+    # Highest heat output per slot (W): the electric power is at most max_heat_w / COP
+    max_heat_w: list[float] | None = None
 
     def step(self, dt: float) -> tuple[float, float]:
         """Over dt hours: φ = e^(−u·dt/c) and γ = ∫ e^(−u·s/c) ds, so T' = φ·T + γ·(Q + u·T_out + g)/c."""
@@ -257,7 +257,7 @@ class ThermalLoad:
         """Highest electric power in slot t."""
         if self.max_heat_w is None:
             return self.max_power_w
-        return min(self.max_power_w, self.max_heat_w / max(self.cop[t], 1.0))
+        return min(self.max_power_w, self.max_heat_w[t] / max(self.cop[t], 1.0))
 
 
 @dataclass(kw_only=True)

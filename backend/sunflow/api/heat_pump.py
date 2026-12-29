@@ -28,6 +28,7 @@ from sunflow.heat_pump.defaults import (
 from sunflow.heat_pump.entities import role_labels
 from sunflow.heat_pump.guard import daily_counts
 from sunflow.heat_pump.house import (
+    HEAT_OUTSIDE_C,
     PAST_HOURS,
     TRANSFER_HOURS,
     TRANSFER_R2,
@@ -622,12 +623,17 @@ async def house_model(request: Request, device_id: str) -> dict[str, Any]:
         return result | {"used": False}
     flow = getattr(_recorder(request), "flow", None)
     settings = (getattr(flow, "settings", None) or {}).get(device_id) or ControlSettings()
-    power = guard_values(settings, (getattr(flow, "learned", None) or {}).get(device_id)).power_max_w
+    output = guard_values(settings, (getattr(flow, "learned", None) or {}).get(device_id)).heat_output
     return result | {
         "used": uses_model(setting, model),
         "reason": model.reason(),
         "model": house_model_status(model),
-        "everyday": everyday(model.params, power / 1000, config.house.climate.setpoint_c, model.room_c, model.outside_c),
+        "everyday": everyday(
+            model.params,
+            output.at(HEAT_OUTSIDE_C) / 1000 if output is not None else None,
+            output.at(model.outside_c) / 1000 if output is not None else None,
+            config.house.climate.setpoint_c, model.room_c, model.outside_c,
+        ),
         "chart": model.chart,
     }
 

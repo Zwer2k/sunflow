@@ -107,11 +107,10 @@ const BLOCK_REASONS = () => ({
   room_warm: t("Raum deutlich über dem Ziel"),
   foreign: t("nicht von Sunflow gesetzt"),
 });
-// Limits the flow target or the heat pump reached (10)
+// Limits the flow target reached (10)
 const LIMITS = () => ({
   limit_max: t("Stellwert an der Obergrenze"),
   limit_min: t("Stellwert an der Untergrenze"),
-  power_max: t("Wärmepumpe an der Höchstleistung"),
   protect: t("Abschaltgrenze hält den Stellwert über dem Vorlauf-Ziel"),
 });
 const VALUE_SOURCES = () => ({ start: t("Startwert"), learned: t("gelernt") });
@@ -825,7 +824,14 @@ class SunflowHeatPump extends LitElement {
     const curve = device.state?.flow?.curve;
     const hours = Math.round((chart && !chart.error ? chart.hours : curve?.hours) ?? 0);
     const seen = (chart?.handles ?? []).filter((h) => h.hours > 0).map((h) => h.outside_c);
-    if (!hours) return { hours, text: t("Noch keine Stunde beobachtet: Es gilt die Startkurve.") };
+    if (!hours) {
+      return {
+        hours,
+        text: chart?.window_min_h
+          ? t("Noch nichts beobachtet: Es gilt die Startkurve. Eine Beobachtung braucht {hours} Stunden am Stück mit Raum- und Außentemperatur; eine Lücke (Modus Aus, fehlende Werte) beginnt sie neu.", { hours: chart.window_min_h })
+          : t("Noch nichts beobachtet: Es gilt die Startkurve."),
+      };
+    }
     if (!seen.length) return { hours, text: t("Gelernt aus {hours} Stunden.", { hours }) };
     // A handle stands in the middle of its range of the outside temperature
     const sorted = [...new Set((chart.handles ?? []).map((h) => h.outside_c))].sort((x, y) => x - y);
@@ -922,7 +928,14 @@ class SunflowHeatPump extends LitElement {
       [t("Erlaubter Abstand"), kelvin(values.allowed), values.allowed == null ? "" : t("beim Tasten {k} K", { k: two(values.allowed_probing) })],
       [t("Einschaltabstand"), kelvin(values.start_margin), t("aus {count} Starts; Wiederanlauf auf den kälteren Wert von Vorlauf und Rücklauf + diesen Wert", { count: learned.start_samples ?? 0 })],
       [t("Wartezeit vor dem Wiederanlauf"), `${decimal(((values.restart_wait_s ?? 0) / 60).toFixed(1))} min`, t("aus {count} eigenen Neustarts der Wärmepumpe", { count: learned.own_restarts ?? 0 })],
-      [t("Leistungsbereich"), `${decimal((values.power_min_w / 1000).toFixed(1))}–${decimal((values.power_max_w / 1000).toFixed(1))} kW`, VALUE_SOURCES()[sources.power] ?? sources.power ?? ""],
+      [t("Kleinste Wärmeleistung"), `${decimal((values.power_min_w / 1000).toFixed(1))} kW`, VALUE_SOURCES()[sources.power] ?? sources.power ?? ""],
+      [t("Bisher höchste Wärmeleistung"), values.power_max_w == null ? t("noch nicht gemessen") : `${decimal((values.power_max_w / 1000).toFixed(1))} kW`,
+        t("was die Wärmepumpe bisher geliefert hat, keine Grenze der Regelung")],
+      ...(values.power_ranges ?? []).map((r) => [
+        t("… bei {from} bis {to} °C außen", { from: decimal(String(r.from_c)), to: decimal(String(r.to_c)) }),
+        `${decimal((r.power_w / 1000).toFixed(1))} kW`,
+        "",
+      ]),
     ];
     return html`
       <div class="diagram">${marginGauge(values, heating ? v.flow_temperature - v.flow_setpoint : null)}</div>
@@ -1433,7 +1446,7 @@ class SunflowHeatPump extends LitElement {
   }
 
   /** What the house model says in everyday terms (design/heat_pump.md 14.1), the room of the next hours without
-   * heating and at full power, and whether the planning uses the model. */
+   * heating and with the highest heat output delivered so far, and whether the planning uses the model. */
   _renderHouseEveryday() {
     const result = this._houseModel;
     const e = result?.everyday;
@@ -1449,18 +1462,19 @@ class SunflowHeatPump extends LitElement {
           : html`
             <ul class="facts">
               <li>${t("Ohne Heizung kühlt das Haus bei {outside} °C außen in {hours} Stunden um etwa {k} K ab.", { outside: n1(e.cool_outside_c), hours: e.cool_hours, k: n1(e.cool_k) })}</li>
-              <li>${e.heat_hours == null
-                ? t("1 K wärmer schafft die Wärmepumpe bei {outside} °C außen nicht in drei Tagen.", { outside: n1(e.heat_outside_c) })
-                : t("1 K wärmer heizen dauert bei {outside} °C außen mit voller Leistung {hours}.", { outside: n1(e.heat_outside_c), hours: hours(e.heat_hours) })}</li>
-              <li>${e.reach_c == null
-                ? t("Die Wärmepumpe ({kw} kW) reicht auch unter {low} °C außen.", { kw: n1(e.power_max_w / 1000), low: n1(e.reach_below_c) })
-                : t("Die Wärmepumpe ({kw} kW) hält den Raum-Soll bis etwa {reach} °C außen.", { kw: n1(e.power_max_w / 1000), reach: n1(e.reach_c) })}</li>
+              ${e.heat_power_w == null
+                ? html`<li>${t("Wie schnell die Wärmepumpe aufheizt, steht hier, sobald ihre Leistung aus einigen Stunden gleichmäßigen Heizens bekannt ist.")}</li>`
+                : html`<li>${e.heat_hours == null
+                    ? t("Mit der bisher höchsten Leistung ({kw} kW) schafft die Wärmepumpe 1 K wärmer bei {outside} °C außen nicht in drei Tagen.", { kw: n1(e.heat_power_w / 1000), outside: n1(e.heat_outside_c) })
+                    : t("1 K wärmer heizen dauert bei {outside} °C außen mit der bisher höchsten Leistung ({kw} kW) {hours}.", { kw: n1(e.heat_power_w / 1000), outside: n1(e.heat_outside_c), hours: hours(e.heat_hours) })}</li>`}
               <li>${e.gains_w > 0
                 ? t("Personen, Geräte und Sonne bringen im Mittel etwa {kw} kW.", { kw: n1(e.gains_w / 1000) })
                 : t("Wärme von Personen, Geräten und Sonne ist im Mittel nicht zu erkennen.")}</li>
             </ul>
             <div class="diagram">${trendChart(e.trend)}</div>
-            <p class="help small">${t("Raumtemperatur ab jetzt, wenn die Heizung ganz aus bliebe oder die Wärmepumpe mit voller Leistung liefe – daran sieht man, wie träge das Haus ist. Die Außentemperatur bleibt dabei wie jetzt.")}</p>`}
+            <p class="help small">${e.trend?.full
+              ? t("Raumtemperatur ab jetzt, wenn die Heizung ganz aus bliebe oder die Wärmepumpe mit der bisher höchsten Leistung liefe – daran sieht man, wie träge das Haus ist. Die Außentemperatur bleibt dabei wie jetzt; die Wärmepumpe kann auch mehr können.")
+              : t("Raumtemperatur ab jetzt, wenn die Heizung ganz aus bliebe – daran sieht man, wie träge das Haus ist. Die Außentemperatur bleibt dabei wie jetzt.")}</p>`}
         <p class="small muted">${result?.used ? t("Vorheizen in der Planung: angezeigt (Sunflow plant es noch nicht ein).") : t("Vorheizen in der Planung: noch nicht (siehe „Einzelheiten der Regelung“ → „Kennwerte des Hauses“).")}</p>
       </div>
     `;
