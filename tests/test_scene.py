@@ -747,6 +747,8 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
         pytest.param({"modules": 3}, id="modules-without-rows"),
         pytest.param({"leaf_on": [[40, 100], [0, 100]]}, id="a-cell-missing"),
         pytest.param({"leaf_off": [[80, 100, 100], [60, 100, 140]]}, id="more-than-all-light"),
+        pytest.param({"sky_lost": [10]}, id="sky-light-of-one-module-missing"),
+        pytest.param({"sky_lost": [10, 120]}, id="more-than-all-sky-light"),
     ],
 )
 def test_shading_must_fit_together(tmp_path: Path, change: dict[str, object]) -> None:
@@ -754,6 +756,25 @@ def test_shading_must_fit_together(tmp_path: Path, change: dict[str, object]) ->
     body = SHADING | {"arrays": [SHADING["arrays"][0] | change]}
 
     assert _site_client(tmp_path).put("/api/v1/scene/shading", json=body).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("given", "mean"),
+    [
+        # Computed before Sunflow reckoned the sky's light: nothing is known about it
+        pytest.param({}, None, id="computed-before"),
+        pytest.param({"sky_lost": [4, 11]}, 7.5, id="per-module"),
+    ],
+)
+def test_shading_summary_tells_the_sky_light_lost(tmp_path: Path, given: dict[str, list[int]], mean: float | None) -> None:
+    """What the scene keeps of the sky's light from each module is kept and summed up per array."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    client.put("/api/v1/scene/shading", json=SHADING | {"arrays": [SHADING["arrays"][0] | given, *SHADING["arrays"][1:]]})
+
+    array = client.get("/api/v1/scene/shading").json()["arrays"][0]
+
+    assert (array["sky_lost_pct"], array["mean_sky_lost_pct"]) == (given.get("sky_lost"), mean)
 
 
 PVCALC = {

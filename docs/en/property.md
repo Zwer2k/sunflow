@@ -274,13 +274,18 @@ list of all. In the editor the tabs above the scene switch too.
 reaches over the year, and checks what stands in between: buildings, dormers, fences, walls,
 other modules, the terrain, the horizon and trees, with leaves (May to October) and without. The
 browser does the computing; depending on the scene and the device it takes from seconds to a few
-minutes. The result is kept. When you change the scene, Sunflow says that it needs recalculating.
+minutes. The result is kept.
+
+More rays go from every module over its half of the sky. They tell how much of the **sky's light**
+(the diffuse light from all directions, about half of a year's light in central Europe) buildings,
+trees, terrain and horizon take from the module. A tall building in front of a carport thus costs
+yield on dull days too, not only when it hides the sun. When you change the scene, Sunflow says that it needs recalculating.
 
 - **Colour the modules**: "Loss over the year" colours each module by the share of direct light
   it loses over the year, from light yellow (0 %) to violet (from 40 %); "Shade at the moment" shows the shade on the chosen day at the chosen
   time.
-- **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss and
-  the module shaded most; below, the sums for what is installed and what is planned. The name
+- **Table of the PV arrays**: per array its kWp, the estimated yield of a year, the mean loss of
+  direct light, the module shaded most and under "Sky" the mean loss of the sky's light; below, the sums for what is installed and what is planned. The name
   includes the forecast plane; where two arrays still read the same, they are numbered.
 - **Strings: yield and loss from shade**: per string its kWp and yearly yield, also when it spans
   several arrays, and what the shade costs electrically. In series the weakest
