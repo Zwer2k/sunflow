@@ -277,6 +277,40 @@ async def test_efficiency_history_per_day() -> None:
     assert huawei["points"][1]["value"] == pytest.approx(2000 / 2250)
 
 
+@pytest.mark.parametrize(
+    ("ac", "mismatch"),
+    [
+        pytest.param([1900, 1900, 1900], False, id="losses"),
+        pytest.param([2040, 1900, 1900], False, id="single-day-of-noise"),
+        pytest.param([1960, 2360, 2060], True, id="more-out-than-in"),
+    ],
+)
+async def test_efficiency_history_tells_counters_that_do_not_fit(ac: list[float], mismatch: bool) -> None:
+    """An inverter cannot deliver more than it takes in over the whole period."""
+    from zoneinfo import ZoneInfo
+
+    from sunflow.analysis.energy import efficiency_history
+
+    tz = ZoneInfo("Europe/Berlin")
+    end = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    days = [end - timedelta(days=n) for n in (3, 2, 1)]
+
+    def hourly(per_day: list[float]) -> list[dict[str, Any]]:
+        return [
+            {"start": day.timestamp() * 1000 + hour * 3_600_000, "change": total / _hours_of(day)}
+            for day, total in zip(days, per_day, strict=True)
+            for hour in range(_hours_of(day))
+        ]
+
+    class Client:
+        async def command(self, msg_type: str, **data: Any) -> dict[str, list[dict[str, Any]]]:
+            return {"ac": hourly(ac), "dc": hourly([2000, 2000, 2000])}
+
+    (inverter,) = await efficiency_history(Client(), [], {"Huawei": ("ac", "dc")}, 3, tz)
+
+    assert inverter["mismatch"] is mismatch
+
+
 async def test_efficiency_history_merges_days_with_little_energy() -> None:
     """Winter days below the minimum are combined until there is enough energy for a value."""
     from zoneinfo import ZoneInfo

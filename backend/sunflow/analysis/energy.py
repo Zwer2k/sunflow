@@ -354,7 +354,11 @@ async def efficiency_history(
     days: int,
     tz: tzinfo,
 ) -> list[dict[str, Any]]:
-    """Daily efficiency per battery (round trip, SoC corrected) and per inverter (AC / DC)."""
+    """Daily efficiency per battery (round trip, SoC corrected) and per inverter (AC / DC).
+
+    An inverter's `mismatch` tells that over the whole period more came out than went in: its
+    two counters do not fit together and the values are no efficiency.
+    """
     end = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     start = end - timedelta(days=days)
     # One hour before for the SoC around the first midnight
@@ -437,5 +441,8 @@ async def efficiency_history(
         points = _windowed(
             dates, lambda day: day in ac and day in dc, inverter_value, lambda window: sum(dc[day] for day in window)
         )
-        series.append({"name": name, "kind": "inverter", "points": points})
+        measured = [p for p in points if p["value"] is not None]
+        # Single days may exceed 100 % by noise, the whole period cannot
+        mismatch = sum(p["value"] * p["energy_wh"] for p in measured) > sum(p["energy_wh"] for p in measured)
+        series.append({"name": name, "kind": "inverter", "points": points, "mismatch": mismatch})
     return series

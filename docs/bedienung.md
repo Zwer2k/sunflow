@@ -353,7 +353,9 @@ Wie gut stimmen Prognosen und Entscheidungen mit der Wirklichkeit überein?
   Verluste kosten mehr, als der Speicher einbringt. Hast du beim Verschleiß deines Speichers einen
   Kaufpreis angegeben, steht bei „Gemessen“ seine Amortisation gegenüber gar keinem Speicher. Mit Stundenwerten ist die Ersparnis etwas zu hoch, weil Bezug und
   Einspeisung innerhalb einer Stunde verrechnet werden. Sunflow steuert dabei nichts.
-- **Wirkungsgrade**: Speicher und Wechselrichter über 30 Tage, 90 Tage oder ein Jahr.
+- **Wirkungsgrade**: Speicher und Wechselrichter über 30 Tage, 90 Tage oder ein Jahr. Liefert ein
+  Wechselrichter laut seinen Zählern im Mittel mehr Wechselstrom, als Gleichstrom hineinging, passen
+  die Zähler nicht zusammen: Statt einer Kurve über 100 % steht dort ein Hinweis.
 - **Kapazität der Speicher (Test)**: für Speicher mit Lade- und Entladezählern die nutzbare
   Kapazität je Monat, aus Läufen über mindestens 30 % Ladestand. Laden zählt die Energie vor den
   Verlusten, Entladen danach; das Mittel aus beiden ist die Kapazität, unabhängig vom Wirkungsgrad.

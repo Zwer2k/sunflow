@@ -548,3 +548,15 @@ def test_numbered_meter_binds_the_first_number(library: ProfileLibrary) -> None:
     entities = [{"entity_id": f"sensor.{key}", "unique_id": f"solaredge_{key}", "device_id": "d"} for key in ("m2_acpower", "m1_acpower")]
 
     assert bind_roles(library.profiles["solaredge_modbus/binsentsu_without_battery"], entities)["grid_power"] == "sensor.m1_acpower"
+
+
+def test_huawei_taken_over_without_battery_is_told_when_one_was_added(library: ProfileLibrary) -> None:
+    """The state of charge sits on the sub-device of the battery, not on the inverter."""
+    from sunflow.devices.profile_change import profile_change
+
+    snapshot = _huawei({"Inverter": (None, "HV1", HUAWEI_INVERTER), "Batteries": ("Inverter", "HV1", HUAWEI_BATTERY)})
+
+    change = profile_change(library, snapshot, "Inverter", "huawei_solar/pv_only", "huawei_solar/sun2000_luna2000")
+
+    assert change is not None
+    assert change["battery"] == "added"
