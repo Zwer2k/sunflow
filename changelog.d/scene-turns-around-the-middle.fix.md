@@ -1,1 +1,0 @@
-Property: the 3D view turns, tilts and zooms around the middle of the picture, on a phone around the spot between the two fingers; before, a zoomed view swung around the middle of the plot. Twisting two fingers without moving them is recognised. "Open with this view" (Edit, on a phone under "More") also keeps which part of the plot is shown, not only direction, tilt and zoom.
