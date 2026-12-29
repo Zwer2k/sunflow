@@ -1,0 +1,1 @@
+With the areas as a column on the left, the page itself stays in the middle of the window and the column stands at its left edge, as long as there is room; before, both together were centred and the page stood too far right.

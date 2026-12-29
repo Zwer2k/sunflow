@@ -1684,7 +1684,7 @@ class SunflowApp extends LitElement {
     if (!items.length) return html`<div class="layout"><main>${page}</main></div>`;
     // The bar above the page may be wider than the page's content
     if (this.submenu !== "left") return html`${this._renderSubmenu(items)}<div class="layout"><main>${page}</main></div>`;
-    return html`<div class="layout">${this._renderSubmenu(items)}<main>${page}</main></div>`;
+    return html`<div class="layout beside">${this._renderSubmenu(items)}<main>${page}</main></div>`;
   }
 
   /** The areas of the page open, for the menu: {key, label, active, dot, go}. */
@@ -4641,6 +4641,9 @@ class SunflowApp extends LitElement {
       display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
       animation: enter 0.2s ease-out;
     }
+    /* The areas as a column: the page stays in the middle with the column at its left edge (128px, half of the column
+       and the gap, further left than both centred together); without the room for it both move right as far as needed */
+    @media (min-width: 701px) { :host(:not([tree])) .layout.beside { margin-left: max(0px, (100% - 1240px) / 2 - 128px); } }
     /* The areas as a bar above the page: as wide as the content, wider where the areas need it and the window has room */
     .subtabs {
       position: relative; width: max-content; margin: 0 auto;
