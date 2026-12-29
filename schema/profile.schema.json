@@ -435,6 +435,11 @@
           "type": "array",
           "items": {"type": "string"}
         },
+        "excludes": {
+          "description": "Entity keys that must not exist on the device (e.g. a battery's, for an inverter without one).",
+          "type": "array",
+          "items": {"type": "string"}
+        },
         "has_battery": {"type": "boolean"},
         "model": {
           "description": "Glob pattern(s) matched against the device model; any of a list may match (e.g. localized names).",

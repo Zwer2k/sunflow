@@ -21,7 +21,8 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "solaredge_modbus/storedge", "fronius/gen24", "goodwe/hybrid", "kostal_plenticore/plenticore", "indevolt/indevolt",
         "homevolt/homevolt", "marstek_modbus/venus", "zendure_ha/manager", "generic/relays",
         "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solarman/deye_micro",
-        "solaredge_modbus_multi/storedge", "daikin_heat_pump_control/rocon", "mqtt/ebusd_elco_aerotop",
+        "solaredge_modbus_multi/storedge", "solaredge_modbus/without_battery", "solaredge_modbus_multi/without_battery",
+        "solaredge_modbus/binsentsu_storedge", "solaredge_modbus/binsentsu_without_battery", "daikin_heat_pump_control/rocon", "mqtt/ebusd_elco_aerotop",
         "peblar/charger", "nrgkick/charger", "openevse/charger", "v2c/charger", "wallbox/charger", "lektrico/charger", "easee/charger", "keba/charger", "heidelberg_energy_control/charger", "unite_ev_charger/charger", "cfos_powerbrain/charger", "mennekes_amtron/charger", "smaev/charger", "wattpilot/charger", "ocpp/chargepoint",
         "modbus/abb_terra_ac", "modbus/alfen_eve", "modbus/webasto_next", "modbus/vestel_evc04", "modbus/keba_p30", "modbus/bender_cc613", "modbus/mennekes_hcc3", "modbus/phoenix_ev_eth", "modbus/compleo_ebox", "modbus/cfos_powerbrain", "modbus/amperfied_connect", "eebus/wallbox",
     }

@@ -108,6 +108,55 @@ DUMMIES: dict[str, dict[str, Any]] = {
             "number": ["charge_limit", "discharge_limit", "backup_reserve"],
         },
     },
+    "solaredge_modbus/without_battery": {
+        "integration": "solaredge_modbus",
+        "prefix": "7E123456",
+        "has_battery": False,
+        "keys": {
+            "sensor": [
+                "dc_power", "ac_power", "ac_energy", "temperature", "status",
+                "meter_slot_1_ac_power", "meter_slot_1_energy_imported", "meter_slot_1_energy_exported",
+            ],
+            "number": ["active_power_limit", "site_limit"],
+        },
+    },
+    "solaredge_modbus/binsentsu_storedge": {
+        "integration": "solaredge_modbus",
+        "prefix": "solaredge",
+        "keys": {
+            "sensor": [
+                "dcpower", "acpower", "acenergy", "battery1_power", "battery1_state_of_charge", "battery1_state_of_health",
+                "battery1_size_max", "battery1_size_available", "battery1_energy_charged", "battery1_energy_discharged",
+                "m1_acpower", "m1_acpowera", "m1_imported", "m1_importeda", "m1_exported", "m1_exporteda",
+            ],
+            "select": [
+                "export_control_mode", "storage_contol_mode", "storage_ac_charge_policy", "storage_default_mode",
+                "storage_remote_command_mode",
+            ],
+            "number": [
+                "storage_ac_charge_limit", "storage_backup_reserved", "storage_remote_command_timeout",
+                "storage_remote_charge_limit", "storage_remote_discharge_limit",
+            ],
+        },
+    },
+    "solaredge_modbus/binsentsu_without_battery": {
+        "integration": "solaredge_modbus",
+        "prefix": "solaredge",
+        "has_battery": False,
+        "keys": {
+            "sensor": ["dcpower", "acpower", "acenergy", "status", "m1_acpower", "m1_acpowera", "m1_imported", "m1_exported"],
+            "select": ["export_control_mode"],
+            "number": ["export_control_site_limit"],
+        },
+    },
+    "solaredge_modbus_multi/without_battery": {
+        "integration": "solaredge_modbus_multi",
+        "prefix": "SE9K-RW00BNN4_7E123456",
+        "has_battery": False,
+        "keys": {
+            "sensor": ["dc_power", "ac_power", "ac_power_a", "ac_energy_kwh", "M1_ac_power", "M1_imported_kwh", "M1_exported_kwh"],
+        },
+    },
     "solaredge_modbus_multi/storedge": {
         "integration": "solaredge_modbus_multi",
         # A serial starting with B: "<serial>_dc_power" must not pass as the battery's
@@ -321,6 +370,77 @@ def test_solaredge_reads_attached_battery_and_meter(library: ProfileLibrary) -> 
     assert derive_parameter(profile["parameters"]["capacity_wh"], snapshot, "dev") == 9700
     hold = plan_battery(profile, "hold", {}, {"max_charge": 5000}, entities)
     assert [c.data for c in hold] == [{"option": "maximize_self_consumption"}, {"value": 5000}, {"value": 0}]
+
+
+@pytest.mark.parametrize(
+    ("profile_id", "keys"),
+    [
+        pytest.param("solaredge_modbus/without_battery", ("dc_power", "ac_power", "ac_energy", "meter_slot_1_ac_power"), id="core"),
+        pytest.param("solaredge_modbus/binsentsu_without_battery", ("dcpower", "acpower", "acenergy", "m1_acpower"), id="binsentsu"),
+        pytest.param("solaredge_modbus_multi/without_battery", ("dc_power", "ac_power", "ac_energy_kwh", "M1_ac_power"), id="multi"),
+    ],
+)
+def test_solaredge_without_battery_reads_pv_and_grid(library: ProfileLibrary, profile_id: str, keys: tuple[str, ...]) -> None:
+    """The inverter's own values bind, not the meter's; the meter's export counts negative."""
+    entities = dummy_entities(profile_id)
+    states = {
+        f"sensor.{DUMMIES[profile_id]['prefix']}_{key}": {"state": value, "attributes": {"unit_of_measurement": unit}}
+        for key, (value, unit) in zip(keys, (("3050", "W"), ("3000", "W"), ("41250.5", "kWh"), ("2200", "W")), strict=True)
+    }
+    snapshot = Snapshot(entries=[], devices=[], entities=entities, states=states, energy_prefs=None)
+
+    values = {r.role: r.value for r in preview(library.profiles[profile_id], snapshot, "dev", {})}
+
+    assert (values["pv_power"], values["ac_power"], values["grid_power"]) == (3050, 3000, -2200)
+    assert values["pv_energy"] == 41250500
+
+
+@pytest.mark.parametrize(
+    ("dummy", "has_battery", "without", "expected"),
+    [
+        pytest.param("solaredge_modbus/storedge", True, (), "solaredge_modbus/storedge", id="core-hybrid"),
+        # An empty battery (0 %) counts as none: its controls still tell a hybrid
+        pytest.param("solaredge_modbus/storedge", False, (), "solaredge_modbus/storedge", id="core-hybrid-empty"),
+        # Without its controls it is no plant without a battery either: the DC power alone is not the PV
+        pytest.param("solaredge_modbus/storedge", False, ("select.", "number."), None, id="core-hybrid-empty-no-controls"),
+        pytest.param("solaredge_modbus/binsentsu_storedge", False, (), "solaredge_modbus/binsentsu_storedge", id="binsentsu-hybrid-empty"),
+        pytest.param("solaredge_modbus/binsentsu_storedge", False, ("select.", "number."), None, id="binsentsu-hybrid-empty-no-controls"),
+        pytest.param("solaredge_modbus_multi/storedge", False, ("select.", "number."), None, id="multi-hybrid-empty-no-controls"),
+        pytest.param("solaredge_modbus_multi/without_battery", True, (), None, id="multi-battery-seen"),
+    ],
+)
+def test_solaredge_hybrid_is_not_taken_for_pv_only(
+    library: ProfileLibrary, dummy: str, has_battery: bool, without: tuple[str, ...], expected: str | None
+) -> None:
+    entities = [e for e in dummy_entities(dummy) if not e["entity_id"].startswith(without)]
+    assert match_profile(library, DUMMIES[dummy]["integration"], {"id": "dev"}, entities, has_battery) == expected
+
+
+def test_solaredge_binsentsu_reads_and_controls_the_battery(library: ProfileLibrary) -> None:
+    """PV adds the battery's charge to the DC power; the options are the integration's own."""
+    profile = library.profiles["solaredge_modbus/binsentsu_storedge"]
+    entities = dummy_entities("solaredge_modbus/binsentsu_storedge")
+    states = {
+        f"sensor.solaredge_{key}": {"state": value, "attributes": {"unit_of_measurement": unit}}
+        for key, value, unit in (
+            ("dcpower", "2600", "W"), ("battery1_power", "1400", "W"), ("battery1_state_of_charge", "55", "%"),
+            ("acpower", "2500", "W"), ("m1_acpower", "-300", "W"), ("battery1_size_max", "9700", "Wh"),
+        )
+    }
+    snapshot = Snapshot(entries=[], devices=[], entities=entities, states=states, energy_prefs=None)
+
+    values = {r.role: r.value for r in preview(profile, snapshot, "dev", {})}
+    calls = plan_battery(profile, "force_charge", {}, {"P": 2000}, entities)
+
+    assert (values["pv_power"], values["battery_power"], values["battery_soc"]) == (4000, 1400, 55)
+    assert (values["grid_power"], values["load_power"]) == (300, 2800)
+    assert derive_parameter(profile["parameters"]["capacity_wh"], snapshot, "dev") == 9700
+    assert [(c.entity_id, c.data) for c in calls] == [
+        ("select.solaredge_storage_default_mode", {"option": "Maximize self consumption"}),
+        ("number.solaredge_storage_remote_command_timeout", {"value": 1800}),
+        ("select.solaredge_storage_remote_command_mode", {"option": "Charge from PV and AC"}),
+        ("number.solaredge_storage_remote_charge_limit", {"value": 2000}),
+    ]
 
 
 def test_solaredge_multi_reads_battery_and_meter(library: ProfileLibrary) -> None:

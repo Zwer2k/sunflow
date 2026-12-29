@@ -111,3 +111,34 @@ def test_live_house_load(tmp_path: Path, meters: list[dict[str, str]], load: flo
 
     assert added == [200] * len(meters)
     assert (live["load_w"], live["origins"]["load"]) == (load, origin)
+
+
+def _solaredge(meter_on: str, *others: tuple[str, str]) -> Snapshot:
+    """Two inverters, 3 kW and 2 kW AC, and a meter exporting 4 kW: the house takes 1 kW."""
+    values = [("a", "dc_power", "3000"), ("a", "ac_power", "3000"), ("b", "dc_power", "2000"), ("b", "ac_power", "2000"),
+              (meter_on, "M1_ac_power", "4000"), *(("a", key, value) for key, value in others)]
+    return Snapshot(
+        entries=[], devices=[{"id": "a"}, {"id": "b"}],
+        entities=[{"entity_id": f"sensor.{d}_{k}", "unique_id": f"SE_{d}_{k}", "device_id": d} for d, k, _ in values],
+        states={f"sensor.{d}_{k}": {"state": v, "attributes": W} for d, k, v in values}, energy_prefs=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "snapshot"),
+    [
+        pytest.param("without_battery", _solaredge("a"), id="meter-on-the-first"),
+        pytest.param("without_battery", _solaredge("b"), id="meter-on-the-second"),
+        pytest.param("storedge", _solaredge("a", ("B1_dc_power", "0"), ("B1_battery_soe", "50")), id="hybrid-with-pv-only"),
+    ],
+)
+def test_several_inverters_share_one_meter(library: ProfileLibrary, first: str, snapshot: Snapshot) -> None:
+    """The inverter with the meter gives the grid; the house load counts what every inverter feeds in."""
+    devices = [
+        DeviceConfig(id=i, name=i, ha_device_id=i, profile=f"solaredge_modbus_multi/{profile}", profile_version=1)
+        for i, profile in (("a", first), ("b", "without_battery"))
+    ]
+
+    values = site_values(SunflowConfig(devices=devices), library.profiles, snapshot)
+
+    assert (values["grid"].value, values["load"].value, values["load"].origin) == (-4000, 1000, "calculated")

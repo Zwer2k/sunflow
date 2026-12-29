@@ -87,7 +87,9 @@ def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[
         if domains := role_domains(spec):
             matches = [e for e in matches if e["entity_id"].split(".", 1)[0] in domains]
         # Prefer the shortest unique_id: "sofar_battery_power_total" over "sofar_battery_1_battery_power_total"
-        matches.sort(key=lambda e: len(e.get("unique_id") or ""))
+        # A numbered key ("M[0-9]_ac_power") takes the first number, whichever was registered first
+        numbered = "[" in spec["key"]
+        matches.sort(key=lambda e: (len(e.get("unique_id") or ""), (e.get("unique_id") or "") if numbered else ""))
         bindings[role] = matches[0]["entity_id"] if matches else None
     return bindings
 

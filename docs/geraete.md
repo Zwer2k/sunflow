@@ -48,6 +48,10 @@ Laden aus dem Netz.
 | Huawei SUN2000 mit LUNA2000 | huawei_solar | `huawei_solar/sun2000_luna2000` | PV je String, Speicher, Netz (mit Smart Meter), Zähler | Automatik, Halten, Laden, Entladen | ja | Installateur-Zugang in der Integration | 🧪 | 🧪 |
 | Huawei SUN2000 ohne Speicher | huawei_solar | `huawei_solar/pv_only` | PV, PV je String, Zähler | – | ja | Abregeln: Installateur-Zugang | ✅ | 🧪 (Abregeln) |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | Speicher-Fernsteuerung (wird beim Übernehmen gesetzt) | 🧪 | 🧪 |
+| SolarEdge ohne Speicher (alle Modelle, z. B. SE9K) | solaredge_modbus (Core) | `solaredge_modbus/without_battery` | PV, mit Zähler auch Netz und Verbrauch (aus PV und Netz berechnet), Zähler | – | – | – | 🧪 | – |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | In der Integration Batterie und Zähler einschalten; maximale Lade- und Entladeleistung beim Übernehmen prüfen (die Integration liefert sie nicht); Laden aus dem Netz braucht eine AC-Ladeerlaubnis ≠ „Disabled“ | 🧪 | 🧪 |
+| SolarEdge ohne Speicher (alle Modelle) | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_without_battery` | PV, mit Zähler auch Netz und Verbrauch (aus PV und Netz berechnet), Zähler | – | – | In der Integration den Zähler einschalten | 🧪 | – |
+| SolarEdge ohne Speicher (alle Modelle) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/without_battery` | PV, mit Zähler auch Netz und Verbrauch (aus PV und Netz berechnet), Zähler; mehrere Wechselrichter einzeln | – | – | – | 🧪 | – |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | In der Integration „Batterien erkennen“ und „Storage Control“ aktivieren (der Zähler wird standardmäßig erkannt); Laden aus dem Netz braucht eine AC-Ladeerlaubnis ≠ „Disabled“ | ✅ | ✅ |
 | Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Halten, Laden begrenzen, Entladen begrenzen | ja | Modbus TCP mit Speichersteuerung im Wechselrichter freigeben | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Laden, Entladen (nur volle Leistung) | – | – | 🧪 | 🧪 |
@@ -68,6 +72,13 @@ Hinweise:
   Standardwerten zurück) und beim Wechsel des Status auf MPPT während des Netzladens. Das
   Steuerprotokoll zeigt das als Änderung von außen; Sunflow setzt den Befehl mit dem nächsten
   Steuerschritt neu, meist innerhalb einer Minute.
+- **SolarEdge mit Speicher über HACS:** Beide HACS-Integrationen lesen den Speicher erst, wenn er in
+  ihren Optionen eingeschaltet ist (WillCodeForCats: „Batterien erkennen“, binsentsu: Batterie 1–3).
+  Ohne das kann Sunflow die Anlage für eine ohne Speicher halten; die PV-Leistung ist dann beim Laden zu
+  niedrig und beim Entladen zu hoch.
+- **SolarEdge mit mehreren Speichern oder Zählern:** Leistung und Ladestand liest Sunflow nur vom ersten
+  Speicher am Wechselrichter. Bei mehreren Zählern bitte beim Übernehmen prüfen, ob unter „Netz“ der
+  Zähler am Hausanschluss steht, und ihn sonst dort auswählen.
 - **Nur volle Leistung:** GoodWe und Victron laden bzw. entladen auf Befehl immer mit voller
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.

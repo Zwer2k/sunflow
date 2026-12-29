@@ -89,7 +89,7 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
     """Pick the counters for every balance key."""
     devices: dict[str, list[str]] = {}
     sources = EnergySources()
-    chosen = {quantity: measurement_device(config, profiles, quantity) for quantity in set(QUANTITY_KEYS.values())}
+    chosen = {quantity: measurement_device(config, profiles, quantity, snapshot) for quantity in set(QUANTITY_KEYS.values())}
     # Plants whose yield the counter of the device measuring them already contains
     counted = {
         device_id
