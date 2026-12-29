@@ -28,6 +28,8 @@ const DRAG_THRESHOLD_PX = 5;
 const MAX_PLAN_HOURS = 48;
 // The plan is kept by the background runner; reloading only fetches it and the statistics
 const REFRESH_MS = 60 * 1000;
+// While a newer plan is being computed (a setting was changed)
+const REPLANNING_MS = 2000;
 // Remembered per browser; storage may be unavailable (private mode, previews)
 const TOTAL_KEY = "sunflow.plan.total";
 const RAW_PV_KEY = "sunflow.plan.rawPv";
@@ -301,6 +303,7 @@ class SunflowPlan extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopPolling();
+    clearTimeout(this._replanTimer);
   }
 
   async _load(fresh = false) {
@@ -315,6 +318,7 @@ class SunflowPlan extends LitElement {
       this._plan = await (fresh ? api.plan() : api.latestPlan());
       this._error = null;
       this._pending = null;
+      this._awaitReplan();
       // The first plan tells whether the history needs the exchange price
       if (!known && this._plan?.exchange?.length) await history.then(() => this._loadHistory());
     } catch (err) {
@@ -325,6 +329,21 @@ class SunflowPlan extends LitElement {
       await history;
       this._loading = false;
     }
+  }
+
+  /** The plan shown is from before a change: ask for the newer one until it is there. */
+  _awaitReplan() {
+    clearTimeout(this._replanTimer);
+    if (!this._plan?.replanning || !this.isConnected) return;
+    this._replanTimer = setTimeout(async () => {
+      try {
+        this._plan = await api.latestPlan();
+      } catch {
+        // The regular poll goes on and shows the error
+        return;
+      }
+      this._awaitReplan();
+    }, REPLANNING_MS);
   }
 
   get _areas() {
@@ -351,6 +370,9 @@ class SunflowPlan extends LitElement {
         </button>
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${plan?.replanning && !this._loading
+        ? html`<div class="alert info" role="status">${t("Der Plan wird gerade neu berechnet. Bis dahin steht hier der vorherige.")}</div>`
+        : nothing}
       ${this._pending && !plan ? html`<div class="alert info" role="status">${this._pending} …</div>` : nothing}
       ${plan === null && !this._error && !this._pending ? html`<p class="muted" role="status">${t("Berechne Plan …")}</p>` : nothing}
       ${plan ? this._renderPlan(plan) : nothing}

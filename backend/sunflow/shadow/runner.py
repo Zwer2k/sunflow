@@ -128,8 +128,6 @@ HOUSE_DEFAULT_DAYS = 28
 # problem. The pause doubles with each failure up to the maximum
 REPLAN_RETRY = timedelta(minutes=5)
 REPLAN_RETRY_MAX = timedelta(minutes=30)
-# Seconds a plan request waits for a replan that is running after a change
-FRESH_PLAN_WAIT = 20.0
 # Snow on the modules: followed over this many past hours; the weather's recorded states refreshed this often
 SNOW_PAST = timedelta(hours=36)
 SNOW_CONDITIONS_TTL = timedelta(minutes=15)
@@ -717,18 +715,18 @@ class ShadowRunner:
     async def ensure_plan(self) -> PlanResult | None:
         """Return the latest plan, computing one (shared with other callers) if there is none.
 
-        While a requested replan runs (a setting was just changed) it waits for it, so a view
-        opened right after the change does not show the plan from before.
+        A replan that runs (a setting was just changed) is not waited for: the view shows the plan
+        there is, says so (replanning) and asks again.
         """
         if self.latest is None:
             self.request_replan()
-        if self._replan_task is not None and not self._replan_task.done():
-            if self.latest is None:
-                await asyncio.shield(self._replan_task)
-            else:
-                # Not forever: a slow Home Assistant still gets the older plan
-                await asyncio.wait({self._replan_task}, timeout=FRESH_PLAN_WAIT)
+            await asyncio.shield(self._replan_task)
         return self.latest
+
+    @property
+    def replanning(self) -> bool:
+        """A requested replan runs: the latest plan is from before the change."""
+        return self._replan_task is not None and not self._replan_task.done()
 
     async def _replan_now(self) -> None:
         while True:

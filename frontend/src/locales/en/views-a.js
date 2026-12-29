@@ -62,6 +62,7 @@ export default {
   "danach täglich {energy}": "then {energy} daily",
   "Dauer der Planung": "Planning time",
   "Davon ist {buffer} Puffer für einen Tag mit weniger Sonne oder mehr Verbrauch als erwartet.": "Of this, {buffer} is a buffer for a day with less sun or more consumption than expected.",
+  "Der Plan wird gerade neu berechnet. Bis dahin steht hier der vorherige.": "The plan is being recalculated. Until then you see the previous one.",
   "Der Speicher reicht nicht für alles und hebt seine Energie für später auf: Bis {until} deckt er noch {later}, wo Netzstrom im Mittel {later_price} kostet, statt hier Netzstrom zu {price} zu ersetzen.": "The battery does not last for everything and keeps its energy for later: until {until} it still covers {later} where grid power costs {later_price} on average, instead of replacing grid power at {price} here.",
   "Der Speicher reicht nicht für die ganze Zeit bis {until}, und der Strompreis bleibt bis dahin gleich: Es macht keinen Unterschied, wann er entlädt.": "The battery does not last for the whole time until {until}, and the electricity price stays the same until then: it makes no difference when it discharges.",
   "Der Speicher- und Verbrauchsplan rechnet noch ohne Raumheizung; angezeigt wird, wie Sunflow vorheizen würde.": "The battery and consumer plan does not include room heating yet; shown is how Sunflow would preheat.",

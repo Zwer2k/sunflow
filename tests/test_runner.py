@@ -264,8 +264,10 @@ async def test_replan_waits_for_the_connection(tmp_path: Path, monkeypatch: pyte
     assert runner.status.last_error is None
 
 
-async def test_plan_request_waits_for_the_replan_after_a_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A view opened right after a change gets the new plan, not the one from before."""
+async def test_plan_request_does_not_wait_for_the_replan_after_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A view opened right after a change shows the plan there is and learns that a newer one is on its way."""
     release = asyncio.Event()
 
     async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
@@ -277,11 +279,24 @@ async def test_plan_request_waits_for_the_replan_after_a_change(tmp_path: Path, 
     runner.latest = "old"
 
     runner.request_replan()
-    request = asyncio.create_task(runner.ensure_plan())
-    await asyncio.sleep(0)
+    during = (await runner.ensure_plan(), runner.replanning)
     release.set()
+    await runner._replan_task
 
-    assert await request == "new"
+    assert during == ("old", True)
+    assert (await runner.ensure_plan(), runner.replanning) == ("new", False)
+
+
+async def test_first_plan_request_waits_for_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without any plan yet the view waits for the first one."""
+
+    async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
+        self.latest = "first"
+
+    monkeypatch.setattr(ShadowRunner, "_replan", replan)
+    runner = ShadowRunner(SimpleNamespace(connected=True), None, None, ShadowStore(tmp_path))
+
+    assert await runner.ensure_plan() == "first"
 
 
 def test_plan_warnings_reach_the_log_once(caplog: pytest.LogCaptureFixture) -> None:
