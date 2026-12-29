@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.83.6
+
+### Fixed
+
+Heat pump: its output no longer limits the control. Sunflow assumed 6 kW (Rotex/Daikin) or 8 kW (Elco) until it had learned more and stopped raising the flow target at 95 % of it – a larger heat pump, e.g. 16 kW, was held back and never showed more. What a heat pump can deliver depends on the weather and is not known; Sunflow now learns only what it has delivered so far, per 3 K of outside temperature, and shows it as such ("highest heat output so far"); mild weeks no longer push out what a cold spell showed. The planning assumes no more than that at each slot's outside temperature and plans the heat pump only once it is learned, after a few hours of steady heating. "Your house" no longer says down to which outside temperature the heat pump holds the setpoint.
+
+While the heating curve has observed nothing yet, it says why: an observation needs six hours in a row with room and outside temperature.
+
+The planning page opens at once: it shows the plan there is while a newer one is computed after a changed setting. Planning itself is several times faster for a battery with a learned charging loss whose priority conditions hold other consumers back.
+
 ## 0.83.5
 
 ### New
