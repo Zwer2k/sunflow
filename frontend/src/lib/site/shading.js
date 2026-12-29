@@ -459,7 +459,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
     // For the yield: which way the modules face, the strings they hang on, and whether their rear side is free (a fence of bifacial modules)
     // A bifacial module's rear side takes light where it is free: on a PV fence fully, on racks and canopies partly (they
     // shade the ground below them); flush on a roof or a facade it sees nothing
-    const tilted = (spec?.tilt ?? 0) > 0 && (object.kind === "fence" || spec?.surface?.startsWith("roof_"));
+    const tilted = (spec?.tilt ?? 0) > 0 && (object.kind === "fence" || spec?.surface?.startsWith("roof_") || spec?.surface?.startsWith("facade_"));
     const free = tilted ? RACK_REAR : object.kind === "fence" ? 1 : 0;
     const facts = { strings: [], members: [], rear: spec?.module?.bifacial ? (spec.module.bifaciality ?? 0.7) * free : 0, spec };
     yields.push([result, facts]);

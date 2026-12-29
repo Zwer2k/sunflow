@@ -184,6 +184,13 @@ mouse. Without rows or a number of modules it is one row deep. Rows that would r
 are left out. For both sides at once add two arrays. Bifacial modules on a canopy count their rear side
 at 60 %.
 
+The same works on the **facade of a building** (a garage too): with "Canopy: tilt" above 0 the modules
+hang off at an angle. Without a height they are fixed to the roof's edge, out on the overhang (on a shed
+roof at its high back edge; on gable ends and flat roofs at the wall's top). With "Fixed above the
+facade's lower edge" they hang on the wall at that height.
+Under a shed roof the back facade reaches up to the high eave, also for modules flat on the wall. The
+roof's overhang, balconies and everything else in the scene shade the canopy like any array.
+
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
   model" beside those "by the forecast"; if they differ, the north direction, the rotation or the

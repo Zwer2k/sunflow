@@ -195,6 +195,13 @@ zurück. Es ist an der Oberkante des Zauns befestigt oder in der Höhe „Befest
 tief. Reihen, die unter den Boden reichen würden, fallen weg. Für beide Seiten zugleich legst du zwei
 Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
 
+Ebenso an der **Fassade eines Gebäudes** (auch Garage): Mit „Vordach: Neigung“ über 0 hängen die Module
+schräg ab. Ohne Höhenangabe sind sie an der Kante des Dachs befestigt, außen am Dachüberstand (bei
+einem Pultdach hinten an der hohen Kante; an Giebelseiten und bei Flachdächern an der Oberkante der
+Wand). Mit „Befestigung über der Unterkante der Fassade“ hängen sie in dieser Höhe an der Wand. Unter einem Pultdach reicht die hintere Fassade bis zur hohen Traufe, auch
+für Module flach an der Wand. Dachüberstand, Balkone und alles andere in der Szene verschatten das
+Vordach wie jedes Feld.
+
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
   neben denen „laut Prognose“; weichen sie ab, stimmt die Nordrichtung, die Drehung oder die
