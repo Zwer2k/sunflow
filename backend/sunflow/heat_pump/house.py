@@ -362,26 +362,30 @@ def _run_hours(params: Params, room: float, heat_kw: float, outside: float, hour
     return result
 
 
-def everyday(params: Params, power_max_kw: float | None, setpoint_c: float, room_c: float, outside_c: float) -> dict[str, Any]:
-    """The house in sentences: how fast it cools without heating, how long 1 K warmer takes with the highest heat
-    output delivered so far, the mean gains; and the room of the next hours from now without heating and with that
-    output. Without a learned output (None) the heating up and its trend are left out."""
+def everyday(
+    params: Params, heat_kw: float | None, trend_kw: float | None, setpoint_c: float, room_c: float, outside_c: float,
+) -> dict[str, Any]:
+    """The house in sentences: how fast it cools without heating, how long 1 K warmer takes at HEAT_OUTSIDE_C with
+    the highest heat output delivered so far there (heat_kw), the mean gains; and the room of the next hours from
+    now without heating and with the highest output so far at the outside temperature now (trend_kw). Without a
+    learned output (None) the heating up and its trend are left out."""
     cooled = _run_hours(params, setpoint_c, 0.0, COOL_OUTSIDE_C, COOL_HOURS)[-1]
     heat_hours = None
-    if power_max_kw is not None:
-        rising = _run_hours(params, setpoint_c, power_max_kw, HEAT_OUTSIDE_C, HEAT_MAX_HOURS)
+    if heat_kw is not None:
+        rising = _run_hours(params, setpoint_c, heat_kw, HEAT_OUTSIDE_C, HEAT_MAX_HOURS)
         above = next((i for i, room in enumerate(rising) if room >= setpoint_c + 1.0), None)
         if above is not None:
             before = rising[above - 1] if above else setpoint_c
             heat_hours = above + (setpoint_c + 1.0 - before) / (rising[above] - before)
-    full = _run_hours(params, room_c, power_max_kw, outside_c, TREND_HOURS) if power_max_kw is not None else None
+    full = _run_hours(params, room_c, trend_kw, outside_c, TREND_HOURS) if trend_kw is not None else None
     return {
         "cool_k": round(setpoint_c - cooled, 1), "cool_hours": COOL_HOURS, "cool_outside_c": COOL_OUTSIDE_C,
         "heat_hours": round(heat_hours, 1) if heat_hours is not None else None, "heat_outside_c": HEAT_OUTSIDE_C,
-        "power_max_w": round(power_max_kw * 1000) if power_max_kw is not None else None,
+        "heat_power_w": round(heat_kw * 1000) if heat_kw is not None else None,
         "gains_w": round(params.g * 1000),
         "trend": {
             "room_c": round(room_c, 2), "outside_c": round(outside_c, 1), "setpoint_c": setpoint_c,
+            "power_w": round(trend_kw * 1000) if trend_kw is not None else None,
             "off": [round(r, 2) for r in _run_hours(params, room_c, 0.0, outside_c, TREND_HOURS)],
             "full": [round(r, 2) for r in full] if full is not None else None,
         },

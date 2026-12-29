@@ -364,7 +364,7 @@ export default {
   "was die Wärmepumpe bisher geliefert hat, keine Grenze der Regelung": "what the heat pump has delivered so far, no limit of the control",
   "Was Sunflow bisher über die Heizkurve gelernt hat und deine gesetzten Punkte zählen dann nicht mehr. Es gelten wieder die Startwerte, bis neue Stunden beobachtet sind. Die Aufzeichnung selbst bleibt.": "What Sunflow learned about the heating curve so far and the points you set no longer count then. The start values apply again until new hours are observed. The recording itself stays.",
   "Was Sunflow über Haus und Wärmepumpe gelernt hat, und jede Einzelheit der Regelung, zum Nachsehen, wenn etwas unklar ist.": "What Sunflow learned about house and heat pump, and every detail of the control, to look up when something is unclear.",
-  "Wie schnell die Wärmepumpe aufheizt, steht hier, sobald ihre Leistung aus einem Tag gleichmäßigen Heizens bekannt ist.": "How fast the heat pump heats up shows here once its output is known from a day of steady heating.",
+  "Wie schnell die Wärmepumpe aufheizt, steht hier, sobald ihre Leistung aus einigen Stunden gleichmäßigen Heizens bekannt ist.": "How fast the heat pump heats up shows here once its output is known from a few hours of steady heating.",
   "Wie weit Sunflow absenkt": "How far Sunflow lowers",
   "Wie weit Sunflow absenkt, wie der Stellwert entsteht, was die Wärmepumpe gerade tut, was Sunflow geschrieben hat, wann der Kompressor ausging und die Kennwerte des Hauses.": "How far Sunflow lowers, how the set value comes about, what the heat pump does now, what Sunflow wrote, when the compressor stopped and the values of the house.",
   "Wiederanlauf": "restart",
@@ -416,6 +416,7 @@ export default {
   "Übergang × Trägheit der Heizkurve ({h} h)": "transfer × inertia of the heating curve ({h} h)",
   "Überstanden": "Ran through",
   "„echt“: an die Wärmepumpe geschrieben; „würde“: nur ausgerechnet (Nur Lernen).": "\"real\": written to the heat pump; \"would\": only computed (learning only).",
+  "… bei {from} bis {to} °C außen": "… at {from} to {to} °C outside",
   "− Übergang × Verschiebung der Heizkurve ({p} K): Personen, Geräte, Sonne im Mittel": "− transfer × shift of the heating curve ({p} K): people, appliances, sun on average",
   "≥ {value} °C": "≥ {value} °C",
 };

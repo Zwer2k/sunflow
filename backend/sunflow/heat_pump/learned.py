@@ -21,14 +21,16 @@ recording (knowledge does not age by the calendar; a newer observation replaces 
 - Restart wait: how long the heat pump takes for the restarts it does itself (after a stop in heating that
   defrost or hot water follows, or with a setpoint of its own): a high quantile of these pauses, times
   RESTART_WAIT_FACTOR, at most RESTART_AFTER_S.
-- Heat output range: the minimum is a low quantile of the heat in steady running; the maximum is only
-  raised above the start value by a high quantile (mild weeks do not show it).
+- Heat output: the lowest is a low quantile of the heat in steady running of the last weeks; the highest
+  delivered so far is kept per range of the outside temperature, from the newest rows of each range (mild
+  weeks do not displace what a cold one showed).
 Computed from the table every hour; what is kept in heat_pump_state.json is only a cache.
 """
 
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import math
 from typing import Any
 
 from .curve import INTERVAL, _float, _start
@@ -39,6 +41,9 @@ from .defaults import (
     POWER_MAX_QUANTILE,
     POWER_MIN_QUANTILE,
     POWER_MIN_ROWS,
+    POWER_RANGE_K,
+    POWER_RANGE_MIN_ROWS,
+    POWER_RANGE_ROWS,
     PROBE_SWINGS,
     RESTART_AFTER_S,
     RESTART_OWN_MIN,
@@ -57,7 +62,7 @@ from .defaults import (
 from .limits import ControlSettings
 
 # Cache format in heat_pump_state.json; a different one is computed anew
-CACHE_FORMAT = 4
+CACHE_FORMAT = 5
 STOP_EVENT = "stop"
 START_EVENT = "start"
 WRITE_EVENTS = ("write", "foreign_write")
@@ -74,6 +79,34 @@ PENDING = "pending"
 STOP_CLASSES = (UNEXPLAINED, DEFROST, HOT_WATER, BLOCK, OTHER, OWN, PENDING)
 # Stops the heat pump ends with a restart of its own
 OWN_RESTART = (DEFROST, HOT_WATER, OWN)
+
+
+def power_range(outside_c: float) -> int:
+    """The range of the outside temperature the heat output is kept in (POWER_RANGE_K wide)."""
+    return math.floor(outside_c / POWER_RANGE_K)
+
+
+@dataclass(frozen=True)
+class HeatOutput:
+    """The highest heat output delivered so far per range of the outside temperature (range, W), at least one."""
+
+    ranges: tuple[tuple[int, float], ...]
+
+    @property
+    def highest(self) -> float:
+        return max(w for _, w in self.ranges)
+
+    def at(self, outside_c: float) -> float:
+        """At this outside temperature: its range, else the nearest one known (the colder of two as near)."""
+        index = power_range(outside_c)
+        return min(self.ranges, key=lambda r: (abs(r[0] - index), r[0]))[1]
+
+    def as_list(self) -> list[dict[str, float]]:
+        """For the status: per range its outside temperatures and the heat output."""
+        return [
+            {"from_c": i * POWER_RANGE_K, "to_c": (i + 1) * POWER_RANGE_K, "power_w": round(w)}
+            for i, w in sorted(self.ranges)
+        ]
 
 
 def quantile(values: list[float], share: float) -> float:
@@ -306,8 +339,13 @@ class Learned:
     # The latest stops, newest first (status, UI)
     stops: list[dict[str, Any]] = field(default_factory=list)
     power_min_w: float | None = None
-    power_max_w: float | None = None
     power_rows: int = 0
+    # The highest heat output delivered so far per range of the outside temperature (range -> W)
+    power_ranges: dict[int, float] = field(default_factory=dict)
+
+    @property
+    def power_max_w(self) -> float | None:
+        return max(self.power_ranges.values()) if self.power_ranges else None
 
     def as_dict(self) -> dict[str, Any]:
         """For the cache in heat_pump_state.json and the status."""
@@ -317,7 +355,8 @@ class Learned:
             "stop_samples": self.stop_samples, "start_margin": self.start_margin, "start_samples": self.start_samples,
             "restart_wait_s": self.restart_wait_s, "own_restarts": self.own_restarts,
             "stop_counts": self.stop_counts, "stops": self.stops, "power_min_w": self.power_min_w,
-            "power_max_w": self.power_max_w, "power_rows": self.power_rows,
+            "power_rows": self.power_rows, "power_ranges": {str(k): v for k, v in self.power_ranges.items()},
+            "power_max_w": self.power_max_w,
         }
 
     @classmethod
@@ -340,8 +379,8 @@ class Learned:
                 stop_counts={k: int(v) for k, v in (data.get("stop_counts") or {}).items() if k in STOP_CLASSES},
                 stops=[s for s in data.get("stops") or [] if isinstance(s, dict)],
                 power_min_w=_float(data.get("power_min_w")),
-                power_max_w=_float(data.get("power_max_w")),
                 power_rows=int(data.get("power_rows") or 0),
+                power_ranges={int(k): float(v) for k, v in (data.get("power_ranges") or {}).items()},
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -378,9 +417,22 @@ def learn(rows: list[dict[str, Any]], now: datetime) -> Learned:
         stop_counts={kind: sum(1 for s in stops if s["kind"] == kind) for kind in STOP_CLASSES},
         stops=list(reversed(stops[-STOPS_SHOWN:])),
         power_min_w=round(quantile(heats, POWER_MIN_QUANTILE)) if len(heats) >= POWER_MIN_ROWS else None,
-        power_max_w=round(quantile(heats, POWER_MAX_QUANTILE)) if len(heats) >= POWER_MIN_ROWS else None,
         power_rows=len(heats),
+        power_ranges=highest_output(steady),
     )
+
+
+def highest_output(steady: list[dict[str, Any]]) -> dict[int, float]:
+    """Per range of the outside temperature a high quantile of the heat of its newest steady rows (oldest first)."""
+    by_range: dict[int, list[float]] = {}
+    for row in steady:
+        heat, outside = _float(row.get("heat_w")), _float(row.get("outside_c"))
+        if heat is not None and outside is not None and POWER_HEAT_MIN_W <= heat <= POWER_HEAT_MAX_W:
+            by_range.setdefault(power_range(outside), []).append(heat)
+    return {
+        index: round(quantile(heats[-POWER_RANGE_ROWS:], POWER_MAX_QUANTILE))
+        for index, heats in sorted(by_range.items()) if len(heats) >= POWER_RANGE_MIN_ROWS
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -394,15 +446,20 @@ class Values:
     start_margin: float | None
     restart_wait_s: float
     power_min_w: float
-    # The highest heat output delivered so far (learned; None before): shown and the bound of the planning, no limit
-    # of the control
-    power_max_w: float | None
+    # The highest heat output delivered so far per range of the outside temperature (learned; None before): shown
+    # and the bound of the planning, no limit of the control
+    heat_output: HeatOutput | None
     # Where the lowest heat output comes from: start, learned
     sources: dict[str, str]
 
     @property
     def ready(self) -> bool:
         return self.steady_swing is not None and self.survived is not None
+
+    @property
+    def power_max_w(self) -> float | None:
+        """The highest heat output delivered so far at any outside temperature."""
+        return self.heat_output.highest if self.heat_output is not None else None
 
     def allowed(self, probing: bool = False) -> float | None:
         """How far the peak of Tv may be above the set value: what the compressor ran through (probing:
@@ -431,15 +488,17 @@ class Values:
             "restart_wait_s": round(self.restart_wait_s),
             "power_min_w": round(self.power_min_w),
             "power_max_w": round(self.power_max_w) if self.power_max_w is not None else None,
+            "power_ranges": self.heat_output.as_list() if self.heat_output is not None else [],
             "sources": self.sources,
         }
 
 
 def values(settings: ControlSettings, learned: Learned | None) -> Values:
     """The learned distances (None where not learned yet); the lowest heat output learned, else the start value
-    of the profile; the highest heat output delivered so far, None before it is learned."""
+    of the profile; the highest heat output delivered so far per range of the outside temperature (never below the
+    lowest), None before one is learned."""
     power_min = learned.power_min_w if learned and learned.power_min_w is not None else settings.power_min_w
-    power_max = learned.power_max_w if learned else None
+    ranges = learned.power_ranges if learned else {}
     return Values(
         steady_swing=learned.steady_swing if learned else None,
         survived=learned.survived if learned else None,
@@ -447,6 +506,6 @@ def values(settings: ControlSettings, learned: Learned | None) -> Values:
         start_margin=learned.start_margin if learned else None,
         restart_wait_s=learned.restart_wait_s if learned else float(RESTART_AFTER_S),
         power_min_w=power_min,
-        power_max_w=max(power_max, power_min) if power_max is not None else None,
+        heat_output=HeatOutput(tuple((i, max(w, power_min)) for i, w in sorted(ranges.items()))) if ranges else None,
         sources={"power": "learned" if learned and learned.power_min_w is not None else "start"},
     )

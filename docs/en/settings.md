@@ -99,7 +99,8 @@ browser remembers open or closed.
     5 °C outside with the heat pump's highest output so far and how much heat people, appliances and sun bring
     on average. The chart below shows the room of the next 24 hours if the heating stayed off or ran at the
     highest output so far – that shows how sluggish the house is. The highest output so far is what the heat
-    pump has delivered, not what it can; it shows after about a day of steady heating.
+    pump has delivered at that outside temperature, not what it can; Sunflow keeps it per 3 K of outside
+    temperature, for up to a year.
   - **Details of the control**, to look up when something is unclear: **How far Sunflow lowers** (a scale of
     how far the flow may be above the set value: the normal swing, how far Sunflow lowers, what the heat pump
     already ran through without stopping and where it stops, with the flow now; below, when and with what

@@ -101,8 +101,8 @@ diesen; offen oder zu merkt sich der Browser.
     wird, wie lange 1 K wärmer bei 5 °C außen mit der bisher höchsten Leistung der Wärmepumpe dauert und wie
     viel Wärme Personen, Geräte und Sonne im Mittel bringen. Das Bild darunter zeigt den Raum der nächsten 24
     Stunden, wenn die Heizung aus bliebe oder mit der bisher höchsten Leistung liefe – so sieht man, wie träge
-    das Haus ist. Die bisher höchste Leistung ist, was die Wärmepumpe geliefert hat, nicht was sie kann; sie
-    steht dort nach etwa einem Tag gleichmäßigen Heizens.
+    das Haus ist. Die bisher höchste Leistung ist, was die Wärmepumpe bei dieser Außentemperatur geliefert hat,
+    nicht was sie kann; Sunflow merkt sie sich je 3 K Außentemperatur, bis zu einem Jahr.
   - **Einzelheiten der Regelung**, zum Nachsehen, wenn etwas unklar ist: **Wie weit Sunflow absenkt** (ein
     Maßstab, wie weit der Vorlauf über dem Stellwert liegen darf: das normale Schwanken, bis wohin Sunflow
     absenkt, was die Wärmepumpe schon ohne Abschalten überstanden hat und wo sie abschaltet, dazu der Vorlauf

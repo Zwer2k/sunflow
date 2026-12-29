@@ -495,12 +495,12 @@ export function marginGauge(values, nowK = null) {
   </svg>`;
 }
 
-// ---------- The house from now: without heating and at full power ----------
+// ---------- The house from now: without heating and at the highest output so far ----------
 
 /**
- * The room over the next hours from now (design/heat_pump.md 14.1): without heating and with the heat pump at
- * full power, the outside temperature held; the room setpoint as a line. trend: everyday.trend of
- * /heat_pump/<id>/house_model.
+ * The room over the next hours from now (design/heat_pump.md 14.1): without heating and with the heat pump at the
+ * highest output it delivered so far at this outside temperature (left out before one is learned), the outside
+ * temperature held; the room setpoint as a line. trend: everyday.trend of /heat_pump/<id>/house_model.
  */
 export function trendChart(trend) {
   if (!trend?.off?.length) return nothing;

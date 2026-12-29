@@ -80,7 +80,7 @@ const HOUSE_REASONS = {
   no_sample: t("Kein aktueller Messwert der Wärmepumpe – Planziel ist der Raum-Soll."),
   no_room: t("Raumtemperatur fehlt – Planziel ist der Raum-Soll."),
   no_outside: t("Außentemperatur fehlt (weder Prognose noch Messung) – Planziel ist der Raum-Soll."),
-  no_power: t("Leistung der Wärmepumpe noch nicht gelernt (braucht etwa einen Tag gleichmäßiges Heizen) – Planziel ist der Raum-Soll."),
+  no_power: t("Leistung der Wärmepumpe noch nicht gelernt (braucht einige Stunden gleichmäßiges Heizen) – Planziel ist der Raum-Soll."),
   failed: t("Berechnung fehlgeschlagen – Planziel ist der Raum-Soll."),
 };
 

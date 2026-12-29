@@ -29,7 +29,7 @@ from sunflow.heat_pump.defaults import (
     PLAN_SAMPLE_MAX_AGE_S,
     PLAN_WARM_EUR_PER_KH,
 )
-from sunflow.heat_pump.learned import values as guard_values
+from sunflow.heat_pump.learned import HeatOutput, values as guard_values
 from sunflow.heat_pump.house import HouseModel
 from sunflow.heat_pump.limits import ControlSettings
 from sunflow.heat_pump.states import HEATING
@@ -88,8 +88,8 @@ class HouseInput:
     outside_c: float | None
     # Program of the last sample (None: no recent sample)
     program: str | None
-    # Highest heat output delivered so far (W); None before it is learned
-    max_heat_w: float | None
+    # Highest heat output delivered so far per range of the outside temperature; None before one is learned
+    max_heat: HeatOutput | None
     # The user's switch of the heat pump: "Lernen + Regeln"
     writing: bool
 
@@ -113,7 +113,7 @@ def house_input(
         inside_c=room.value_c if room is not None else None,
         outside_c=minute.outside_c if fresh else None,
         program=minute.reading.program if fresh else None,
-        max_heat_w=guard_values(settings, learned).power_max_w,
+        max_heat=guard_values(settings, learned).heat_output,
         writing=device.flow_active,
     )
 
@@ -175,14 +175,16 @@ def house_setup(
         return HouseSetup(mode=mode, reason=PROGRAM, detail=house.program)
     if house.inside_c is None:
         return HouseSetup(mode=mode, reason=NO_ROOM)
-    if house.max_heat_w is None:
+    if house.max_heat is None:
         return HouseSetup(mode=mode, reason=NO_POWER)
     outside = _outside(list(temperatures[: len(inputs)]) + [None] * (len(inputs) - len(temperatures)), house.outside_c)
     if outside is None or not inputs:
         return HouseSetup(mode=mode, reason=NO_OUTSIDE)
     setpoint = climate.setpoint_c
     cop = [carnot_cop(o) for o in outside]
-    limits = [house.max_heat_w / max(c, 1.0) for c in cop]
+    # The highest heat output delivered so far at the slot's outside temperature
+    max_heat = [house.max_heat.at(o) for o in outside]
+    limits = [heat / max(c, 1.0) for heat, c in zip(max_heat, cop, strict=True)]
     baseline, adjusted = [], []
     params = model.params
     # The hold heat of the curve as a straight line around the mean distance of the plan (the optimizer is linear)
@@ -204,7 +206,7 @@ def house_setup(
         lower=[setpoint - climate.lower_k] * n,
         upper=[setpoint + climate.preheat_k] * n,
         max_power_w=max(limits),
-        max_heat_w=house.max_heat_w,
+        max_heat_w=max_heat,
         baseline_w=baseline,
         cold_cost=PLAN_COLD_EUR_PER_KH,
         warm_cost=PLAN_WARM_EUR_PER_KH,

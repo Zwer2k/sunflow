@@ -931,6 +931,11 @@ class SunflowHeatPump extends LitElement {
       [t("Kleinste Wärmeleistung"), `${decimal((values.power_min_w / 1000).toFixed(1))} kW`, VALUE_SOURCES()[sources.power] ?? sources.power ?? ""],
       [t("Bisher höchste Wärmeleistung"), values.power_max_w == null ? t("noch nicht gemessen") : `${decimal((values.power_max_w / 1000).toFixed(1))} kW`,
         t("was die Wärmepumpe bisher geliefert hat, keine Grenze der Regelung")],
+      ...(values.power_ranges ?? []).map((r) => [
+        t("… bei {from} bis {to} °C außen", { from: decimal(String(r.from_c)), to: decimal(String(r.to_c)) }),
+        `${decimal((r.power_w / 1000).toFixed(1))} kW`,
+        "",
+      ]),
     ];
     return html`
       <div class="diagram">${marginGauge(values, heating ? v.flow_temperature - v.flow_setpoint : null)}</div>
@@ -1457,11 +1462,11 @@ class SunflowHeatPump extends LitElement {
           : html`
             <ul class="facts">
               <li>${t("Ohne Heizung kühlt das Haus bei {outside} °C außen in {hours} Stunden um etwa {k} K ab.", { outside: n1(e.cool_outside_c), hours: e.cool_hours, k: n1(e.cool_k) })}</li>
-              ${e.power_max_w == null
-                ? html`<li>${t("Wie schnell die Wärmepumpe aufheizt, steht hier, sobald ihre Leistung aus einem Tag gleichmäßigen Heizens bekannt ist.")}</li>`
+              ${e.heat_power_w == null
+                ? html`<li>${t("Wie schnell die Wärmepumpe aufheizt, steht hier, sobald ihre Leistung aus einigen Stunden gleichmäßigen Heizens bekannt ist.")}</li>`
                 : html`<li>${e.heat_hours == null
-                    ? t("Mit der bisher höchsten Leistung ({kw} kW) schafft die Wärmepumpe 1 K wärmer bei {outside} °C außen nicht in drei Tagen.", { kw: n1(e.power_max_w / 1000), outside: n1(e.heat_outside_c) })
-                    : t("1 K wärmer heizen dauert bei {outside} °C außen mit der bisher höchsten Leistung ({kw} kW) {hours}.", { kw: n1(e.power_max_w / 1000), outside: n1(e.heat_outside_c), hours: hours(e.heat_hours) })}</li>`}
+                    ? t("Mit der bisher höchsten Leistung ({kw} kW) schafft die Wärmepumpe 1 K wärmer bei {outside} °C außen nicht in drei Tagen.", { kw: n1(e.heat_power_w / 1000), outside: n1(e.heat_outside_c) })
+                    : t("1 K wärmer heizen dauert bei {outside} °C außen mit der bisher höchsten Leistung ({kw} kW) {hours}.", { kw: n1(e.heat_power_w / 1000), outside: n1(e.heat_outside_c), hours: hours(e.heat_hours) })}</li>`}
               <li>${e.gains_w > 0
                 ? t("Personen, Geräte und Sonne bringen im Mittel etwa {kw} kW.", { kw: n1(e.gains_w / 1000) })
                 : t("Wärme von Personen, Geräten und Sonne ist im Mittel nicht zu erkennen.")}</li>

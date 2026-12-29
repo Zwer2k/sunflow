@@ -203,8 +203,8 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
   Wärmeverlust nach außen, innere Gewinne, Wärme der Wärmepumpe) die Raumtemperatur voraus; Wärme, die in den
   Estrich geht, kommt so erst Stunden später im Raum an; die Wärmepumpenleistung ist eine Größe des Plans, der COP ist aus
   der Außentemperatur geschätzt (Carnot), die höchste Leistung ist die bisher höchste, die die Wärmepumpe
-  geliefert hat (gelernt nach etwa einem Tag gleichmäßigen Heizens; bis dahin plant Sunflow die Wärmepumpe
-  nicht ein). Die Außentemperatur kommt aus der Wetterprognose; ohne Prognose bleibt
+  bei dieser Außentemperatur geliefert hat (gelernt je 3 K nach einigen Stunden gleichmäßigen Heizens, gemerkt
+  bis zu einem Jahr; bis dahin plant Sunflow die Wärmepumpe nicht ein). Die Außentemperatur kommt aus der Wetterprognose; ohne Prognose bleibt
   die gemessene gleich. Die Sonne bleibt außen vor – an sonnigen Tagen plant Sunflow etwas zu viel Wärme,
   die Raum-Korrektur fängt das auf.
 - Jedes Kelvin über oder unter dem Raum-Soll kostet 0,05 € je Stunde: ohne Ersparnis bleibt das Planziel

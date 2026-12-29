@@ -35,7 +35,7 @@ Spezifikation) enthält sie Befunde aus den Daten der Anlage: `heat_pump_samples
 
 | # | Was | Wo | Bewertung | Begründung | Hängt zusammen mit |
 |---|---|---|---|---|---|
-| D1 | Gelernt aus Dauerlauf-Zeilen der letzten 28 Tage (ab 288): Minimum = 5-%-Quantil der Wärme (Startwert aus dem Profil, 0,6 kW), bisher höchste = 99-%-Quantil (ohne Startwert). | `learned.py`, `defaults.py` | **ausbauen** (Minimum) | Das Minimum nutzt nichts mehr; es wird nur noch angezeigt. Die bisher höchste begrenzt nur die Planung (14.3), nicht die Regelung (10). | I4/I5 (Planung nutzt die bisher höchste), E1 (gleiche Dauerlauf-Zeilen) |
+| D1 | Gelernt aus Dauerlauf-Zeilen der letzten 28 Tage (ab 288): Minimum = 5-%-Quantil der Wärme (Startwert aus dem Profil, 0,6 kW), bisher höchste je 3-K-Bereich der Außentemperatur = 99-%-Quantil der neuesten 288 Zeilen des Bereichs (ohne Startwert, aus dem letzten Jahr). | `learned.py`, `defaults.py` | **ausbauen** (Minimum) | Das Minimum nutzt nichts mehr; es wird nur noch angezeigt. Die bisher höchste begrenzt nur die Planung (14.3), nicht die Regelung (10). | I4/I5 (Planung nutzt die bisher höchste), E1 (gleiche Dauerlauf-Zeilen) |
 | D2 | „Wärme ins Haus“: wählbare Quelle (Wärmemengenzähler oder Wärme der WP). | `config`, `samples.py` | ins Design | Echte Auswahl des Nutzers, keine verdeckte Regel. Ein Zähler im Heizkreis wäre genauer als die HPSU-Wärme (siehe übergreifender Befund). | C3, D1, Hausmodell (14.1) |
 
 ## E. Schutz (11)
