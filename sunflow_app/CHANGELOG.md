@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.84.4
+
+### New
+
+E3/DC home power stations of all models (e.g. S10 E, S10 X, S20 X Pro, Quattroporte) are recognised, both through the HACS integration e3dc_rscp and through Home Assistant's own E3/DC integration: PV, battery and grid, with e3dc_rscp also the energy counters and further inverters. Sunflow only measures them so far and does not plan their battery yet; its control follows once it has been tried on a device. Not yet confirmed on a real power station.
+
+### Fixed
+
+A Sofar hybrid inverter without a battery is recognised as such: Sunflow no longer shows a battery at 0 % that does not exist. For an inverter already taken over with a battery, its page in the settings offers to change it, keeping its history; also the other way round when a battery is added later.
+
+The recommendation about a state of charge that never comes names the real reasons (capacity not set, or no battery connected) instead of blaming the sensor.
+
 ## 0.84.3
 
 ### New
