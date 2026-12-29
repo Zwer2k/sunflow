@@ -316,6 +316,9 @@ kostet so auch an trüben Tagen Ertrag, nicht nur, wenn es die Sonne verdeckt. �
   das schwächste Zellfeld alle, bis seine Bypass-Diode es überbrückt; Module mit Optimierer sind
   davon frei. Die Spalten zeigen den Verlust nur nach dem Licht, wie der String verschaltet ist,
   ohne Optimierer und mit Optimierern an jedem Modul. So siehst du, ob sich Optimierer lohnen.
+  Welches Modul einen Optimierer trägt, stellst du beim PV-Feld unter **Optimierer** ein: je Modul
+  eines der Geräte seiner Prognosefläche, „geplant“ für eines, das erst noch verbaut wird, oder keins;
+  „An allen Modulen“ setzt alle auf einmal.
   Hängen **Module verschiedener Typen** in einem String (etwa alte und neue nach einer Erweiterung),
   führt er trotzdem nur einen Strom: Module, die mehr könnten, werden gebremst, schwächere überbrückt
   ihre Bypass-Diode, wenn das mehr bringt. Diesen Verlust nennt die Tabelle beim String, er gilt bei
@@ -339,9 +342,9 @@ PVGIS, wenn abgerufen, sonst typisch für Mitteleuropa (Monatsmittel 1991 bis 20
 Wetterdienstes). Im Dezember kommen dort fast drei Viertel des Lichts gestreut vom ganzen Himmel, im
 Sommer knapp die Hälfte: Flache und nach Norden geneigte Dächer bringen darum im Winter mehr, als der
 Lauf der Sonne erwarten lässt, und Schatten kostet dann weniger. Auch dass kühle Module mehr leisten,
-zählt mit. Zuerst steht dort die Summe aller Strings. Ein
-Klick auf einen oder mehrere Strings, am Diagramm oder in der String-Tabelle, zeigt nur deren Summe; ein
-weiterer Klick wählt den String wieder ab, „Summe aller“ alle. Fährst du mit der Maus über einen Monat
+zählt mit. Zuerst zählen alle Strings mit. Ein
+Klick auf einen String, am Diagramm oder in der String-Tabelle, lässt ihn weg; ein weiterer Klick zählt
+ihn wieder mit, „Alle“ nimmt alle wieder auf. Fährst du mit der Maus über einen Monat
 (oder tippst ihn an), steht dort sein Wert.
 
 **Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
