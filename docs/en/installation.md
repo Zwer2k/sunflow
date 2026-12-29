@@ -106,7 +106,8 @@ discharging negative. Then:
 
 </details>
 
-- **Parameters** add what Sunflow cannot measure: usable capacity, minimum state of
+- **Parameters** add what Sunflow cannot measure: usable capacity (without an own value
+  Sunflow measures it itself after some months, if the battery has charge and discharge meters), minimum state of
   charge, maximum charge and discharge power, efficiency, the battery's standby use (BMS and
   converters while idle; without an own value Sunflow learns it once a day from the energy meters); for the wallbox phases and currents;
   for hot water volume and daily demand. Fields marked "custom value" override the profile's

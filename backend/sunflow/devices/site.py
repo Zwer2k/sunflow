@@ -93,17 +93,35 @@ def device_category(profile: dict[str, Any], device: DeviceConfig, snapshot: Sna
     return "heat" if "heat_pump" in capabilities or device.kind == "heater" else "load"
 
 
+# A measured value counts within this range of the one the device reports: further off, the device
+# changed (a module added) or the measurement went wrong. An old battery keeps about 70 %
+MEASURED_RANGE = (0.7, 1.15)
+
+
+def _measured(device: DeviceConfig, name: str, reported: float | None) -> float | None:
+    """The value Sunflow measured for a parameter the device reports or the user enters, if it is plausible."""
+    value = device.learned.get(name)
+    if value is None or not reported:
+        return value
+    low, high = MEASURED_RANGE
+    return value if low * reported <= value <= high * reported else None
+
+
 def device_parameters(
     profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot, modules: list[str] | None = None
 ) -> list[dict[str, Any]]:
-    """Return the profile parameters for this device with stored, derived and default value."""
+    """Return the profile parameters for this device with stored, derived and default value.
+
+    A measured value (the capacity of a battery) goes before the one the device reports.
+    """
     kind = device_kind(profile, device, snapshot)
     result = []
     for name, spec in profile.get("parameters", {}).items():
         if "kind" in spec and spec["kind"] != kind:
             continue
-        learned = "learn" in spec
-        derived = device.learned.get(name) if learned else derive_parameter(spec, snapshot, device.ha_device_id, device, modules)
+        reported = derive_parameter(spec, snapshot, device.ha_device_id, device, modules)
+        measured = device.learned.get(name) if "learn" in spec else _measured(device, name, reported)
+        derived = measured if measured is not None else reported
         stored = device.parameters.get(name)
         default = spec.get("default")
         result.append(
@@ -115,7 +133,8 @@ def device_parameters(
                 "advanced": spec.get("advanced", False),
                 "stored": stored,
                 "derived": derived,
-                "learned": learned,
+                "learned": "learn" in spec or measured is not None,
+                "reported": reported,
                 "default": default,
                 "effective": next(
                     (v for v in (stored, derived, default) if v is not None), None

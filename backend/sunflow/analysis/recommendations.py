@@ -25,6 +25,8 @@ MIN_SHADOW_DAYS = 3
 EFFICIENCY_GAP = 3.0
 # Measured standby draw off by more than this (W) from the battery's setting
 STANDBY_GAP_W = 10.0
+# Own capacity of a battery off by more than this share from the measured one
+CAPACITY_GAP = 0.05
 # Hot water reheated per day above this temperature drop of the tank looks implausible
 MAX_DAILY_DROP_K = 20
 WATER_WH_PER_LITRE_KELVIN = 1.163
@@ -121,6 +123,32 @@ def battery_standby(
                 ),
                 action={"type": "set_parameter", "device_id": device.id, "name": "standby_w", "value": suggested},
                 fingerprint=_fingerprint(suggested, round(current)),
+            )
+        )
+    return result
+
+
+def battery_capacity(config: SunflowConfig) -> list[Recommendation]:
+    """An own value for the battery's capacity differs from the measured one (else the measured one is used)."""
+    result = []
+    for device in config.devices:
+        current, measured = device.parameters.get("capacity_wh"), device.learned.get("capacity_wh")
+        if not current or measured is None or abs(measured - current) < CAPACITY_GAP * current:
+            continue
+        suggested = round(measured, -2)
+        result.append(
+            Recommendation(
+                id=f"battery_capacity:{device.id}",
+                severity="info",
+                title=t(
+                    "{name}: Kapazität {suggested} kWh statt {current} kWh",
+                    name=device.name, suggested=number(round(suggested / 1000, 1)), current=number(round(current / 1000, 1)),
+                ),
+                text=t(
+                    "So viel ist laut Energiezählern und Ladestand über mehrere Monate nutzbar. Der Plan rechnet mit deinem eigenen Wert. Setzt du ihn unter Geräte → Kenndaten zurück, folgt er der Messung von selbst.",
+                ),
+                action={"type": "set_parameter", "device_id": device.id, "name": "capacity_wh", "value": suggested},
+                fingerprint=_fingerprint(round(suggested / 500), round(current)),
             )
         )
     return result
@@ -440,6 +468,7 @@ def build(
     found = [
         *battery_efficiency(config, estimates),
         *battery_standby(config, estimates),
+        *battery_capacity(config),
         *missing_settings(config, latest),
         *limits_cost_pv(config, latest),
         *plan_worse_than_baseline(latest),

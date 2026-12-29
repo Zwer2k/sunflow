@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sunflow import i18n
+from sunflow.analysis.capacity import capacity_history
 from sunflow.analysis.efficiency import estimate_from_counters
 from sunflow.analysis.energy import battery_counters
 from sunflow.analysis.history import level_key
@@ -37,7 +38,7 @@ from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
 from sunflow.log_state import Conditions
-from sunflow.planning import battery_overhead, battery_standby
+from sunflow.planning import battery_measured, battery_overhead, battery_standby
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.load_forecast import HISTORY_DAYS
@@ -440,6 +441,7 @@ class ShadowRunner:
         self._plugs: dict[str, tuple[str | None, str | None]] | None = None
         self._house_at: datetime | None = None
         self._standby_at: datetime | None = None
+        self._capacity_at: datetime | None = None
         self._overhead_at: datetime | None = None
         self._house_task: asyncio.Task[None] | None = None
         # The heat pump whose house model waits for the observations of its hold curve (just started), else None
@@ -1166,6 +1168,45 @@ class ShadowRunner:
             _LOGGER.info("Learned battery standby draw: %s", values)
             self._store.save(config)
 
+    async def _update_measured_capacity(self) -> None:
+        """Measure each battery's usable capacity from its energy counters, once a day."""
+        now = datetime.now(UTC)
+        if self._capacity_at is not None and now - self._capacity_at < battery_measured.REFRESH:
+            return
+        self._capacity_at = now
+        config = self._store.load()
+        try:
+            snapshot = await self.snapshots.get() if self.snapshots else await fetch_snapshot(self._client)
+            tz = await local_timezone(self._client)
+        except HAError as err:
+            _LOGGER.warning("Measuring the battery capacity failed: %s", err)
+            return
+        values = {}
+        for counters in battery_counters(config, self._library.profiles, snapshot, need_capacity=False):
+            device = config.device(counters.device_id)
+            modules = config.battery_modules.get(device.id)
+            parameters = device_parameters(self._library.profiles[device.profile], device, snapshot, modules)
+            params = {p["name"]: p["effective"] for p in parameters}
+            if battery_measured.PARAMETER not in params:
+                continue
+            try:
+                history = await capacity_history(
+                    self._client, counters.charge, counters.discharge, counters.soc, counters.capacity_wh, tz,
+                    standby_w=params.get(battery_standby.PARAMETER) or 0.0, days=battery_measured.HISTORY_DAYS,
+                )
+            except HAError as err:
+                _LOGGER.warning("Measuring the capacity of %s failed: %s", device.name, err)
+                continue
+            if (value := battery_measured.measured_capacity(history["months"])) is not None:
+                values[device.id] = value
+        if changed := battery_measured.store_learned(config, values):
+            for name, before, value in changed:
+                _LOGGER.info(
+                    "Measured usable capacity of %s: %.1f kWh (before: %s)",
+                    name, value / 1000, "not measured" if before is None else f"{before / 1000:.1f} kWh",
+                )
+            self._store.save(config)
+
     async def _update_learned_overhead(self) -> None:
         """Learn each battery's fixed loss while charging from the recorded slots, once a day."""
         now = datetime.now(UTC)
@@ -1214,6 +1255,7 @@ class ShadowRunner:
         with phase("setup"):
             await i18n.update_language(self._client, self._store.load().display.language)
             await self._update_learned_standby()
+            await self._update_measured_capacity()
             await self._update_learned_overhead()
         with phase("learning"):
             self.learn_house()

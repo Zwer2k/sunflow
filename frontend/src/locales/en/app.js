@@ -588,6 +588,7 @@ export default {
   "Version und Verbindung sind immer lesbar. Nicht freigegebene Bereiche fehlen in der Werkzeugliste des Assistenten.": "Version and connection can always be read. Areas not enabled are missing from the assistant's tool list.",
   "vertraut": "trusted",
   "Voll oder abgesteckt unter": "Full or unplugged below",
+  "vom Gerät gemeldet: {value}": "reported by the device: {value}",
   "Von Energy-Charts (Fraunhofer ISE) abrufen, wenn Home Assistant keinen liefert": "Fetch from Energy-Charts (Fraunhofer ISE) when Home Assistant provides none",
   "von Sunflow nutzen": "use in Sunflow",
   "Vorgabe: {value}": "Default: {value}",
