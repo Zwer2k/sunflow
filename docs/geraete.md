@@ -41,6 +41,7 @@ Laden aus dem Netz.
 | Gerät | Anbindung | Profil | Messen | Speicher-Aktionen | PV abregeln | Voraussetzungen | Messen geprüft | Steuern geprüft |
 |---|---|---|---|---|---|---|---|---|
 | Sofar HYD-KTL (2. Gen.) | solax_modbus (Sofar-Plugin) | `solax_modbus/sofar` | PV je String, PV extern, Speicher, Netz, Verbrauch, Zähler | alle, leistungsgenau (Passivmodus-Fenster) | – | Passivmodus (wird beim Übernehmen gesetzt) | ✅ | ✅ |
+| Sofar HYD-KTL (2. Gen.) ohne Speicher | solax_modbus (Sofar-Plugin) | `solax_modbus/sofar_without_battery` | PV je String, PV extern, Netz, Verbrauch, Zähler | – | – | – | 🧪 | – |
 | SolaX X1/X3 Hybrid Gen4/Gen5 | solax_modbus (SolaX-Plugin) | `solax_modbus/solax_gen4_5` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Halten, Laden, Entladen | – | Remote Control Mode 1 der Integration | 🧪 | 🧪 |
 | Growatt SPH mit Akku (z. B. SPH 4000–10000TL3 BH-UP) | solax_modbus (Growatt-Plugin) | `solax_modbus/growatt_hybrid` | PV, PV je String, Speicher, Netz (Bezug minus Einspeisung), Verbrauch, Zähler | Automatik, Laden, Entladen (VPP-Fernsteuerung) | – | VPP-Funktion (setzt Sunflow beim Übernehmen und im Gerätetest) | ✅ | ✅ (Laden, Automatik) |
 | Growatt MOD/MIN und SPH ohne Akku | solax_modbus (Growatt-Plugin) | `solax_modbus/growatt_pv` | PV, PV je String, Zähler | – | – | – | ✅ | – |
@@ -92,6 +93,10 @@ Hinweise:
   nächste Neuplanung auf.
 - **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Sunflow steuert“ freigegeben sind, und
   nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
+- **Hybridwechselrichter ohne Speicher:** Viele Integrationen legen die Werte des Speichers auch an, wenn keiner
+  angeschlossen ist; der Ladestand steht dann auf genau 0 %. Sunflow wählt in dem Fall das Profil ohne Speicher, wo es
+  eines gibt. Wurde das Gerät schon mit Speicher übernommen oder kommt später einer dazu, bietet die Seite des Geräts
+  unter Einstellungen → Geräte das Umstellen an.
 - **Untergeräte:** Was eine Integration als Teil eines Geräts anlegt (Speicher, Zähler, Batteriemodule,
   bei Huawei „Batteries“ und „Power meter“), zählt für das Gerät darüber. Mehrere Huawei-Wechselrichter
   an einem Dongle (Kaskade) hängen in Home Assistant untereinander; Sunflow zeigt jeden als eigenes Gerät,

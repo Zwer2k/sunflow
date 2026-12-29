@@ -30,6 +30,7 @@ from sunflow.config.store import ConfigStore
 from sunflow.control.controller import PlanController
 from sunflow.devices.discovery import Snapshot, discover, entity_has_key
 from sunflow.devices.executor import ActionResult, ExecutorError, plan_action
+from sunflow.devices.profile_change import change_profile, profile_change
 from sunflow.devices.resolver import (
     CANONICAL_SIGNS,
     check_balance,
@@ -897,6 +898,37 @@ async def set_device_enabled(request: Request, device_id: str, body: DeviceEnabl
     store.save(config)
     _replan(request)
     return {"device_id": device_id, "enabled": body.enabled}
+
+
+class DeviceProfile(BaseModel):
+    """The profile discovery offers instead of the configured one."""
+
+    profile: str
+
+
+@router.put("/config/devices/{device_id}/profile")
+async def set_device_profile(request: Request, device_id: str, body: DeviceProfile) -> dict[str, Any]:
+    """Change to the profile with or without battery that fits the inverter now; its settings and history stay."""
+    library = _library(request)
+    store: ConfigStore = request.app.state.store
+    snapshot = await _snapshot(request, fresh=True)
+    config = store.load()
+    device = next((d for d in [*config.devices, *config.disabled_devices] if d.id == device_id), None)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not configured")
+    found = next((d.profile for i in discover(snapshot, library) for d in i.devices if d.device_id == device.ha_device_id), None)
+    change = profile_change(library, snapshot, device.ha_device_id, device.profile, found)
+    if change is None or change["profile"] != body.profile:
+        raise HTTPException(status_code=409, detail=t("Das Profil passt nicht mehr zu dem, was Home Assistant meldet. Bitte die Seite neu laden."))
+    controller: PlanController | None = getattr(request.app.state, "controller", None)
+    if controller is not None and config.device(device_id) is not None:
+        # Handed back with the steps of the old profile
+        await controller.hand_back_device(device)
+        config = store.load()
+    change_profile(config, device_id, library.profiles[body.profile])
+    store.save(config)
+    _replan(request)
+    return {"device_id": device_id, "profile": body.profile}
 
 
 class DeviceReload(BaseModel):

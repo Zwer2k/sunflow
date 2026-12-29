@@ -1,0 +1,33 @@
+# Sofar hybrid inverters (HYD-KTL) without a battery, via the solax_modbus custom integration (Sofar plugin).
+# The plugin creates the battery's entities for every hybrid; without one its state of charge
+# reads exactly 0 %. Measured only: without a battery there is nothing to control.
+# Signs as in solax_modbus/sofar: active_power_pcc_total + = export.
+# Not verified on hardware without a battery yet; the values are those of solax_modbus/sofar.
+profile: solax_modbus/sofar_without_battery
+name: "Sofar HYD-KTL (2. Gen.) ohne Speicher"
+name_en: "Sofar HYD-KTL (2nd gen.) without battery"
+source: {kind: hacs, repo: wills106/homeassistant-solax-modbus}
+verified: {measure: simulated, control: none}
+version: 1
+match:
+  integration: solax_modbus
+  has_battery: false
+  requires: [charger_use_mode, passive_mode_battery_charge_discharge]
+
+capabilities: [pv, pv_ext, grid_meter]
+
+roles:
+  pv_power: {key: pv_power_total, unit: kW, fine_keys: [pv_power_1, pv_power_2]}
+  # Per MPPT string (DC), shown in the Live diagram
+  pv1_power: {key: pv_power_1, unit: kW, optional: true}
+  pv2_power: {key: pv_power_2, unit: kW, optional: true}
+  pv_ext_power: {key: active_power_pv_ext, unit: kW}
+  grid_power: {key: active_power_pcc_total, unit: kW, sign: export_positive}
+  load_power: {key: active_power_load_sys, unit: kW}
+  # AC output of the inverter (+ = feeding the house); preferred for the balance check
+  inverter_power: {key: active_power_output_total, unit: kW, optional: true}
+  # Also counts the AC-coupled PV behind the external CT (pv_ext)
+  pv_energy: {key: solar_generation_total, unit: kWh, optional: true, includes_pv_ext: true}
+  load_energy: {key: load_consumption_total, unit: kWh, optional: true}
+  grid_import_energy: {key: import_energy_total, unit: kWh, optional: true}
+  grid_export_energy: {key: export_energy_total, unit: kWh, optional: true}

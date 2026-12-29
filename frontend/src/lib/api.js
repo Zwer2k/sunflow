@@ -127,6 +127,7 @@ export const api = {
   setBatteryModules: (id, modules) => request("PUT", `/config/devices/${encodeURIComponent(id)}/battery-modules`, { modules }),
   setBatteryCost: (id, cost) => request("PUT", `/config/devices/${encodeURIComponent(id)}/battery-cost`, cost),
   setBatteryShortName: (id, shortName) => request("PUT", `/config/devices/${encodeURIComponent(id)}/short-name`, { short_name: shortName }),
+  setDeviceProfile: (id, profile) => request("PUT", `/config/devices/${encodeURIComponent(id)}/profile`, { profile }),
   setDeviceEnabled: (id, enabled) => request("PUT", `/config/devices/${encodeURIComponent(id)}/enabled`, { enabled }),
   setDeviceReload: (id, minutes) => request("PUT", `/config/devices/${encodeURIComponent(id)}/reload`, { minutes }),
   integrationReloads: () => request("GET", "/integration-reloads"),
