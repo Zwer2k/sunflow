@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.84.3
+
+### New
+
+A go-e Charger V4 that announces itself through Home Assistant's own MQTT integration is recognised and can be controlled: start and stop, charging current and phases. Sunflow recommends the HACS integration goecharger_mqtt for it in the setup and on the device's page, as it can do more. Not yet confirmed on a real charger.
+
+More SolarEdge inverters are recognised. All models without a battery (e.g. SE9K) work through Home Assistant's own SolarEdge Modbus integration and through the HACS integrations of WillCodeForCats and binsentsu: PV power and yield, with a meter also grid and house consumption. Inverters with a battery now also work through the integration of binsentsu, including battery control. Not yet confirmed on real devices.
+
+### Fixed
+
+House load and grid are right with several inverters: the automatic choice takes the inverter that has the meter, and the house load of a SolarEdge inverter with battery no longer leaves out what further inverters feed in.
+
+Sunflow reads the phase mode of a Fronius Wattpilot correctly: until now it always reckoned with three phases, also while the charger was set to one.
+
 ## 0.84.2
 
 ### Fixed

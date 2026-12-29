@@ -1,1 +1,0 @@
-A go-e Charger V4 that announces itself through Home Assistant's own MQTT integration is recognised and can be controlled: start and stop, charging current and phases. Sunflow recommends the HACS integration goecharger_mqtt for it in the setup and on the device's page, as it can do more. Not yet confirmed on a real charger.
