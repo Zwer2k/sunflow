@@ -709,13 +709,17 @@ export class SfSiteInspector extends LitElement {
             @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
-          // Direction and spacing of racks only matter with racks, which stand on roofs only; on a fence the tilt makes a canopy
+          // Direction and spacing of racks only matter with racks, which stand on roofs only; on a fence or a facade the tilt makes a canopy
           (key) => {
             const roof = array.surface?.startsWith("roof_") ?? true;
             if (["facing", "stack"].includes(key)) return roof && array.tilt > 0;
-            if (key === "rising") return object.kind === "fence" && array.tilt > 0;
-            return key !== "strings" && !(key === "tilt" && !roof && object.kind !== "fence");
-          }, object.kind === "fence" ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) } : {})}
+            if (key === "rising") return !roof && array.tilt > 0;
+            return key !== "strings";
+          }, object.kind === "fence"
+            ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) }
+            : array.surface?.startsWith("facade_")
+              ? { tilt: t("Vordach: Neigung (0: flach an der Wand)"), ...(array.tilt > 0 && { offset_up: t("Befestigung über der Unterkante der Fassade (leer: an der Dachkante)") }) }
+              : {})}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderSheet(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}

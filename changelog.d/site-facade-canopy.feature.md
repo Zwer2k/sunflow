@@ -1,0 +1,1 @@
+Property: PV arrays on a building's facade can stick out like a canopy (tilt above 0), hanging from the roof's edge or at a set height on the wall; under a shed roof the back facade now reaches up to the high eave.

@@ -319,13 +319,15 @@ function flushArray(target, array, look) {
   return instanced;
 }
 
-// How deep a canopy on a fence gets at most where only the number of modules is given, in rows
+// How deep a canopy on a fence or a facade gets at most where only the number of modules is given, in rows
 const CANOPY_ROWS = 4;
+// How far below a roof's edge a canopy hanging from it is fixed (the roof's own thickness)
+const EDGE_HOLD = 0.08;
 
 /**
- * An array sticking out from a fence side like a canopy: tilted from level, sloping down away from the
- * fence or rising away from it. Fixed at offset_up above the side's lower edge, else at the fence's top;
- * one row deep unless rows or the number of modules ask for more. Returns the modules and their brackets.
+ * An array sticking out from a fence side or a facade like a canopy: tilted from level, sloping down away
+ * from it or rising away from it. Fixed at offset_up above the side's lower edge, else at its top (under
+ * the eave); one row deep unless rows or the number of modules ask for more. Returns the modules and their brackets.
  */
 function canopyArray(target, array, look) {
   const tilt = array.tilt * RAD;
@@ -334,7 +336,9 @@ function canopyArray(target, array, look) {
   const side = new THREE.Vector3().subVectors(target.p1, target.p0);
   const W = side.length();
   const top = target.p3.y - target.p0.y;
-  const at = Math.min(Math.max(array.offset_up ?? top, 0), top);
+  // On a facade under a roof's eave, without a height of its own, it hangs from the roof's edge out on the overhang
+  const edge = (array.offset_up ?? null) === null ? target.edge : null;
+  const at = edge ? edge.y - EDGE_HOLD - target.p0.y : Math.min(Math.max(array.offset_up ?? top, 0), top);
   const margin = array.margin ?? 0.3;
   const up = out.clone().multiplyScalar(array.rising ? cos : -cos).setY(sin);
   const normal = out.clone().multiplyScalar(array.rising ? -sin : sin).setY(cos);
@@ -348,7 +352,7 @@ function canopyArray(target, array, look) {
   const xs = places.map(([x]) => x);
   const reach = Math.max(...places.map(([, y]) => y)) + mh / 2;
   // The end at the fence, clear of it by the modules' stand on their brackets
-  const fixed = target.p0.clone().addScaledVector(side, 0.5).addScaledVector(out, array.rising ? 0.06 * sin : 0);
+  const fixed = target.p0.clone().addScaledVector(side, 0.5).addScaledVector(out, (edge?.out ?? 0) + (array.rising ? 0.06 * sin : 0));
   fixed.y += at;
   const origin = fixed.clone().addScaledVector(across, -W / 2).addScaledVector(up, array.rising ? 0 : -reach);
   const { instanced } = panels(places.length, array, look);
@@ -577,8 +581,10 @@ function addArrays(group, object, surfaces, look) {
   (object.pv ?? []).forEach((array, index) => {
     const target = surfaces[array.surface];
     if (!target) return;
-    const canopy = object.kind === "fence" && array.tilt > 0 ? canopyArray(target, array, look) : null;
-    const modules = object.kind === "fence" && array.tilt > 0 ? canopy?.modules
+    // Tilted on a fence or a facade the modules stick out like a canopy
+    const sticksOut = (object.kind === "fence" || array.surface.startsWith("facade_")) && array.tilt > 0;
+    const canopy = sticksOut ? canopyArray(target, array, look) : null;
+    const modules = sticksOut ? canopy?.modules
       : array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
     if (!modules) return;
     if (canopy) group.add(...canopy.brackets);
@@ -592,6 +598,29 @@ function addArrays(group, object, surfaces, look) {
     arrays.push(modules);
   });
   return arrays;
+}
+
+/**
+ * Where a roof's eaves run along the facades: per facade how far its edge lies out from the wall (the
+ * overhang) and how high. The facades under a gable end, and those of a flat roof, have none.
+ */
+function roofEdges(roof, d, h) {
+  const shape = roof.shape ?? "gable";
+  if (shape === "flat") return {};
+  const o = roof.overhang ?? 0.35;
+  const flattest = Math.min(roof.pitch_front ?? (shape === "shed" ? 20 : 35), shape === "gable" ? roof.pitch_back ?? Infinity : Infinity);
+  const eave = h - o * Math.min(0.2, 0.9 * Math.tan(flattest * RAD));
+  // A shed roof's back edge lies at its top; a ridge along the depth has its eaves left and right
+  const back = shape === "shed" ? eave + (d + 2 * o) * Math.tan((roof.pitch_front ?? 20) * RAD) : eave;
+  if (shape !== "shed" && (roof.ridge ?? "width") === "depth") return { facade_left: { out: o, y: eave }, facade_right: { out: o, y: eave } };
+  return { facade_front: { out: o, y: eave }, facade_back: { out: o, y: back } };
+}
+
+/** How high the back wall under a shed roof reaches: up to the roof's underside there. */
+function shedBackWall(roof, d, h) {
+  const o = roof.overhang ?? 0.35;
+  const tp = Math.tan((roof.pitch_front ?? 20) * RAD);
+  return h - o * Math.min(0.2, 0.9 * tp) + (d + o) * tp;
 }
 
 /**
@@ -689,12 +718,12 @@ function roofFor(roof, w, d, h, roofMat, wallMat) {
   return { group, surfaces: { roof_left: turn(slopes.a), roof_right: turn(slopes.b), roof_back: turn(slopes.c), roof_front: turn(slopes.d) } };
 }
 
-/** The four facades of walls w by d from y0 to y1, as surfaces for PV (seen from outside, left to right). */
-function facades(w, d, y0, y1) {
+/** The four facades of walls w by d from y0 to y1, as surfaces for PV (seen from outside, left to right); back: the back wall's top where it is higher (under a shed roof). */
+function facades(w, d, y0, y1, back = y1) {
   const off = 0.02;
   return {
     facade_front: surface(v3(-w / 2, y0, d / 2 + off), v3(w / 2, y0, d / 2 + off), v3(-w / 2, y1, d / 2 + off), 0, v3(0, 0, 1)),
-    facade_back: surface(v3(w / 2, y0, -d / 2 - off), v3(-w / 2, y0, -d / 2 - off), v3(w / 2, y1, -d / 2 - off), 0, v3(0, 0, -1)),
+    facade_back: surface(v3(w / 2, y0, -d / 2 - off), v3(-w / 2, y0, -d / 2 - off), v3(w / 2, back, -d / 2 - off), 0, v3(0, 0, -1)),
     facade_left: surface(v3(-w / 2 - off, y0, -d / 2), v3(-w / 2 - off, y0, d / 2), v3(-w / 2 - off, y1, -d / 2), 0, v3(-1, 0, 0)),
     facade_right: surface(v3(w / 2 + off, y0, d / 2), v3(w / 2 + off, y0, -d / 2), v3(w / 2 + off, y1, d / 2), 0, v3(1, 0, 0)),
   };
@@ -896,7 +925,6 @@ function building(object, look) {
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
   roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
-  const all = { ...surfaces, ...facades(w, d, plinth + 0.3, h - 0.3) };
   const placed = object.openings ?? [];
   const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
   if (object.attached) busy.add("facade_back");
@@ -905,7 +933,11 @@ function building(object, look) {
   if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
   openings(group, placed, w, d, plinth, heights, look);
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
-  const arrays = addArrays(group, object, all, look);
+  // Under a shed roof the back wall reaches up to the roof's high side (as roofOf builds it)
+  const backTop = roof.shape === "shed" ? shedBackWall(roof, d, h) : h;
+  const sides = facades(w, d, plinth + 0.3, h - 0.3, backTop - 0.3);
+  for (const [name, edge] of Object.entries(roofEdges(roof, d, h))) sides[name].edge = edge;
+  const arrays = addArrays(group, object, { ...surfaces, ...sides }, look);
   (object.wings ?? []).forEach((wing, index) => {
     const side = wing.side ?? "right";
     const facade = FACADES[side];
@@ -950,7 +982,9 @@ function garage(object, look) {
   const roofMat = look.snow ? material(SNOW) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "bitumen"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
-  const arrays = addArrays(group, object, { ...surfaces, ...facades(w, d, 0.3, h - 0.3) }, look);
+  const sides = facades(w, d, 0.3, h - 0.3, (roof.shape === "shed" ? shedBackWall(roof, d, h) : h) - 0.3);
+  for (const [name, edge] of Object.entries(roofEdges(roof, d, h))) sides[name].edge = edge;
+  const arrays = addArrays(group, object, { ...surfaces, ...sides }, look);
   return result(group, h + 3, { arrays, doors: doorMeshes });
 }
 

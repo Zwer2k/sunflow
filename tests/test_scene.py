@@ -563,6 +563,22 @@ def test_canopy_on_a_fence(array: dict[str, object], azimuth: float, tilt: float
 
 
 @pytest.mark.parametrize(
+    ("array", "azimuth", "tilt"),
+    [
+        pytest.param({"surface": "facade_back"}, 136.0, 90.0, id="flush-on-the-wall"),
+        pytest.param({"surface": "facade_back", "tilt": 45}, 136.0, 45.0, id="hanging-from-the-eave"),
+        pytest.param({"surface": "facade_back", "tilt": 45, "rising": True}, 316.0, 45.0, id="rising-away-from-the-wall"),
+    ],
+)
+def test_canopy_on_a_facade(array: dict[str, object], azimuth: float, tilt: float) -> None:
+    """Modules tilted on a house's facade stick out like a canopy, as on a fence: facing out from the wall, or back over it when rising."""
+    building = {"id": "h", "kind": "building", "roof": {"shape": "shed", "pitch_front": 5}, "pv": [array]}
+    scene = SiteScene.model_validate({"north": 136, "objects": [building]})
+
+    assert surface_orientation(scene, scene.objects[0], scene.objects[0].pv[0]) == (azimuth, tilt)
+
+
+@pytest.mark.parametrize(
     ("side", "surface", "azimuth", "tilt"),
     [
         pytest.param("right", "roof_left", 135.0, 35.0, id="right-wing-left-slope"),
