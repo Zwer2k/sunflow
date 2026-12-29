@@ -1,1 +1,0 @@
-Property: the shading now also reckons the sky's light. Rays over each module's half of the sky tell how much diffuse light buildings, trees, terrain and horizon take; the yearly and monthly yield and the clipping take it off, and the table shows it as "Sky".
