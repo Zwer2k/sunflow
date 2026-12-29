@@ -94,6 +94,29 @@ DUMMIES: dict[str, dict[str, Any]] = {
             ],
         },
     },
+    "e3dc_rscp/s10": {
+        "integration": "e3dc_rscp",
+        "prefix": "S10-123456789012",
+        "keys": {
+            "sensor": [
+                "db-day-soc", "db-day-solar-production", "db-day-battery-charge", "db-day-battery-discharge",
+                "db-day-grid-consumption", "db-day-grid-production", "db-month-solar-production", "soc",
+                "solar-production", "additional-production", "battery-charge", "battery-discharge", "grid-consumption",
+                "grid-production", "house-consumption", "system-battery-installed-capacity",
+            ],
+            "switch": ["pset-weatherregulationenabled"],
+        },
+    },
+    "e3dc/s10": {
+        "integration": "e3dc",
+        "prefix": "S10-123456789012",
+        "keys": {
+            "sensor": [
+                "battery_soc", "battery_power", "pv_power", "grid_power", "house_power", "additional_power",
+                "grid_power_l1", "power_meter_2_power", "wallbox_power", "full_charge_energy",
+            ],
+        },
+    },
     "solaredge_modbus/storedge": {
         "integration": "solaredge_modbus",
         "prefix": "7E123456",
@@ -518,3 +541,57 @@ def test_deye_micro_reads_the_ac_output(library: ProfileLibrary) -> None:
     entities = dummy_entities("solarman/deye_micro")
 
     assert bind_roles(library.profiles["solarman/deye_micro"], entities)["ac_power"] == "sensor.2345678901_power_sensor"
+
+
+@pytest.mark.parametrize(
+    ("profile_id", "states", "expected"),
+    [
+        pytest.param(
+            "e3dc_rscp/s10",
+            {
+                "solar-production": ("4200", "W"), "additional-production": ("800", "W"), "battery-charge": ("0", "W"),
+                "battery-discharge": ("1500", "W"), "grid-consumption": ("0", "W"), "grid-production": ("2000", "W"),
+                "db-day-solar-production": ("18.4", "kWh"), "system-battery-installed-capacity": ("13800", "Wh"),
+            },
+            {"pv_power": 4200, "pv_ext_power": 800, "battery_power": -1500, "grid_power": -2000, "pv_energy": 18400},
+            id="rscp-discharging-and-exporting",
+        ),
+        pytest.param(
+            "e3dc_rscp/s10",
+            {
+                "solar-production": ("0", "W"), "battery-charge": ("2000", "W"), "battery-discharge": ("0", "W"),
+                "grid-consumption": ("2400", "W"), "grid-production": ("0", "W"),
+                "system-battery-installed-capacity": ("13.8", "kWh"),
+            },
+            {"pv_power": 0, "battery_power": 2000, "grid_power": 2400},
+            id="rscp-charging-from-the-grid",
+        ),
+        pytest.param(
+            "e3dc/s10",
+            {
+                "pv_power": ("4200", "W"), "battery_power": ("1500", "W"), "grid_power": ("-2000", "W"),
+                "full_charge_energy": ("13.8", "kWh"),
+            },
+            # The integration shows discharging as positive
+            {"pv_power": 4200, "battery_power": -1500, "grid_power": -2000},
+            id="core-discharging-and-exporting",
+        ),
+    ],
+)
+def test_e3dc_reads_battery_and_grid_signed(
+    library: ProfileLibrary, profile_id: str, states: dict[str, tuple[str, str]], expected: dict[str, float]
+) -> None:
+    """The live values bind, not the daily counters; + = charge and import."""
+    snapshot = Snapshot(
+        entries=[], devices=[{"id": "dev"}], entities=dummy_entities(profile_id), energy_prefs=None,
+        states={
+            f"sensor.{DUMMIES[profile_id]['prefix']}_{key}": {"state": value, "attributes": {"unit_of_measurement": unit}}
+            for key, (value, unit) in states.items()
+        },
+    )
+    profile = library.profiles[profile_id]
+
+    values = {r.role: r.value for r in preview(profile, snapshot, "dev", {})}
+
+    assert {role: values[role] for role in expected} == expected
+    assert derive_parameter(profile["parameters"]["capacity_wh"], snapshot, "dev") == 13800

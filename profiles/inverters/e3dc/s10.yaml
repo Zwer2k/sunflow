@@ -1,0 +1,29 @@
+# E3/DC home power stations (S10 and others) via Home Assistant's own e3dc integration (Modbus TCP,
+# since 2026.12). Source of the entity keys and signs: the integration's sensor.py (Apache-2.0).
+# Measured only: the integration cannot control the battery.
+# No house load role: the station reports its wallboxes apart, so Sunflow calculates the load from
+# PV, grid and battery. No role for further inverters (additional_power) either: its sign is not
+# documented; they are taken over as devices of their own.
+# No energy counters: Sunflow counts from the powers.
+# Signs: battery_power + = discharge, grid_power + = import.
+# Not verified on hardware yet.
+profile: e3dc/s10
+name: "E3/DC Hauskraftwerk (S10)"
+name_en: "E3/DC home power station (S10)"
+source: {kind: core}
+verified: {measure: simulated, control: none}
+version: 1
+match:
+  integration: e3dc
+  requires: [battery_soc, battery_power, pv_power, grid_power]
+
+capabilities: [pv, battery, grid_meter]
+
+roles:
+  battery_soc: {key: battery_soc, unit: "%"}
+  battery_power: {key: battery_power, unit: W, sign: discharge_positive}
+  pv_power: {key: pv_power, unit: W}
+  grid_power: {key: grid_power, unit: W, sign: import_positive}
+
+parameters:
+  capacity_wh: {unit: Wh, derive: {sum_key: full_charge_energy}}

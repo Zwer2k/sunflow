@@ -76,7 +76,7 @@ Home Assistant schon hast.
 
 Wechselrichter und Speicher: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SUN2000
 (mit und ohne LUNA2000), SolarEdge StorEdge, Fronius GEN24 Plus, GoodWe ET/EH/BT, Kostal
-Plenticore, Victron ESS (Modbus TCP), Deye-Mikrowechselrichter. Stecker- und Heimspeicher:
+Plenticore, Victron ESS (Modbus TCP), E3/DC (nur messen), Deye-Mikrowechselrichter. Stecker- und Heimspeicher:
 Indevolt, Homevolt, Marstek Venus, Zendure. Zähler: Tibber Pulse, IR-Leseköpfe (EDL21/SML),
 HomeWizard P1, powerfox, inexogy oder beliebige Sensoren. Wallboxen: evcc-Ladepunkte, go-e Charger
 (API v1 und v2), jede Wallbox mit OCPP 1.6 oder EEBUS und Modelle von

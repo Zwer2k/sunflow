@@ -23,6 +23,7 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solarman/deye_micro",
         "solaredge_modbus_multi/storedge", "solaredge_modbus/without_battery", "solaredge_modbus_multi/without_battery",
         "solaredge_modbus/binsentsu_storedge", "solaredge_modbus/binsentsu_without_battery", "daikin_heat_pump_control/rocon", "mqtt/ebusd_elco_aerotop", "mqtt/goe_v4",
+        "e3dc_rscp/s10", "e3dc/s10",
         "peblar/charger", "nrgkick/charger", "openevse/charger", "v2c/charger", "wallbox/charger", "lektrico/charger", "easee/charger", "keba/charger", "heidelberg_energy_control/charger", "unite_ev_charger/charger", "cfos_powerbrain/charger", "mennekes_amtron/charger", "smaev/charger", "wattpilot/charger", "ocpp/chargepoint",
         "modbus/abb_terra_ac", "modbus/alfen_eve", "modbus/webasto_next", "modbus/vestel_evc04", "modbus/keba_p30", "modbus/bender_cc613", "modbus/mennekes_hcc3", "modbus/phoenix_ev_eth", "modbus/compleo_ebox", "modbus/cfos_powerbrain", "modbus/amperfied_connect", "eebus/wallbox",
     }
@@ -32,7 +33,7 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "solax_modbus", "huawei_solar", "evcc_intg", "manual", "tibber_local", "edl21", "homewizard", "powerfox", "discovergy",
         "goecharger_mqtt", "goecharger", "solaredge_modbus", "fronius", "goodwe", "kostal_plenticore", "indevolt", "homevolt",
         "marstek_modbus", "zendure_ha", "solarman", "solaredge_modbus_multi", "daikin_heat_pump_control", "mqtt",
-        "cfos_powerbrain", "easee", "heidelberg_energy_control", "keba", "lektrico", "mennekes_amtron", "nrgkick", "ocpp", "openevse", "peblar", "smaev", "unite_ev_charger", "v2c", "wallbox", "wattpilot",
+        "cfos_powerbrain", "e3dc", "e3dc_rscp", "easee", "heidelberg_energy_control", "keba", "lektrico", "mennekes_amtron", "nrgkick", "ocpp", "openevse", "peblar", "smaev", "unite_ev_charger", "v2c", "wallbox", "wattpilot",
     }
 
 
