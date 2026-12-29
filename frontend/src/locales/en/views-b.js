@@ -1061,6 +1061,7 @@ export default {
   "{name} nach unten": "Move {name} down",
   "{name} platzieren": "Place {name}",
   "{name}: gemessen und Prognose": "{name}: measured and forecast",
+  "{name}: kein Wirkungsgrad berechenbar. Der Zähler für den Wechselstrom-Ertrag zeigt im Mittel {value} des Gleichstrom-Eingangs, mehr als 100 % sind nicht möglich. Die beiden Zähler des Wechselrichters passen nicht zusammen.": "{name}: no efficiency can be calculated. The counter for the AC yield shows {value} of the DC input on average; more than 100 % is impossible. The inverter's two counters do not fit together.",
   "{name}: Vorlagen zeigen": "{name}: show templates",
   "{name}: {dc} kWp an {ac} kW (Verhältnis {ratio}) – Kappung etwa {kwh} kWh im Jahr ({pct} %)": "{name}: {dc} kWp on {ac} kW (ratio {ratio}) – clipping about {kwh} kWh a year ({pct} %)",
   "{value} % ggü. Prognose": "{value} % vs. forecast",

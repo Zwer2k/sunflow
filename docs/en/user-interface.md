@@ -338,7 +338,9 @@ How well do forecasts and decisions match reality?
   purchase price entered for your battery's wear, "Measured" shows its payback against no battery. With hourly
   values the saving is a little too high, as import and export within an
   hour net out. Sunflow controls nothing here.
-- **Efficiencies**: battery and inverter over 30 days, 90 days or a year.
+- **Efficiencies**: battery and inverter over 30 days, 90 days or a year. If, by its counters, an
+  inverter delivers more AC than DC went in on average, the counters do not fit together: a note
+  takes the place of a curve above 100 %.
 - **Capacity of the batteries (test)**: for batteries with charge and discharge counters the usable
   capacity per month, from runs over at least 30 % state of charge. Charging counts the energy
   before the losses, discharging after them; the mean of both is the capacity, whatever the

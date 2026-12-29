@@ -510,7 +510,7 @@ class SunflowAnalysis extends LitElement {
             t("Geladen, aber weder entladen noch gespeichert"))}
           ${tile(t("Zählerabweichung"), e.loss_split?.meter_difference == null ? null : wh(e.loss_split.meter_difference),
             t("Netz laut Hauszähler minus laut Wechselrichter-Zähler; kein Verlust"))}
-          ${e.inverters.map((i) => tile(t("Wirkungsgrad {name}", { name: i.name }), pct(i.efficiency),
+          ${e.inverters.map((i) => tile(t("Wirkungsgrad {name}", { name: i.name }), i.efficiency > 1 ? null : pct(i.efficiency),
             i.dc_wh === null ? null : t("{ac} AC aus {dc} DC", { ac: wh(i.ac_wh), dc: wh(i.dc_wh) })))}
         </div>` : nothing}
       </section>
@@ -1066,8 +1066,11 @@ class SunflowAnalysis extends LitElement {
   }
 
   _renderEfficiency() {
-    const series = (this._efficiency ?? []).filter((s) => s.points.some((p) => p.value !== null));
-    if (!series.length) return nothing;
+    const measured = (this._efficiency ?? []).filter((s) => s.points.some((p) => p.value !== null));
+    if (!measured.length) return nothing;
+    // More out than in over the whole period: the counters do not fit together, a curve would only mislead
+    const series = measured.filter((s) => !s.mismatch);
+    const mismatched = measured.filter((s) => s.mismatch);
     const pct = (v) => `${decimal((v * 100).toFixed(1))} %`;
     const day = (iso) => {
       const [y, m, d] = iso.split("-").map(Number);
@@ -1109,7 +1112,8 @@ class SunflowAnalysis extends LitElement {
               ${s.name} (${s.kind === "battery" ? t("Speicher") : t("Wechselrichter")})${average !== null ? ` · Ø ${pct(average)}` : ""}</span>`;
           })}
         </div>
-        ${lineChart(lines, {
+        ${mismatched.map((s) => html`<p class="small muted">${t("{name}: kein Wirkungsgrad berechenbar. Der Zähler für den Wechselstrom-Ertrag zeigt im Mittel {value} des Gleichstrom-Eingangs, mehr als 100 % sind nicht möglich. Die beiden Zähler des Wechselrichters passen nicht zusammen.", { name: s.name, value: pct(mean(s)) })}</p>`)}
+        ${!series.length ? nothing : lineChart(lines, {
           label: t("Wirkungsgrade pro Tag"),
           formatY: (v) => `${Math.round(v * 100)} %`,
           yMin: Math.max(Math.floor(lowest * 10) / 10 - 0.1, 0),
