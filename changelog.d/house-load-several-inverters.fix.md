@@ -1,1 +1,0 @@
-House load and grid are right with several inverters: the automatic choice takes the inverter that has the meter, and the house load of a SolarEdge inverter with battery no longer leaves out what further inverters feed in.
