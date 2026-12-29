@@ -652,6 +652,7 @@ export default {
   "Zuordnung anpassen": "Adjust assignment",
   "Zuordnung konnte nicht gespeichert werden: {error}": "Assignment could not be saved: {error}",
   "Zuordnung schließen": "Close assignment",
+  "Zur Integration": "To the integration",
   "Zurück": "Back",
   "Zurück auf Eigenverbrauch": "Back to self-consumption",
   "Zurück auf Eigenverbrauch, ggf. zurück in den vorherigen Modus, 30 s beobachten. Bei Abbruch oder Fehler wird sofort zurückgesetzt.": "Back to self-consumption, back to the previous mode if needed, observe for 30 s. On abort or error everything is reset immediately.",

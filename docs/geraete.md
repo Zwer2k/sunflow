@@ -113,6 +113,7 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 |---|---|---|---|---|---|---|---|
 | evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“; evcc folgt dem PV-Überschuss selbst | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
 | go-e Charger mit API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp, höchstens alle 3 min) | 1 ↔ 3 Phasen durch Sunflow (Schwellen, Verzögerungen, Mindestabstand, Tageslimit in den Kenndaten) | Ladekarte des erkannten Fahrzeugs | ✅ | 🧪 (Phasen), sonst – (noch nicht bestätigt) |
+| go-e Charger V4 über MQTT (ohne Zusatz-Integration) | mqtt (Core), in der go-e-App „MQTT Homeassistant“ einschalten | `mqtt/goe_v4` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp direkt an das MQTT-Thema der Box, höchstens alle 3 min). **Empfohlen ist die HACS-Integration goecharger_mqtt** (Zeile darüber) | 1 ↔ 3 Phasen durch Sunflow | – | 🧪 | 🧪 |
 | go-e Charger mit API v1 (HOME, ältere Firmware) | goecharger (HTTP) | `goecharger/charger` | Laden erlauben/sperren, Ladestrom minütlich nach PV-Überschuss (amx, ohne Flash-Schreiben) | – (feste Phasen in den Kenndaten) | – | – (noch nicht bestätigt) | – (noch nicht bestätigt) |
 | Peblar Home / Business | peblar (Core) | `peblar/charger` | Laden/Stopp, Ladestrom minütlich | 1 ↔ 3 Phasen durch Sunflow (falls die Installation es erlaubt) | – | – | – |
 | NRGkick Gen2 | nrgkick (Core) | `nrgkick/charger` | Laden/Pause, Ladestrom minütlich (0,1 A) | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
@@ -129,6 +130,11 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 | SMA EV Charger | smaev (HACS) | `smaev/charger` | Laden/Stopp über den Lademodus, Ladestrom höchstens alle 5 min | – | – | – | – |
 | Fronius Wattpilot | wattpilot (HACS) | `wattpilot/charger` | Laden/Stopp (frc), Ladestrom (amp) höchstens alle 3 min | 1 ↔ 3 Phasen durch Sunflow | – | – | – |
 | Jede OCPP-1.6-Wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …) | ocpp (HACS) | `ocpp/chargepoint` | Höchststrom als Ladeprofil minütlich, 0 A pausiert | – | – | – | – |
+
+go-e V4 über MQTT: Die Box meldet sich selbst bei Home Assistant an, bietet aber keine Entität für den
+Ladestrom. Sunflow sendet ihn deshalb direkt an die Box; ihr MQTT-Themen-Präfix muss dafür auf der Vorgabe
+`go-eCharger` stehen. Den vorher eingestellten Strom kann Sunflow so nicht lesen: Beim Zurückgeben stellt es den
+höchsten Ladestrom aus den Kenndaten ein. Dieselbe Box nicht zusätzlich über `goecharger_mqtt` übernehmen.
 
 Ladestand des Autos: Sunflow nimmt ihn aus der Integration des Autos (Einstellungen →
 Fahrzeuge). Hat das Auto keinen solchen Sensor, gilt der Ladestand, den die Wallbox meldet. Das

@@ -91,6 +91,8 @@
   "eingestellten Wert „{previous}“ gemerkt": "remembered the set value \"{previous}\"",
   "Einmalige Last": "One-time load",
   "einziges Fahrzeug": "only vehicle",
+  "Empfehlung: Binde dieses Gerät besser über die Integration „{integration}“ ein. {reason}": "Recommendation: better connect this device through the integration “{integration}”. {reason}",
+  "Empfehlung: Verwende für dieses Gerät die Integration „{integration}“, die hier schon eingerichtet ist. {reason} Übernimm es nur dort und nicht zusätzlich hier, sonst zählt und steuert Sunflow es doppelt.": "Recommendation: use the integration “{integration}” for this device, which is already set up here. {reason} Take it over only there and not here as well, else Sunflow counts and controls it twice.",
   "Energie je Ladung fehlt (Einstellungen → Geräte → Akku laden)": "Energy per charge missing (Settings → Devices → Charge battery)",
   "Energiebedarf pro Tag fehlt": "Daily energy need missing",
   "Entladeleistung sinkt auf höchstens ~{power} W": "Discharging power drops to at most ~{power} W",

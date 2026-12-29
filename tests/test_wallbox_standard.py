@@ -116,6 +116,14 @@ DUMMIES: dict[str, dict[str, list[str]]] = {
     "wattpilot/charger": {
         "sensor": ["wp-nrg", "wp-car", "wp-wh"], "number": ["wp-amp"], "select": ["wp-frc", "wp-psm"],
     },
+    "mqtt/goe_v4": {
+        "sensor": [
+            "go-e_123456_power_total", "go-e_123456_power_l1", "go-e_123456_car_state", "go-e_123456_energy_charged",
+            "go-e_123456_total_energy_charged", "go-e_123456_allowed_charge_current",
+        ],
+        "number": ["go-e_123456_set_max_ampere_limit", "go-e_123456_set_transaction"],
+        "select": ["go-e_123456_force_state", "go-e_123456_logic_mode", "go-e_123456_phase_switch_mode"],
+    },
     "ocpp/chargepoint": {
         "sensor": [
             "ocpp.cp1.power_active_import.sensor", "ocpp.cp1.status_connector.sensor", "ocpp.cp1.energy_session.sensor",
@@ -124,7 +132,8 @@ DUMMIES: dict[str, dict[str, list[str]]] = {
         "number": ["number.ocpp.cp1.maximum_current"],
     },
 }
-VARIABLES = {"current_a": 10, "power_w": 6900, "max_current_a": 16, "role_stored_current": 16, "device_serial": "s", "device_id": "d"}
+VARIABLES = {"current_a": 10, "power_w": 6900, "max_current_a": 16, "role_stored_current": 16, "device_serial": "s", "serial_number": "123456", "device_id": "d"}
+MANUFACTURERS = {"mqtt/goe_v4": "go-e"}
 
 
 def _entities(profile_id: str) -> list[dict[str, Any]]:
@@ -142,7 +151,7 @@ def test_wallbox_dummy_matches_and_every_step_resolves(library: ProfileLibrary, 
     entities = _entities(profile_id)
     existing = {e["entity_id"] for e in entities}
 
-    assert match_profile(library, profile["match"]["integration"], {"id": "dev"}, entities, False) == profile_id
+    assert match_profile(library, profile["match"]["integration"], {"id": "dev", "manufacturer": MANUFACTURERS.get(profile_id)}, entities, False) == profile_id
     bound = bind_roles(profile, entities)
     assert [r for r, spec in profile["roles"].items() if not spec.get("optional") and bound[r] is None] == []
     sections = [*profile["charge_control"].values(), *(v for k, v in profile.get("phase_switch", {}).items() if k != "remember")]
@@ -158,6 +167,8 @@ def test_wallbox_dummy_matches_and_every_step_resolves(library: ProfileLibrary, 
         pytest.param("keba/charger", "charge_power", "keba-1-P", id="keba-power-not-power-factor"),
         pytest.param("cfos_powerbrain/charger", "charge_power", "C1_power", id="cfos-own-power"),
         pytest.param("v2c/charger", "stored_current", "E1_intensity", id="v2c-intensity-not-its-limits"),
+        # The session, not the counter of the charger's lifetime
+        pytest.param("mqtt/goe_v4", "charged_energy", "go-e_123456_energy_charged", id="goe-session-energy"),
         # The car's state of charge as OCPP reports it
         pytest.param("ocpp/chargepoint", "vehicle_soc", "ocpp.cp1.soc.sensor", id="ocpp-soc"),
     ],

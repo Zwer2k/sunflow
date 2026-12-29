@@ -109,6 +109,7 @@ source can be changed under "Balance check".
 |---|---|---|---|---|---|---|---|
 | evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off"; evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
 | go-e Charger with API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | charge/stop, charging current following PV surplus (amp, at most every 3 min) | 1 ↔ 3 phases by Sunflow (thresholds, delays, minimum interval, daily limit in the parameters) | charging card of the detected vehicle | ✅ | 🧪 (phases), otherwise – (not confirmed yet) |
+| go-e Charger V4 via MQTT (without an extra integration) | mqtt (Core), switch on "MQTT Homeassistant" in the go-e app | `mqtt/goe_v4` | charge/stop, charging current following PV surplus (amp sent to the charger's MQTT topic, at most every 3 min). **The HACS integration goecharger_mqtt is recommended** (row above) | 1 ↔ 3 phases by Sunflow | – | 🧪 | 🧪 |
 | go-e Charger with API v1 (HOME, older firmware) | goecharger (HTTP) | `goecharger/charger` | allow/lock charging, charging current every minute following PV surplus (amx, no flash writes) | – (fixed phases in the parameters) | – | – (not confirmed yet) | – (not confirmed yet) |
 | Peblar Home / Business | peblar (Core) | `peblar/charger` | Charge/stop, current every minute | 1 ↔ 3 phases by Sunflow (if the installation allows) | – | – | – |
 | NRGkick Gen2 | nrgkick (Core) | `nrgkick/charger` | Charge/pause, current every minute (0.1 A) | 1 ↔ 3 phases by Sunflow | – | – | – |
@@ -125,6 +126,11 @@ source can be changed under "Balance check".
 | SMA EV Charger | smaev (HACS) | `smaev/charger` | Charge/stop by the session mode, current at most every 5 min | – | – | – | – |
 | Fronius Wattpilot | wattpilot (HACS) | `wattpilot/charger` | Charge/stop (frc), current (amp) at most every 3 min | 1 ↔ 3 phases by Sunflow | – | – | – |
 | Any OCPP 1.6 wallbox (ABB, Alfen, Easee, go-e, KEBA, Wallbox, Zaptec …) | ocpp (HACS) | `ocpp/chargepoint` | Maximum current as charging profile every minute, 0 A pauses | – | – | – | – |
+
+go-e V4 via MQTT: the charger announces itself to Home Assistant but offers no entity for the charging current.
+Sunflow therefore sends it straight to the charger, whose MQTT topic prefix has to be the default
+`go-eCharger`. Sunflow cannot read the current set before: on hand-back it sets the largest current of the
+device data. Do not take over the same charger through `goecharger_mqtt` as well.
 
 The car's state of charge: Sunflow takes it from the car's integration (Settings → Vehicles). If
 the car has no such sensor, the state of charge the wallbox reports counts. Only wallboxes that get
