@@ -186,7 +186,8 @@ at 60 %.
 
 The same works on the **facade of a building** (a garage too): with "Canopy: tilt" above 0 the modules
 hang off at an angle. Without a height they are fixed to the roof's edge, out on the overhang (on a shed
-roof at its high back edge; on gable ends and flat roofs at the wall's top). With "Fixed above the
+roof at its high back edge; on gable ends and flat roofs at the wall's top); sideways they then reach as far
+as the roof's edge, past the wall. With "Fixed above the
 facade's lower edge" they hang on the wall at that height.
 Under a shed roof the back facade reaches up to the high eave, also for modules flat on the wall. The
 roof's overhang, balconies and everything else in the scene shade the canopy like any array.
@@ -329,7 +330,8 @@ else typical for central Europe (the German weather service's monthly means of 1
 almost three quarters of the light there come scattered from the whole sky, in summer just under half: flat
 roofs and those facing north therefore give more in winter than the sun's path suggests, and shade costs
 less then. That cool modules give more power counts too. At first all strings count. A click on a string, at the
-chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. Pointing at a month (or tapping it) shows its value.
+chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. A string with present and planned modules has a second button
+"· planned" that leaves out only the planned ones. Arrays without a string are named after their array. Pointing at a month (or tapping it) shows its value.
 
 **Self-use and savings** are reckoned against your consumption measured over the last year: an
 average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size

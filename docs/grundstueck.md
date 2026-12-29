@@ -198,7 +198,7 @@ Felder an. Bifaziale Module zählen am Vordach ihre Rückseite zu 60 %.
 Ebenso an der **Fassade eines Gebäudes** (auch Garage): Mit „Vordach: Neigung“ über 0 hängen die Module
 schräg ab. Ohne Höhenangabe sind sie an der Kante des Dachs befestigt, außen am Dachüberstand (bei
 einem Pultdach hinten an der hohen Kante; an Giebelseiten und bei Flachdächern an der Oberkante der
-Wand). Mit „Befestigung über der Unterkante der Fassade“ hängen sie in dieser Höhe an der Wand. Unter einem Pultdach reicht die hintere Fassade bis zur hohen Traufe, auch
+Wand); seitlich reichen sie dann so weit wie die Dachkante, also auch über die Hauswand hinaus. Mit „Befestigung über der Unterkante der Fassade“ hängen sie in dieser Höhe an der Wand. Unter einem Pultdach reicht die hintere Fassade bis zur hohen Traufe, auch
 für Module flach an der Wand. Dachüberstand, Balkone und alles andere in der Szene verschatten das
 Vordach wie jedes Feld.
 
@@ -344,7 +344,8 @@ Sommer knapp die Hälfte: Flache und nach Norden geneigte Dächer bringen darum 
 Lauf der Sonne erwarten lässt, und Schatten kostet dann weniger. Auch dass kühle Module mehr leisten,
 zählt mit. Zuerst zählen alle Strings mit. Ein
 Klick auf einen String, am Diagramm oder in der String-Tabelle, lässt ihn weg; ein weiterer Klick zählt
-ihn wieder mit, „Alle“ nimmt alle wieder auf. Fährst du mit der Maus über einen Monat
+ihn wieder mit, „Alle“ nimmt alle wieder auf. Hat ein String bestehende und geplante Module, lässt sein
+zweiter Knopf „· geplant“ nur die geplanten weg. Felder ohne String heißen nach ihrem Feld. Fährst du mit der Maus über einen Monat
 (oder tippst ihn an), steht dort sein Wert.
 
 **Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten

@@ -334,10 +334,11 @@ function canopyArray(target, array, look) {
   const [sin, cos] = [Math.sin(tilt), Math.cos(tilt)];
   const out = target.normal;
   const side = new THREE.Vector3().subVectors(target.p1, target.p0);
-  const W = side.length();
   const top = target.p3.y - target.p0.y;
   // On a facade under a roof's eave, without a height of its own, it hangs from the roof's edge out on the overhang
   const edge = (array.offset_up ?? null) === null ? target.edge : null;
+  // Hung from the roof's edge, it may reach as far sideways as that edge
+  const W = side.length() + 2 * (edge?.past ?? 0);
   const at = edge ? edge.y - EDGE_HOLD - target.p0.y : Math.min(Math.max(array.offset_up ?? top, 0), top);
   const margin = array.margin ?? 0.3;
   const up = out.clone().multiplyScalar(array.rising ? cos : -cos).setY(sin);
@@ -612,8 +613,9 @@ function roofEdges(roof, d, h) {
   const eave = h - o * Math.min(0.2, 0.9 * Math.tan(flattest * RAD));
   // A shed roof's back edge lies at its top; a ridge along the depth has its eaves left and right
   const back = shape === "shed" ? eave + (d + 2 * o) * Math.tan((roof.pitch_front ?? 20) * RAD) : eave;
-  if (shape !== "shed" && (roof.ridge ?? "width") === "depth") return { facade_left: { out: o, y: eave }, facade_right: { out: o, y: eave } };
-  return { facade_front: { out: o, y: eave }, facade_back: { out: o, y: back } };
+  // The edge runs past the walls at both ends by the overhang too
+  if (shape !== "shed" && (roof.ridge ?? "width") === "depth") return { facade_left: { out: o, y: eave, past: o }, facade_right: { out: o, y: eave, past: o } };
+  return { facade_front: { out: o, y: eave, past: o }, facade_back: { out: o, y: back, past: o } };
 }
 
 /** How high the back wall under a shed roof reaches: up to the roof's underside there. */
