@@ -271,6 +271,10 @@ class FlexResult:
 
 
 SOLVER_TIME_LIMIT = 15
+# Stop at 0.1 % from the optimum: the many equally cheap variants are not worth proving
+SOLVER_GAP = 1e-3
+# Coarser for the releases alone: the plan is found early, the rest of the time only proves it
+RELEASE_GAP = 3e-3
 # An on/off load is switched on when at least this share of its power is planned
 ON_OFF_MIN_SHARE = 0.5
 # € per switching on of an on/off load: equally cheap slots become one block instead of
@@ -1159,13 +1163,26 @@ def optimize(
     signalled = bool(np.any(signal))
 
     def solve(
-        smooth: bool, fixed_binaries: np.ndarray | None = None, base: np.ndarray | None = None, cap: float | None = None
+        smooth: bool,
+        fixed_binaries: np.ndarray | None = None,
+        base: np.ndarray | None = None,
+        cap: float | None = None,
+        relaxed: list[int] | None = None,
+        fixed: tuple[list[int], np.ndarray] | None = None,
+        gap: float = SOLVER_GAP,
     ) -> Any:
         """Solve; smoothing adds delta[t] >= |v[t] - v[t-1]| for grid flows and flexible loads.
 
         base is the objective (default: with the grid signal); cap bounds the cost without it.
+        relaxed lists binaries that may take fractions, fixed binaries and the solution they keep.
         """
         lo, up, integ = lower.copy(), upper.copy(), integrality.copy()
+        if relaxed is not None:
+            integ[relaxed] = 0
+        if fixed is not None:
+            indices, values = fixed
+            lo[indices] = up[indices] = np.round(values[indices])
+            integ[indices] = 0
         obj = (cost if base is None else base).copy()
         if fixed_binaries is not None:
             lo[count:binary_total] = up[count:binary_total] = fixed_binaries
@@ -1265,22 +1282,38 @@ def optimize(
             constraints=constraints,
             integrality=integ,
             bounds=Bounds(lo, up),
-            # Stop at 0.1 % from the optimum: the many equally cheap variants are not worth proving
-            options={"time_limit": SOLVER_TIME_LIMIT, "mip_rel_gap": 1e-3},
+            options={"time_limit": SOLVER_TIME_LIMIT, "mip_rel_gap": gap},
         )
+
+    # Releases (gates, restarts, the grid limit) and the slots of grid charging decided together take
+    # the solver many times as long as one after the other, for a fraction of a cent: the releases
+    # first, with the fixed charging loss spread, then the charging slots with the releases kept
+    chargings = [on for _, _, on in charging]
+    others = sorted({i for i in range(count, total) if integrality[i]} - set(chargings))
+    decided = None
+    if chargings and others:
+        first = solve(smooth=False, base=real, relaxed=chargings, gap=RELEASE_GAP)
+        if first.x is not None:
+            decided = (others, first.x)
 
     cap = None
     if signalled:
         # Costs and battery life first: the cheapest plan without the signal sets the bound, the
         # signal then only picks the most grid friendly of the plans that cost no more
-        cheapest = solve(smooth=False, base=real)
+        cheapest = solve(smooth=False, base=real, fixed=decided)
+        if cheapest.x is None and decided is not None:
+            # Spread, the loss is smaller than in the plan: a release that only just worked may not any more
+            decided = None
+            cheapest = solve(smooth=False, base=real)
         if cheapest.x is not None:
             best = float(real @ cheapest.x[:total])
             cap = best + abs(best) * SIGNAL_TOLERANCE + SIGNAL_TOLERANCE_EUR
     if binary_total > count:
         # Smoothing makes the mixed-integer problem much harder: decide the binaries first,
         # then smooth the remaining linear problem with them fixed
-        result = solve(smooth=False, cap=cap)
+        result = solve(smooth=False, cap=cap, fixed=decided)
+        if result.x is None and decided is not None and cap is None:
+            result = solve(smooth=False)
         if result.x is not None:
             smoothed_result = solve(smooth=True, fixed_binaries=np.round(result.x[count:binary_total]), cap=cap)
             if smoothed_result.success:

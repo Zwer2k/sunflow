@@ -194,6 +194,8 @@ async def get_latest_plan(request: Request) -> dict[str, Any]:
             controls_battery(profiles[d.profile]) and volatile_action(profiles[d.profile], "limit_discharge") for d in config.devices
         ),
         "computed": runner.status.last_plan.isoformat() if runner.status.last_plan else None,
+        # A newer plan is being computed (a setting was changed): the view asks again soon
+        "replanning": runner.replanning,
         # What the battery does right now (Sunflow does not control yet; another system may)
         "actual": asdict(sample)
         | {"time": runner.last_sample_at.isoformat() if runner.last_sample_at else None}

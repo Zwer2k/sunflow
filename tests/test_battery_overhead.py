@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from sunflow.config.models import DeviceConfig, SunflowConfig
@@ -14,7 +15,8 @@ from sunflow.planning.battery_overhead import (
     learns_overhead,
     store_learned,
 )
-from sunflow.planning.optimizer import BatterySpec, Settings, SlotInput, optimize
+from sunflow.planning import optimizer
+from sunflow.planning.optimizer import BatterySpec, FlexLoad, Settings, SlotInput, optimize
 from sunflow.shadow.runner import ShadowRunner
 
 START = datetime(2026, 11, 1, tzinfo=UTC)
@@ -142,3 +144,41 @@ def test_small_surplus_stores_less() -> None:
 
     assert stored(without) == pytest.approx(4 * 300 * 0.93, abs=5)
     assert stored(plan) == pytest.approx(4 * (300 * 0.995 - 110), abs=5)
+
+
+GATED = FlexLoad(name="tank", energy_wh=3000, max_power_w=2000, available=[True] * 80, uses_battery=False, unmet_cost=0.3, gate_battery_wh=12000)
+SIGNALLED = [replace(slot, grid_signal=0.02 if i % 4 else -0.02) for i, slot in enumerate(_night(pv_w=6000.0))]
+
+
+@pytest.mark.parametrize("inputs", [pytest.param(_night(pv_w=6000.0), id="costs"), pytest.param(SIGNALLED, id="grid-signal")])
+def test_releases_and_charging_decided_in_turn_cost_the_same(inputs: list[SlotInput], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deciding the releases first is only faster: against both at once the plan costs the same within a cent."""
+    battery, settings = replace(BATTERY, charge_overhead_w=110.0), Settings(wear_ct_per_kwh=3)
+    in_turn = optimize(inputs, battery, settings, [GATED])
+    solve = optimizer.milp
+    calls: list[int] = []
+
+    def without_releases(*args: Any, **kwargs: Any) -> Any:
+        # The first solve decides the releases; without its result everything is decided at once
+        calls.append(1)
+        return SimpleNamespace(x=None, message="") if len(calls) == 1 else solve(*args, **kwargs)
+
+    monkeypatch.setattr(optimizer, "milp", without_releases)
+    at_once = optimize(inputs, battery, settings, [GATED])
+
+    assert in_turn.cost - in_turn.terminal_value == pytest.approx(at_once.cost - at_once.terminal_value, abs=0.01)
+
+
+def test_plans_at_once_when_the_releases_do_not_work_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Releases decided with the loss spread may leave no plan: then everything is decided together."""
+    solve = optimizer.milp
+    calls: list[int] = []
+
+    def no_plan_with_releases(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return SimpleNamespace(x=None, message="infeasible") if len(calls) == 2 else solve(*args, **kwargs)
+
+    monkeypatch.setattr(optimizer, "milp", no_plan_with_releases)
+    plan = optimize(_night(), replace(BATTERY, charge_overhead_w=110.0), Settings(wear_ct_per_kwh=3), [GATED])
+
+    assert len(plan.slots) == 80
