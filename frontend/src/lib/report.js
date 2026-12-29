@@ -28,6 +28,7 @@ export function mismatchText(device) {
     manufacturer: t("Hersteller {manufacturer} gehört nicht zu „{name}“", { manufacturer: device.manufacturer ?? "–", name }),
     battery: t("„{name}“ erwartet einen Speicher", { name }),
     no_battery: t("„{name}“ gilt nur ohne Speicher", { name }),
+    excluded: t("„{name}“ gilt nicht für diese Ausführung", { name }),
   })[c] ?? c);
   if (m.missing_keys?.length) {
     reasons.push(t("für „{name}“ fehlen Entitäten: {keys} (vielleicht in Home Assistant deaktiviert)", { name, keys: m.missing_keys.join(", ") }));

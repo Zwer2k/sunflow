@@ -355,6 +355,8 @@ def match_profile(
             for key in match.get("requires", [])
         ):
             continue
+        if any(entity_has_key(e, key) for e in device_entities for key in match.get("excludes", [])):
+            continue
         return profile["profile"]
     return None
 
@@ -379,9 +381,15 @@ def match_problems(
             patterns = match["model"] if isinstance(match["model"], list) else [match["model"]]
             if not any(fnmatch(device.get("model") or "", pattern) for pattern in patterns):
                 conditions.append("model")
+        if any(entity_has_key(e, key) for e in device_entities for key in match.get("excludes", [])):
+            conditions.append("excluded")
         missing = [k for k in match.get("requires", []) if not any(entity_has_key(e, k) for e in device_entities)]
         # A wrong model or battery weighs more than a missing entity, which may only be disabled
         score = 10 * len(conditions) + len(missing)
+        # Another integration of the same domain has none of the profile's keys: its names would only mislead
+        own = {*match.get("requires", []), *(s["key"] for s in profile.get("roles", {}).values() if "key" in s and not s.get("optional"))}
+        if own and not any(entity_has_key(e, k) for e in device_entities for k in own):
+            score += 100
         if best is None or score < best[0]:
             best = (score, {"profile": profile["profile"], "name": profile.get("name"), "conditions": conditions, "missing_keys": missing})
     return best[1] if best else None

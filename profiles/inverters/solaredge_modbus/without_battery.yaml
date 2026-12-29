@@ -1,0 +1,35 @@
+# SolarEdge inverters without battery, any model (e.g. SE9K), via Home Assistant's solaredge_modbus integration.
+# The integration makes the storage control entities only with a battery attached
+# (homeassistant/components/solaredge_modbus/number.py), so an inverter without one never fits
+# solaredge_modbus/storedge (issue #204).
+# A meter is optional and carries its serial (or slot) in the key, hence the wildcards.
+# Measured only; the output is not limited.
+# No house load role: Sunflow calculates it from PV and grid, which also holds with several inverters
+# (one inverter's AC output and the meter would miss the others).
+# Signs: meter power + = export.
+# Not verified on hardware yet.
+profile: solaredge_modbus/without_battery
+name: "SolarEdge ohne Speicher"
+name_en: "SolarEdge without battery"
+source: {kind: core}
+verified: {measure: simulated, control: none}
+version: 1
+match:
+  integration: solaredge_modbus
+  has_battery: false
+  requires: [dc_power, ac_power, ac_energy]
+  # A hybrid whose battery is empty (0 %) reads like one without: its battery's entities tell
+  # (storage_state_of_charge: a battery only seen through the inverter's own storage block)
+  excludes: ["battery_*_dc_power", storage_state_of_charge]
+
+capabilities: [pv, grid_meter]
+
+roles:
+  pv_power: {key: dc_power, unit: W}
+  # The key also ends the meter's; Sunflow binds the shortest unique_id, the inverter's
+  ac_power: {key: ac_power, unit: W}
+  grid_power: {key: "meter_*_ac_power", unit: W, sign: export_positive, optional: true}
+  # Without a battery the AC counter is the PV yield alone
+  pv_energy: {key: ac_energy, unit: kWh, optional: true}
+  grid_import_energy: {key: "meter_*_energy_imported", unit: kWh, optional: true}
+  grid_export_energy: {key: "meter_*_energy_exported", unit: kWh, optional: true}

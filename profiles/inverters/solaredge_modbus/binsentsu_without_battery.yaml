@@ -1,0 +1,33 @@
+# SolarEdge inverters without battery, any model, via the custom integration of binsentsu (HACS). It has
+# the domain of Home Assistant's own solaredge_modbus and replaces it, but other keys ("acpower").
+# The meter must be switched on in the integration's options (off by default), and so must a battery:
+# without it the integration does not tell the battery, and the PV would miss what it charges.
+# Measured only; the output is not limited.
+# No house load role: Sunflow calculates it from PV and grid, which also holds with several inverters
+# (one inverter's AC output and the meter would miss the others).
+# Signs: meter power + = export.
+# Not verified on hardware yet.
+profile: solaredge_modbus/binsentsu_without_battery
+name: "SolarEdge ohne Speicher"
+name_en: "SolarEdge without battery"
+source: {kind: hacs, repo: binsentsu/home-assistant-solaredge-modbus}
+verified: {measure: simulated, control: none}
+version: 1
+match:
+  integration: solaredge_modbus
+  has_battery: false
+  requires: [dcpower, acpower, acenergy]
+  # A battery switched on in the options but not read at the moment still tells a hybrid
+  excludes: ["battery[0-9]_power"]
+
+capabilities: [pv, grid_meter]
+
+roles:
+  pv_power: {key: dcpower, unit: W}
+  # The key also ends the meter's; Sunflow binds the shortest unique_id, the inverter's
+  ac_power: {key: acpower, unit: W}
+  grid_power: {key: "m[0-9]_acpower", unit: W, sign: export_positive, optional: true}
+  # Without a battery the AC counter is the PV yield alone
+  pv_energy: {key: acenergy, unit: kWh, optional: true}
+  grid_import_energy: {key: "m[0-9]_imported", unit: kWh, optional: true}
+  grid_export_energy: {key: "m[0-9]_exported", unit: kWh, optional: true}

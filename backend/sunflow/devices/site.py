@@ -191,12 +191,26 @@ def measurement_candidates(
 
 
 def measurement_device(
-    config: SunflowConfig, profiles: dict[str, dict[str, Any]], quantity: str
+    config: SunflowConfig, profiles: dict[str, dict[str, Any]], quantity: str, snapshot: Snapshot | None = None
 ) -> DeviceConfig | None:
-    """The device chosen for a quantity, or the automatic choice."""
+    """The device chosen for a quantity, or the automatic choice.
+
+    With a snapshot the automatic choice takes a device that has an entity for it before one whose profile only
+    could: of several inverters often only one has the meter.
+    """
     candidates = measurement_candidates(config.devices, profiles, quantity)
     chosen = config.measurement_sources.get(quantity)
-    return next((d for d in candidates if d.id == chosen), candidates[0] if candidates else None)
+    if (device := next((d for d in candidates if d.id == chosen), None)) is not None:
+        return device
+    if snapshot is not None and len(candidates) > 1:
+        measuring = (d for d in candidates if _has_entity_for(d, profiles[d.profile], snapshot, quantity))
+        return next(measuring, candidates[0])
+    return candidates[0] if candidates else None
+
+
+def _has_entity_for(device: DeviceConfig, profile: dict[str, Any], snapshot: Snapshot, quantity: str) -> bool:
+    values = preview(profile, snapshot, device.ha_device_id, {r: o.model_dump() for r, o in device.role_overrides.items()})
+    return any(v.role in MEASUREMENTS[quantity] and v.entity_id for v in values)
 
 
 def site_status(

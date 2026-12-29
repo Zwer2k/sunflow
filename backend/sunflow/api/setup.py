@@ -13,6 +13,7 @@ from sunflow.analysis.summary import (
 )
 from sunflow.config.models import OptimizerConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
+from sunflow.devices.discovery import Snapshot
 from sunflow.devices.site import (
     MEASUREMENTS,
     measurement_candidates,
@@ -88,11 +89,11 @@ async def set_optimizer(request: Request, body: OptimizerConfig) -> dict[str, An
 MEASUREMENT_LABELS = {"grid": N_("Netz (Bezug und Einspeisung)"), "load": N_("Hausverbrauch")}
 
 
-def _measurements(config: SunflowConfig, profiles: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _measurements(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot | None) -> dict[str, Any]:
     result = {}
     for quantity in MEASUREMENTS:
         candidates = measurement_candidates(config.devices, profiles, quantity)
-        effective = measurement_device(config, profiles, quantity)
+        effective = measurement_device(config, profiles, quantity, snapshot)
         result[quantity] = {
             "label": t(MEASUREMENT_LABELS[quantity]) if quantity in MEASUREMENT_LABELS else quantity,
             # None: automatic
@@ -103,10 +104,21 @@ def _measurements(config: SunflowConfig, profiles: dict[str, dict[str, Any]]) ->
     return result
 
 
+async def _snapshot_if_connected(request: Request) -> Snapshot | None:
+    """The settings also open without Home Assistant; the choice then goes by the profiles alone."""
+    if getattr(request.app.state, "snapshots", None) is None:
+        return None
+    try:
+        return await _snapshot(request)
+    except HTTPException:
+        return None
+
+
 @router.get("/config/measurements")
 async def get_measurements(request: Request) -> dict[str, Any]:
     """Which device measures grid and load, with the choices per quantity."""
-    return _measurements(request.app.state.store.load(), _library(request).profiles)
+    snapshot = await _snapshot_if_connected(request)
+    return _measurements(request.app.state.store.load(), _library(request).profiles, snapshot)
 
 
 @router.put("/config/measurements")
@@ -126,4 +138,4 @@ async def set_measurements(request: Request, body: dict[str, str | None]) -> dic
             raise HTTPException(status_code=422, detail=f"{device_id} cannot measure {quantity}")
     store.save(config)
     _replan(request)
-    return _measurements(config, profiles)
+    return _measurements(config, profiles, await _snapshot_if_connected(request))

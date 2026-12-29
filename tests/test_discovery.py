@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from sunflow.devices.discovery import Snapshot, as_sub_device, discover, energy_entity_ids
 from sunflow.devices.profiles import ProfileLibrary
+from sunflow.devices.resolver import bind_roles
 
 SOFAR_KEYS = ["charger_use_mode", "passive_mode_battery_charge_discharge", "battery_capacity_total"]
 
@@ -493,3 +494,57 @@ def test_ocpp_charger_with_its_connectors(library: ProfileLibrary, connectors: d
     [integration] = discover(snapshot, library)
 
     assert [(d.name, d.profile) for d in integration.devices] == [("charger", "ocpp/chargepoint")]
+
+
+STORAGE_OF_EVERY_INVERTER = [
+    "storage_control_mode", "storage_command_mode", "storage_charge_limit", "storage_discharge_limit",
+]
+CORE_INVERTER = ["dc_power", "ac_power", "ac_energy"]
+
+
+@pytest.mark.parametrize(
+    ("domain", "keys", "parts", "profile", "closest"),
+    [
+        # "Storage Control" makes its entities for every inverter of the hub
+        pytest.param("solaredge_modbus_multi", ["dc_power", "ac_power", "ac_energy_kwh", *STORAGE_OF_EVERY_INVERTER], [],
+                     "solaredge_modbus_multi/without_battery", None, id="multi-pv-only-with-storage-control"),
+        pytest.param("solaredge_modbus_multi", ["dc_power", "ac_power", "ac_energy_kwh", *STORAGE_OF_EVERY_INVERTER],
+                     ["B1_battery_soe", "B1_dc_power"], "solaredge_modbus_multi/storedge", None, id="multi-hybrid"),
+        pytest.param("solaredge_modbus", CORE_INVERTER, ["meter_606A_ac_power"], "solaredge_modbus/without_battery", None, id="core-pv-only"),
+        # The explanation names the own integration's profile, not the one of the other with the same domain
+        pytest.param("solaredge_modbus", CORE_INVERTER, ["battery_9_dc_power", "battery_9_state_of_energy"], None,
+                     "solaredge_modbus/storedge", id="core-hybrid-without-controls"),
+        pytest.param("solaredge_modbus", [*CORE_INVERTER, "storage_state_of_charge"], [], None,
+                     "solaredge_modbus/storedge", id="core-battery-in-storage-block"),
+        pytest.param("solaredge_modbus", ["dcpower", "acpower", "acenergy", "battery1_power", "battery1_state_of_charge"], [], None,
+                     "solaredge_modbus/binsentsu_storedge", id="binsentsu-hybrid-without-controls"),
+    ],
+)
+def test_solaredge_inverters_find_their_profile(
+    library: ProfileLibrary, domain: str, keys: list[str], parts: list[str], profile: str | None, closest: str | None
+) -> None:
+    snapshot = Snapshot(
+        entries=[{"entry_id": "se", "domain": domain, "title": "SolarEdge", "state": "loaded"}],
+        devices=[
+            {"id": "inv", "name": "SE9K", "config_entries": ["se"], "via_device_id": None},
+            {"id": "part", "name": "Part", "config_entries": ["se"], "via_device_id": "inv"},
+        ],
+        entities=[
+            {"entity_id": f"sensor.{device}_{key}", "unique_id": f"7E123456_{key}", "device_id": device, "config_entry_id": "se"}
+            for device, own in (("inv", keys), ("part", parts)) for key in own
+        ],
+        states={}, energy_prefs=None,
+    )
+
+    (integration,) = discover(snapshot, library)
+    device = integration.devices[0]
+
+    assert device.profile == profile
+    assert (device.mismatch or {}).get("profile") == closest
+
+
+def test_numbered_meter_binds_the_first_number(library: ProfileLibrary) -> None:
+    """Whichever meter Home Assistant registered first."""
+    entities = [{"entity_id": f"sensor.{key}", "unique_id": f"solaredge_{key}", "device_id": "d"} for key in ("m2_acpower", "m1_acpower")]
+
+    assert bind_roles(library.profiles["solaredge_modbus/binsentsu_without_battery"], entities)["grid_power"] == "sensor.m1_acpower"

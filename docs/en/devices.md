@@ -46,6 +46,10 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | Huawei SUN2000 with LUNA2000 | huawei_solar | `huawei_solar/sun2000_luna2000` | PV per string, battery, grid (with smart meter), meters | Auto, Hold, Charge, Discharge | yes | Installer login in the integration | 🧪 | 🧪 |
 | Huawei SUN2000 without battery | huawei_solar | `huawei_solar/pv_only` | PV, PV per string, meters | – | yes | Curtailment: installer login | ✅ | 🧪 (curtailment) |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus (Core) | `solaredge_modbus/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Battery remote control (set on takeover) | 🧪 | 🧪 |
+| SolarEdge without battery (all models, e.g. SE9K) | solaredge_modbus (Core) | `solaredge_modbus/without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters | – | – | – | 🧪 | – |
+| SolarEdge StorEdge / Home Hub | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Switch on battery and meter in the integration; check the maximum charge and discharge power on takeover (the integration does not provide them); charging from the grid needs an AC charge policy other than "Disabled" | 🧪 | 🧪 |
+| SolarEdge without battery (all models) | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters | – | – | Switch on the meter in the integration | 🧪 | – |
+| SolarEdge without battery (all models) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters; several inverters one by one | – | – | – | 🧪 | – |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Enable "Detect batteries" and "Storage Control" in the integration (meters are detected by default); charging from the grid needs an AC charge policy other than "Disabled" | ✅ | ✅ |
 | Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
@@ -65,6 +69,13 @@ Notes:
   Modbus interruption of about 25 s or more (it comes back with its defaults) and when its status
   changes to MPPT while charging from the grid. The control log shows this as an outside change;
   Sunflow sets the command again with its next control step, usually within a minute.
+- **SolarEdge with battery through HACS:** Both HACS integrations read the battery only once it is
+  switched on in their options (WillCodeForCats: "Detect batteries", binsentsu: battery 1–3). Without
+  that Sunflow may take the plant for one without a battery; the PV power is then too low while charging
+  and too high while discharging.
+- **SolarEdge with several batteries or meters:** Sunflow reads power and state of charge only from the
+  first battery of an inverter. With several meters, check on takeover that "Grid" shows the meter at the
+  house connection, and choose it there otherwise.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only

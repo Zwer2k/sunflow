@@ -699,6 +699,7 @@ export default {
   "„{name}“ deaktivieren?": "Disable \"{name}\"?",
   "„{name}“ entfernen?": "Remove \"{name}\"?",
   "„{name}“ erwartet einen Speicher": "“{name}” expects a battery",
+  "„{name}“ gilt nicht für diese Ausführung": "“{name}” does not apply to this variant",
   "„{name}“ gilt nur ohne Speicher": "“{name}” applies only without a battery",
   "„{name}“ nicht mehr verwenden?": "Stop using \"{name}\"?",
   "„{name}“: erlaubt sind {min} bis {max}.": "\"{name}\": allowed range is {min} to {max}.",

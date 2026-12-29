@@ -24,7 +24,9 @@ verified: {measure: hardware, control: hardware}
 version: 1
 match:
   integration: solaredge_modbus_multi
-  requires: [storage_control_mode, storage_command_mode, storage_charge_limit, storage_discharge_limit]
+  # The integration makes the storage control entities for every inverter, also one without a battery:
+  # only the battery's own entity tells a hybrid
+  requires: ["B[0-9]_battery_soe", storage_control_mode, storage_command_mode, storage_charge_limit, storage_discharge_limit]
 
 capabilities: [pv, battery, grid_meter, battery_control]
 watchdog: command
