@@ -57,7 +57,7 @@ Laden aus dem Netz.
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Laden, Entladen (nur volle Leistung) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV je String, Speicher, Netz, Verbrauch | Automatik, Halten | ja | – | 🧪 | 🧪 |
 | Victron ESS (GX mit Multi/Quattro) | direkt, Modbus TCP | `modbus/victron_gx` | PV (MPPT und AC-gekoppelt), Speicher, Netz | Automatik, Halten, Laden (nur volle Leistung) | – | Modbus TCP im GX freigeben | 🧪 | 🧪 |
-| E3/DC Hauskraftwerk (z. B. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, weitere Wechselrichter, Speicher, Netz, Verbrauch (berechnet), Zähler | – | – | – | 🧪 | – |
+| E3/DC Hauskraftwerk (z. B. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, weitere Wechselrichter, Speicher, Netz, Verbrauch (berechnet), Zähler | Automatik, Laden, Entladen | – | Wetterprognose-Regelung schaltet Sunflow aus, solange es steuert | 🧪 | 🧪 |
 | E3/DC Hauskraftwerk (z. B. S10 E) | e3dc (Core, ab Home Assistant 2026.12) | `e3dc/s10` | PV, Speicher, Netz, Verbrauch (berechnet) | – | – | Modbus TCP im Hauskraftwerk freigeben | 🧪 | – |
 | Indevolt SolidFlex / PowerFlex (Steckerspeicher mit PV-Eingängen) | indevolt (Core) | `indevolt/indevolt` | PV, PV je Eingang, Speicher, AC-Ausgang, Zähler | Automatik, Halten, Entladen begrenzen, Laden, Entladen | – | – | 🧪 | 🧪 |
 | Homevolt | homevolt (Core) | `homevolt/homevolt` | Speicher | Automatik, Halten, Laden, Entladen | – | Local Mode (setzt Sunflow selbst, wird nicht gespeichert) | 🧪 | 🧪 |
@@ -81,9 +81,10 @@ Hinweise:
 - **SolarEdge mit mehreren Speichern oder Zählern:** Leistung und Ladestand liest Sunflow nur vom ersten
   Speicher am Wechselrichter. Bei mehreren Zählern bitte beim Übernehmen prüfen, ob unter „Netz“ der
   Zähler am Hausanschluss steht, und ihn sonst dort auswählen.
-- **E3/DC:** Sunflow misst das Hauskraftwerk bisher nur; ohne einen Speicher, den Sunflow steuern kann,
-  gibt es keinen Plan. Die Steuerung ist nur über `e3dc_rscp` möglich und folgt, sobald sie an einem Gerät
-  erprobt ist: Wer später steuern möchte, nimmt am besten gleich diese Integration. Einen zweiten
+- **E3/DC:** Steuern kann Sunflow das Hauskraftwerk nur über `e3dc_rscp`; über die Integration von Home
+  Assistant misst es nur, und ohne steuerbaren Speicher gibt es keinen Plan. „Halten“ fehlt noch. Die
+  Wetterprognose-Regelung des Geräts hielte das Laden gegen den Plan zurück: Sunflow schaltet sie beim
+  Übernehmen aus und stellt beim Zurückgeben den vorherigen Zustand wieder her. Einen zweiten
   Wechselrichter misst nur `e3dc_rscp` mit; bei der Integration von Home Assistant bitte als eigenes Gerät
   übernehmen. Bitte das Hauskraftwerk nur über eine der beiden Integrationen übernehmen.
 - **Nur volle Leistung:** GoodWe und Victron laden bzw. entladen auf Befehl immer mit voller

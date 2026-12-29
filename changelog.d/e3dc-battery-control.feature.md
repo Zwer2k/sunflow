@@ -1,0 +1,1 @@
+The battery of E3/DC home power stations can be controlled through the HACS integration e3dc_rscp: automatic, charge and discharge. While Sunflow controls, the station's own weather regulation is off; afterwards it gets back the state it had before. Not yet confirmed on a real power station.

@@ -55,7 +55,7 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV per string, battery, grid, consumption | Auto, Hold | yes | – | 🧪 | 🧪 |
 | Victron ESS (GX with Multi/Quattro) | direct, Modbus TCP | `modbus/victron_gx` | PV (MPPT and AC-coupled), battery, grid | Auto, Hold, Charge (full power only) | – | Enable Modbus TCP in the GX | 🧪 | 🧪 |
-| E3/DC home power station (e.g. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, further inverters, battery, grid, consumption (calculated), meters | – | – | – | 🧪 | – |
+| E3/DC home power station (e.g. S10 E) | e3dc_rscp (HACS, torbennehmer) | `e3dc_rscp/s10` | PV, further inverters, battery, grid, consumption (calculated), meters | Auto, Charge, Discharge | – | Sunflow switches the weather regulation off while it controls | 🧪 | 🧪 |
 | E3/DC home power station (e.g. S10 E) | e3dc (Core, from Home Assistant 2026.12) | `e3dc/s10` | PV, battery, grid, consumption (calculated) | – | – | Enable Modbus TCP in the power station | 🧪 | – |
 | Indevolt SolidFlex / PowerFlex (plug-in storage with PV inputs) | indevolt (Core) | `indevolt/indevolt` | PV, PV per input, battery, AC output, meters | Auto, Hold, Limit discharging, Charge, Discharge | – | – | 🧪 | 🧪 |
 | Homevolt | homevolt (Core) | `homevolt/homevolt` | Battery | Auto, Hold, Charge, Discharge | – | Local Mode (Sunflow sets it, not stored) | 🧪 | 🧪 |
@@ -78,9 +78,10 @@ Notes:
 - **SolarEdge with several batteries or meters:** Sunflow reads power and state of charge only from the
   first battery of an inverter. With several meters, check on takeover that "Grid" shows the meter at the
   house connection, and choose it there otherwise.
-- **E3/DC:** Sunflow only measures the power station so far; without a battery Sunflow can control there is
-  no plan. Control is only possible through `e3dc_rscp` and follows once it has been tried on a device: if
-  you want to control it later, choose this integration right away. Only `e3dc_rscp` also measures a second
+- **E3/DC:** Sunflow can control the power station only through `e3dc_rscp`; through Home Assistant's own
+  integration it only measures, and without a battery it can control there is no plan. "Hold" is still
+  missing. The station's weather regulation would hold back charging against the plan: Sunflow switches it
+  off on takeover and restores its previous state when handing back. Only `e3dc_rscp` also measures a second
   inverter; with Home Assistant's own integration take it over as a device of its own. Take the power
   station over through one of the two integrations only.
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.

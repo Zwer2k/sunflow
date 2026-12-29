@@ -94,6 +94,7 @@ def test_render() -> None:
     assert render("{{ x }}", {"x": 5}) == 5
     assert render("{{-x}}", {"x": 5}) == -5
     assert render("limit {{ x }} W", {"x": 5}) == "limit 5 W"
+    assert repr(render("{{ x | int }}", {"x": 2000.6})) == "2001"
     assert render(3, {}) == 3
 
 

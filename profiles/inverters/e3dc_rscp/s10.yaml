@@ -1,7 +1,11 @@
 # E3/DC home power stations (S10 and others) via the e3dc_rscp custom integration (HACS, torbennehmer).
 # Source of the entity keys and signs: the integration's sensor.py and coordinator.py (facts only, AGPL).
-# Measured only for now: how the battery reacts to the integration's actions is being tried on a
-# device first (issue #205).
+# Control: set_power_mode (0 normal, 2 discharge, 4 charge from grid). The integration repeats the
+# mode every 10 s itself until normal is set, but forgets it when it or Home Assistant restarts.
+# No hold: mode 1 (idle) also stops charging from PV, while Sunflow only wants to stop discharging.
+# Mode 3 (charge) may fit; it is being tried on a device (issue #205).
+# The station's own weather regulation holds back charging and would work against the plan: it is
+# off while Sunflow controls and gets its previous state back afterwards.
 # No house load role: the station reports its wallboxes apart, so Sunflow calculates the load from
 # PV, grid and battery.
 # Battery and grid are two sensors each; the signed ones (…-netchange) are disabled by default.
@@ -10,13 +14,17 @@ profile: e3dc_rscp/s10
 name: "E3/DC Hauskraftwerk (S10)"
 name_en: "E3/DC home power station (S10)"
 source: {kind: hacs, repo: torbennehmer/hacs-e3dc}
-verified: {measure: simulated, control: none}
+verified: {measure: simulated, control: simulated}
 version: 1
 match:
   integration: e3dc_rscp
   requires: [soc, solar-production, battery-charge, battery-discharge]
 
-capabilities: [pv, pv_ext, battery, grid_meter]
+capabilities: [pv, pv_ext, battery, grid_meter, battery_control]
+watchdog: none
+fallback: auto
+
+control_mode: {key: pset-weatherregulationenabled, domain: switch, option: "off"}
 
 roles:
   battery_soc: {key: soc, unit: "%"}
@@ -37,3 +45,22 @@ roles:
 
 parameters:
   capacity_wh: {unit: Wh, derive: {sum_key: system-battery-installed-capacity}}
+  min_soc: {unit: "%", default: 10, min: 0, max: 100}
+  max_charge: {unit: W, derive: {sum_key: system-battery-charge-max}}
+  max_discharge: {unit: W, derive: {sum_key: system-battery-discharge-max}}
+  max_ac_power: {unit: W, derive: {sum_key: system-ac-maxpower}}
+  efficiency_pct: {unit: "%", default: 90, min: 40, max: 100}
+  inverter_efficiency_pct: {unit: "%", default: 97, min: 80, max: 100}
+  # Own draw of BMS and converters, taken from the stored energy also while idle
+  standby_w: {unit: W, default: 0, min: 0, max: 500, learn: standby}
+  charge_overhead_w: {unit: W, default: 0, min: 0, max: 500, learn: charge_overhead}
+
+battery_control:
+  auto:
+    - service: {action: e3dc_rscp.set_power_mode, data: {device_id: "{{ device_id }}", power_mode: "0"}}
+  force_charge:
+    - service: {action: e3dc_rscp.set_power_mode, data: {device_id: "{{ device_id }}", power_mode: "4", power_value: "{{ P | int }}"}}
+  force_discharge:
+    - service: {action: e3dc_rscp.set_power_mode, data: {device_id: "{{ device_id }}", power_mode: "2", power_value: "{{ P | int }}"}}
+  # Sent again in case the integration was restarted
+  refresh: 5min

@@ -130,12 +130,13 @@
       "additionalProperties": {"$ref": "#/$defs/role"}
     },
     "control_mode": {
-      "description": "Select entity and option the device must be in for the primitive to take effect.",
+      "description": "Select entity and option the device must be in for the control to take effect. domain switch: a switch and its state on or off (e.g. a regulation of the device that would work against the plan). Sunflow remembers the previous one and restores it when handing back.",
       "type": "object",
       "required": ["key", "option"],
       "additionalProperties": false,
       "properties": {
         "key": {"type": "string"},
+        "domain": {"enum": ["select", "switch"], "default": "select"},
         "option": {"type": "string"}
       }
     },
