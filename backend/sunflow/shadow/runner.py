@@ -10,7 +10,7 @@ import logging
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sunflow import i18n
+from sunflow import energy_charts, i18n
 from sunflow.analysis.capacity import capacity_history
 from sunflow.analysis.efficiency import estimate_from_counters
 from sunflow.analysis.energy import battery_counters
@@ -535,6 +535,10 @@ class ShadowRunner:
                 await self._replan(start, "deviation")
             except Exception as err:
                 _LOGGER.warning("Early replan failed: %s", err, exc_info=not isinstance(err, (HAError, KeyError, ValueError)))
+        if energy_charts.CACHE.arrived:
+            energy_charts.CACHE.arrived = False
+            _LOGGER.info("Replanning early: exchange prices arrived")
+            self.request_replan()
         if self.snapshots is not None and self.heat_pump is not None:
             try:
                 await self.heat_pump.tick(self._store.load(), await self.snapshots.get(), now)

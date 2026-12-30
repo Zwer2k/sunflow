@@ -1,0 +1,1 @@
+A slow or failing Energy-Charts no longer holds up every plan by 20 seconds: its prices are fetched in the background, planning waits at most 5 seconds for the first ones and starts again once they arrive. The prices fetched last are kept over a restart, and the log says when Sunflow makes do with them.

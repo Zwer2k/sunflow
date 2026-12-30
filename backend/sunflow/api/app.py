@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from sunflow import __version__
+from sunflow import __version__, energy_charts
 from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig
 from sunflow.config.store import ConfigError, ConfigStore
@@ -157,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.mcp_key = McpKey(settings.data_dir)
         app.state.store = ConfigStore(settings.data_dir, lambda: app.state.profiles.profiles)
         estimator.load(settings.data_dir)
+        energy_charts.CACHE.load(settings.data_dir)
         app.state.profiles = load_profiles(
             settings.profiles_dir, load_schema(settings.schema_dir), settings.schema_dir
         )

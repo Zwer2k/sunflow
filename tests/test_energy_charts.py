@@ -1,5 +1,6 @@
 """Exchange prices from Energy-Charts and grid friendly planning by them."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from sunflow.config.models import SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.energy_charts import EnergyChartsError, PriceCache, Prices, parse
+from sunflow.log_state import Conditions
 from sunflow.planning import plan
 from sunflow.planning.optimizer import BatterySpec, Settings, SlotInput, optimize
 from sunflow.planning.plan import PlanResult, energy_charts_prices, past_exchange, with_grid_signal
@@ -69,19 +71,20 @@ class _Clock:
         return self.now
 
 
-def _cache(monkeypatch: pytest.MonkeyPatch, answers: list[Prices | EnergyChartsError]) -> tuple[PriceCache, list[str], _Clock]:
+def _cache(monkeypatch: pytest.MonkeyPatch, answers: list[Prices | Exception]) -> tuple[PriceCache, list[str], _Clock]:
     asked: list[str] = []
     clock = _Clock()
 
-    async def fetch(zone: str, now: datetime, session: object = None) -> Prices:
+    async def fetch(zone: str, now: datetime) -> Prices:
         asked.append(zone)
         answer = answers.pop(0)
-        if isinstance(answer, EnergyChartsError):
+        if isinstance(answer, Exception):
             raise answer
         return answer
 
     monkeypatch.setattr(energy_charts, "fetch", fetch)
-    monkeypatch.setattr(energy_charts.time, "monotonic", clock)
+    monkeypatch.setattr(energy_charts, "CONDITIONS", Conditions(energy_charts._LOGGER))
+    monkeypatch.setattr(energy_charts, "monotonic", clock)
     return PriceCache(), asked, clock
 
 
@@ -89,32 +92,104 @@ def _prices(until: datetime) -> Prices:
     return Prices(zone="DE-LU", points=[PricePoint(start=NOW, end=until, price=0.1)], licence="x", fetched_at=NOW)
 
 
+async def _settle() -> None:
+    """Let a request in the background finish."""
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+
 async def test_cache_asks_at_most_every_half_hour(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The service allows few requests: within REFRESH the last answer is used."""
+    """The service allows few requests; known prices are given at once and renewed in the background."""
     first, second = _prices(NOW + timedelta(days=1)), _prices(NOW + timedelta(days=2))
     cache, asked, clock = _cache(monkeypatch, [first, second])
 
     assert await cache.get("DE-LU", NOW) is first
     clock.now += 29 * 60
     assert await cache.get("DE-LU", NOW) is first
+    await _settle()
+    assert asked == ["DE-LU"]
     clock.now += 2 * 60
+    assert await cache.get("DE-LU", NOW) is first
+    await _settle()
     assert await cache.get("DE-LU", NOW) is second
     assert asked == ["DE-LU", "DE-LU"]
 
 
-async def test_cache_keeps_the_last_prices_while_failing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A failed request falls back to the known prices as long as they reach beyond now, and is retried later."""
+async def test_cache_keeps_the_last_prices_while_failing(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """A failed request falls back to the known prices as long as they reach beyond now, says so once, and is retried later."""
     known = _prices(NOW + timedelta(hours=5))
-    cache, asked, clock = _cache(monkeypatch, [known, EnergyChartsError("HTTP 429"), EnergyChartsError("HTTP 429")])
+    cache, asked, clock = _cache(monkeypatch, [known, *[EnergyChartsError("HTTP 429")] * 3])
 
     await cache.get("DE-LU", NOW)
-    clock.now += 31 * 60
-    assert await cache.get("DE-LU", NOW) is known
+    for minutes in (31, 6):
+        clock.now += minutes * 60
+        assert await cache.get("DE-LU", NOW) is known
+        await _settle()
+    assert caplog.text.count("gives no new prices of DE-LU") == 1
     # Run out: no prices rather than old ones
     clock.now += 6 * 60
-    with pytest.raises(EnergyChartsError):
+    with pytest.raises(EnergyChartsError, match="HTTP 429"):
         await cache.get("DE-LU", NOW + timedelta(hours=6))
-    assert len(asked) == 3
+    assert len(asked) == 4
+
+
+async def test_slow_service_does_not_hold_up_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without known prices the plan goes on after WAIT_S; when they arrive, planning again is asked for."""
+    cache, _, _ = _cache(monkeypatch, [])
+    answered = asyncio.Event()
+    late = _prices(NOW + timedelta(days=1))
+
+    async def fetch(zone: str, now: datetime) -> Prices:
+        await answered.wait()
+        return late
+
+    monkeypatch.setattr(energy_charts, "fetch", fetch)
+    monkeypatch.setattr(energy_charts, "WAIT_S", 0.01)
+
+    with pytest.raises(EnergyChartsError, match="no answer yet"):
+        await cache.get("DE-LU", NOW)
+    assert not cache.arrived
+    answered.set()
+    await _settle()
+
+    assert cache.arrived
+    assert await cache.get("DE-LU", NOW) is late
+
+
+async def test_unexpected_error_is_logged_and_does_not_break_the_plan(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """A programming error in the background ends as no prices, with its traceback in the log."""
+    cache, _, _ = _cache(monkeypatch, [RuntimeError("boom")])
+
+    with pytest.raises(EnergyChartsError, match="boom"):
+        await cache.get("DE-LU", NOW)
+
+    assert "Traceback" in caplog.text
+
+
+async def test_prices_survive_a_restart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """After a restart the stored prices serve at once, even while the service fails."""
+    known = _prices(NOW + timedelta(days=1))
+    cache, _, _ = _cache(monkeypatch, [known, EnergyChartsError("TimeoutError")])
+    cache.load(tmp_path)
+    await cache.get("DE-LU", NOW)
+
+    restarted = PriceCache()
+    restarted.load(tmp_path)
+
+    assert await restarted.get("DE-LU", NOW) == known
+    await _settle()
+    assert await restarted.get("DE-LU", NOW) == known
+
+
+@pytest.mark.parametrize("stored", [pytest.param("[]", id="other-shape"), pytest.param('{"DE-LU": {}}', id="incomplete"), pytest.param("{", id="cut-off")])
+def test_unreadable_stored_prices_are_ignored(tmp_path: Path, stored: str) -> None:
+    """A damaged file must not keep the App from starting."""
+    (tmp_path / energy_charts.FILE).write_text(stored)
+    cache = PriceCache()
+
+    cache.load(tmp_path)
+
+    assert cache._prices == {}
 
 
 async def test_energy_charts_prices_estimate_beyond_the_published(monkeypatch: pytest.MonkeyPatch) -> None:
