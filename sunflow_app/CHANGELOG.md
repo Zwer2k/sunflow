@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.84.13
+
+### Fixed
+
+Without a battery Sunflow records the quarter hours again: PV, grid, house consumption, strings and consumers were not recorded at all when no battery was taken over, so learning the PV forecast, the energy balance, costs and review stood still – for example after moving a hybrid inverter to its profile without a battery.
+
+Property scene: an array whose direction differs from its forecast plane while another array of that plane matches (e.g. a canopy on the optimizers of a roof string) gets a note instead of the warning to check north, rotation and pitch.
+
 ## 0.84.12
 
 ### New
