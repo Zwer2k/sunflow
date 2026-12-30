@@ -3,7 +3,8 @@ import "../components/site-scene.js";
 import { KINDS, OPTIONS } from "../components/site-inspector.js";
 import "../components/window-light.js";
 import "../components/floor-plan.js";
-import { refitPlans } from "../lib/site/rooms.js";
+import { isPlanned, refitPlans } from "../lib/site/rooms.js";
+import { storeys } from "../lib/site/openings.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
@@ -64,6 +65,8 @@ class SunflowSite extends LitElement {
     _windowTint: { state: true },
     // The floor plan open over the scene: {id, floor}
     _plan: { state: true },
+    // The floor of a building looked into: {id, floor}
+    _inside: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
     _selected: { state: true },
@@ -1162,6 +1165,7 @@ class SunflowSite extends LitElement {
 
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
+    this._inside = null;
     this._shade = { ...this._shade, open: !this._shade.open };
     if (this._shade.open && this._learned === null) {
       this._learned = [];
@@ -1281,6 +1285,7 @@ class SunflowSite extends LitElement {
   render() {
     const several = this._scenes.length > 1;
     const plan = this._editing && this._plan ? this._site?.objects.find((object) => object.id === this._plan.id && object.kind === "building") : null;
+    const inside = this._insideNow();
     // Viewing needs no bar: the edit button floats over the scene, the properties are chosen in the menu
     return html`
       ${this._editing ? html`<div class="bar editing">
@@ -1310,8 +1315,8 @@ class SunflowSite extends LitElement {
         ${this._editing && !this._hidePalette && !plan ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
-            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._shade.open && this._shade.of === "windows" ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
+            .shading=${inside || (this._shade.open && this._shade.of === "windows") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @border-select=${(event) => this._chooseBorder(event.detail.index)}
@@ -1355,7 +1360,7 @@ class SunflowSite extends LitElement {
             @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}
             @point-active=${(event) => { const key = event.detail.key ?? ""; this._activeHeight = key.startsWith("height-") ? Number(key.slice(7)) : null; }}></sf-site-scene>
           ${this._variants ? this._renderVariants() : nothing}
-          ${this._editing ? this._renderHint() : nothing}
+          ${inside ? this._renderFloors(inside) : this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
@@ -1392,7 +1397,7 @@ class SunflowSite extends LitElement {
         ${plan
           ? html`<sf-floor-plan .object=${plan} .floor=${this._plan.floor} .north=${this._site.north ?? 0} .steps=${this._steps}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
-              @undo=${() => this._undo()} @redo=${() => this._redo()}
+              @undo=${() => this._undo()} @redo=${() => this._redo()} @inside=${(event) => { this._plan = null; this._lookIn(plan.id, event.detail.floor); }}
               @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}
               @facade=${(event) => this._shapeWindow(plan.id, event.detail)}></sf-floor-plan>`
           : nothing}
@@ -1472,6 +1477,38 @@ class SunflowSite extends LitElement {
     return nothing;
   }
 
+  /** The buildings with rooms to look into, the house the energy meets in first. */
+  _open3d() {
+    return (this._site?.objects ?? []).filter((object) => object.kind === "building" && storeys(object).some((_, floor) => isPlanned(object, floor)))
+      .sort((a, b) => Number(Boolean(b.hub)) - Number(Boolean(a.hub)));
+  }
+
+  /** The floor looked into, as long as it has rooms. */
+  _insideNow() {
+    const object = this._inside && this._site?.objects.find((entry) => entry.id === this._inside.id);
+    return object && isPlanned(object, this._inside.floor) ? this._inside : null;
+  }
+
+  _lookIn(id = null, floor = null) {
+    const object = this._open3d().find((entry) => entry.id === id) ?? this._open3d()[0];
+    if (!object) return;
+    this._inside = { id: object.id, floor: floor ?? storeys(object).findIndex((_, at) => isPlanned(object, at)) };
+    // Worked out on the closed house
+    this._shade = { ...this._shade, open: false };
+    this._measure = false;
+    this._top = false;
+  }
+
+  /** While looking inside: the floors, back outside, and from there to the plan. */
+  _renderFloors({ id, floor }) {
+    const object = this._site.objects.find((entry) => entry.id === id);
+    const floors = storeys(object).map((_, at) => at).filter((at) => isPlanned(object, at));
+    return html`<div class="hint" role="group" aria-label=${t("Etage")}>
+      <span class="tools"><button @click=${() => { this._inside = null; }}>${t("Von außen")}</button>
+        ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${at ? t("{number}. OG", { number: at }) : t("EG")}</button>`)}</span>
+      ${this._editing ? html`<button @click=${() => { this._inside = null; this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
+  }
+
   /** The tools of the view, floating over the scene. */
   _renderViewBar() {
     const scene = () => this._scene;
@@ -1487,6 +1524,7 @@ class SunflowSite extends LitElement {
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => { if (this._inside) this._inside = null; else this._lookIn(); }, Boolean(this._insideNow())) : nothing}
       ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Strg beim Ziehen fein (2,5 cm), Alt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}

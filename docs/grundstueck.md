@@ -196,6 +196,12 @@ Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Auße
 Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert
 sich die Größe des Hauses, gehen die Räume mit. Dachgeschoss und Keller lassen sich noch nicht einteilen.
 
+**Ins Haus sehen**: „3D“ im Grundriss oder das Raumsymbol unten in der Szene zeigt die Etage räumlich, wie
+ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
+niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
+[Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
+Geschlossene Innentüren lassen kein Licht durch, Glastüren und Durchgänge schon.
+
 ### Leitungen
 
 Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ein Klick auf die Leitung wählt das

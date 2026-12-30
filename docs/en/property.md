@@ -189,6 +189,12 @@ With nothing chosen the side lists all rooms with their areas, and how thick out
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the
 house changes its size the rooms follow. Attic and basement cannot be divided yet.
 
+**Looking into the house**: "3D" in the floor plan or the rooms symbol at the bottom of the scene shows the
+floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
+are cut low. All of them still cast their shadows, planned modules and awnings too. So
+[the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
+inner doors let no light through, glass doors and passages do.
+
 ### Lines
 
 Without anything set, a line takes the short way with one bend. A click on the line selects the

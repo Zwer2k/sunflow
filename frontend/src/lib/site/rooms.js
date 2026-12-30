@@ -194,6 +194,13 @@ export function planOf(object, floor) {
   return kept ?? { floor, rooms: [{ id: "room-1", name: null, points: planOutline(object, floor) }], doors: [] };
 }
 
+const HUES = ["#4a90d9", "#e0a100", "#3aa675", "#c56bb0", "#e07b4a", "#7a7ad6", "#4fb3bf", "#a3a33c"];
+/** A room's colour, the same in the plan and inside. */
+export function roomHue(room) {
+  const number = Number(room.id.split("-").at(-1));
+  return HUES[(Number.isFinite(number) && number > 0 ? number - 1 : room.id.length) % HUES.length];
+}
+
 /** Whether a floor has been divided into rooms (or named) at all. */
 export const isPlanned = (object, floor) => (object.plans ?? []).some((plan) => plan.floor === floor && plan.rooms.length > 0);
 
