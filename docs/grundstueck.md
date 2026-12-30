@@ -347,6 +347,9 @@ Klick auf einen String, am Diagramm oder in der String-Tabelle, lässt ihn weg; 
 ihn wieder mit, „Alle“ nimmt alle wieder auf. Hat ein String bestehende und geplante Module, lässt sein
 zweiter Knopf „· geplant“ nur die geplanten weg. Felder ohne String heißen nach ihrem Feld. Fährst du mit der Maus über einen Monat
 (oder tippst ihn an), steht dort sein Wert.
+Der Umschalter „je kWp“ zeigt stattdessen jedes Feld als eigene Linie, geteilt durch seine Leistung: so
+siehst du, welche Neigung und Ausrichtung in welchem Monat mehr bringt (etwa steile Module im Winter).
+Ein Klick auf ein Feld blendet es aus oder wieder ein; unter dem Diagramm stehen die Werte des gezeigten Monats.
 
 **Eigenverbrauch und Ersparnis** rechnet Sunflow gegen deinen gemessenen Verbrauch des letzten
 Jahres: ein mittlerer Tag je Monat, Stunde für Stunde. Ein Speicher nimmt den Überschuss bis zu

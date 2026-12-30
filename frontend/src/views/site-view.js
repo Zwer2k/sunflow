@@ -37,6 +37,9 @@ const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 /** Appended to a string's key among those left out: only its planned modules are left out. */
 const PLANNED_PART = "#planned";
 
+/** How many arrays get a colour of their own in the yield per kWp; the palette has six. */
+const MONTH_COLOURS = 6;
+
 class SunflowSite extends LitElement {
   static properties = {
     _scenes: { state: true },
@@ -183,6 +186,16 @@ class SunflowSite extends LitElement {
       .shade .months .plot { position: relative; padding-top: 24px; }
       .shade .months .tip { position: absolute; top: 0; padding: 3px 8px; border-radius: 6px; background: var(--sf-text); color: var(--sf-surface); font-size: 11px; white-space: nowrap; pointer-events: none; }
       .shade .months .hit { fill: transparent; }
+      .shade .months figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .shade .months .switch { display: inline-flex; border: 1px solid var(--sf-border); border-radius: 999px; overflow: hidden; flex: none; }
+      .shade .months .switch button { padding: 2px 8px; border: 0; background: var(--sf-surface); color: var(--sf-text); font-size: 11px; cursor: pointer; }
+      .shade .months .switch button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
+      .shade .months .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+      .shade .months polyline.line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+      .shade .months circle.dot { stroke: var(--sf-surface); stroke-width: 2; }
+      .shade .months .readout { margin: 4px 0 0; padding: 0; list-style: none; font-size: 11px; color: var(--sf-muted); }
+      .shade .months ul.readout li { display: flex; align-items: center; color: var(--sf-text); }
+      .shade .months ul.readout li span { margin-left: auto; font-variant-numeric: tabular-nums; }
       .shade .months g.now .hit { fill: var(--sf-text); fill-opacity: 0.07; }
       .shade .months .axis { stroke: var(--sf-border); stroke-width: 1; }
       .shade .months rect.present, .shade .months i.present { fill: #e0a100; background: #e0a100; }
@@ -327,7 +340,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, off: [], month: null };
+    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, off: [], month: null, per_kwp: false, hidden: [] };
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1587,6 +1600,7 @@ class SunflowSite extends LitElement {
 
   /** The estimated yield of all arrays month by month, as bars (planned ones on top of the present ones). */
   _renderMonths(arrays, strings) {
+    if (this._shade.per_kwp) return this._renderMonthsPerKwp(arrays);
     // A shading computed before the strings had their months only shows the sum
     const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
     // Strings left out by a click on their name; with none left out the arrays give the sum of all
@@ -1616,7 +1630,7 @@ class SunflowSite extends LitElement {
     // Shifted by the same share of its own width, the tip never reaches beyond the sides
     const along = ((shown ?? 0) + 0.5) / 0.12;
     return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat")}>
-      <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}</figcaption>
+      <figcaption>${t("Geschätzter Ertrag je Monat (bis {top} kWh)", { top: number(top) })}${this._renderMonthsSwitch(arrays)}</figcaption>
       ${pickable
         ? html`<div class="picks" role="group" aria-label=${t("Strings auswählen")}>
             <button aria-pressed=${!left} @click=${() => this._pickString(null)}>${t("Alle")}</button>
@@ -1643,6 +1657,57 @@ class SunflowSite extends LitElement {
       </svg>
       ${shown === null ? nothing : html`<div class="tip" style="left: ${along}%; transform: translateX(-${along}%)">${value(shown)}</div>`}</div>
       ${planned.some(Boolean) ? html`<div class="legend"><i class="present"></i>${t("vorhanden")}<i class="planned"></i>${t("geplant")}</div>` : nothing}
+    </figure>`;
+  }
+
+  /** The switch between the months' sum and their yield per kWp of each array; only with two arrays or more to compare. */
+  _renderMonthsSwitch(arrays) {
+    if (arrays.filter((array) => array.monthly_kwh && array.kwp).length < 2) return nothing;
+    const per = this._shade.per_kwp;
+    const set = (value) => { this._shade = { ...this._shade, per_kwp: value, month: null }; };
+    return html`<span class="switch" role="group" aria-label=${t("Darstellung")}>
+      <button aria-pressed=${!per} @click=${() => set(false)}>${t("Summe")}</button>
+      <button aria-pressed=${per} @click=${() => set(true)}>${t("je kWp")}</button></span>`;
+  }
+
+  /** The yield of each array month by month per kWp, one line each: to compare tilts and directions. */
+  _renderMonthsPerKwp(arrays) {
+    const keyOf = (array) => `${array.object}/${array.wing ?? ""}/${array.index}`;
+    const names = this._arrayNames(arrays);
+    // Each array keeps its colour by its place in the list, whatever is shown; past the palette it stays grey
+    const all = arrays.map((array, at) => ({ array, name: names[at], key: keyOf(array), colour: at < MONTH_COLOURS ? `var(--sf-series-${at + 1})` : "var(--sf-series-neutral)" }))
+      .filter(({ array }) => array.monthly_kwh && array.kwp);
+    const hidden = this._shade.hidden;
+    const shown = all.filter(({ key }) => !hidden.includes(key));
+    const per = ({ array }, month) => array.monthly_kwh[month] / array.kwp;
+    const top = Math.max(...shown.flatMap((line) => Array.from({ length: 12 }, (_, month) => per(line, month))), 0);
+    const months = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
+    const [width, height] = [300, 90];
+    const x = (month) => month * (width / 12) + width / 24;
+    const y = (value) => height - (top ? (value / top) * (height - 14) : 0);
+    const month = this._shade.month;
+    const show = (value) => { if (this._shade.month !== value) this._shade = { ...this._shade, month: value }; };
+    const toggle = (key) => { this._shade = { ...this._shade, hidden: hidden.includes(key) ? hidden.filter((other) => other !== key) : [...hidden, key] }; };
+    return html`<figure class="months" aria-label=${t("Geschätzter Ertrag je Monat und kWp")}>
+      <figcaption>${t("Geschätzter Ertrag je Monat und kWp (bis {top} kWh/kWp)", { top: number(top) })}${this._renderMonthsSwitch(arrays)}</figcaption>
+      <div class="picks" role="group" aria-label=${t("Felder auswählen")}>
+        ${all.map(({ key, name, colour, array }) => html`<button aria-pressed=${!hidden.includes(key)} title=${t("Zeigen oder ausblenden")} @click=${() => toggle(key)}>
+          <i class="swatch" style="background: ${colour}"></i>${name} · ${t("{kwh} kWh/kWp im Jahr", { kwh: number(array.yield_kwh / array.kwp) })}</button>`)}</div>
+      <div class="plot" @pointerleave=${() => show(null)}><svg viewBox="0 0 ${width} ${height + 14}" role="img">
+        <line x1="0" x2=${width} y1=${height} y2=${height} class="axis"></line>
+        ${months.map((name, at) => svg`<g class=${at === month ? "now" : ""} @pointerenter=${() => show(at)} @click=${() => show(at)}>
+          <rect class="hit" x=${at * (width / 12)} y="0" width=${width / 12} height=${height + 14}></rect>
+          <text x=${x(at)} y=${height + 11}>${name.slice(0, 1)}</text></g>`)}
+        ${shown.map((line) => svg`<polyline class="line" style="stroke: ${line.colour}"
+          points=${months.map((_, at) => `${x(at)},${y(per(line, at))}`).join(" ")}></polyline>
+          ${month === null ? nothing : svg`<circle class="dot" cx=${x(month)} cy=${y(per(line, month))} r="3" style="fill: ${line.colour}"></circle>`}`)}
+      </svg>
+      </div>
+      ${!shown.length ? nothing : month === null
+        ? html`<p class="readout">${t("Für die Werte auf einen Monat zeigen.")}</p>`
+        : html`<ul class="readout"><li><b>${t("{month}, kWh/kWp", { month: months[month] })}</b></li>
+          ${[...shown].sort((one, other) => per(other, month) - per(one, month)).map((line) => html`<li>
+            <i class="swatch" style="background: ${line.colour}"></i>${line.name}<span>${number(per(line, month), 1)}</span></li>`)}</ul>`}
     </figure>`;
   }
 

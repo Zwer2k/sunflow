@@ -332,6 +332,9 @@ roofs and those facing north therefore give more in winter than the sun's path s
 less then. That cool modules give more power counts too. At first all strings count. A click on a string, at the
 chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. A string with present and planned modules has a second button
 "· planned" that leaves out only the planned ones. Arrays without a string are named after their array. Pointing at a month (or tapping it) shows its value.
+The switch "per kWp" shows each array as a line of its own instead, divided by its power: so you see
+which tilt and direction gives more in which month (steep modules in winter, say). A click on an array hides
+or shows it; below the chart are the values of the month pointed at.
 
 **Self-use and savings** are reckoned against your consumption measured over the last year: an
 average day per month, hour by hour. A battery takes the surplus up to 90 % of its size; its size
