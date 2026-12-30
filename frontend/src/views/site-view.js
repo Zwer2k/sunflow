@@ -36,6 +36,8 @@ const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
  */
 /** Appended to a string's key among those left out: only its planned modules are left out. */
 const PLANNED_PART = "#planned";
+/** The same for its present modules. */
+const PRESENT_PART = "#present";
 
 /** How many arrays get a colour of their own in the yield per kWp; the palette has six. */
 const MONTH_COLOURS = 6;
@@ -1466,6 +1468,17 @@ class SunflowSite extends LitElement {
     this._shade = { ...this._shade, off: key === null ? [] : off.includes(key) ? off.filter((other) => other !== key) : [...off, key] };
   }
 
+  /** One part of a string left out or counted again; a whole string left out (from its table row) is taken apart first. */
+  _pickPart(key, part) {
+    const off = this._shade.off;
+    if (off.includes(key)) {
+      const other = part === PLANNED_PART ? PRESENT_PART : PLANNED_PART;
+      this._shade = { ...this._shade, off: [...off.filter((entry) => entry !== key), `${key}${other}`] };
+      return;
+    }
+    this._pickString(`${key}${part}`);
+  }
+
   _renderShade() {
     const shading = this._shading;
     const state = this._shade;
@@ -1605,17 +1618,18 @@ class SunflowSite extends LitElement {
     const pickable = strings.length > 1 && strings.every((string) => string.monthly_kwh);
     // Strings left out by a click on their name; with none left out the arrays give the sum of all
     const off = this._shade.off;
-    const left = pickable && off.length ? strings.filter((string) => !off.includes(string.string)) : null;
-    const picked = left ?? [];
-    // A string with present and planned modules gets a second chip for its planned part alone
-    const plannedOf = (string) => (off.includes(`${string.string}${PLANNED_PART}`) ? 0 : 1);
+    // A string with present and planned modules gets a chip for each part, either one shown alone
     const mixed = (string) => string.monthly_planned_kwh?.some((kwh, month) => kwh > 0 && string.monthly_kwh[month] > kwh);
+    const counts = (string, part) => !off.includes(string.string) && !off.includes(`${string.string}${part}`);
+    const [presentOf, plannedOf] = [(string) => (counts(string, PRESENT_PART) ? 1 : 0), (string) => (counts(string, PLANNED_PART) ? 1 : 0)];
+    const left = pickable && off.length ? strings.filter((string) => presentOf(string) || plannedOf(string)) : null;
+    const picked = left ?? [];
     const months = (value) => Array.from({ length: 12 }, (_, month) => value(month));
     const total = (items, value) => items.reduce((sum, item) => sum + value(item), 0);
     const ofArrays = (wanted) => months((month) => total(arrays.filter((array) => Boolean(array.planned) === wanted && array.monthly_kwh), (array) => array.monthly_kwh[month]));
     const plannedIn = (string, month) => string.monthly_planned_kwh?.[month] ?? 0;
     const planned = left ? months((month) => total(picked, (string) => plannedIn(string, month) * plannedOf(string))) : ofArrays(true);
-    const present = left ? months((month) => total(picked, (string) => Math.max(string.monthly_kwh[month] - plannedIn(string, month), 0))) : ofArrays(false);
+    const present = left ? months((month) => total(picked, (string) => Math.max(string.monthly_kwh[month] - plannedIn(string, month), 0) * presentOf(string))) : ofArrays(false);
     const top = Math.max(...present.map((value, month) => value + planned[month]));
     if (!top && !left) return nothing;
     const stringNames = this._stringNames(strings);
@@ -1634,11 +1648,13 @@ class SunflowSite extends LitElement {
       ${pickable
         ? html`<div class="picks" role="group" aria-label=${t("Strings auswählen")}>
             <button aria-pressed=${!left} @click=${() => this._pickString(null)}>${t("Alle")}</button>
-            ${strings.map((string, index) => html`<button aria-pressed=${!this._shade.off.includes(string.string)} title=${t("Weglassen oder wieder mitzählen")}
-              @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>
-              ${mixed(string) ? html`<button aria-pressed=${!off.includes(string.string) && !off.includes(`${string.string}${PLANNED_PART}`)}
-                ?disabled=${off.includes(string.string)} title=${t("Nur die geplanten Module weglassen oder wieder mitzählen")}
-                @click=${() => this._pickString(`${string.string}${PLANNED_PART}`)}>${t("{name} · geplant", { name: stringNames[index] })}</button>` : nothing}`)}</div>
+            ${strings.map((string, index) => (mixed(string)
+              ? html`<button aria-pressed=${counts(string, PRESENT_PART)} title=${t("Nur die vorhandenen Module weglassen oder wieder mitzählen")}
+                  @click=${() => this._pickPart(string.string, PRESENT_PART)}>${t("{name} · vorhanden", { name: stringNames[index] })}</button>
+                <button aria-pressed=${counts(string, PLANNED_PART)} title=${t("Nur die geplanten Module weglassen oder wieder mitzählen")}
+                  @click=${() => this._pickPart(string.string, PLANNED_PART)}>${t("{name} · geplant", { name: stringNames[index] })}</button>`
+              : html`<button aria-pressed=${!off.includes(string.string)} title=${t("Weglassen oder wieder mitzählen")}
+                  @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>`))}</div>
             <p>${left
               ? t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
               : t("Alle Strings: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })}</p>`
