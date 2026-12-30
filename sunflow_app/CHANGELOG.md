@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.20
+
+### New
+
+Property scene: look into a house with rooms: a floor in 3D with walls cut open towards the viewer, while roof, modules, awnings and trees keep casting their shadows, so the sun falls on the floor as it would at the chosen time.
+
 ## 0.84.19
 
 ### New
