@@ -1,1 +1,0 @@
-PV learning: a shadow comparison tells whether the property scene would help a new plane in its first 60 days: as if each plane were new (a start every month of its history), each week is predicted from the weeks before with the raw forecast, the learning so far and the scene (get_pv_sun: scene.young).
