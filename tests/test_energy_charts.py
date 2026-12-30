@@ -331,7 +331,7 @@ def test_exchange_price_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     """The settings preview gets the exchange price as the plan uses it, with its source; 404 without one."""
     ahead = [PricePoint(start=NOW, end=NOW + timedelta(hours=1), price=0.08)]
 
-    async def prices(zone: str, start: datetime, tz: object) -> plan.Exchange:
+    async def prices(zone: str, start: datetime, tz: object, weather: object = None) -> plan.Exchange:
         return plan.Exchange(points=ahead, attribution={"source": energy_charts.SOURCE, "zone": zone})
 
     monkeypatch.setattr(plan, "energy_charts_prices", prices)

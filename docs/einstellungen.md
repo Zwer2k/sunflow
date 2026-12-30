@@ -41,6 +41,14 @@ Was das Auto ist, unabhängig von der Wallbox:
   letzten etwa 60 kWh zählen). Gelernt wird nur aus Meldungen nach mindestens 1,5 kWh, nicht bei
   100 % und nicht, wenn das Auto zwischendurch gefahren ist. Berechnete Werte stehen mit „≈“, die
   Karte des Fahrzeugs zeigt die letzte Meldung, was seitdem geladen wurde und was gelernt ist.
+  Aus Ladungen mit verschiedener Leistung (ab 6) trennt Sunflow außerdem den anteiligen Verlust vom
+  festen Verbrauch beim Laden und plant mit beidem statt mit den eingestellten Werten.
+- **Ohne Sensor mitrechnen**: für Autos ohne Integration. Hört das Auto an der von Sunflow gesteuerten
+  Wallbox von selbst auf zu laden (10 Minuten ohne Leistung trotz Freigabe), gilt es als voll. Von dort
+  zählt Sunflow, was geladen wird. Den Verbrauch je Stunde unterwegs lernt es von voll zu voll; nach
+  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt.
+  Mit **Ladestand jetzt eintragen** setzt du ihn selbst. Lade ab und zu ganz voll, damit die Rechnung
+  stimmt.
 - **Angesteckt / zuhause** (optional, z. B. ein `device_tracker`): Damit lernt Sunflow, wann das
   Auto üblicherweise heimkommt und wegfährt, und plant es ein, sobald es zu Hause ist. Ohne
   Sensor gelten die Steckzeiten an der Wallbox.
@@ -49,6 +57,12 @@ Was das Auto ist, unabhängig von der Wallbox:
 - **12-V-Batterie schützen**: Mit dem Spannungssensor des Autos lädt die Wallbox kurz mit
   kleinstem Strom, wenn die Bordnetzbatterie unter die Grenze fällt (Vorgabe 12,2 V, 5 min
   laden, danach mindestens 60 min Pause). Einzelheiten unter [Unterstützte Geräte](geraete.md).
+- **Fahrten aus dem Kalender**: ein Kalender aus Home Assistant, auf Wunsch nur Termine mit einem Text
+  im Titel. Sunflow lädt rechtzeitig vor dem Termin: 30 Minuten Vorlauf, bei bekannter Strecke die
+  Fahrzeit mit 60 km/h; ein ganztägiger Termin beginnt um 8 Uhr. Wie viel nötig ist, steht im Termin
+  („120 km“ für hin und zurück, oder „80 %“) oder ergibt sich aus dem Ort, wenn er den Namen einer
+  Zone aus Home Assistant enthält (Luftlinie × 1,3, hin und zurück). Sunflow fragt dafür keinen
+  Kartendienst. Der **Verbrauch auf der Straße** rechnet die Strecke in Ladestand um.
 
 Sunflow lernt aus dem Ladestand-Verlauf der letzten vier Wochen, wie viel das Auto je Stunde
 verbraucht (Werktag und Wochenende getrennt, ab 14 Tagen mit Daten).
@@ -472,6 +486,24 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 | Helligkeit oder Einstrahlung | Wie hell es tatsächlich war (lx oder W/m²); trennt Wolken von Verschattung, auch rückwirkend. |
 | Niederschlag | Erkennung von Schnee auf den Modulen. |
 | Modultemperatur je Dachfläche | Warme Module liefern weniger. Hat die Fläche Optimierer (über ihre Strings zugeordnet), nimmt Sunflow ohne eigene Wahl das Mittel ihrer Temperaturen; sonst aus Außentemperatur und Einstrahlung geschätzt. |
+
+**Besondere Tage** (optional): Kalender und Personen aus Home Assistant, die sagen, wann der
+Verbrauch anders ist. Je Kalender wählst du, was seine Termine bedeuten, und auf Wunsch einen Text,
+den der Titel enthalten muss: So kann ein Familienkalender mehrere Zeilen haben, etwa „Homeoffice“
+und „Urlaub“. Darunter steht, wie viele Tage Sunflow gefunden hat.
+
+| Bedeutung | Wirkung |
+|---|---|
+| freier Tag | Zählt wie ein Wochenende: Feiertage (Integration *Holiday*), Schulferien, Urlaub zu Hause. |
+| Arbeitstag, alle anderen frei | Für den Kalender der Integration *Workday*, der die Arbeitstage enthält. |
+| Homeoffice | Eigener gelernter Verbrauch tagsüber. |
+| niemand zu Hause | Verbrauch des leeren Hauses. Ist laut Anwesenheit noch jemand da, beginnt die Abwesenheit frühestens in 6 Stunden. |
+
+Termine mit Uhrzeit zählen für einen Tag, wenn sie mindestens 4 Stunden davon abdecken.
+
+Unter **Anwesenheit** wählst du Personen. Sind alle einen ganzen Tag weg, plant Sunflow die nächsten
+24 Stunden mit dem leeren Haus, bis jemand zurückkommt. Aufgezeichnet wird nur, wie viele der
+gewählten Personen zu Hause sind, ab dem Tag der Auswahl.
 
 ## Anzeige
 

@@ -1,7 +1,6 @@
 // English texts of views-a, keyed by the German source text.
 export default {
   "(Prognose an die Anlage angepasst: Ø {pct} % aus {days} Tagen)": "(forecast adjusted to the system: Ø {pct} % from {days} days)",
-  "(übliche Abfahrt, gelernt)": "(usual departure, learned)",
   "+ Trenner": "+ Separator",
   "100 % = bestes Modul": "100 % = best module",
   "3D": "3D",
@@ -133,6 +132,9 @@ export default {
   "Gesamtverbrauch gemessen": "Total consumption measured",
   "Gesamtverbrauch geplant": "Total consumption planned",
   "geschätzt": "estimated",
+  "Geschätzte Preise nach dem üblichen Verlauf: an den letzten 5 Tagen {usual} Abweichung, mit Wind- und Sonnenprognose {weather}.": "Estimated prices follow the usual course: {usual} deviation on the last 5 days, {weather} with the wind and sun forecast.",
+  "Geschätzte Preise nach dem üblichen Verlauf; die Wind- und Sonnenprognose liegt noch nicht vor oder die Preise der letzten zwei Wochen fehlen.": "Estimated prices follow the usual course; the wind and sun forecast is not there yet or the prices of the last two weeks are missing.",
+  "Geschätzte Preise nach Wind- und Sonnenprognose: an den letzten 5 Tagen {weather} Abweichung statt {usual} nach dem üblichen Verlauf.": "Estimated prices follow the wind and sun forecast: {weather} deviation on the last 5 days instead of {usual} with the usual course.",
   "Gesteuert wie Sunflow mit:": "Run as Sunflow does with:",
   "gestrichelt: geschätzt": "dashed: estimated",
   "Getrennt gelernt wäre die Verbrauchsprognose nicht besser (Abweichung je Stunde {apart} statt {whole}); Sunflow lernt das Haus weiter als Ganzes.": "Learned apart, the consumption forecast would be no better (deviation per hour {apart} instead of {whole}); Sunflow keeps learning the house as a whole.",

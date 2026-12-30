@@ -13,6 +13,7 @@ from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.planning.plan import FAST_URGENCY, flex_loads
+from sunflow.planning.vehicle_soc import Learned, estimator
 from sunflow.planning.vehicles import vehicle_current_limits
 
 START = datetime(2026, 11, 28, 12, tzinfo=UTC)
@@ -75,6 +76,17 @@ def test_unknown_soc_counts_as_empty_below_a_minimum(library: ProfileLibrary) ->
 
     assert (info.current, info.soc_assumed, info.target, info.min_soc_charge) == (0.0, True, 20.0, True)
     assert load.energy_wh == pytest.approx(20 / 100 * 60000 / 0.9)
+
+
+def test_slower_near_full_ends_the_charge_earlier(library: ProfileLibrary, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The car takes 5.5 instead of 11 kW from 80 %: the last 10 % need half an hour more."""
+    monkeypatch.setattr(estimator, "learned", {"car": Learned(efficiency=0.9, taper={"80": 5520, "85": 5520})})
+
+    load, info = _plan(library, Vehicle(**CAR_FIELDS), {"sensor.car_soc": "85"})
+
+    # 5 % of 60 kWh with 90 %: 3.33 kWh
+    assert info.slower_h == pytest.approx(3.333 / 5.52 - 3.333 / 11.04, abs=0.01)
+    assert load.available == [True] * 7 + [False]
 
 
 def test_one_phase_car_limits_the_planned_power(library: ProfileLibrary) -> None:

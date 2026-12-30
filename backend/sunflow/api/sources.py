@@ -7,6 +7,7 @@ import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
 
 from sunflow import energy_charts
 from sunflow.analysis.plausibility import (
@@ -17,7 +18,7 @@ from sunflow.analysis.plausibility import (
     recorder_offline,
     source_changes,
 )
-from sunflow.config.models import ForecastPlane, LearningSources, TariffConfig
+from sunflow.config.models import DayContextSettings, ForecastPlane, LearningSources, TariffConfig
 from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
@@ -26,6 +27,7 @@ from sunflow.devices.site import pv_strings, site_status
 from sunflow.ha import HAClient, HAError
 from sunflow.planning.forecast_export import as_response, export_forecasts
 from sunflow.planning.grid_fees import with_grid_fees
+from sunflow.planning.day_context import NOTHING
 from sunflow.planning.learning_sources import (
     learning_candidates,
     module_temperature_sources,
@@ -118,6 +120,43 @@ async def get_learning_sources(request: Request) -> dict[str, Any]:
             if p.device_id
         ],
     }
+
+
+@router.get("/config/day-context")
+async def get_day_context(request: Request) -> dict[str, Any]:
+    """Calendars and persons that tell special days, what there is to choose, and the days found per calendar rule."""
+    config = request.app.state.store.load()
+    states = (await _snapshot(request)).states
+    runner = getattr(request.app.state, "runner", None)
+    context = runner.day_context if runner is not None else NOTHING
+
+    def choices(domain: str) -> list[dict[str, str]]:
+        found = [
+            {"entity_id": e, "name": s.get("attributes", {}).get("friendly_name", e)} for e, s in states.items() if e.startswith(domain)
+        ]
+        return sorted(found, key=lambda c: c["name"].lower())
+
+    return {
+        "settings": config.day_context.model_dump(),
+        # Sunflow's own calendar shows the plan, it says nothing about the day
+        "calendars": [c for c in choices("calendar.") if not c["entity_id"].startswith("calendar.sunflow")],
+        "persons": choices("person."),
+        "found": list(context.found) if context.rules == tuple(config.day_context.calendars) else None,
+        "failed": context.failed,
+    }
+
+
+@router.put("/config/day-context")
+async def set_day_context(request: Request, settings: DayContextSettings) -> dict[str, Any]:
+    """Store them; the consumption is learned anew with the next plan."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    config.day_context = settings
+    store.save(config)
+    if (runner := getattr(request.app.state, "runner", None)) is not None:
+        runner.relearn()
+    _replan(request)
+    return config.day_context.model_dump()
 
 
 QUALITY_DAYS = 100
@@ -215,8 +254,10 @@ async def set_tariff(request: Request, tariff: TariffConfig) -> dict[str, Any]:
     """Store the import price source."""
     store: ConfigStore = request.app.state.store
     config = store.load()
-    # Asking Energy-Charts is the user's own decision, made only by its own endpoint
-    config.tariff = tariff.model_copy(update={"energy_charts_zone": config.tariff.energy_charts_zone})
+    # Asking a service on the internet is the user's own decision, made only by its own endpoint
+    config.tariff = tariff.model_copy(update={
+        "energy_charts_zone": config.tariff.energy_charts_zone, "price_weather": config.tariff.price_weather,
+    })  # fmt: skip
     store.save(config)
     _replan(request)
     return config.tariff.model_dump()
@@ -235,6 +276,24 @@ async def set_energy_charts(request: Request, body: dict[str, str | None]) -> di
     _LOGGER.info(
         "Fetching exchange prices from Energy-Charts is %s", f"allowed for {zone}" if zone else "no longer allowed"
     )
+    _replan(request)
+    return config.tariff.model_dump()
+
+
+class PriceWeather(BaseModel):
+    """The user's permission to ask Open-Meteo."""
+
+    allowed: bool
+
+
+@router.put("/config/tariff/price-weather")
+async def set_price_weather(request: Request, body: PriceWeather) -> dict[str, Any]:
+    """Allow asking Open-Meteo for wind and sun, to estimate the prices not published yet."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    config.tariff.price_weather = body.allowed
+    store.save(config)
+    _LOGGER.info("Asking Open-Meteo for wind and sun is %s", "allowed" if body.allowed else "no longer allowed")
     _replan(request)
     return config.tariff.model_dump()
 

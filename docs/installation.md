@@ -203,7 +203,11 @@ Aufzeichnung in eine andere Installation zusammen; **Mit Konfiguration** überni
 Einstellungen, **Nur Aufzeichnung** lässt sie, wie sie sind.
 Zur Aufzeichnung gehören die Zeitabschnitte mit Plan und Messung, die Erwartungen des Plans und der
 PV-Verschmutzung sowie aus evcc importierte Ladevorgänge; Einträge mit demselben Zeitpunkt werden durch
-die aus dem Export ersetzt. Schlägt der Import fehl, bleibt die Aufzeichnung, wie sie war.
+die aus dem Export ersetzt. PV- und Lastprognose, Speicher und Wärmepumpe lernt Sunflow daraus gleich
+nach dem Import neu. **Mit Konfiguration** kommt auch mit, was nicht in der Aufzeichnung steht:
+Ladeverluste und Ladestand der Autos, die Energie je Ladung von Akkus an schaltbaren Steckdosen und die
+Zähler der PV-Strings. Abfahrtszeiten, Warmwasser und Verbraucher lernt Sunflow aus dem Verlauf von Home
+Assistant; er ist nicht im Export. Schlägt der Import fehl, bleibt die Aufzeichnung, wie sie war.
 Schlüssel (Integration, MCP) sind nicht im Export. Für die Anbindung einer Wärmepumpe enthält der Export eine
 Diagnose der Geräte, die nach Wärmepumpe aussehen: ihre Entities mit Zuständen und Einstellbereichen und
 deren Verlauf der letzten 7 Tage – keine anderen Geräte von Home Assistant.

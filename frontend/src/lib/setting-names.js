@@ -19,6 +19,7 @@ const SECTIONS = {
   forecast_planes: t("PV-Prognose"),
   house: t("Haus"),
   integration: t("Integration"),
+  day_context: t("Besondere Tage"),
   learning_sources: t("Lernquellen"),
   mcp: t("MCP-Server"),
   measured_by: t("Messung durch ein anderes Gerät"),

@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from sunflow import price_weather
 from sunflow.analysis.history import (
     FIVE_MINUTE_LIMIT,
     fetch_history,
@@ -96,7 +97,7 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
                 "daily_pct": usage.daily_pct if usage else None,
             }
             for v in config.vehicles
-            if v.soc_entity
+            if v.soc_entity or v.track_soc
         ],
         "slots": [asdict(slot) for slot in plan.slots],
         # The forecast as its source delivers it, before learning and nowcast
@@ -117,6 +118,15 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
         "snow": result.snow,
         "exchange_attribution": result.exchange_attribution,
+        "price_estimate": {
+            "by_weather": result.price_estimate.by_weather,
+            "error_weather": result.price_estimate.error_weather,
+            "error_usual": result.price_estimate.error_usual,
+            "attribution": price_weather.ATTRIBUTION if result.price_estimate.by_weather else None,
+        }
+        if result.price_estimate is not None and config.tariff.price_weather
+        else None,
+        "day_context": result.day_context,
         # Within the plan's slots
         "exchange": [
             asdict(p) for p in result.exchange
@@ -155,6 +165,7 @@ async def get_plan(request: Request) -> dict[str, Any]:
             runner.plane_corrections if runner else None,
             chargers=controller.chargers if controller is not None else None,
             pv_spread=runner.pv_spread if runner else None,
+            **({"day_context": runner.day_context} if runner else {}),
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err

@@ -8,6 +8,7 @@ from sunflow.log_state import load_json
 
 # Longer gaps (app stopped, Home Assistant away) are not bridged: the energy in them is unknown
 MAX_GAP = timedelta(minutes=5)
+FILE = "string_energy.json"
 
 
 class EnergyCounters:
@@ -18,7 +19,7 @@ class EnergyCounters:
 
     def __init__(self, data_dir: Path) -> None:
         """Load the counters."""
-        self._path = data_dir / "string_energy.json"
+        self._path = data_dir / FILE
         data = load_json(self._path, {})
         self.wh: dict[str, float] = data.get("wh", {})
         self._last: dict[str, float] = data.get("last", {})
@@ -35,6 +36,14 @@ class EnergyCounters:
             self.wh.setdefault(key, 0.0)
         self._last, self._at = dict(powers), at
         self._save()
+
+    def take_over(self, path: Path) -> int:
+        """Go on counting from another installation's counters: a counter never falls."""
+        theirs = load_json(path, {}).get("wh", {})
+        for key, energy in theirs.items():
+            self.wh[key] = max(self.wh.get(key, 0.0), float(energy))
+        self._save()
+        return len(theirs)
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

@@ -133,6 +133,8 @@ class Vehicle(BaseModel):
     plugged_entity: str | None = None
     # Between the car's reports, add what the wallbox charged since (learned from the reports)
     estimate_soc: bool = True
+    # Without a SoC sensor: follow the SoC from what is charged, what it usually uses and when it was full
+    track_soc: bool = False
     # Most the car's charger takes on one and on three phases (e.g. Fiat 500e: 7.4 / 11 kW); None: no limit
     max_power_1p_w: float | None = Field(default=None, gt=0, le=50000)
     max_power_3p_w: float | None = Field(default=None, gt=0, le=50000)
@@ -170,6 +172,11 @@ class Vehicle(BaseModel):
     charge_overhead_w: float = Field(default=300.0, ge=0, le=2000)
     # Extra battery wear per kWh charged at full power (ct), rising with the power from none at 0
     fast_wear_ct: float = Field(default=0.5, ge=0, le=10)
+    # Its trips: a calendar of Home Assistant, only events with this in their title (None: all of them)
+    trip_calendar: str | None = Field(default=None, pattern=r"^calendar\.")
+    trip_text: str | None = Field(default=None, max_length=100)
+    # What it uses on the road, for the charge a trip needs
+    consumption_kwh_100km: float = Field(default=20.0, ge=5, le=60)
 
 
 class ChargingCard(BaseModel):
@@ -620,6 +627,9 @@ class TariffConfig(BaseModel):
     # Bidding zone whose exchange price Sunflow may fetch from Energy-Charts when no entity gives
     # one; None: not allowed. Only the user sets it (PUT /config/tariff/energy-charts)
     energy_charts_zone: str | None = None
+    # Sunflow may ask Open-Meteo for wind and sun over Germany to estimate prices not published yet.
+    # Only the user sets it (PUT /config/tariff/price-weather)
+    price_weather: bool = False
     # Time-variable grid fees on top of the import price; None: the price holds all of the grid fee
     grid_fees: GridFees | None = None
 
@@ -660,6 +670,25 @@ class LearningSources(BaseModel):
     precipitation: str | None = None
     # By forecast plane key: a temperature sensor on its modules
     module_temperature: dict[str, str] = Field(default_factory=dict)
+
+
+class CalendarRule(BaseModel):
+    """What the events of a calendar of Home Assistant say about their days."""
+
+    entity_id: str = Field(pattern=r"^calendar\.")
+    # day_off: like a weekend; home_office: someone at home all day; away: nobody at home;
+    # workday: the calendar lists the working days, all others are off (integration Workday)
+    meaning: Literal["day_off", "workday", "home_office", "away"] = "day_off"
+    # Only events with this in their title; None: all of them
+    text: str | None = Field(default=None, max_length=100)
+
+
+class DayContextSettings(BaseModel):
+    """What tells ordinary days from others, for the consumption forecast; nothing is required."""
+
+    calendars: list[CalendarRule] = Field(default_factory=list, max_length=20)
+    # person.* entities: with all of them away for a day, Sunflow plans with nobody at home; empty: not used
+    persons: list[str] = Field(default_factory=list, max_length=50)
 
 
 class WearCalculation(BaseModel):
@@ -1078,6 +1107,7 @@ class SunflowConfig(BaseModel):
     optimizer_settings: OptimizerSettings = Field(default_factory=OptimizerSettings)
     vehicles: list[Vehicle] = Field(default_factory=list)
     learning_sources: LearningSources = Field(default_factory=LearningSources)
+    day_context: DayContextSettings = Field(default_factory=DayContextSettings)
     # Vehicle at wallbox: card, target, ready by
     charging: list[ChargingProfile] = Field(default_factory=list)
     # By device id: how a consumer is planned (missing: defaults)

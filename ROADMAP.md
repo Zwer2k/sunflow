@@ -70,11 +70,13 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 ## 2. Verbrauch mit Kontext
 
 1. **Anwesenheit**: Zahl der Personen zu Hause (`person`, `device_tracker`), optional Präsenzmelder.
+   *Umgesetzt für `person`: die Zahl wird aufgezeichnet, genutzt wird sie, um ein leeres Haus zu
+   erkennen (Punkt 4).* Offen: ein Verbrauch je Zahl der Personen, wenn genug aufgezeichnet ist.
 2. **Kalender**: Arbeit, Homeoffice, Urlaub aus einer Kalender-Entität; Ereignisse in der Zukunft
-   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“).
-3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender.
+   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“). *Umgesetzt, auch rückwirkend gelernt.*
+3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender. *Umgesetzt.*
 4. **Urlaub automatisch erkennen**: Ist tagelang niemand zu Hause, plant Sunflow mit dem
-   Grundverbrauch statt mit dem gewohnten Alltag.
+   Grundverbrauch statt mit dem gewohnten Alltag. *Umgesetzt.*
 5. **Die nächsten Stunden genauer**: Der Verbrauch der letzten Stunden als Eingang
    (Kurzfristprognose); bringt viel für die nächsten 1–3 Stunden, wenig für den Tag danach.
 6. **Wärmepumpe**: Verbrauch aus Außentemperatur und Heizgradtagen, später ein einfaches
@@ -96,11 +98,18 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Wahrscheinlichkeiten statt Einzelwerte**: „Fährt mit 70 % vor 8 Uhr weg“. Die Planung lädt
    dann so, dass es mit hoher Wahrscheinlichkeit reicht, ohne immer vom frühesten Fall auszugehen.
+   *Umgesetzt: Geplant wird mit der Zeit, vor der das Auto höchstens an einem von fünf Tagen wegfährt.*
+   Offen: ob es an diesem Tag überhaupt fährt.
 2. **Fahrten aus dem Kalender**: Ein Termin mit Ort ergibt Abfahrt und nötigen Ladestand.
+   *Umgesetzt mit Strecke oder Ladestand im Termin oder einer Zone aus Home Assistant als Ort.*
+   Offen: beliebige Adressen (braucht einen Kartendienst, nur mit Einwilligung).
 3. **Ladekurve lernen**: Wie stark das Auto kurz vor voll die Leistung drosselt, und der
    Wirkungsgrad je Strom und Phasenzahl.
+   *Umgesetzt: die Drosselung je 5 % ab 70 % Ladestand, und der Verlust als Anteil plus fester
+   Verbrauch, was die Abhängigkeit von Strom und Phasen abbildet.*
 4. **Ladestand ohne Sensor schätzen**: Aus geladener Energie und gelerntem Verbrauch, für Autos
    ohne Integration.
+   *Umgesetzt an Wallboxen, die Sunflow steuert.*
 5. **Legionellenschutz**: Die wöchentliche Aufheizung auf 60 °C zum günstigsten Zeitpunkt
    einplanen.
 
@@ -136,6 +145,10 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 3. **Preisprognose verbessern**: Statt Mittel der letzten zwei Wochen ein Modell aus Wochentag,
    Uhrzeit sowie Wind- und PV-Prognose (Energy-Charts), für die Stunden nach den veröffentlichten
    Preisen.
+   *Umgesetzt mit der Wind- und Sonnenprognose von Open-Meteo (nur mit Freigabe): Im Rückblick auf 2026
+   rund 30 % weniger Fehler als mit dem üblichen Verlauf. Der Wochentag allein brachte nichts. In AT,
+   CH und NL waren es 13 bis 25 % weniger, in FR 8 bis 14 %; andere Gebotszonen sind nicht geprüft, dort
+   entscheidet der Vergleich der letzten Tage.*
 
 ## 6. Messen, was es bringt
 
@@ -163,6 +176,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    dort lernt.*
 2. **Gelernte Modelle sichern**: Export und Import enthalten auch gelernte Faktoren, damit ein Umzug
    nicht von vorn beginnt.
+   *Umgesetzt: PV-, Last- und Speichermodelle entstehen sofort aus der importierten Aufzeichnung neu, der
+   Rest (Autos, Akkus an Steckdosen, String-Zähler) kommt mit der Konfiguration mit.* Was aus dem Verlauf
+   von Home Assistant gelernt wird, braucht diesen Verlauf.
 3. **Aufzeichnung über Jahre**: Größe der Datenbank im Blick behalten, ältere Viertelstunden zu
    Stunden verdichten.
 4. **Integration übersetzen**: Eintragstitel und Gerätemodelle der Home-Assistant-Integration auf
@@ -171,7 +187,10 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Node.js 24 heben.
 6. **Verbindungsabbrüche beim Schreiben**: An einer Sofar-Anlage bricht die Modbus-Verbindung beim
    Schreiben (Register 0x1187) in Abständen von 21 Minuten oder einem Vielfachen davon ab, der
-   nächste Versuch eine Minute später gelingt. Offen: was die Verbindung in diesem Takt trennt.
+   nächste Versuch eine Minute später gelingt.
+   *Wahrscheinliche Ursache: der Ethernet-Adapter (Waveshare RS485) startete sich nach dem Vierfachen
+   seiner „Keep Alive Time“ selbst neu (gemessen: alle 246 s bei 60 s, alle 485 s bei 120 s); Schreiben
+   scheiterte, wenn es in einen Neustart fiel.* Mit einem neuen Adapter prüfen.
 
 ## 8. Grundstück als 3D-Modell
 

@@ -556,6 +556,7 @@ class SunflowPlan extends LitElement {
               : html`${LOAD_QUALITY[plan.load_quality] ?? "–"}, ${t("{hours} h Historie", { hours: plan.load_history_hours })}${plan.load_scaled_to_kwh
               ? `, ${t("skaliert auf {kwh} kWh/Tag", { kwh: toDisplay(plan.load_scaled_to_kwh, "kWh") })}`
               : ""}${plan.load_separated_hours ? `, ${t("ohne steuerbare Verbraucher ({hours} h getrennt)", { hours: plan.load_separated_hours })}` : ""}`})</span></span>
+          ${this._dayContextText(plan.day_context)}
           <span class="legend-item total-toggle">
             <input type="checkbox" id="show-raw-pv" aria-label=${t("Unkorrigierte Prognose einblenden")} .checked=${this._showRawPv}
               @change=${(e) => this._setShowRawPv(e.target.checked)}>
@@ -798,7 +799,22 @@ class SunflowPlan extends LitElement {
         now: nowDate,
         series,
       })}
+      ${this._renderPriceEstimate(plan.price_estimate)}
     `;
+  }
+
+  /** How the prices not published yet were estimated, where the wind and sun forecast is allowed. */
+  _renderPriceEstimate(estimate) {
+    if (!estimate) return nothing;
+    if (estimate.error_weather === null) {
+      return html`<p class="small muted">${t("Geschätzte Preise nach dem üblichen Verlauf; die Wind- und Sonnenprognose liegt noch nicht vor oder die Preise der letzten zwei Wochen fehlen.")}</p>`;
+    }
+    const ct = (value) => `${decimal((value * 100).toFixed(1))} ct/kWh`;
+    const errors = { weather: ct(estimate.error_weather), usual: ct(estimate.error_usual) };
+    return html`<p class="small muted">${estimate.by_weather
+      ? html`${t("Geschätzte Preise nach Wind- und Sonnenprognose: an den letzten 5 Tagen {weather} Abweichung statt {usual} nach dem üblichen Verlauf.", errors)}
+          ${t("Daten: {source}", { source: `${estimate.attribution.source}, ${estimate.attribution.licence}` })} · <a href=${estimate.attribution.link} target="_blank" rel="noopener">open-meteo.com</a>`
+      : t("Geschätzte Preise nach dem üblichen Verlauf: an den letzten 5 Tagen {usual} Abweichung, mit Wind- und Sonnenprognose {weather}.", errors)}</p>`;
   }
 
   _renderFlex(plan) {
@@ -820,10 +836,17 @@ class SunflowPlan extends LitElement {
                   ${f.kind === "load" ? nothing : html`${fmt(f.current, f.unit)} → ${fmt(f.target, f.unit)}`}
                   ${f.need_wh > 0 ? html` · ${t("Bedarf {energy}", { energy: formatValue(f.need_wh, "Wh") })}` : nothing}
                   ${f.deadline
-                    ? html` · ${t("bis {time}", { time: dayTime.format(new Date(f.deadline)) })}${f.learned_departure ? ` ${t("(übliche Abfahrt, gelernt)")}` : ""}`
+                    ? html` · ${t("bis {time}", { time: dayTime.format(new Date(f.deadline)) })}${f.learned_departure ? ` ${t("(an 4 von 5 Tagen fährt es später, gelernt)")}` : ""}`
                     : nothing}
                   ${f.daily_wh > 0 ? html` · ${t("danach täglich {energy}", { energy: formatValue(f.daily_wh, "Wh") })}` : nothing}
                 </div>
+                ${f.slower_h >= 0.1
+                  ? html`<div class="small muted">${t("Kurz vor voll lädt das Auto langsamer: {minutes} min früher fertig geplant", { minutes: Math.round(f.slower_h * 60) })}</div>`
+                  : nothing}
+                ${f.trip
+                  ? html`<div class="small muted">${t("Fahrt aus dem Kalender: Abfahrt {time}", { time: dayTime.format(new Date(f.trip.departure)) })}${f.trip.km
+                      ? html` · ${decimal(Math.round(f.trip.km))} km` : nothing}${f.trip.soc_pct ? html` · ${t("nötig {soc}", { soc: fmt(f.trip.soc_pct, "%") })}` : nothing}</div>`
+                  : nothing}
                 ${f.min_soc_charge
                   ? html`<div class="small">${f.soc_assumed
                       ? t("Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand")
@@ -851,6 +874,19 @@ class SunflowPlan extends LitElement {
         </div>
       </section>
     `;
+  }
+
+  /** What calendars and presence changed in the consumption forecast. */
+  _dayContextText(context) {
+    if (!context) return nothing;
+    const day = (iso) => new Date(`${iso}T12:00`).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" });
+    const moment = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+    const parts = [
+      context.days_off.length ? t("freier Tag: {days}", { days: context.days_off.map(day).join(", ") }) : null,
+      context.home_office.length ? t("Homeoffice: {days}", { days: context.home_office.map(day).join(", ") }) : null,
+      ...context.away.map((a) => t("niemand zu Hause: {start} bis {end}, höchstens {power}", { start: moment(a.start), end: moment(a.end), power: formatValue(context.away_w, "W") })),
+    ].filter(Boolean);
+    return html`<span class="muted day-context">${t("Besondere Tage")}: ${parts.join(" · ")}</span>`;
   }
 
   /** Appliances the user starts (washing machine …): when a typical run costs least. */

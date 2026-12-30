@@ -13,6 +13,8 @@ from typing import Any
 from sunflow.devices.state_history import state_means
 from sunflow.ha import HAClient
 
+from .day_context import NOTHING, DayContext
+
 HISTORY_DAYS = 28
 # From this much history (hours) the daily consumption setting no longer scales the forecast
 OWN_HISTORY_HOURS = 7 * 24
@@ -131,8 +133,8 @@ def unmeasured_consumers(
     return [(moment, power - by_hour.get(moment, 0.0)) for moment, power in measured if power > by_hour.get(moment, 0.0)]
 
 
-def _day_type(moment: datetime) -> str:
-    return "weekend" if moment.weekday() >= 5 else "weekday"
+def _day_type(moment: datetime, context: DayContext) -> str:
+    return "weekend" if context.free(moment) else "weekday"
 
 
 # Typical household day (share of daily energy per local hour, sums to 1);
@@ -166,25 +168,27 @@ def build_load_forecast(
     default: float = DEFAULT_LOAD_W,
     large_load_w: float | None = None,
     daily_kwh: float | None = None,
+    context: DayContext = NOTHING,
 ) -> LoadForecast:
     """Forecast the load per 15 minutes from hourly means in local time.
 
     Hours above large_load_w (e.g. EV charging) are left out: one-off large
     loads would otherwise repeat every day. With daily_kwh the daily shape is
-    scaled to that total.
+    scaled to that total. Hours nobody was at home (context) are no example for the others.
     """
+    history = [(m, v) for m, v in history if not context.is_away(m)]
     kept = [(m, v) for m, v in history if large_load_w is None or v <= large_load_w]
     by_type: dict[tuple[str, int], list[float]] = {}
     by_hour: dict[int, list[float]] = {}
     for moment, mean in kept:
         local = moment.astimezone(tz)
-        by_type.setdefault((_day_type(local), local.hour), []).append(mean)
+        by_type.setdefault((_day_type(local, context), local.hour), []).append(mean)
         by_hour.setdefault(local.hour, []).append(mean)
     overall = fmean(v for _, v in kept) if kept else None
     typical_w = (daily_kwh * 1000 if daily_kwh else default * 24)
 
     def hour_value(local: datetime) -> tuple[float, str]:
-        same_type = by_type.get((_day_type(local), local.hour), [])
+        same_type = by_type.get((_day_type(local, context), local.hour), [])
         same_hour = by_hour.get(local.hour, [])
         if len(same_type) >= MIN_SAMPLES:
             return fmean(same_type), "day_type"

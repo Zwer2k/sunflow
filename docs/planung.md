@@ -184,7 +184,13 @@ Speicher. Je Verbraucher gilt eine Betriebsart:
 Die **Priorität** (Steuerung → Priorität) regelt, wer bei knappem Überschuss zuerst bekommt.
 **Grenzen** lassen einen Verbraucher warten, bis höher stehende Speicher einen Stand erreicht haben.
 
-**Autos**: Sunflow lernt Verbrauch, Ankunft und Abfahrt. Ist das einzige Auto einer Wallbox
+**Autos**: Sunflow lernt Verbrauch, Ankunft und Abfahrt. Weil die Abfahrt schwankt, plant es nicht
+mit der mittleren Zeit, sondern so, dass das Auto an vier von fünf Tagen erst nach dem Laden wegfährt;
+an freien Tagen (siehe „Besondere Tage“) gilt die Abfahrt des Wochenendes. Ein Termin aus dem
+Kalender des Autos (Einstellungen → Fahrzeuge → „Fahrten aus dem Kalender“) zieht die Abfahrt vor
+und hebt das Ziel, wenn die Strecke es braucht: Strecke × Verbrauch + 15 % Reserve. Er zählt für die
+letzte Ladung davor. Nimmt das Auto kurz vor voll weniger Leistung, als die von Sunflow gesteuerte
+Wallbox ihm gibt, lernt Sunflow das je 5 % ab 70 % und plant das Ende entsprechend früher. Ist das einzige Auto einer Wallbox
 unterwegs, plant es mit gelerntem Verbrauch und Ankunft schon ein, aber nur mit PV-Überschuss
 oder günstigem Strom und ohne Pflicht. Ist das Auto zu Hause, aber nicht angesteckt, und bekommt
 es bald Energie, erscheint der Hinweis „Einstecken lohnt sich“ (in Home Assistant als Ereignis
@@ -287,6 +293,13 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
 - **Hausverbrauch**: Bis genug Verlauf vorliegt, rechnet Sunflow mit Stundenmitteln, danach
   (ab 14 Tagen) mit einem Modell aus Uhrzeit, Wochentag und Temperatur. Steuerbare Verbraucher
   sind herausgerechnet, seltene Spitzen ab der eingestellten Grenze ausgeklammert.
+- **Besondere Tage** (Einstellungen → Planung → „Besondere Tage“): Aus Kalendern in Home Assistant
+  und der Anwesenheit weiß Sunflow, welche Tage anders verlaufen. Ein freier Tag zählt wie ein
+  Wochenende, Homeoffice bekommt einen eigenen gelernten Verbrauch zwischen 8 und 20 Uhr. Kalender
+  kennen auch vergangene Termine, das Lernen berücksichtigt sie also sofort rückwirkend. Ist
+  niemand zu Hause, plant Sunflow höchstens mit dem Verbrauch des leeren Hauses: dem Mittel aus
+  früheren Abwesenheiten (ab 72 Stunden), sonst dem der Nächte von 1 bis 5 Uhr. Solche Zeiten
+  lernt Sunflow nicht als gewohnten Alltag.
 - **Autos und Warmwasser**: Verbrauch je Stunde, Werktag und Wochenende getrennt.
 
 ## Preise jenseits der veröffentlichten

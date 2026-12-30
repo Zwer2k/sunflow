@@ -33,7 +33,7 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
 from sunflow.devices.site_values import site_values
 from sunflow.devices.vehicle_values import means_plugged
-from sunflow import energy_charts
+from sunflow import energy_charts, price_weather
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
@@ -57,6 +57,7 @@ from .load_forecast import (
     subtract_loads,
     unmeasured_consumers,
 )
+from .day_context import NOTHING, DayContext, away_power
 from .load_model import LoadModel
 from .optimizer import (
     DT_H,
@@ -68,7 +69,7 @@ from .optimizer import (
     SlotInput,
     optimize,
 )
-from .price_estimate import extend_prices, from_history
+from .price_estimate import Estimate, RegionWeather, estimate, from_history
 from .pv_learning import PvCorrection, cloud_class
 from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
@@ -88,6 +89,8 @@ from .sources import (
     with_surcharges,
 )
 from .timing import lap, timed
+from .trips import Trip, next_trip, vehicle_trips
+from .vehicle_soc import estimator
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
 from .vehicles import (
     PHASE_VOLTS,
@@ -112,6 +115,8 @@ HORIZON_HOURS = 96
 # the load on the recorder low. On a failure the last result stays good enough
 HOURLY_TTL = timedelta(hours=1)
 HABITS_TTL = timedelta(hours=6)
+# A trip entered in the calendar soon counts
+TRIPS_TTL = timedelta(minutes=5)
 # Price history whose mean per hour estimates prices not published yet
 PRICE_HISTORY_DAYS = 14
 _query_cache: dict[tuple[str, ...], tuple[float, Any]] = {}
@@ -188,8 +193,12 @@ class FlexInfo:
     daily_wh: float = 0.0
     # May draw from the home battery (the user's setting; "only PV surplus" never does)
     uses_battery: bool = True
-    # The deadline is the typical departure learned from the history
+    # The deadline is the departure learned from the history
     learned_departure: bool = False
+    # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
+    trip: Trip | None = None
+    # Hours charging takes longer than at full power, as the car takes less near full (learned)
+    slower_h: float = 0.0
     reason: str | None = None  # why nothing is planned
     # Wallboxes with assigned vehicles: the one recognized, and how
     vehicle_id: str | None = None
@@ -363,6 +372,8 @@ def flex_loads(
     vehicle_usages: dict[str, VehicleUsage] | None = None,
     presences: dict[str, Departure] | None = None,
     chargers: dict[str, ChargerReady] | None = None,
+    trips: dict[str, list[Trip]] | None = None,
+    days_off: frozenset[date] = frozenset(),
 ) -> tuple[list[FlexLoad], list[FlexInfo], list[str], tuple[tuple[str, float], ...]]:
     """Derive the energy need of every flexible consumer from live values and its settings.
 
@@ -476,7 +487,8 @@ def flex_loads(
                     continue
                 info.vehicle_id, info.vehicle, info.vehicle_method = vehicle.id, vehicle.name, method
                 restart_wh = vehicle.restart_kwh * 1000
-                overhead_w, wear_full = vehicle.charge_overhead_w, vehicle.fast_wear_ct / 100
+                charge_share, overhead_w = estimator.losses(vehicle)
+                wear_full = vehicle.fast_wear_ct / 100
                 limits = vehicle_current_limits(params, vehicle)
                 # With phase switching it can go down to one phase
                 phases = 1 if "phase_switch" in profile else limits["phases"]
@@ -490,7 +502,7 @@ def flex_loads(
                 if vehicle.phases and max_power:
                     # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
                     max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
-                params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": vehicle.charge_efficiency_pct}
+                params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": charge_share * 100}
                 # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
                 own = soc_of(vehicle, snapshot.states)
                 current = info.current = own if own is not None else current
@@ -537,13 +549,25 @@ def flex_loads(
             learned = (departures or {}).get(device.id)
             if ready_by:
                 info.deadline = min(ready_by, horizon_end)
-            elif learned and (departure := learned.next_after(info.expected_arrival or slot_starts[0], tz)) is not None:
+            elif learned and (departure := learned.next_after(info.expected_arrival or slot_starts[0], tz, days_off)) is not None:
                 # No departure set: the car usually leaves at this time
                 info.deadline = min(departure, horizon_end)
                 info.learned_departure = True
             else:
                 # A longer plan must not put charging off for days
                 info.deadline = min(slot_starts[0] + VEHICLE_DEADLINE, horizon_end)
+            known = ready_by or info.learned_departure
+            trip = next_trip(
+                (trips or {}).get(info.vehicle_id or "", []), info.deadline if known else None,
+                info.expected_arrival or slot_starts[0], horizon_end, tz,
+            )  # fmt: skip
+            if trip is not None:
+                info.trip = trip
+                if trip.departure < info.deadline or not known:
+                    info.deadline, info.learned_departure = trip.departure, False
+                if trip.soc_pct is not None and target is not None and not info.min_soc_charge:
+                    # Never below the usual target, nor above what the car itself allows
+                    target = info.target = max(target, min(trip.soc_pct, info.car_limit or 100.0))
             plan_soc = roles["plan_soc"].value if "plan_soc" in roles else None
             plan_time = roles["plan_time"].raw_state if "plan_time" in roles else None
             if plan_soc and plan_time and plan_time not in ("unknown", "unavailable"):
@@ -555,6 +579,8 @@ def flex_loads(
                     pass
             efficiency = (params.get("charge_efficiency_pct") or 90) / 100
             info.need_wh = max((target or 100) - current, 0) / 100 * capacity / efficiency
+            if vehicle is not None and info.need_wh > 0:
+                info.slower_h = estimator.extra_hours(vehicle, current, target or 100, max_power, efficiency)
             info.wh_per_unit, info.level_range = capacity / 100 / efficiency, (0.0, 100.0)
             info.capacity_wh = capacity
             # The chart drains the car on its way (the expected levels start from now)
@@ -570,6 +596,9 @@ def flex_loads(
             continue
         rank = flex_ids.index(device.id) if device.id in flex_ids else len(flex_ids)
         end = slot_starts[later_needs[-1][1] - 1] + SLOT if later_needs else info.deadline
+        if info.slower_h:
+            # Done earlier by what the last percent take longer
+            end = max(end - timedelta(hours=info.slower_h), (info.expected_arrival or slot_starts[0]) + SLOT)
         info.uses_battery = settings.uses_battery and settings.strategy != "pv_only"
         by_device[device.id] = load = (
             FlexLoad(
@@ -750,8 +779,12 @@ class PlanResult:
     pv_spread: PvSpread | None = None
     # Snow on the modules now or ahead (planes, since/from, until, cause), None without
     snow: dict[str, Any] | None = None
+    # Days off, home office and nobody at home within the plan, None without any
+    day_context: dict[str, Any] | None = None
     # Exchange price from a service on the internet: its source and licence, to be named with it
     exchange_attribution: dict[str, str] | None = None
+    # How the prices not published yet were estimated (usual course or wind and sun), None without any
+    price_estimate: Estimate | None = None
     # The net exchange price the plan used (feed-in, grid signal), published and estimated
     exchange: list[PricePoint] = field(default_factory=list)
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
@@ -1673,6 +1706,13 @@ class Exchange:
 
     points: list[PricePoint]
     attribution: dict[str, str] | None = None
+    # How the prices beyond the published ones were estimated
+    estimate: Estimate | None = None
+
+
+def price_weather_of(config: SunflowConfig) -> RegionWeather | None:
+    """Wind and sun over the region for the price estimate, where the user allowed asking for them."""
+    return price_weather.CACHE.get() if config.tariff.price_weather else None
 
 
 def exchange_entity(snapshot: Snapshot, config: SunflowConfig) -> str | None:
@@ -1730,7 +1770,7 @@ async def exchange_prices(
     tariff = config.tariff
     entity_id = exchange_entity(snapshot, config)
     if entity_id is None and tariff.energy_charts_zone:
-        return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
+        return await energy_charts_prices(tariff.energy_charts_zone, start, tz, price_weather_of(config))
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
         return None
     entry = next((e for e in snapshot.entities if e["entity_id"] == entity_id), None)
@@ -1742,6 +1782,7 @@ async def exchange_prices(
         return None
     CONDITIONS.ok("exchange")
     horizon_end = start + timedelta(hours=HORIZON_HOURS)
+    estimated = None
     if points and max(p.end for p in points) < horizon_end:
         try:
             history = await cached(
@@ -1752,11 +1793,15 @@ async def exchange_prices(
             _LOGGER.debug("History of the exchange price unavailable: %s", err)
             history = []
         factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
-        points = extend_prices(points, [(moment, price * factor) for moment, price in history], horizon_end, tz)
-    return Exchange(points=points) if points else None
+        history = [(moment, price * factor) for moment, price in history]
+        estimated = estimate(points, history, horizon_end, tz, price_weather_of(config))
+        points = estimated.points
+    return Exchange(points=points, estimate=estimated) if points else None
 
 
-async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchange | None:
+async def energy_charts_prices(
+    zone: str, start: datetime, tz: tzinfo, weather: RegionWeather | None = None
+) -> Exchange | None:
     """The exchange price of a bidding zone from Energy-Charts; beyond the published ones the usual ones of each hour."""
     try:
         prices = await energy_charts.CACHE.get(zone, datetime.now(UTC))
@@ -1767,11 +1812,12 @@ async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchan
     ahead = [p for p in prices.points if p.end > start]
     # The past days as the usual course of each hour, like an entity's history
     history = [(p.start, p.price) for p in prices.points if p.end <= start]
-    points = extend_prices(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz)
-    if not points:
+    estimated = estimate(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz, weather)
+    if not estimated.points:
         return None
     return Exchange(
-        points=points,
+        points=estimated.points,
+        estimate=estimated,
         attribution={"source": energy_charts.SOURCE, "licence": prices.licence, "link": energy_charts.LINK, "zone": zone},
     )
 
@@ -2151,6 +2197,26 @@ async def optimize_with_house(
     return plan, house_plan(config, house, setup, shown)
 
 
+def context_summary(context: DayContext, inputs: list[SlotInput], away_w: float | None, tz: tzinfo) -> dict[str, Any] | None:
+    """What the consumption forecast of the plan took from the day context."""
+    if not inputs:
+        return None
+    days = sorted({slot.start.astimezone(tz).date() for slot in inputs})
+    away = [
+        {"start": max(start, inputs[0].start).isoformat(), "end": end.isoformat()}
+        for start, end in context.absences
+        if away_w is not None and end > inputs[0].start and start < inputs[-1].start
+    ]
+    result = {
+        # A weekend is one anyway
+        "days_off": [day.isoformat() for day in days if day in context.days_off and day.weekday() < 5],
+        "home_office": [day.isoformat() for day in days if day in context.home_office and day not in context.days_off and day.weekday() < 5],
+        "away": away,
+        "away_w": away_w if away else None,
+    }
+    return result if any(result.values()) else None
+
+
 async def compute_plan(
     client: HAClient,
     config: SunflowConfig,
@@ -2171,6 +2237,7 @@ async def compute_plan(
     house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
+    day_context: DayContext = NOTHING,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2180,7 +2247,8 @@ async def compute_plan(
     per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
     heat pump with the house model and the room temperature, planned with the house (14); snow_past:
-    the last hours (weather, measured planes) to follow snow on the modules from.
+    the last hours (weather, measured planes) to follow snow on the modules from; day_context: days off,
+    home office and times nobody is at home.
     """
     snow_past = snow_past or []
     warnings: list[str] = []
@@ -2237,6 +2305,7 @@ async def compute_plan(
     # Prices
     price_source = "none"
     prices: list[PricePoint] = []
+    price_estimate: Estimate | None = None
     if config.tariff.import_entity_id and (state := snapshot.states.get(config.tariff.import_entity_id)):
         tariff = config.tariff
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
@@ -2271,7 +2340,8 @@ async def compute_plan(
                 current = prices[0].price if prices else None
                 prices = from_history(current, history, start, horizon_end, tz)
             else:
-                prices = extend_prices(prices, history, horizon_end, tz)
+                price_estimate = estimate(prices, history, horizon_end, tz, price_weather_of(config))
+                prices = price_estimate.points
         if adapter == "octopus_unavailable":
             warnings.append(
                 t("Octopus liefert gerade keine Preise je Viertelstunde für den dynamischen Tarif – geplant wird mit dem üblichen Verlauf der letzten Wochen.")
@@ -2365,6 +2435,7 @@ async def compute_plan(
         tz,
         large_load_w=config.optimizer.large_load_threshold_w,
         daily_kwh=config.optimizer.daily_consumption_kwh,
+        context=day_context,
     )
     load.separated_hours = separated
     if load.history_hours < 7 * 24 and not config.optimizer.daily_consumption_kwh:
@@ -2421,10 +2492,15 @@ async def compute_plan(
         # Learned from this household with the outside temperature; slots without a
         # temperature keep the statistical forecast
         inputs = [
-            replace(slot, load_w=load_model.predict(slot.start.astimezone(tz), temperature))
+            replace(slot, load_w=load_model.predict(slot.start.astimezone(tz), temperature, day_context))
             if temperature is not None
             else slot
             for slot, temperature in zip(inputs, weather["temperature"], strict=True)
+        ]
+    away_w = away_power(history, day_context, tz) if any(end > start for _, end in day_context.absences) else None
+    if away_w is not None:
+        inputs = [
+            replace(slot, load_w=min(slot.load_w, away_w)) if day_context.is_away(slot.start) else slot for slot in inputs
         ]
     own = {key: c for key, c in (plane_corrections or {}).items() if c.slots and key in plane_slots}
     site = pv_correction if pv_correction is not None and pv_correction.slots else None
@@ -2494,6 +2570,10 @@ async def compute_plan(
     hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
     vehicle_usages = await timed("consumers", learned_vehicle_usages(client, config, start, tz, vehicle_hours))
     presences = await timed("consumers", vehicle_presences(client, config, tz))
+    trips = await timed(
+        "consumers",
+        vehicle_trips(client, config, snapshot.states, start, tz, lambda entity, fetch: cached(("trips", entity), TRIPS_TTL, fetch)),
+    )
     loads, flex_infos, flex_warnings, battery_gate = flex_loads(
         config,
         profiles,
@@ -2507,6 +2587,8 @@ async def compute_plan(
         vehicle_usages=vehicle_usages,
         presences=presences,
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
+        trips=trips,
+        days_off=day_context.days_off,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")
@@ -2607,6 +2689,9 @@ async def compute_plan(
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         exchange_attribution=exchange.attribution if exchange is not None else None,
+        # A fixed tariff has only the exchange price to estimate
+        price_estimate=price_estimate or (exchange.estimate if exchange is not None else None),
+        day_context=context_summary(day_context, inputs, away_w, tz),
         exchange=exchange.points if exchange is not None else [],
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={

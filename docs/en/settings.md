@@ -39,7 +39,13 @@ What the car is, independent of the wallbox:
   reaches the battery (first the charging efficiency, then learned, over roughly the last 60 kWh).
   It only learns from reports after at least 1.5 kWh, not at 100 % and not when the car was driven
   in between. Estimated values show with "≈"; the vehicle's card shows the last report, what was
-  charged since and what was learned.
+  charged since and what was learned. From charges at different powers (6 or more) Sunflow also tells
+  the share lost from the constant draw while charging, and plans with both instead of the set values.
+- **Follow without a sensor**: for cars without an integration. When the car stops charging by itself
+  at a wallbox Sunflow controls (10 minutes without power although released), it counts as full. From
+  there Sunflow counts what is charged. The use per hour away is learned from full to full; after three
+  such spans it is subtracted, before that the state of charge is unknown after an hour away. **Enter
+  the state of charge now** sets it by hand. Charge the car fully now and then to keep the figure right.
 - **Plugged in / home** (optional, e.g. a `device_tracker`): Sunflow
   learns when the car usually comes home and leaves, and plans it as soon as it is at home.
   Without it, the plug-in times at the wallbox are used.
@@ -49,6 +55,12 @@ What the car is, independent of the wallbox:
 - **Protect 12 V battery**: with the car's voltage sensor the wallbox
   charges briefly at minimum current when the auxiliary battery drops below the limit (default
   12.2 V, charge for 5 min, then at least 60 min pause). Details in [Supported devices](devices.md).
+- **Trips from the calendar**: a calendar of Home Assistant, if you like only events with a text in
+  their title. Sunflow charges in time for the event: 30 minutes ahead, with a known distance the
+  driving time at 60 km/h; a whole-day event starts at 8:00. How much is needed is written in the event
+  ("120 km" there and back, or "80 %") or follows from its location when that contains the name of a
+  Home Assistant zone (as the crow flies × 1.3, there and back). Sunflow asks no map service for it.
+  The **consumption on the road** turns the distance into charge.
 
 From the state-of-charge history of the last four weeks Sunflow learns how much the car uses per
 hour (weekdays and weekends separately, from 14 days of data).
@@ -457,6 +469,24 @@ Assistant.
 | Illuminance or irradiance | How bright it really was (lx or W/m²); tells clouds from shading, also retroactively. |
 | Precipitation | Detecting snow on the modules. |
 | Module temperature per roof plane | Warm modules yield less. If the plane has optimizers (assigned through its strings) and nothing is chosen, Sunflow takes the mean of their temperatures; otherwise estimated from outdoor temperature and irradiance. |
+
+**Special days** (optional): calendars and persons of Home Assistant that tell when the consumption
+is different. For each calendar you choose what its events mean and, if you like, a text their title
+must contain: a family calendar can have several rows, e.g. "Home office" and "Vacation". Below it
+you see how many days Sunflow found.
+
+| Meaning | Effect |
+|---|---|
+| day off | Counts like a weekend: public holidays (integration *Holiday*), school holidays, days off at home. |
+| working day, all others off | For the calendar of the integration *Workday*, which contains the working days. |
+| Home office | A learned daytime consumption of its own. |
+| nobody at home | Consumption of the empty house. If presence says somebody is still there, the absence starts in 6 hours at the earliest. |
+
+Events with a time count for a day when they cover at least 4 hours of it.
+
+Under **Presence** you choose persons. With all of them away for a whole day, Sunflow plans the next
+24 hours with the empty house until somebody returns. Only the number of chosen persons at home is
+recorded, from the day you choose them.
 
 ## Display
 
