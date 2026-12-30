@@ -15,7 +15,7 @@ from .discovery import entity_has_key
 
 _LOGGER = logging.getLogger(__name__)
 
-PLACEHOLDER = re.compile(r"\{\{\s*(-?)([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+PLACEHOLDER = re.compile(r"\{\{\s*(-?)([A-Za-z_][A-Za-z0-9_]*)\s*(\|\s*int\s*)?\}\}")
 # Calls for a directly connected device (sunflow.direct) instead of Home Assistant
 DIRECT = "direct"
 DIRECT_STEPS = {"modbus", "http"}
@@ -64,14 +64,20 @@ def resolve_value(expr: float | str, variables: dict[str, float]) -> float:
 
 
 def render(template: Any, variables: dict[str, float]) -> Any:
-    """Replace {{ name }} / {{ -name }} placeholders in a step value."""
+    """Replace {{ name }} / {{ -name }} placeholders in a step value.
+
+    {{ name | int }} rounds, for actions that refuse a number with decimals.
+    """
+
+    def resolve(match: re.Match[str]) -> Any:
+        value = resolve_value(f"{match[1]}{match[2]}", variables)
+        return round(value) if match[3] else value
+
     if not isinstance(template, str):
         return template
     if match := PLACEHOLDER.fullmatch(template.strip()):
-        return resolve_value(f"{match[1]}{match[2]}", variables)
-    return PLACEHOLDER.sub(
-        lambda m: str(resolve_value(f"{m[1]}{m[2]}", variables)), template
-    )
+        return resolve(match)
+    return PLACEHOLDER.sub(lambda m: str(resolve(m)), template)
 
 
 def render_deep(template: Any, variables: dict[str, float]) -> Any:
@@ -94,6 +100,26 @@ def find_entity(
     ]
     matches.sort(key=lambda e: len(e.get("unique_id") or ""))
     return matches[0]["entity_id"] if matches else None
+
+
+def control_mode_entity(control_mode: dict[str, Any], entities: list[dict[str, Any]]) -> str:
+    """The select or switch that holds the device's operating mode."""
+    domain = control_mode.get("domain", "select")
+    if (entity_id := find_entity(entities, domain, control_mode["key"])) is None:
+        raise ExecutorError(f"No {domain} entity for key {control_mode['key']}")
+    return entity_id
+
+
+def control_mode_call(entity_id: str, option: str) -> PlannedCall:
+    """Set the operating mode: the option of a select, or a switch on or off."""
+    domain = entity_id.split(".", 1)[0]
+    if domain != "switch":
+        service, data = "select_option", {"option": option}
+    elif option in ("on", "off"):
+        service, data = f"turn_{option}", {}
+    else:
+        raise ExecutorError(f"Invalid switch state {option!r}")
+    return PlannedCall(domain=domain, service=service, data=data, entity_id=entity_id, storage="eeprom", write="always")
 
 
 def plan_steps(

@@ -74,7 +74,7 @@ Home Assistant.
 
 Inverters and batteries: Sofar HYD-KTL, SolaX Gen4/5, Growatt SPH/MOD, Huawei SUN2000
 (with and without LUNA2000), SolarEdge StorEdge, Fronius GEN24 Plus, GoodWe ET/EH/BT, Kostal
-Plenticore, Victron ESS (Modbus TCP), E3/DC (measuring only), Deye micro inverters. Plug-in and home storage: Indevolt,
+Plenticore, Victron ESS (Modbus TCP), E3/DC, Deye micro inverters. Plug-in and home storage: Indevolt,
 Homevolt, Marstek Venus, Zendure. Meters: Tibber Pulse, IR reading heads (EDL21/SML),
 HomeWizard P1, powerfox, inexogy, or any sensors. Wallboxes: evcc loadpoints, go-e Charger
 (API v1 and v2), any OCPP 1.6 or EEBUS wallbox, and models of

@@ -283,7 +283,7 @@ def test_every_action_resolves(library: ProfileLibrary, profile_id: str) -> None
     existing = {e["entity_id"] for e in entities}
     variables = {
         "P": 2000, "limit_w": 1500, "max_charge": 5000, "max_discharge": 5000, "max_ac_power": 10000,
-        "device_id_batteries": "b", "P_pct": 40, "limit_pct": 15, "role_battery_soc": 55, "min_soc": 10,
+        "device_id": "dev", "device_id_batteries": "b", "P_pct": 40, "limit_pct": 15, "role_battery_soc": 55, "min_soc": 10,
     }
     actions = [*battery_actions(profile), "release"] if controls_battery(profile) else []
     for action in actions:

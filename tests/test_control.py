@@ -16,7 +16,7 @@ from sunflow.control.controller import (
     evcc_controls_battery,
 )
 from sunflow.control.vehicle_commands import VehicleCommander
-from sunflow.devices.discovery import Snapshot
+from sunflow.devices.discovery import Snapshot, fetch_snapshot
 from sunflow.devices.executor import EepromGuard, ExecutorError, PlannedCall
 from sunflow.devices.profiles import ProfileLibrary, battery_refresh, load_profiles, load_schema, volatile_action
 
@@ -782,6 +782,49 @@ async def test_no_takeover_while_the_mode_is_unreadable(tmp_path: Path, mode: st
     with pytest.raises(ExecutorError, match="nicht lesbar"):
         await access.ensure_mode()
     assert ha.calls == []
+
+
+class _E3dcHA(_SofarHA):
+    """Home Assistant with an E3/DC whose weather regulation switch takes the state it is given."""
+
+    async def get_entity_registry(self) -> list[Any]:
+        return [{"entity_id": "switch.s10_weather", "unique_id": "S10-1_pset-weatherregulationenabled", "device_id": "h"}]
+
+    async def get_states(self) -> list[Any]:
+        return [{"entity_id": "switch.s10_weather", "state": self.mode, "attributes": {}}]
+
+    async def call_service(self, domain: str, service: str, data: dict[str, Any], *_: Any, **__: Any) -> None:
+        self.calls.append((domain, service, data))
+        self.mode = {"turn_on": "on", "turn_off": "off"}.get(service, self.mode)
+
+
+@pytest.mark.parametrize(
+    ("weather", "taken", "returned"),
+    [
+        pytest.param("on", [("switch", "turn_off", {})], [("switch", "turn_on", {})], id="was-on"),
+        # Switched off by the owner on purpose: it stays off
+        pytest.param("off", [], [], id="was-off"),
+    ],
+)
+async def test_e3dc_weather_regulation_gets_its_state_back(
+    tmp_path: Path, weather: str, taken: list[tuple[str, str, dict[str, Any]]], returned: list[tuple[str, str, dict[str, Any]]]
+) -> None:
+    """Off while Sunflow controls, afterwards as it was; the integration only takes whole watts."""
+    profile = load_profiles(REPO / "profiles", load_schema(REPO / "schema")).profiles["e3dc_rscp/home_power_station"]
+    ha = _E3dcHA(weather)
+    controller = PlanController(
+        TakeoverMarker(tmp_path), lambda d: device_access(ha, profile, d, EepromGuard(tmp_path, 10)), lambda: {"sofar": profile}
+    )
+
+    await controller.tick(_config(), _plan(power=3000.4), NOW, await fetch_snapshot(ha), NOW)
+    charge = ("e3dc_rscp", "set_power_mode", {"device_id": "h", "power_mode": "4", "power_value": 3000})
+    assert ha.calls == [*taken, charge]
+    assert isinstance(ha.calls[-1][2]["power_value"], int)
+
+    ha.calls.clear()
+    await controller.tick(_config(enabled=False), _plan(), NOW, await fetch_snapshot(ha), NOW)
+    assert ha.calls == [("e3dc_rscp", "set_power_mode", {"device_id": "h", "power_mode": "0"}), *returned]
+    assert (ha.mode, TakeoverMarker(tmp_path).get()) == (weather, {})
 
 
 async def test_unreadable_mode_is_never_restored(tmp_path: Path) -> None:

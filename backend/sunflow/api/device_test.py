@@ -22,8 +22,9 @@ from sunflow.devices.executor import (
     RELEASE_RUNTIME,
     ExecutorError,
     PlannedCall,
+    control_mode_call,
+    control_mode_entity,
     execute,
-    find_entity,
     plan_battery,
 )
 from sunflow.devices.profiles import battery_actions, controls_battery
@@ -68,20 +69,11 @@ def _device_control(
     async def set_mode(option: str) -> str | None:
         """Select option if needed; return the previous option when switched."""
         snapshot = await fetch_snapshot(client, request.app.state.direct)
-        entities = device_entities(snapshot, device.ha_device_id)
-        if (entity_id := find_entity(entities, "select", control_mode["key"])) is None:
-            raise ExecutorError(f"No select entity for key {control_mode['key']}")
+        entity_id = control_mode_entity(control_mode, device_entities(snapshot, device.ha_device_id))
         current = snapshot.states.get(entity_id, {}).get("state")
         if current == option:
             return None
-        call = PlannedCall(
-            domain="select",
-            service="select_option",
-            data={"option": option},
-            entity_id=entity_id,
-            storage="eeprom",
-            write="always",
-        )
+        call = control_mode_call(entity_id, option)
         await execute(client, [call], snapshot.states, guard, dry_run=False)
         calls.append(call)
         if call.status != "done":

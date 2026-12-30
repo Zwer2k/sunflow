@@ -53,6 +53,8 @@ from sunflow.devices.executor import (
     EepromGuard,
     ExecutorError,
     PlannedCall,
+    control_mode_call,
+    control_mode_entity,
     current_matches,
     execute,
     find_entity,
@@ -388,11 +390,11 @@ def phase_options(profile: dict[str, Any]) -> dict[str, int]:
     }
 
 
-def phase_option(key: str | None, device: DeviceConfig, snapshot: Snapshot | None) -> str | None:
-    """Current option of the charger's phase mode select."""
+def phase_option(key: str | None, device: DeviceConfig, snapshot: Snapshot | None, domain: str = "select") -> str | None:
+    """Current option of the charger's phase mode select, or of another mode entity."""
     if key is None or snapshot is None:
         return None
-    entity_id = find_entity(device_entities(snapshot, device.ha_device_id), "select", key)
+    entity_id = find_entity(device_entities(snapshot, device.ha_device_id), domain, key)
     return snapshot.states.get(entity_id or "", {}).get("state")
 
 
@@ -400,7 +402,7 @@ def wrong_mode(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot
     """The operating mode the device shows when it is not the one control needs (e.g. changed in its app)."""
     if (control := profile.get("control_mode")) is None:
         return None
-    mode = phase_option(control["key"], device, snapshot)
+    mode = phase_option(control["key"], device, snapshot, control.get("domain", "select"))
     return mode if mode not in (None, control["option"], "unknown", "unavailable") else None
 
 
@@ -854,18 +856,14 @@ def device_access(
 
     async def select(option: str) -> str | None:
         snapshot = await fetch_snapshot(client, hub)
-        entity_id = find_entity(device_entities(snapshot, device.ha_device_id), "select", control_mode["key"])
-        if entity_id is None:
-            raise ExecutorError(f"No select entity for key {control_mode['key']}")
+        entity_id = control_mode_entity(control_mode, device_entities(snapshot, device.ha_device_id))
         current = snapshot.states.get(entity_id, {}).get("state")
         if current == option:
             return None
         # Without the current mode there is nothing to restore later: wait until the device answers
         if current is None or current in UNAVAILABLE_STATES:
             raise ExecutorError(t("Modus von {entity} nicht lesbar – Übernahme wartet, bis das Gerät antwortet", entity=entity_id))
-        call = PlannedCall(
-            domain="select", service="select_option", data={"option": option}, entity_id=entity_id, storage="eeprom", write="always"
-        )
+        call = control_mode_call(entity_id, option)
         await execute(client, [call], snapshot.states, guard, dry_run=False)
         if call.status != "done":
             raise ExecutorError(f"Mode switch {call.status}: {call.reason}")
