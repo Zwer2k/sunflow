@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 import math
 from typing import Any
 
-from .curve import HEATING, Curve, left_out, row_room
+from .curve import HEATING, Curve, left_out, row_room, served
 
 # One row of heat_pump_samples; more than GAP without a row starts anew from the measured room
 STEP = timedelta(minutes=5)
@@ -182,13 +182,14 @@ class Step:
 
 
 def steps(rows: list[dict[str, Any]], weights: dict[str, float]) -> list[Step]:
-    """The rows in order; a heating row without a heat value and a row without outside are left out."""
+    """The rows in order; a heating row without a heat value and a row without outside or without a known activity
+    are left out."""
     result = []
     for row in sorted(rows, key=lambda r: _start(r) or datetime.min.replace(tzinfo=UTC)):
         start, outside = _start(row), _num(row.get("outside_c"))
-        heating = row.get("activity") == HEATING
+        heating = served(row)
         heat = _num(row.get("heat_w"))
-        if start is None or outside is None or (heating and heat is None):
+        if start is None or outside is None or heating is None or (heating and heat is None):
             continue
         result.append(Step(
             start=start, heat_kw=heat / 1000 if heating and heat is not None else 0.0, outside_c=outside,

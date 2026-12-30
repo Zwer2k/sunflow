@@ -37,7 +37,7 @@ from .shadow import FlowShadow
 from .entities import EntityInfo, role_infos
 from .link import HeatPumpLinks, links_heat_pump
 from .presence import guests, persons_home
-from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, compressor_on, read
+from .states import BYPASS, PROGRAM, UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, compressor_on, read
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -610,7 +610,8 @@ class HeatPumpRecorder:
             reading, evaluation = last.reading, last.evaluation
             result[device_id] = {
                 "at": last.at.isoformat(),
-                "program": reading.program,
+                # None: this heat pump has no program (bypass valve) Sunflow can read
+                "program": None if PROGRAM in reading.absent else reading.program,
                 "program_key": reading.program_key,
                 "activity": reading.activity,
                 "strategy": reading.strategy,
@@ -618,7 +619,8 @@ class HeatPumpRecorder:
                 "error": reading.error,
                 "fault": reading.fault,
                 "compressor": reading.compressor,
-                "bypass_pct": reading.bypass,
+                "bypass_pct": reading.values.get(BYPASS),
+                "bypass_absent": BYPASS in reading.absent,
                 "valid": evaluation.valid,
                 "frozen": list(evaluation.frozen),
                 "after_run": list(evaluation.after_run),

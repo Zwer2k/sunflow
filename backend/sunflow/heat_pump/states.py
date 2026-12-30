@@ -29,6 +29,12 @@ FLOW_SETPOINT = "flow_setpoint"
 HEATING_LIMIT = "heating_limit"
 # Roles read as states (text or on/off) rather than numbers
 STATE_ROLES = ("program", "activity", "strategy_select", "heating_block", "error")
+PROGRAM = "program"
+ERROR = "error"
+BYPASS = "bypass_valve"
+BLOCK = "heating_block"
+# Error key of a heat pump without a fault
+NO_ERROR = "no_error"
 # A fault: error keys of E codes (e9001); W codes (w8006) are warnings, no_error none. A profile names its own
 # pattern in flow_control.fault
 FAULT_KEY = re.compile(r"^e\d")
@@ -125,6 +131,8 @@ class Reading:
     compressor_since: datetime | None = None
     # Role -> shown text Sunflow does not know
     unknown: dict[str, str] = field(default_factory=dict)
+    # Conditions of valid heating this heat pump has no value for (program, error, bypass valve, block): they are met
+    absent: frozenset[str] = frozenset()
     # How the strategy takes the set value (5): DIRECT (a flow written), CURVE (the heat pump's own curve);
     # None when Sunflow cannot write it
     setpoint_kind: str | None = None
@@ -143,8 +151,8 @@ class Reading:
 
     @property
     def bypass(self) -> float | None:
-        """Bypass valve in %: 0 = water into the heating circuit."""
-        return self.values.get("bypass_valve")
+        """Bypass valve in %: 0 = water into the heating circuit, also without a valve Sunflow can read."""
+        return 0.0 if BYPASS in self.absent else self.values.get(BYPASS)
 
     @property
     def set_value(self) -> float | None:
@@ -153,6 +161,12 @@ class Reading:
         if self.setpoint_kind == CURVE:
             return self.curve_flow_c
         return self.values.get(self.setpoint_role) if self.setpoint_role else None
+
+
+def _absent(profile: dict[str, Any], infos: dict[str, EntityInfo | None], role: str) -> bool:
+    """The heat pump has no value for the role: the profile names none, or an optional one without an entity."""
+    spec = profile["roles"].get(role)
+    return spec is None or bool(spec.get("optional") and infos.get(role) is None)
 
 
 def read(
@@ -179,7 +193,9 @@ def read(
         keys[role] = info.state_key(raw) if (info := infos.get(role)) is not None else None
         if keys[role] is None:
             unknown[role] = raw
-    program = canonical(profile, "program", keys.get("program"))
+    absent = frozenset(role for role in (PROGRAM, ERROR, BYPASS, BLOCK) if _absent(profile, infos, role))
+    # Without a program to read the activity alone tells whether it heats
+    program = HEATING if PROGRAM in absent else canonical(profile, "program", keys.get("program"))
     activity = canonical(profile, "activity", keys.get("activity"))
     for role, state in (("program", program), ("activity", activity)):
         # Offered by the entity but not known to the profile (e.g. a new mode)
@@ -196,29 +212,30 @@ def read(
     )
     spec = flow.get("strategies", {}).get(strategy) or {}
     block = flow.get("heating_block") or {}
-    # Without a block in the profile the heat pump is never blocked; with one, None while its state is unknown
-    blocked = {block.get("on"): True, block.get("off"): False}.get(keys.get("heating_block")) if block else False
+    # A heat pump without a block is never blocked; with one, None while its state is unknown
+    blocked = False if not block or BLOCK in absent else {block.get("on"): True, block.get("off"): False}.get(keys.get(BLOCK))
     error_key, error_raw = keys.get("error"), raws.get("error")
     fault_key = re.compile(flow["fault"]) if flow.get("fault") else FAULT_KEY
     fault = bool(error_key and fault_key.match(error_key))
     compressor_spec = roles.get("compressor")
     compressor_state = (states.get("compressor") or {}).get("state")
-    bypass = values.get("bypass_valve")
+    bypass = values.get(BYPASS)
     return Reading(
         program=program,
         program_key=keys.get("program"),
         activity=activity,
         strategy=strategy,
         blocked=blocked,
-        error=error_key or error_raw,
+        error=NO_ERROR if ERROR in absent else error_key or error_raw,
         fault=fault,
         compressor=compressor_on(compressor_spec, compressor_state),
         values=dict(values),
-        bypass_closed_since=_since(states.get("bypass_valve")) if bypass == 0 else None,
+        bypass_closed_since=_since(states.get(BYPASS)) if bypass == 0 else None,
         activity_since=_since(states.get("activity")),
         # A number (on_above) changes with every value: when it crossed the line is not in its state
         compressor_since=None if compressor_spec and "on_above" in compressor_spec else _since(states.get("compressor")),
         unknown=unknown,
+        absent=absent,
         **_setpoint(spec, keys.get("program"), states, values),
     )
 
@@ -329,6 +346,8 @@ class HeatingTracker:
         return tuple(sorted(running))
 
     def _bypass_settled(self, reading: Reading, now: datetime) -> str | None:
+        if BYPASS in reading.absent:
+            return None
         bypass = reading.bypass
         if bypass is None:
             self._bypass_closed_since = None

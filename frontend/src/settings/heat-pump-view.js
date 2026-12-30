@@ -1248,10 +1248,10 @@ class SunflowHeatPump extends LitElement {
         bypass: state.bypass_pct, activity: state.activity, rooms, room: house.room_c, setpoint: house.setpoint_c, blocked: state.blocked,
       })}</div>
       <div class="tiles">
-        ${tile(t("Programm"), PROGRAMS()[state.program] ?? state.program, state.program_key ?? null)}
+        ${state.program == null ? nothing : tile(t("Programm"), PROGRAMS()[state.program] ?? state.program, state.program_key ?? null)}
         ${tile(t("Aktivität"), ACTIVITIES()[state.activity] ?? state.activity, state.compressor == null ? null : state.compressor ? t("Kompressor an") : t("Kompressor aus"))}
         ${tile(t("Strategie"), STRATEGIES()[state.strategy] ?? state.strategy)}
-        ${tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
+        ${state.bypass_absent ? nothing : tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
         ${tile(t("Vorlauf"), `${one(values.flow_temperature)} °C`, values.flow_temperature_max == null ? null : t("Spitze {value} °C", { value: one(values.flow_temperature_max) }))}
         ${tile(t("Rücklauf"), `${one(values.return_temperature)} °C`)}
         ${tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`, t("{name} {value} °C", { name: label(device), value: one(values.max_flow_setpoint) }))}

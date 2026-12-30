@@ -114,6 +114,8 @@ wird zurückgegeben. Ein Import mit Konfiguration schaltet jede WP auf „Nur Le
   und Leistung): Programm und Aktivität `heating`,
   Bypass-Ventil seit 10 min bei 0 %, kein Nachlauf (10 min nach Warmwasser/Abtauen), keine Sperre, keine
   Störung (Fehlercode `E…`), keine Heizgrenze (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12).
+  Was eine WP nicht hat (Programm, Bypass-Ventil, Fehlercode, Sperre: im Profil keine Rolle, oder eine optionale
+  ohne Entität), gilt als erfüllt; hat sie es und ist es nicht lesbar, ist der Heizbetrieb nicht gültig.
 - **WP begrenzt selbst:** Bleibt ihr wirksamer Soll länger als 5 min mehr als die Totzone unter dem Stellwert in
   der WP (Max T-Vorlauf, bei „Witterungsgeführt“ dem Wert ihrer Kurve, 5.1; z. B. durch T-Vorlauf Tag oder
   Nacht), gilt der wirksame Soll: Sunflow senkt von dort aus (11). Einen höheren Wert schreibt es nicht, er
@@ -257,9 +259,9 @@ einzelnen Stellen verschieben.
 - H(x) = Vorlauf-Überschuss, der den Raum bei x = Raum − Außen hält: gemessener Vorlauf − Raum-Ist, über die
   Zeit gemittelt; Zeiten, in denen der Heizkreis nicht bedient wird (Warmwasser, Abtauen, Sperre, Kompressor
   aus), zählen mit 0.
-- Anteil = Teil der Zeit, in dem der Heizkreis bedient wird: Zeilen mit Aktivität Heizen ÷ alle Zeilen ohne
-  Sperre der letzten 24 Stunden mit Zeilen, mindestens 0,5; ohne Zeilen 1. So gilt die Kurve für den Vorlauf
-  im Heizbetrieb.
+- Anteil = Teil der Zeit, in dem der Heizkreis bedient wird: Zeilen mit Aktivität Heizen ÷ alle Zeilen mit
+  bekannter Aktivität und ohne Sperre der letzten 24 Stunden mit solchen Zeilen, mindestens 0,5; ohne Zeilen 1.
+  So gilt die Kurve für den Vorlauf im Heizbetrieb.
 - Physik: Die Heizflächen geben Wärme etwa proportional zu ihrer Temperatur über dem Raum ab, das Haus
   verliert sie proportional zu R − A. Gemessen wird am Vorlauf, der wirklich ankam, nicht am verlangten: das
   bleibt richtig, wenn die WP den Stellwert nicht erreicht oder taktet.
@@ -268,8 +270,9 @@ einzelnen Stellen verschieben.
 - **Beginn des Lernens** je WP: der erste Messwert mit dieser Regelung bzw. „Lernen neu beginnen“. Zeilen
   davor zählen nicht.
 - Je 5-min-Zeile: Raum (gewichtetes Mittel ohne Räume mit schneller Änderung), Außen (gemessen),
-  Vorlauf-Überschuss (Aktivität Heizen: Tv − Raum, sonst 0). Eine Zeile ohne Raum, ohne Außen oder mit
-  Heizen ohne Tv fehlt. Stundenmittel über die vorhandenen Zeilen; eine Stunde ohne Zeile ist eine Lücke.
+  Vorlauf-Überschuss (Aktivität Heizen: Tv − Raum, sonst 0). Eine Zeile ohne Raum, ohne Außen, mit
+  unbekannter Aktivität (die WP lieferte keine Werte, Raum und Außen schon) oder mit Heizen ohne Tv fehlt.
+  Stundenmittel über die vorhandenen Zeilen; eine Stunde ohne Zeile ist eine Lücke.
 - **Beobachtung** je Stunde über die letzten 12 Stunden ohne Lücke (ab 6): x = Mittel von Raum − Außen, y =
   Mittel des Vorlauf-Überschusses, Drift = (Mittel des Raums der letzten 3 Stunden − Mittel der ersten 3) ÷
   (Stunden − 3) in K/h (unter 9 Stunden: je 2). Gewicht = Stunden ÷ 12 × Anteil vorhandener Zeilen.
