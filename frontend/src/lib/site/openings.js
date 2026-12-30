@@ -142,6 +142,35 @@ export function covered(owner, side, floor) {
     .map(({ wing, own }) => [(wing.offset ?? 0) - own.width / 2, (wing.offset ?? 0) + own.width / 2]);
 }
 
+/** The stretches of a facade on a floor no wing stands against, from left to right: [from, to] along it. */
+export function stretches(owner, side, floor) {
+  const half = facadeLength(owner, side) / 2;
+  const free = [];
+  let from = -half;
+  for (const [start, end] of covered(owner, side, floor).sort((a, b) => a[0] - b[0])) {
+    if (start - from > 0.01) free.push([from, start]);
+    from = Math.max(from, end);
+  }
+  if (half - from > 0.01) free.push([from, half]);
+  return free;
+}
+
+/** The offset nearest to a wished one where something so wide stands within a facade and not behind a wing; in the middle of what is too short for it. */
+export function placeOn(owner, side, floor, width, wished) {
+  const half = facadeLength(owner, side) / 2;
+  const free = stretches(owner, side, floor);
+  const long = free.filter(([from, to]) => to - from >= width);
+  const spots = (long.length ? long : free.length ? free : [[-half, half]])
+    .map(([from, to]) => (to - from < width ? (from + to) / 2 : Math.min(Math.max(wished, from + width / 2), to - width / 2)));
+  return spots.reduce((best, spot) => (Math.abs(spot - wished) < Math.abs(best - wished) ? spot : best));
+}
+
+const AROUND = ["front", "right", "back", "left"];
+/** The side of the building a wing's facade looks to: the front of a wing on the right looks to the right. */
+export function facing(wing, side) {
+  return AROUND[(AROUND.indexOf(side) + AROUND.indexOf(wing.side ?? "right")) % 4];
+}
+
 /** Whether an opening lies behind a wing, in whole or in part. */
 function isCovered(owner, opening) {
   const [x, half] = [opening.offset ?? 0, openingSize(opening).width / 2];

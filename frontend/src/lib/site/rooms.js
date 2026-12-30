@@ -7,7 +7,7 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { autoOpenings, covered, crossings, openingSize, storeys, wingOwner } from "./openings.js";
+import { autoOpenings, crossings, floorBase, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
 // Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
 // this they are one, and one this near a wall is on it (metres)
@@ -211,6 +211,9 @@ function partsAt(object, floor) {
   return [null, ...(object.wings ?? []).keys()].map((wing) => partOf(object, wing)).filter(({ wing, owner }) => wing === null || storeys(owner).length > floor);
 }
 
+/** The outlines of those parts: [{wing, owner, outline}]. */
+export const partOutlines = (object, floor) => partsAt(object, floor).map((part) => ({ wing: part.wing, owner: part.owner, outline: rectangle(part) }));
+
 /** The outside of a floor's walls: the building with the wings that reach up to it. */
 export function planOutline(object, floor) {
   return outlineOf(partsAt(object, floor));
@@ -231,13 +234,20 @@ const FACADES = {
   front: ([w, d], x) => [x, d], back: ([w, d], x) => [-x, -d], left: ([w], x) => [-w, x], right: ([w], x) => [w, -x],
 };
 
+/** Whether an opening belongs to a floor or reaches into it from the one below. */
+function reaches(owner, opening, floor) {
+  if ((opening.floor ?? 0) === floor) return true;
+  const low = openingBottom(owner, opening);
+  return low < floorBase(owner, floor + 1) - 0.1 && low + openingSize(opening).height > floorBase(owner, floor) + 0.1;
+}
+
 /** The windows and doors in a floor's outer walls as stretches from a to b on their outside; index null: spread by Sunflow. */
 export function planOpenings(object, floor) {
   const outline = planOutline(object, floor);
   return partsAt(object, floor).flatMap(({ wing, owner, half, out }) => {
     const auto = ["front", "back", "left", "right"].flatMap((side) => autoOpenings(owner, side, wing !== null)).map((opening) => ({ opening, index: null }));
     return [...(owner.openings ?? []).map((opening, index) => ({ opening, index })), ...auto]
-      .filter(({ opening }) => (opening.floor ?? 0) === floor)
+      .filter(({ opening }) => reaches(owner, opening, floor))
       .map(({ opening, index }) => {
         const side = opening.facade ?? "front";
         const { width } = openingSize(opening);
@@ -257,11 +267,7 @@ export function facadeAt(object, floor, p) {
   for (const { wing, owner, half, out } of partsAt(object, floor)) {
     for (const side of ["front", "back", "left", "right"]) {
       if (wing !== null && side === "back") continue;
-      const long = side === "left" || side === "right" ? owner.depth : owner.width;
-      const ends = [-long / 2, ...covered(owner, side, floor).sort((a, b) => a[0] - b[0]).flat(), long / 2];
-      for (let index = 0; index < ends.length; index += 2) {
-        const [from, to] = [ends[index], ends[index + 1]];
-        if (to - from < NEAR) continue;
+      for (const [from, to] of stretches(owner, side, floor)) {
         const [a, b] = [from, to].map((x) => out(FACADES[side](half, x)));
         const found = nearest(p, a, b);
         // Another wing may stand against a wing's side
@@ -368,10 +374,13 @@ export function moveWall(plan, shell, wall, by) {
   return seated({ ...plan, rooms, doors }, shell);
 }
 
-/** Whether rooms can take the place of a plan's: within the outside and none too narrow, but for those that already were. */
+/** Whether rooms can take the place of a plan's: those that changed within the outside, and none too narrow that was not. */
 function possible(plan, rooms, shell) {
-  return rooms.every((room, index) => sound(room.points) && room.points.every((p) => onRing(p, shell.outline) || inside(shell.outline, p))
-    && (fits(room.points, shell) || !fits((plan.rooms[index] ?? room).points, shell)));
+  return rooms.every((room, index) => {
+    const before = plan.rooms[index].points;
+    if (room.points.length === before.length && room.points.every((p, at) => same(p, before[at]))) return true;
+    return sound(room.points) && room.points.every((p) => onRing(p, shell.outline) || inside(shell.outline, p)) && (fits(room.points, shell) || !fits(before, shell));
+  });
 }
 
 const freeId = (rooms) => {
