@@ -155,7 +155,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 1. **Datenlücken sichtbar machen**: Hinweis, wenn ein Sensor dem Lernen dauerhaft Lücken liefert
    (z. B. der Ladestand des Autos), mit dem, was dadurch nicht gelernt werden kann.
    *Umgesetzt für Sunflows eigene Aufzeichnung als Empfehlung unter Analyse. Kurze Aussetzer (bis 3 h)
-   von PV-Strings und laufenden Verbrauchern lernt Sunflow nicht mehr als 0 W.*
+   von PV-Strings und laufenden Verbrauchern lernt Sunflow nicht mehr als 0 W. Ohne Batterie
+   zeichnet Sunflow Messwerte, Prognose, Wetter und Preis ebenfalls auf, damit die PV-Prognose auch
+   dort lernt.*
 2. **Gelernte Modelle sichern**: Export und Import enthalten auch gelernte Faktoren, damit ein Umzug
    nicht von vorn beginnt.
 3. **Aufzeichnung über Jahre**: Größe der Datenbank im Blick behalten, ältere Viertelstunden zu
@@ -164,6 +166,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Englisch.
 5. **CI**: Image bei jedem Push probeweise bauen (ohne Veröffentlichung); GitHub Actions auf
    Node.js 24 heben.
+6. **Verbindungsabbrüche beim Schreiben**: An einer Sofar-Anlage bricht die Modbus-Verbindung beim
+   Schreiben (Register 0x1187) in Abständen von 21 Minuten oder einem Vielfachen davon ab, der
+   nächste Versuch eine Minute später gelingt. Offen: was die Verbindung in diesem Takt trennt.
 
 ## 8. Grundstück als 3D-Modell
 

@@ -709,6 +709,19 @@ class Headroom:
     penalty: float  # €/kWh above it
 
 
+@dataclass(frozen=True, kw_only=True)
+class SlotOutlook:
+    """Forecast, weather and price of one slot, recorded for learning where there is no plan."""
+
+    price: float | None = None
+    # Sum of the planes with an inverter; None unless every one of them answered
+    pv_w: float | None = None
+    planes: dict[str, float] = field(default_factory=dict)
+    unused_planes: dict[str, float] = field(default_factory=dict)
+    cloud: float | None = None
+    temperature: float | None = None
+
+
 @dataclass(kw_only=True)
 class PlanResult:
     """Plan with the inputs' provenance and warnings."""
@@ -758,6 +771,8 @@ class PlanResult:
     # The room heating planned with the house (design/heat_pump.md, 14): in the plan ("Lernen + Regeln"),
     # from a second run only shown ("Nur Lernen"), or why not
     house: HousePlan | None = None
+    # Without a plan (no battery, or its data unreadable): what is known about the current slot
+    outlook: SlotOutlook | None = None
 
 
 async def consumer_usages(
@@ -1932,6 +1947,71 @@ CLEAR_SKY_CLOUD = 20
 CLEAR_SKY_RISK = 0.25
 
 
+async def plane_forecast(client: HAClient, plane: ForecastPlane, start: datetime) -> list[ForecastPoint] | None:
+    """Forecast of one plane from its service, None for an unknown one."""
+    match plane.source:
+        case "solcast":
+            return await solcast_forecast(client, plane.ref, start, HORIZON_HOURS)
+        case "forecast_solar":
+            return await forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS)
+        case _:
+            return None
+
+
+async def current_price(
+    client: HAClient, config: SunflowConfig, snapshot: Snapshot, start: datetime, tz: tzinfo
+) -> float | None:
+    """The import price (€/kWh) of the slot, None while unknown."""
+    tariff = config.tariff
+    if tariff.import_entity_id and (state := snapshot.states.get(tariff.import_entity_id)):
+        entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
+        try:
+            prices = await fetch_prices(
+                client, state, entry, start, HORIZON_HOURS, tz, tariff.exchange_surcharge_ct, tariff.exchange_vat_pct
+            )
+        except HAError as err:
+            CONDITIONS.failed("outlook_price", "Price of %s unavailable, recording without it: %s", tariff.import_entity_id, err)
+            return None
+        CONDITIONS.ok("outlook_price")
+    elif tariff.fixed_price_ct is not None:
+        prices = [PricePoint(start=start, end=start + SLOT, price=tariff.fixed_price_ct / 100)]
+    else:
+        return None
+    point = Timeline(with_grid_fees(prices, tariff.grid_fees, tz)).at(start)
+    return point.price if point is not None else None
+
+
+async def slot_outlook(
+    client: HAClient, config: SunflowConfig, snapshot: Snapshot, start: datetime, tz: tzinfo
+) -> SlotOutlook:
+    """What learning needs of the slot besides the measurement: PV forecast per plane, weather and price."""
+    used: dict[str, float] = {}
+    unused: dict[str, float] = {}
+    complete = True
+    for plane in config.forecast_planes:
+        try:
+            points = await plane_forecast(client, plane, start)
+        except HACommandError as err:
+            CONDITIONS.failed(f"outlook:{plane.key}", "PV forecast of %s unavailable, recording without it: %s", plane.display_name, err)
+            points = None
+        else:
+            CONDITIONS.ok(f"outlook:{plane.key}")
+        if points is None:
+            complete = complete and plane.device_id is None
+            continue
+        power = Timeline(resample(points, SLOT)).value(start, "power") or 0.0
+        (unused if plane.device_id is None else used)[plane.key] = power
+    weather = await weather_forecast(client, weather_entity(config, snapshot), [start], ("cloud_coverage", "temperature"))
+    return SlotOutlook(
+        price=await current_price(client, config, snapshot, start, tz),
+        pv_w=sum(used.values()) if used and complete else None,
+        planes=used,
+        unused_planes=unused,
+        cloud=weather["cloud_coverage"][0],
+        temperature=weather["temperature"][0],
+    )
+
+
 async def unused_plane_forecasts(
     client: HAClient, config: SunflowConfig, inputs: list[SlotInput], start: datetime
 ) -> dict[str, list[float]]:
@@ -1941,16 +2021,12 @@ async def unused_plane_forecasts(
         if plane.device_id is not None or not inputs:
             continue
         try:
-            match plane.source:
-                case "solcast":
-                    points = await solcast_forecast(client, plane.ref, start, HORIZON_HOURS)
-                case "forecast_solar":
-                    points = await forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS)
-                case _:
-                    continue
+            points = await plane_forecast(client, plane, start)
         except HACommandError as err:
             # Only compared with, not planned with
             _LOGGER.debug("Forecast of plane %s for comparison unavailable: %s", plane.display_name, err)
+            continue
+        if points is None:
             continue
         slots = Timeline(resample(points, SLOT))
         result[plane.key] = [slots.value(slot.start, "power") or 0.0 for slot in inputs]
@@ -2110,7 +2186,10 @@ async def compute_plan(
     warnings: list[str] = []
     battery_device = planned_battery(config.devices, profiles)
     if battery_device is None:
-        return PlanResult(plan=Plan(status="no battery"), warnings=[t("Kein steuerbarer Speicher übernommen.")])
+        return PlanResult(
+            plan=Plan(status="no battery"), warnings=[t("Kein steuerbarer Speicher übernommen.")],
+            outlook=await slot_outlook(client, config, snapshot, start, tz),
+        )  # fmt: skip
     profile = profiles[battery_device.profile]
 
     async def spec_of(device: DeviceConfig) -> tuple[BatterySpec | None, str | None]:
@@ -2140,7 +2219,10 @@ async def compute_plan(
 
     battery, problem = await timed("battery", spec_of(battery_device))
     if battery is None:
-        return PlanResult(plan=Plan(status="no battery data"), warnings=[problem or ""])
+        return PlanResult(
+            plan=Plan(status="no battery data"), warnings=[problem or ""],
+            outlook=await slot_outlook(client, config, snapshot, start, tz),
+        )  # fmt: skip
     # Further batteries (e.g. a plug-in storage) are planned together with the first one
     others: list[tuple[DeviceConfig, BatterySpec]] = []
     for device in config.devices:
@@ -2220,17 +2302,13 @@ async def compute_plan(
             continue
         # One failing forecast integration must not stop the plan; the others still count
         try:
-            match plane.source:
-                case "solcast":
-                    points = await timed("pv_forecast", solcast_forecast(client, plane.ref, start, HORIZON_HOURS))
-                case "forecast_solar":
-                    points = await timed("pv_forecast", forecast_solar_forecast(client, plane.ref, start, HORIZON_HOURS))
-                case _:
-                    continue
+            points = await timed("pv_forecast", plane_forecast(client, plane, start))
         except HACommandError as err:
             warnings.append(
                 t("PV-Prognose „{plane}“ nicht abrufbar ({error}) – geplant wird ohne diese Fläche.", plane=plane.display_name, error=err)
             )
+            continue
+        if points is None:
             continue
         series.append(points)
         used_planes.append(plane)

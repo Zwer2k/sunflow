@@ -230,6 +230,8 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
 - **PV forecast**: Sunflow compares forecast and measurement per hour and cloud cover and learns a
   correction factor, per roof plane when strings are assigned to it. Recent days count more
   (half-life 30 days). "Relearn from today" discards old values of a plane.
+  This works without a battery too: Sunflow then makes no plan, but records forecast, weather and
+  electricity price per quarter hour beside the measurements.
 - **Snow on the modules**: snow is no soiling: it comes with a snowfall and is gone within hours.
   Sunflow follows it per plane hour by hour, looking back (36 hours) and ahead with the weather
   forecast:
