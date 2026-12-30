@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
+import { LitElement, html, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
 import { openingThumb } from "./facade-editor.js";
 import "./picker.js";
@@ -487,7 +487,7 @@ export class SfSiteInspector extends LitElement {
       ${this.errors?.length
         ? html`<ul class="errors" role="alert">${this.errors.map((error) => html`<li>${this._where(error.loc)}: ${error.message}</li>`)}</ul>`
         : nothing}
-      ${object ? this._renderObject(object) : this._renderPlot()}
+      ${object ? keyed(object.id, this._renderObject(object)) : this._renderPlot()}
     `;
   }
 
@@ -560,7 +560,7 @@ export class SfSiteInspector extends LitElement {
       }
       return html`<label class="field ${values.length <= 6 ? "half" : ""}"><span>${label}</span>
         <select @change=${(event) => this._set(path, event.target.value)}>
-          ${values.map((option) => html`<option value=${option} ?selected=${option === current}>${OPTIONS[key]?.[option] ?? option}</option>`)}
+          ${values.map((option) => html`<option value=${option} .selected=${option === current}>${OPTIONS[key]?.[option] ?? option}</option>`)}
         </select></label>`;
     }
     if (type.type === "boolean") {
@@ -762,7 +762,10 @@ export class SfSiteInspector extends LitElement {
           : nothing}
       <div class="field"><span>${t("Hinzufügen")}</span><div class="thumbs">
         ${OPENINGS.map((entry) => html`<button title=${entry.label} aria-label=${entry.label} ?disabled=${adopted.length >= 300} @click=${() => add(entry.opening)}>${openingThumb(entry.opening)}</button>`)}</div></div>
-      ${chosen ? this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, remove, show) : nothing}`;
+      ${chosen
+        // Fields of its own for each window: nothing typed for one stays when another is chosen
+        ? keyed(`${key}/${at}`, this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, remove, show))
+        : nothing}`;
   }
 
   /** The settings of one window or door, and what copies or removes it. */
@@ -871,7 +874,7 @@ export class SfSiteInspector extends LitElement {
         if (preset) this._edit((site) => { target(site).module = { ...(target(site).module ?? {}), width: preset[1], height: preset[2], power_wp: preset[3], current_a: null, temp_coefficient: null, noct: null, first_year_loss: null, yearly_loss: null, ref: null }; });
       }}>
         ${current < 0 ? html`<option value="" selected>${t("eigene Maße")}</option>` : nothing}
-        ${MODULES.map(([label], at) => html`<option value=${at} ?selected=${at === current}>${label}</option>`)}
+        ${MODULES.map(([label], at) => html`<option value=${at} .selected=${at === current}>${label}</option>`)}
       </select></label>
       <sf-device-search kind="module" .device=${module.ref ?? null}
         @device-pick=${(event) => this._edit((site) => {
@@ -1278,7 +1281,7 @@ export class SfSiteInspector extends LitElement {
     return html`<h4>${t("Ränder (Hecke, Zaun, Mauer)")}</h4>
       ${SIDES.map(([side, label]) => html`<label class="field half ${EDGES[side] === this.activeBorder ? "active" : ""}" data-edge=${EDGES[side]}><span>${label}</span>
         <select @change=${(event) => this._set(`borders.${side}.style`, event.target.value)}>
-          ${BORDERS.map((style) => html`<option value=${style} ?selected=${style === (site.borders?.[side]?.style ?? (side === "front" ? "none" : "hedge"))}>${OPTIONS.style[style]}</option>`)}
+          ${BORDERS.map((style) => html`<option value=${style} .selected=${style === (site.borders?.[side]?.style ?? (side === "front" ? "none" : "hedge"))}>${OPTIONS.style[style]}</option>`)}
         </select></label>`)}`;
   }
 
@@ -1291,7 +1294,7 @@ export class SfSiteInspector extends LitElement {
         <input type="number" step="0.25" aria-label=${t("x von Ecke {number}", { number: index + 1 })} .value=${String(corner.x)} @change=${(event) => this._set(`outline.${index}.x`, Number(event.target.value))} />
         <input type="number" step="0.25" aria-label=${t("z von Ecke {number}", { number: index + 1 })} .value=${String(corner.z)} @change=${(event) => this._set(`outline.${index}.z`, Number(event.target.value))} />
         <select aria-label=${t("Rand ab Ecke {number}", { number: index + 1 })} @change=${(event) => this._set(`outline.${index}.border`, event.target.value)}>
-          ${BORDERS.map((style) => html`<option value=${style} ?selected=${style === (corner.border ?? "hedge")}>${OPTIONS.style[style]}</option>`)}
+          ${BORDERS.map((style) => html`<option value=${style} .selected=${style === (corner.border ?? "hedge")}>${OPTIONS.style[style]}</option>`)}
         </select>
         <button class="icon-button small" ?disabled=${site.outline.length <= 3} title=${t("Ecke entfernen")} aria-label=${t("Ecke entfernen")}
           @click=${() => this._edit((scene) => scene.outline.splice(index, 1))}>${icon("close", 14)}</button>
