@@ -81,7 +81,7 @@ def test_device_parameters_override_defaults(sofar: dict[str, Any]) -> None:
     [
         pytest.param("teleport", {}, ENTITIES, "Unknown action", id="unknown_action"),
         pytest.param("force_charge", {}, ENTITIES, "Missing value for P", id="missing_runtime"),
-        pytest.param("auto", {}, ENTITIES[1:], "No number entity for key passive_mode_grid_power", id="missing_entity"),
+        pytest.param("auto", {}, ENTITIES[1:], "Entität „passive_mode_grid_power“ \\(number\\) fehlt am Gerät", id="missing_entity"),
     ],
 )
 def test_plan_action_errors(sofar: dict[str, Any], action: str, runtime: dict[str, float], entities: list[dict[str, Any]], message: str) -> None:

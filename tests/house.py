@@ -17,18 +17,20 @@ from tests.test_control import NOW
 
 
 class House:
-    """One device (and its battery) of an integration, with states that follow the calls."""
+    """One device (and its battery) or more of an integration, with states that follow the calls."""
 
     generation = 1
 
     def __init__(
-        self, platform: str, states: dict[str, str], uids: dict[str, str] | None = None, maximum: dict[str, float] | None = None
+        self, platform: str, states: dict[str, str], uids: dict[str, str] | None = None, maximum: dict[str, float] | None = None,
+        owners: dict[str, str] | None = None,
     ) -> None:
-        """states by entity id; uids: unique ids that differ from the entity id, maximum: of a number entity."""
+        """states by entity id; uids: unique ids that differ from the entity id, maximum: of a number entity, owners: other devices than "dev"."""
         self.platform = platform
         self.values = dict(states)
         self._uids = uids or {}
         self._maximum = maximum or {}
+        self._owners = owners or {}
         # Every call as (action, data, entity), and the values that arrived
         self.calls: list[tuple[str, dict[str, Any], str | None]] = []
         self.arrived: list[tuple[str, str]] = []
@@ -39,12 +41,13 @@ class House:
         return Snapshot(
             entries=[{"entry_id": "e", "domain": self.platform, "title": "x", "state": "loaded"}],
             devices=[
-                device | {"id": "dev", "model": "M", "via_device_id": None},
+                *(device | {"id": owner, "model": "M", "via_device_id": None} for owner in sorted({"dev", *self._owners.values()})),
                 device | {"id": "bat", "model": "Batteries", "via_device_id": "dev"},
             ],
             entities=[
                 {
-                    "entity_id": e, "unique_id": self._uids.get(e, e.split(".")[1]), "device_id": "dev", "config_entry_id": "e",
+                    "entity_id": e, "unique_id": self._uids.get(e, e.split(".")[1]), "device_id": self._owners.get(e, "dev"),
+                    "config_entry_id": "e",
                     "disabled_by": None, "platform": self.platform,
                 }
                 for e in self.values
@@ -90,10 +93,10 @@ def config_of(*devices: DeviceConfig, enabled: bool = True) -> SunflowConfig:
     return SunflowConfig(devices=list(devices), control=ControlSettings(enabled=enabled, devices={d.id: True for d in devices}))
 
 
-def device_of(profile: str, device_id: str = "dev1", name: str = "Wallbox", **more: Any) -> DeviceConfig:
+def device_of(profile: str, device_id: str = "dev1", name: str = "Wallbox", owner: str = "dev", **more: Any) -> DeviceConfig:
     """A device of the house with a passed device test."""
     return DeviceConfig(
-        id=device_id, ha_device_id="dev", profile=profile, profile_version=1, name=name, test_passed_at=NOW, **more
+        id=device_id, ha_device_id=owner, profile=profile, profile_version=1, name=name, test_passed_at=NOW, **more
     )
 
 

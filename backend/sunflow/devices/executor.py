@@ -102,6 +102,11 @@ def find_entity(
     return matches[0]["entity_id"] if matches else None
 
 
+def no_entity(domain: str, key: str) -> str:
+    """The device has no entity a step needs, for the UI."""
+    return t("Entität „{key}“ ({domain}) fehlt am Gerät oder ist in Home Assistant deaktiviert", key=key, domain=domain)
+
+
 def plan_steps(
     steps: list[dict[str, Any]],
     variables: dict[str, Any],
@@ -167,7 +172,7 @@ def plan_steps(
             domain = STEP_DOMAINS[kind]
             entity_id = find_entity(entities, domain, spec["key"])
             if entity_id is None:
-                raise ExecutorError(f"No {domain} entity for key {spec['key']}")
+                raise ExecutorError(no_entity(domain, spec["key"]))
         match kind:
             case "number":
                 value = render(spec["value"], variables)
