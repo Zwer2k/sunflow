@@ -216,7 +216,7 @@ class SunflowWindowLight extends LitElement {
     return html`
       ${buildings.length > 1
         ? html`<select aria-label=${t("Gebäude")} @change=${(event) => { this._id = event.target.value; this._result = null; }}>
-            ${buildings.map((object) => html`<option value=${object.id} ?selected=${object === building}>${object.name || t("Gebäude")}</option>`)}</select>`
+            ${buildings.map((object) => html`<option value=${object.id} .selected=${object === building}>${object.name || t("Gebäude")}</option>`)}</select>`
         : nothing}
       <p>${!result
         ? t("Sunflow schickt von jedem Fenster Strahlen zur Sonne und zum Himmel und prüft, was dazwischen steht – auch die geplanten Module und die Markisen.")
