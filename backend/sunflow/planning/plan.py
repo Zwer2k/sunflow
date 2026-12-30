@@ -90,6 +90,7 @@ from .sources import (
 )
 from .timing import lap, timed
 from .trips import Trip, next_trip, vehicle_trips
+from .vehicle_soc import estimator
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
 from .vehicles import (
     PHASE_VOLTS,
@@ -196,6 +197,8 @@ class FlexInfo:
     learned_departure: bool = False
     # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
     trip: Trip | None = None
+    # Hours charging takes longer than at full power, as the car takes less near full (learned)
+    slower_h: float = 0.0
     reason: str | None = None  # why nothing is planned
     # Wallboxes with assigned vehicles: the one recognized, and how
     vehicle_id: str | None = None
@@ -484,7 +487,8 @@ def flex_loads(
                     continue
                 info.vehicle_id, info.vehicle, info.vehicle_method = vehicle.id, vehicle.name, method
                 restart_wh = vehicle.restart_kwh * 1000
-                overhead_w, wear_full = vehicle.charge_overhead_w, vehicle.fast_wear_ct / 100
+                charge_share, overhead_w = estimator.losses(vehicle)
+                wear_full = vehicle.fast_wear_ct / 100
                 limits = vehicle_current_limits(params, vehicle)
                 # With phase switching it can go down to one phase
                 phases = 1 if "phase_switch" in profile else limits["phases"]
@@ -498,7 +502,7 @@ def flex_loads(
                 if vehicle.phases and max_power:
                     # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
                     max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
-                params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": vehicle.charge_efficiency_pct}
+                params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": charge_share * 100}
                 # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
                 own = soc_of(vehicle, snapshot.states)
                 current = info.current = own if own is not None else current
@@ -575,6 +579,8 @@ def flex_loads(
                     pass
             efficiency = (params.get("charge_efficiency_pct") or 90) / 100
             info.need_wh = max((target or 100) - current, 0) / 100 * capacity / efficiency
+            if vehicle is not None and info.need_wh > 0:
+                info.slower_h = estimator.extra_hours(vehicle, current, target or 100, max_power, efficiency)
             info.wh_per_unit, info.level_range = capacity / 100 / efficiency, (0.0, 100.0)
             info.capacity_wh = capacity
             # The chart drains the car on its way (the expected levels start from now)
@@ -590,6 +596,9 @@ def flex_loads(
             continue
         rank = flex_ids.index(device.id) if device.id in flex_ids else len(flex_ids)
         end = slot_starts[later_needs[-1][1] - 1] + SLOT if later_needs else info.deadline
+        if info.slower_h:
+            # Done earlier by what the last percent take longer
+            end = max(end - timedelta(hours=info.slower_h), (info.expected_arrival or slot_starts[0]) + SLOT)
         info.uses_battery = settings.uses_battery and settings.strategy != "pv_only"
         by_device[device.id] = load = (
             FlexLoad(

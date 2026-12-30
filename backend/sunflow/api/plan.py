@@ -97,7 +97,7 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
                 "daily_pct": usage.daily_pct if usage else None,
             }
             for v in config.vehicles
-            if v.soc_entity
+            if v.soc_entity or v.track_soc
         ],
         "slots": [asdict(slot) for slot in plan.slots],
         # The forecast as its source delivers it, before learning and nowcast

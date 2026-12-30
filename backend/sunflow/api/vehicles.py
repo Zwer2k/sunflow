@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from sunflow.config.models import ChargingProfile, Vehicle, VehicleDetection
 from sunflow.config.store import ConfigStore
@@ -18,7 +18,7 @@ from sunflow.devices.vehicle_values import (
     vehicle_values,
 )
 from sunflow.i18n import t
-from sunflow.planning.vehicle_soc import estimator, reading as _reported
+from sunflow.planning.vehicle_soc import estimator, follows, reading as _reported
 from sunflow.planning.vehicles import recognize
 
 from .common import _library, _replan, _snapshot
@@ -105,7 +105,7 @@ def vehicle_live(vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> dict[st
         "soc_updated": soc_state.get("last_updated") if soc_state else None,
         "soc_unavailable": vehicle.soc_entity is not None and _reported(vehicle, states) is None,
         "soc_estimated": estimated,
-        "soc_estimate": estimator.as_dict(vehicle) if vehicle.estimate_soc and vehicle.soc_entity else None,
+        "soc_estimate": estimator.as_dict(vehicle) if follows(vehicle) or (vehicle.estimate_soc and vehicle.soc_entity) else None,
         "plugged": plugged,
         "plugged_state": plugged_state,
         "aux_voltage": aux_voltage(vehicle, states),
@@ -159,6 +159,26 @@ async def set_charging(request: Request, profiles: list[ChargingProfile]) -> dic
         raise HTTPException(status_code=422, detail=t("Eine Kartennummer ist an einer Wallbox mehrfach vergeben"))
     config.charging = profiles
     store.save(config)
+    _replan(request)
+    return await get_vehicles(request)
+
+
+class EnteredSoc(BaseModel):
+    """The SoC as the user reads it in the car (%)."""
+
+    soc_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+
+
+@router.put("/vehicles/{vehicle_id}/soc")
+async def enter_soc(request: Request, vehicle_id: str, body: EnteredSoc) -> dict[str, Any]:
+    """Where a car without a SoC sensor stands now; Sunflow follows it from there."""
+    config = request.app.state.store.load()
+    vehicle = next((v for v in config.vehicles if v.id == vehicle_id), None)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Unknown vehicle")
+    if not follows(vehicle):
+        raise HTTPException(status_code=409, detail=t("Dieses Fahrzeug meldet seinen Ladestand selbst"))
+    estimator.enter(vehicle, body.soc_pct)
     _replan(request)
     return await get_vehicles(request)
 

@@ -189,7 +189,8 @@ mit der mittleren Zeit, sondern so, dass das Auto an vier von fünf Tagen erst n
 an freien Tagen (siehe „Besondere Tage“) gilt die Abfahrt des Wochenendes. Ein Termin aus dem
 Kalender des Autos (Einstellungen → Fahrzeuge → „Fahrten aus dem Kalender“) zieht die Abfahrt vor
 und hebt das Ziel, wenn die Strecke es braucht: Strecke × Verbrauch + 15 % Reserve. Er zählt für die
-letzte Ladung davor. Ist das einzige Auto einer Wallbox
+letzte Ladung davor. Nimmt das Auto kurz vor voll weniger Leistung, als die von Sunflow gesteuerte
+Wallbox ihm gibt, lernt Sunflow das je 5 % ab 70 % und plant das Ende entsprechend früher. Ist das einzige Auto einer Wallbox
 unterwegs, plant es mit gelerntem Verbrauch und Ankunft schon ein, aber nur mit PV-Überschuss
 oder günstigem Strom und ohne Pflicht. Ist das Auto zu Hause, aber nicht angesteckt, und bekommt
 es bald Energie, erscheint der Hinweis „Einstecken lohnt sich“ (in Home Assistant als Ereignis

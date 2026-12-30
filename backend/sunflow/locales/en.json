@@ -72,6 +72,7 @@
   "Die Wärmepumpe begrenzt den Vorlauf selbst (Absenk-Zeit, T-Vorlauf Nacht).": "The heat pump limits the flow itself (setback time, T-Vorlauf Nacht).",
   "Diese Filter passen nicht: {error}": "These filters do not fit: {error}",
   "Dieser Tag liegt in der Zukunft": "This day lies in the future",
+  "Dieses Fahrzeug meldet seinen Ladestand selbst": "This vehicle reports its state of charge itself",
   "Dieses Gerät steht nicht mehr in der Gerätedatenbank": "This device is no longer in the device database",
   "Direkt angebunden": "Directly connected",
   "Direkt angebunden (Modbus/HTTP)": "Directly connected (Modbus/HTTP)",

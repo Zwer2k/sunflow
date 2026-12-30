@@ -840,6 +840,9 @@ class SunflowPlan extends LitElement {
                     : nothing}
                   ${f.daily_wh > 0 ? html` · ${t("danach täglich {energy}", { energy: formatValue(f.daily_wh, "Wh") })}` : nothing}
                 </div>
+                ${f.slower_h >= 0.1
+                  ? html`<div class="small muted">${t("Kurz vor voll lädt das Auto langsamer: {minutes} min früher fertig geplant", { minutes: Math.round(f.slower_h * 60) })}</div>`
+                  : nothing}
                 ${f.trip
                   ? html`<div class="small muted">${t("Fahrt aus dem Kalender: Abfahrt {time}", { time: dayTime.format(new Date(f.trip.departure)) })}${f.trip.km
                       ? html` · ${decimal(Math.round(f.trip.km))} km` : nothing}${f.trip.soc_pct ? html` · ${t("nötig {soc}", { soc: fmt(f.trip.soc_pct, "%") })}` : nothing}</div>`

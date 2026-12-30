@@ -41,6 +41,14 @@ Was das Auto ist, unabhängig von der Wallbox:
   letzten etwa 60 kWh zählen). Gelernt wird nur aus Meldungen nach mindestens 1,5 kWh, nicht bei
   100 % und nicht, wenn das Auto zwischendurch gefahren ist. Berechnete Werte stehen mit „≈“, die
   Karte des Fahrzeugs zeigt die letzte Meldung, was seitdem geladen wurde und was gelernt ist.
+  Aus Ladungen mit verschiedener Leistung (ab 6) trennt Sunflow außerdem den anteiligen Verlust vom
+  festen Verbrauch beim Laden und plant mit beidem statt mit den eingestellten Werten.
+- **Ohne Sensor mitrechnen**: für Autos ohne Integration. Hört das Auto an der von Sunflow gesteuerten
+  Wallbox von selbst auf zu laden (10 Minuten ohne Leistung trotz Freigabe), gilt es als voll. Von dort
+  zählt Sunflow, was geladen wird. Den Verbrauch je Stunde unterwegs lernt es von voll zu voll; nach
+  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt.
+  Mit **Ladestand jetzt eintragen** setzt du ihn selbst. Lade ab und zu ganz voll, damit die Rechnung
+  stimmt.
 - **Angesteckt / zuhause** (optional, z. B. ein `device_tracker`): Damit lernt Sunflow, wann das
   Auto üblicherweise heimkommt und wegfährt, und plant es ein, sobald es zu Hause ist. Ohne
   Sensor gelten die Steckzeiten an der Wallbox.

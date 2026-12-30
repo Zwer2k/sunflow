@@ -105,8 +105,11 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Offen: beliebige Adressen (braucht einen Kartendienst, nur mit Einwilligung).
 3. **Ladekurve lernen**: Wie stark das Auto kurz vor voll die Leistung drosselt, und der
    Wirkungsgrad je Strom und Phasenzahl.
+   *Umgesetzt: die Drosselung je 5 % ab 70 % Ladestand, und der Verlust als Anteil plus fester
+   Verbrauch, was die Abhängigkeit von Strom und Phasen abbildet.*
 4. **Ladestand ohne Sensor schätzen**: Aus geladener Energie und gelerntem Verbrauch, für Autos
    ohne Integration.
+   *Umgesetzt an Wallboxen, die Sunflow steuert.*
 5. **Legionellenschutz**: Die wöchentliche Aufheizung auf 60 °C zum günstigsten Zeitpunkt
    einplanen.
 

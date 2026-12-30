@@ -39,7 +39,13 @@ What the car is, independent of the wallbox:
   reaches the battery (first the charging efficiency, then learned, over roughly the last 60 kWh).
   It only learns from reports after at least 1.5 kWh, not at 100 % and not when the car was driven
   in between. Estimated values show with "≈"; the vehicle's card shows the last report, what was
-  charged since and what was learned.
+  charged since and what was learned. From charges at different powers (6 or more) Sunflow also tells
+  the share lost from the constant draw while charging, and plans with both instead of the set values.
+- **Follow without a sensor**: for cars without an integration. When the car stops charging by itself
+  at a wallbox Sunflow controls (10 minutes without power although released), it counts as full. From
+  there Sunflow counts what is charged. The use per hour away is learned from full to full; after three
+  such spans it is subtracted, before that the state of charge is unknown after an hour away. **Enter
+  the state of charge now** sets it by hand. Charge the car fully now and then to keep the figure right.
 - **Plugged in / home** (optional, e.g. a `device_tracker`): Sunflow
   learns when the car usually comes home and leaves, and plans it as soon as it is at home.
   Without it, the plug-in times at the wallbox are used.

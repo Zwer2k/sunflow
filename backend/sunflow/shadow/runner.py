@@ -308,7 +308,8 @@ async def take_sample(
     missing: set[str] = set()
     consumers = consumer_powers(config, profiles, values, missing)
     # Also without a battery: the cars' SoC between their reports
-    estimator.observe(config.vehicles, snapshot.states, vehicle_charging(config, profiles, snapshot, consumers), datetime.now(UTC))
+    charging, plugged = vehicle_charging(config, profiles, snapshot, consumers)
+    estimator.observe(config.vehicles, snapshot.states, charging, datetime.now(UTC), plugged)
 
     socs: dict[str, float] = {}
     powers: dict[str, float] = {}
@@ -346,11 +347,12 @@ async def take_sample(
 
 def vehicle_charging(
     config: SunflowConfig, profiles: dict[str, Any], snapshot: Any, consumers: dict[str, float]
-) -> dict[str, float]:
-    """What each car is charged with now (W by vehicle id), from the wallbox that recognized it."""
+) -> tuple[dict[str, float], set[str]]:
+    """What each car is charged with now (W by vehicle id) and which are plugged in, from the wallbox that recognized them."""
     charging: dict[str, float] = {}
+    plugged: set[str] = set()
     for device in config.devices:
-        if not config.vehicles_at(device.id) or not consumers.get(device.id):
+        if not config.vehicles_at(device.id):
             continue
         roles = {
             r.role: r
@@ -359,8 +361,11 @@ def vehicle_charging(
             )
         }
         if (vehicle := recognize(config, device, roles, snapshot.states).vehicle) is not None:
-            charging[vehicle.id] = charging.get(vehicle.id, 0.0) + consumers[device.id]
-    return charging
+            if power := consumers.get(device.id):
+                charging[vehicle.id] = charging.get(vehicle.id, 0.0) + power
+            if power or ("connected" in roles and roles["connected"].raw_state == "on"):
+                plugged.add(vehicle.id)
+    return charging, plugged
 
 
 def consumer_levels(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any) -> dict[str, float]:

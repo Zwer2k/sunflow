@@ -133,6 +133,8 @@ class Vehicle(BaseModel):
     plugged_entity: str | None = None
     # Between the car's reports, add what the wallbox charged since (learned from the reports)
     estimate_soc: bool = True
+    # Without a SoC sensor: follow the SoC from what is charged, what it usually uses and when it was full
+    track_soc: bool = False
     # Most the car's charger takes on one and on three phases (e.g. Fiat 500e: 7.4 / 11 kW); None: no limit
     max_power_1p_w: float | None = Field(default=None, gt=0, le=50000)
     max_power_3p_w: float | None = Field(default=None, gt=0, le=50000)
