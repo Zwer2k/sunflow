@@ -271,7 +271,7 @@ class Evaluation:
     frozen: tuple[str, ...] = ()
     # After-runs going on (hot_water, defrost; unknown after a restart of Sunflow)
     after_run: tuple[str, ...] = ()
-    # The heat pump limits the flow itself (effective setpoint below the set value)
+    # The heat pump limits the flow itself: its effective setpoint, below the set value, is the one in force (guard.py)
     self_limited: bool = False
     # When heating becomes valid if only waiting times hold it (after-runs, bypass settling); else None
     valid_at: datetime | None = None
@@ -343,7 +343,7 @@ class HeatingTracker:
 
     def _self_limited(self, reading: Reading, now: datetime) -> tuple[bool, str | None]:
         """The effective setpoint stays below what Sunflow set: Max T-Vorlauf, or with the heat pump's own curve
-        the value of that curve (5.1)."""
+        the value of that curve (5.1). Also why it cannot be told (not valid heating then)."""
         if reading.setpoint_kind is None:
             self._limited_since = None
             return False, None
@@ -366,8 +366,7 @@ class HeatingTracker:
             return False, None
         self._limited_since = self._limited_since or now
         since = max(self._limited_since, self.written_at) if self.written_at else self._limited_since
-        limited = now - since > self.settings.self_limit_after
-        return limited, "self_limited" if limited else None
+        return now - since > self.settings.self_limit_after, None
 
     def _heating_limit(self, reading: Reading) -> bool:
         """With its own curve: the heat pump switched the heating circuit off above its heating limit (5.1) - off

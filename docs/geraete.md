@@ -318,12 +318,12 @@ du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. D
   Zuständen (Tabelle `heat_pump_samples`, ein Jahr lang; im Export enthalten). Als **gültiger
   Heizbetrieb** zählt nur: Modus Heizen/Absenken/Automatik, Betriebsart Heizen, Bypass-Ventil seit
   10 Minuten auf 0 %, kein Nachlauf (10 Minuten nach Warmwasser oder Abtauen), keine
-  Raumthermostat-Sperre, keine Störung (Fehlercode mit E; Warnungen mit W zählen nicht), die HPSU
-  begrenzt den Vorlauf nicht selbst (Vorlauf-Soll länger als 5 Minuten mehr als 0,5 K unter Max
-  T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Heizkurve; z. B. T-Vorlauf Nacht), bei
+  Raumthermostat-Sperre, keine Störung (Fehlercode mit E; Warnungen mit W zählen nicht), bei
   „Witterungsgeführt“ liegt die Außentemperatur nicht über der Heizgrenze, und das Gerät ist erreichbar
-  und kompatibel. Nur dann
-  wird geregelt und gelernt. Das Protokoll nennt unbekannte Zustände, Beginn und Ende einer
+  und kompatibel. Nur dann wird geregelt und gelernt. Begrenzt die HPSU den Vorlauf selbst (Vorlauf-Soll länger
+  als 5 Minuten mehr als 0,5 K unter Max T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Heizkurve;
+  z. B. T-Vorlauf Tag oder Nacht), senkt Sunflow von diesem Wert aus; einen höheren schreibt es nicht, er hätte
+  keine Wirkung. Das Protokoll nennt unbekannte Zustände, Beginn und Ende einer
   Störung, die Sperre an und aus und den Beginn einer Begrenzung durch die HPSU; den aktuellen Stand
   zeigt `GET /api/v1/heat_pump/status` und Einstellungen → Wärmepumpe.
 - **Modus Aus / Nur Lernen / Lernen + Regeln:** Aus Raum-Soll (Thermostat „Haus“) und Raum-Ist berechnet

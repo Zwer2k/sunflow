@@ -24,6 +24,8 @@ compressor ran through are known, nothing is written (inactive "not_learned").
 - Tracking: when the distance exceeds the allowed one (that of the last lowering), the set value is raised to
   the shutdown bound (protection step "track"). Between landing and tracking lies a swing.
 - While the shutdown bound keeps the set value above the flow target, the correction does not move further down.
+- While the heat pump limits itself (4) its own lower setpoint is the one in force: Sunflow lowers from there; a
+  higher value would change nothing, is not written, and the correction does not move further up.
 - Restart: the compressor is off although heat is wanted (program heating, mode heat, no block, no hot water
   or defrost, room below its target + RESTART_DEMAND) for longer than the heat pump takes for its own restarts
   (learned), at once when Sunflow lowered the set value just before the stop - whatever stopped it. Then the
@@ -62,7 +64,7 @@ from .foreign import FOREIGN_EVENT, ROOM, SLOPE, ForeignWatch
 from .learned import Values
 from .limits import ControlSettings, clamp, round_near, round_up, setpoint_range
 from .own_curve import OwnCurve
-from .states import CURVE, DIRECT, HEATING, HEATING_LIMIT, Evaluation, Reading
+from .states import CURVE, DIRECT, FLOW_SETPOINT, HEATING, HEATING_LIMIT, Evaluation, Reading
 from .writer import Pending, Request
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,6 +120,8 @@ WAIT_BUSY = "busy"
 WAIT_OFF = "off"
 WAIT_STARTING = "starting"
 WAIT_NOT_VALID = "not_valid"
+# The heat pump keeps to a lower setpoint of its own (also a limit the flow target reached)
+SELF_LIMITED = "self_limited"
 
 RESTART_AFTER = timedelta(seconds=RESTART_AFTER_S)
 LOWER_AFTER = timedelta(seconds=LOWER_AFTER_S)
@@ -180,7 +184,7 @@ class GuardResult:
     # The lowest set value the rules allow now (shutdown bound) or the value of a restart
     floor_c: float | None = None
     limits: tuple[float, float] | None = None
-    # Limits the flow target reached (limit_max, limit_min) and the shutdown bound
+    # Limits the flow target reached (limit_max, limit_min, self_limited) and the shutdown bound
     # holding the set value above the flow target (protect)
     limited: tuple[str, ...] = ()
     freeze_up: bool = False
@@ -515,14 +519,21 @@ class Guard:
         self.block, self.block_at, self.block_reason = True, None, ROOM_WARM
         return True
 
-    @staticmethod
-    def _limits(data: GuardInput, result: GuardResult, low: float, high: float) -> None:
-        """Which limit of the range the flow target reached; the correction does not move beyond it."""
+    def _own_limit(self, data: GuardInput) -> float | None:
+        """The setpoint the heat pump keeps to while it limits itself (4); None while the written value is in force."""
+        effective = data.reading.values.get(FLOW_SETPOINT) if data.evaluation.self_limited else None
+        return effective if effective is not None and self.written_c is not None and effective < self.written_c - _EPS else None
+
+    def _limits(self, data: GuardInput, result: GuardResult, low: float, high: float) -> None:
+        """Which limit the flow target reached; the correction does not move beyond it."""
         limited = []
-        target = data.target_c
+        target, own = data.target_c, self._own_limit(data)
         if target is not None:
             if target >= high - _EPS:
                 limited.append("limit_max")
+                result.freeze_up = True
+            if own is not None and target >= own - _EPS:
+                limited.append(SELF_LIMITED)
                 result.freeze_up = True
             if target <= low + _EPS:
                 limited.append("limit_min")
@@ -584,10 +595,11 @@ class Guard:
         step = data.settings.step
         return clamp(round_up(peak - allowed + swing, step), low, high, step)
 
-    def _probing(self, data: GuardInput, result: GuardResult, settled: bool) -> bool:
+    @staticmethod
+    def _probing(data: GuardInput, result: GuardResult, settled: bool, in_force: float) -> bool:
         """Sunflow may go beyond what the compressor ran through: steady valid heating, the flow target below
-        the set value, and the room not below its target (a stop does no harm then)."""
-        if not settled or result.desired_c is None or self.written_c is None or result.desired_c >= self.written_c - _EPS:
+        the set value in force, and the room not below its target (a stop does no harm then)."""
+        if not settled or result.desired_c is None or result.desired_c >= in_force - _EPS:
             return False
         return data.room_c is not None and data.plan_c is not None and data.room_c >= data.plan_c - _EPS
 
@@ -663,10 +675,11 @@ class Guard:
             if result.floor_c > self.written_c + _EPS:
                 self._request(result, result.floor_c, START)
             return
-        peak = self._peak()
+        peak, own_limit = self._peak(), self._own_limit(data)
+        in_force = own_limit if own_limit is not None else self.written_c
         settling = self.run_since is not None and now - self.run_since < LOWER_AFTER
         result.phase = PHASE_STARTING if settling else PHASE_RUNNING
-        probing = self._probing(data, result, not settling and data.evaluation.valid)
+        probing = self._probing(data, result, not settling and data.evaluation.valid, in_force)
         allowed = values.allowed(probing)
         if allowed is not None and self._allowed is not None:
             # The distance the set value was lowered with stays allowed (the end of probing raises nothing),
@@ -680,7 +693,7 @@ class Guard:
             # The shutdown bound keeps the set value above the flow target: the correction does not move further down
             result.limited = (*result.limited, "protect")
             result.freeze_down = True
-        if peak is not None and allowed is not None and peak - self.written_c > allowed + _EPS and bound is not None:
+        if own_limit is None and peak is not None and allowed is not None and peak - in_force > allowed + _EPS and bound is not None:
             # Tv rose beyond the allowed distance: the set value follows to the shutdown bound
             self._request(result, bound, TRACK)
             return
@@ -699,9 +712,15 @@ class Guard:
                 self._block_warm(data, result, low)
             return
         wanted = max(result.desired_c, bound) if bound is not None else result.desired_c
-        if wanted >= self.written_c - data.settings.deadband - _EPS and self._block_warm(data, result, low):
-            # The set value is as low as it gets and the room is still too warm
-            return
+        if wanted >= in_force - data.settings.deadband - _EPS:
+            if self._block_warm(data, result, low):
+                # The set value is as low as it gets and the room is still too warm
+                return
+            if own_limit is not None:
+                # Only a value below its own setpoint changes what the heat pump does
+                if abs(result.desired_c - self.written_c) > data.settings.deadband + _EPS:
+                    result.wait = _wait(SELF_LIMITED)
+                return
         self._request_allowed = allowed
         self._request(result, wanted, NORMAL_WRITE)
 

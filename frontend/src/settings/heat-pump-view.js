@@ -112,6 +112,7 @@ const LIMITS = () => ({
   limit_max: t("Stellwert an der Obergrenze"),
   limit_min: t("Stellwert an der Untergrenze"),
   protect: t("Abschaltgrenze hält den Stellwert über dem Vorlauf-Ziel"),
+  self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
 });
 const VALUE_SOURCES = () => ({ start: t("Startwert"), learned: t("gelernt") });
 /** Why Sunflow would write nothing, in words. */
@@ -160,7 +161,6 @@ function frozenText(reason) {
     fault: t("Störung"),
     error_missing: t("Fehlercode unbekannt"),
     setpoint_missing: t("Vorlauf-Soll unbekannt"),
-    self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
     rooms_missing: t("keine aktuellen Raumtemperaturen"),
     ventilation: t("schnelle Änderung erkannt"),
     strategy_unknown: t("Strategie unbekannt"),
@@ -185,6 +185,7 @@ const WAITS = () => ({
   off: t("Kompressor aus"),
   starting: t("nach dem Start"),
   not_valid: t("kein gültiger Heizbetrieb"),
+  self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
   spacing: t("Mindestabstand"),
   budget: t("Budget"),
   deadband: t("Abweichung ≤ Totzone"),

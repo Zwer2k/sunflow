@@ -113,10 +113,13 @@ wird zurückgegeben. Ein Import mit Konfiguration schaltet jede WP auf „Nur Le
 - **Gültiger Heizbetrieb** (Voraussetzung für das Schreiben normaler Werte und das Lernen von Schwankung
   und Leistung): Programm und Aktivität `heating`,
   Bypass-Ventil seit 10 min bei 0 %, kein Nachlauf (10 min nach Warmwasser/Abtauen), keine Sperre, keine
-  Störung (Fehlercode `E…`), die WP begrenzt den Vorlauf nicht selbst (wirksamer Soll > 5 min mehr als
-  die Totzone unter Max T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Kurve, 5.1), keine Heizgrenze
-  (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12). Bei Sperre oder ohne Anforderung zeigt
-  die WP keinen Vorlauf-Soll (HPSU: 0); dann wird „begrenzt selbst“ nicht geprüft, ebenso nach dem Schreiben (12).
+  Störung (Fehlercode `E…`), keine Heizgrenze (5.1), Gerät nutzbar. Normale Werte schreibt Sunflow nur dann (12).
+- **WP begrenzt selbst:** Bleibt ihr wirksamer Soll länger als 5 min mehr als die Totzone unter dem Stellwert in
+  der WP (Max T-Vorlauf, bei „Witterungsgeführt“ dem Wert ihrer Kurve, 5.1; z. B. durch T-Vorlauf Tag oder
+  Nacht), gilt der wirksame Soll: Sunflow senkt von dort aus (11). Einen höheren Wert schreibt es nicht, er
+  hätte keine Wirkung, und der langsame Anteil läuft nicht weiter nach oben (9). Bei Sperre oder ohne
+  Anforderung zeigt die WP keinen Vorlauf-Soll (HPSU: 0); dann wird das nicht geprüft, ebenso nach dem
+  Schreiben (12).
 - Unbekannte Werte: nichts schreiben, einmal ins Journal.
 
 ## 5. Strategie
@@ -165,7 +168,8 @@ gleich dem Raumsoll; begrenzt durch Min. und Max. T-Vorlauf der WP.
   (Zeitprogramm mit Raumsoll 1–3 und Absenkung), Absenken und den Programmen Party/Abwesend/Urlaub schreibt
   Sunflow nichts (inaktiv mit Grund `program_<Betriebsart>`).
 - **WP begrenzt selbst:** Liegt ihr Vorlauf-Soll mehr als die Totzone unter dem Wert ihrer Kurve (z. B. Max
-  T-Vorlauf von außen gesenkt), gilt das wie bei „Fest“ (4).
+  T-Vorlauf von außen gesenkt), gilt das wie bei „Fest“ (4). Das kommt auch von selbst vor: Eine Steilheit aus
+  milder Zeit ergibt bei Kälte mehr als Max T-Vorlauf.
 - **Heizgrenze** (Profil, optional): Liegt die Außentemperatur der WP mehr als den Abstand des Profils über ihrer
   Heizgrenze (RoCon: 1 K), schaltet die WP den Heizkreis ab, bis sie wieder darunter liegt. Sunflow erkennt das (Grund `heating_limit`, kein gültiger
   Heizbetrieb, nichts geschrieben) und ändert die Heizgrenze nicht.
@@ -314,8 +318,8 @@ Einstellungen.
   Kp (1–6 K/K) und Ti = k ÷ (1 + S + Kp) (3–48 h).
 - **Langsamer Anteil I:** ΔI = Kp/Ti · e · Δt, nur bei |e| > 0,05 K, begrenzt auf ±6 K; Δt höchstens 30 min.
   Er ruht (und holt nichts nach), wenn Sunflow nicht heizen kann oder soll: Modus Aus, Programm ≠ Heizen,
-  Sperre, Störung, WP begrenzt selbst, Gerät nicht nutzbar, Strategie unbekannt, kein Raum zählt – und an einer
-  Grenze oder wenn der Schutz den Stellwert hält, in deren Richtung (10, 11). Warmwasser, Abtauen, Nachlauf,
+  Sperre, Störung, Gerät nicht nutzbar, Strategie unbekannt, kein Raum zählt – und an einer Grenze, auch der
+  eigenen der WP (4), oder wenn der Schutz den Stellwert hält, in deren Richtung (10, 11). Warmwasser, Abtauen, Nachlauf,
   Bypass und Pausen des Kompressors halten ihn nicht an.
 - **Über dem Soll** wird der ganze Bereich des Stellwerts genutzt, bevor die Sperre kommt: Ab 0,2 K über dem
   Soll liegt das Vorlauf-Ziel höchstens auf einer Geraden von dem Wert dort (H + I − Kp · 0,2) bis zur
@@ -332,8 +336,8 @@ Beginn 25–40 °C). Der Bereich ist je Wärmepumpe einstellbar.
   25–50, Heizkörper 30–55), immer im Bereich der Entity (min/max laut Home Assistant). Max ist zugleich der höchste
   Vorlauf für die Heizflächen (Estrich) und darf die WP-eigene Grenze nicht überschreiten.
 - Rundung auf die Schrittweite der Entity; Schutzwerte aufwärts.
-- An einer Grenze (Vorlauf-Ziel am Rand des Bereichs) läuft der langsame Anteil der Korrektur nicht weiter in
-  diese Richtung. Die Leistung der WP ist keine Grenze: Was sie leisten kann, hängt von Außen- und
+- An einer Grenze (Vorlauf-Ziel am Rand des Bereichs oder nicht unter dem Soll, auf den die WP selbst begrenzt, 4)
+  läuft der langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der WP ist keine Grenze: Was sie leisten kann, hängt von Außen- und
   Vorlauftemperatur und vom Abtauen ab und ist nicht bekannt; eine gelernte Zahl zeigt nur, was sie bisher
   geliefert hat. Läuft die WP am Anschlag, steigt der langsame Anteil weiter, begrenzt auf ±6 K (9) und den
   Bereich des Stellwerts (17).
@@ -351,7 +355,8 @@ steht kein Kelvin-Wert einer Anlage (1).
 **Begriffe**
 - **Spitze:** höchster Tv der letzten 5 min bei laufendem Kompressor im Heizkreis. Im Nachlauf von Warmwasser
   und Abtauen zählt Tv nicht (Restwärme; die WP folgt dann eigenen Regeln).
-- **Abstand:** Spitze − Stellwert.
+- **Abstand:** Spitze − Stellwert. Begrenzt die WP selbst (4), steht in allen Regeln ihr wirksamer Soll für den
+  Stellwert.
 - **Dauerlauf:** Kompressor seit 10 min an (zur Laufzeit; startet Sunflow, während er läuft: seit Home
   Assistant Kompressor an und Aktivität Heizen zeigt, unbekannt zählt als gerade gestartet) bzw. die Zeile und
   die drei davor durchgehend an, ohne Start, gültiger Heizbetrieb (in der Aufzeichnung).
@@ -395,8 +400,9 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   wächst Ü, und es geht weiter. Stoppt er, ist S bekannt, und mehr als S − s wird nicht mehr versucht. Endet
   das Tasten (der Raum fällt unter den Soll), bleibt der Stellwert, wo er ist: Der Abstand, mit dem zuletzt
   gesenkt wurde, bleibt bis zum nächsten Stopp erlaubt.
-- **Nachführen:** Wird der Abstand größer als erlaubt, hebt Sunflow den Stellwert auf die Untergrenze. Zwischen
-  Landen und Nachführen liegt immer eine Schwankung: Der Stellwert pendelt nicht.
+- **Nachführen:** Wird der Abstand größer als erlaubt, hebt Sunflow den Stellwert auf die Untergrenze (nicht, wenn
+  die WP selbst begrenzt: Anheben hätte keine Wirkung). Zwischen Landen und Nachführen liegt immer eine
+  Schwankung: Der Stellwert pendelt nicht.
 - **Wiederanlauf:** Ist der Kompressor aus, obwohl Wärme gewollt ist (Programm Heizen, keine Sperre, kein
   Warmwasser/Abtauen, Raum-Ist < Soll + 0,5 K; Raum unbekannt zählt als gewollt), und zwar länger als W seit
   dem Aus (bzw. dem Ende von Warmwasser, Abtauen oder Sperre) – sofort, wenn Sunflow selbst den Stellwert bis
@@ -444,8 +450,8 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   nur bei gültigem Heizbetrieb (4); Wiederanlauf und Nachführen auch sonst. Die Totzone ist die gemessene
   Schwankung (11), mindestens die Schrittweite: Eine kleinere Änderung zeigt sich im Vorlauf der Anlage nicht.
 - **Wartegrund:** Weicht der Stellwert vom Vorlauf-Ziel ab, zeigt der Status, warum er wartet (lernt noch,
-  nach dem Start, kein gültiger Heizbetrieb mit Gründen, Warmwasser/Abtauen, Kompressor aus, Sperre,
-  Mindestabstand, Budget, Totzone) und, wenn bekannt, bis wann (Ende von Nachlauf und Bypass-Wartezeit,
+  nach dem Start, kein gültiger Heizbetrieb mit Gründen, WP begrenzt selbst, Warmwasser/Abtauen, Kompressor aus,
+  Sperre, Mindestabstand, Budget, Totzone) und, wenn bekannt, bis wann (Ende von Nachlauf und Bypass-Wartezeit,
   Start + 10 min, Mindestabstand).
 - Budget (Profil): 48 je Tag, dazu 24 nur für Wiederanlauf/Nachführen, höchstens 6 je Stunde; Tag in der
   Zeitzone von HA. Ist es erschöpft, wartet der Wert (Journal einmal). Die Sperre zählt nicht (kein EEPROM).

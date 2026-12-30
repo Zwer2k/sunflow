@@ -311,11 +311,12 @@ return (CAN/UART)". The entities' keys (end of the
   (table `heat_pump_samples`, kept for a year; part of the export). Only this counts as **valid
   heating**: mode heating/setback/automatic, mode of operation heating, bypass valve at 0 % for
   10 minutes, no after-run (10 minutes after hot water or defrosting), no room thermostat block, no
-  fault (error code starting with E; warnings with W do not count), the HPSU does not limit the flow
-  itself (flow setpoint more than 0.5 K below Max T-Vorlauf for longer than 5 minutes, with "weather
-  dependent" below the value of its heating curve; e.g. T-Vorlauf Nacht), with "weather dependent" the
-  outside temperature is not above the heating limit, and the device is reachable and compatible. Only then does Sunflow control and
-  learn. The log names unknown states, the start and end of a fault, the block on and off and the start
+  fault (error code starting with E; warnings with W do not count), with "weather dependent" the outside
+  temperature is not above the heating limit, and the device is reachable and compatible. Only then does
+  Sunflow control and learn. While the HPSU limits the flow itself (flow setpoint more than 0.5 K below Max
+  T-Vorlauf for longer than 5 minutes, with "weather dependent" below the value of its heating curve; e.g.
+  T-Vorlauf Tag or Nacht), Sunflow lowers from that value; a higher one is not written, it would have no
+  effect. The log names unknown states, the start and end of a fault, the block on and off and the start
   of the HPSU limiting the flow; `GET /api/v1/heat_pump/status` and Settings → Heat pump show the
   current state.
 - **Mode off / learning only / learning + control:** From the room setpoint (thermostat "Haus") and the
