@@ -7,6 +7,7 @@ import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { RISING, autoOpenings, freePlace, hasRoom, openingBottom, openingOutline, openingSize, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
+import { area, clearOutline, isPlanned, planOf, planOutline } from "../lib/site/rooms.js";
 import { arrayFor } from "../lib/site/propose.js";
 import { usualYield } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
@@ -207,7 +208,7 @@ const PLANNED_OPTIMIZER = "geplant-";
 const ROOF_EDGES = { ridge: t("First"), eave: t("Traufe"), left: t("Ortgang links"), right: t("Ortgang rechts") };
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
 const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings", "blank"]);
+const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings", "blank", "plans"]);
 // Parts of a building edited as lists: the definition of an item, its symbol and title, and a new one
 const PARTS = {
   wings: { def: "Wing", icon: "wing", title: t("Anbauten"), item: t("Anbau {number}"), add: t("Anbau hinzufügen"), create: () => ({ side: "right" }) },
@@ -356,6 +357,7 @@ export class SfSiteInspector extends LitElement {
         background: var(--sf-surface); color: var(--sf-text); font-size: 12px; cursor: pointer; }
       .chip:hover { background: var(--sf-subtle); }
       .chip i { width: 18px; height: 18px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+      .floor { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: var(--sf-subtle); color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
       .thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
       .thumbs button { width: 42px; height: 42px; padding: 3px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--sf-border); background: var(--sf-surface); cursor: pointer; }
       .thumbs button:hover { background: var(--sf-subtle); }
@@ -677,6 +679,7 @@ export class SfSiteInspector extends LitElement {
       ${props.control ? this._section("control", "bolt", t("Steuerung durch Sunflow"), this._renderAwningControl(object, props.control),
         { open: (object.control?.mode ?? "off") !== "off" }) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
+      ${props.plans ? this._section("plans", "rooms", t("Räume"), this._renderRooms(object), { open: true }) : nothing}
       ${props.openings ? this._section("openings", "window", t("Fenster und Türen"), this._renderOpenings(object), { badge: (object.openings ?? []).length || undefined }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
@@ -766,6 +769,28 @@ export class SfSiteInspector extends LitElement {
         // Fields of its own for each window: nothing typed for one stays when another is chosen
         ? keyed(`${key}/${at}`, this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, remove, show))
         : nothing}`;
+  }
+
+  /** Shows a window's settings in its facade (asked for from the floor plan). */
+  showOpening(id, wing, side, index) {
+    this._facade = { ...this._facade, [`${id}/${wing ?? ""}`]: { side, chosen: index } };
+    this._open = { ...this._open, [wing === null ? "openings" : "wings"]: true };
+    this.updateComplete.then(() => this.renderRoot.querySelector(wing === null ? "sf-facade-editor" : `.card:nth-of-type(${wing + 1}) sf-facade-editor`)?.scrollIntoView({ block: "center" }));
+  }
+
+  /** The way into the floor plan, and what each floor has so far. */
+  _renderRooms(object) {
+    const floors = storeys(object).map((_, floor) => floor);
+    const planned = floors.filter((floor) => isPlanned(object, floor));
+    return html`<button class="primary wide" @click=${() => this._emit("plan", { id: object.id, floor: planned[0] ?? 0 })}>${icon("rooms", 18)}${planned.length ? t("Grundriss bearbeiten") : t("Grundriss zeichnen")}</button>
+      ${planned.length
+        ? planned.map((floor) => {
+          const outline = planOutline(object, floor);
+          const { rooms } = planOf(object, floor);
+          const size = rooms.reduce((sum, room) => sum + area(clearOutline(room.points, outline, object.outer_wall, object.inner_wall)), 0);
+          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floor ? t("{number}. OG", { number: floor }) : t("EG")}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
+        })
+        : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}`;
   }
 
   /** The settings of one window or door, and what copies or removes it. */

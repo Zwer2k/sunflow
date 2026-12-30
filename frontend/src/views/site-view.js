@@ -2,6 +2,8 @@ import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js
 import "../components/site-scene.js";
 import { KINDS, OPTIONS } from "../components/site-inspector.js";
 import "../components/window-light.js";
+import "../components/floor-plan.js";
+import { refitPlans } from "../lib/site/rooms.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
@@ -60,6 +62,8 @@ class SunflowSite extends LitElement {
     _awnings: { state: true },
     // The windows coloured by their light while that is looked at
     _windowTint: { state: true },
+    // The floor plan open over the scene: {id, floor}
+    _plan: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
     _selected: { state: true },
@@ -125,9 +129,10 @@ class SunflowSite extends LitElement {
       .tabs button[aria-selected="true"] { background: var(--sf-surface); color: var(--sf-primary-text); box-shadow: var(--sf-shadow-sm); font-weight: 600; }
       .tabs .add { padding: 0 8px; color: var(--sf-primary); }
       .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sf-primary); display: inline-block; }
-      .stage { flex: 1; display: flex; gap: 10px; min-height: 0; }
+      .stage { flex: 1; display: flex; gap: 10px; min-height: 0; position: relative; }
       .canvas { flex: 1; min-width: 0; position: relative; display: flex; container-type: inline-size; }
       sf-site-scene { flex: 1; min-width: 0; }
+      sf-floor-plan { position: absolute; inset: 0; z-index: 4; }
       .palette { width: 156px; flex-shrink: 0; overflow-y: auto; padding: 8px; border: 1px solid var(--sf-border); border-radius: 12px;
         background: var(--sf-surface); display: flex; flex-direction: column; gap: 4px; }
       .palette h3 { margin: 6px 2px 2px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sf-muted); font-weight: 600; }
@@ -608,8 +613,27 @@ class SunflowSite extends LitElement {
     this._remembering();
     const site = structuredClone(this._site);
     mutate(site);
+    this._refit(site);
     this._site = site;
     this._check();
+  }
+
+  /** The rooms of buildings whose outside just changed follow it. */
+  _refit(site) {
+    for (const object of site.objects) {
+      if (!(object.plans ?? []).length) continue;
+      const before = this._site.objects.find((entry) => entry.id === object.id);
+      if (before) object.plans = refitPlans(before, object);
+    }
+  }
+
+  /** From the floor plan to a window's settings: back to the building, its facade with the window chosen. */
+  async _shapeWindow(id, { wing, side, index }) {
+    this._plan = null;
+    this._selected = id;
+    this._hideInspector = false;
+    await this.updateComplete;
+    this.renderRoot.querySelector("sf-site-inspector")?.showOpening(id, wing, side, index);
   }
 
   /** A slider changes the site while it moves: the state before is remembered once, the check runs at the end. */
@@ -620,6 +644,7 @@ class SunflowSite extends LitElement {
     }
     const site = structuredClone(this._site);
     mutate(site);
+    this._refit(site);
     this._site = site;
   }
 
@@ -659,6 +684,8 @@ class SunflowSite extends LitElement {
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    // The floor plan has keys of its own; only taking back is shared
+    if (this.renderRoot.querySelector("sf-floor-plan") && !(command && ["z", "y"].includes(key))) return;
     if (event.key === "Escape") {
       if (this._drawing !== null) {
         this._finishLine();
@@ -1253,6 +1280,7 @@ class SunflowSite extends LitElement {
 
   render() {
     const several = this._scenes.length > 1;
+    const plan = this._editing && this._plan ? this._site?.objects.find((object) => object.id === this._plan.id && object.kind === "building") : null;
     // Viewing needs no bar: the edit button floats over the scene, the properties are chosen in the menu
     return html`
       ${this._editing ? html`<div class="bar editing">
@@ -1271,7 +1299,7 @@ class SunflowSite extends LitElement {
               <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
-                @click=${() => { this._editing = false; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
+                @click=${() => { this._editing = false; this._plan = null; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
           : nothing}
       </div>` : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
@@ -1279,7 +1307,7 @@ class SunflowSite extends LitElement {
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
       <div class="stage ${this._editing ? "" : "viewing"}">
-        ${this._editing && !this._hidePalette ? this._renderPalette() : nothing}
+        ${this._editing && !this._hidePalette && !plan ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
@@ -1335,7 +1363,7 @@ class SunflowSite extends LitElement {
           ${this._editing || this._shade.open ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
             @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
         </div>
-        ${this._editing && !this._hideInspector
+        ${this._editing && !this._hideInspector && !plan
           ? html`<aside>
               <sf-site-inspector .awnings=${this._awnings} .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
@@ -1355,10 +1383,18 @@ class SunflowSite extends LitElement {
                 @plot-edit=${(event) => { this._plotEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._terrainEdit = false; } }}
                 @terrain-edit=${(event) => { this._terrainEdit = event.detail.on; this._placing = null; if (event.detail.on) { this._selected = null; this._plotEdit = false; } }}
                 @sun=${() => { this._sun = true; this._help = false; }}
+                @plan=${(event) => { this._plan = event.detail; this._shade = { ...this._shade, open: false }; this._sun = false; }}
                 @json=${(event) => this._applyJson(event.detail)}
                 @propose=${() => this._propose()}
                 @delete-scene=${() => this._deleteScene()}></sf-site-inspector>
             </aside>`
+          : nothing}
+        ${plan
+          ? html`<sf-floor-plan .object=${plan} .floor=${this._plan.floor} .north=${this._site.north ?? 0} .steps=${this._steps}
+              @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
+              @undo=${() => this._undo()} @redo=${() => this._redo()}
+              @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}
+              @facade=${(event) => this._shapeWindow(plan.id, event.detail)}></sf-floor-plan>`
           : nothing}
       </div>
     `;
@@ -1429,6 +1465,8 @@ class SunflowSite extends LitElement {
       const more = this._chosen().length - 1;
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
         ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
+        ${chosen.kind === "building" && !more
+          ? html`<button @click=${() => { this._plan = { id: chosen.id, floor: chosen.plans?.[0]?.floor ?? 0 }; }}>${t("Räume")}</button>` : nothing}
         <button @click=${() => { this._selected = null; this._also = []; }}>${t("Fertig (Esc)")}</button></div>`;
     }
     return nothing;

@@ -331,6 +331,56 @@ class Opening(Strict):
         return self
 
 
+Place = tuple[Annotated[float, Field(ge=-200, le=200)], Annotated[float, Field(ge=-200, le=200)]]
+
+
+class PlanRoom(Strict):
+    """A room of a floor plan by its outline."""
+
+    id: str = Field(pattern=r"^[a-z0-9_-]{1,40}$", description="Unique id within the floor (lower-case letters, digits, - and _).")
+    name: str | None = setting(None, description="Name of the room (e.g. Kitchen).", level="basic", max_length=60)
+    points: list[Place] = Field(
+        min_length=3, max_length=64,
+        description="Corners in order as [x, z] in metres in the building's frame (from its middle, x to the right, z to its front). Rooms share walls: the outline runs along the middle of the walls between rooms and along the outside of the outer walls, so all rooms of a floor together fill the building.",
+    )
+
+    @model_validator(mode="after")
+    def _outline(self) -> PlanRoom:
+        if _crosses_itself(self.points):
+            raise ValueError("points: the outline crosses itself")
+        # All run the same way round, so neighbours meet along their shared walls
+        turns = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(self.points, [*self.points[1:], self.points[0]], strict=True))
+        if abs(turns) < 0.1:
+            raise ValueError("points: the room has no area")
+        if turns < 0:
+            self.points.reverse()
+        return self
+
+
+class PlanDoor(Strict):
+    """A door or an open passage in a wall between two rooms (doors to the outside are openings)."""
+
+    at: Place = Field(description="Its middle on the wall, as [x, z] in metres in the building's frame.")
+    type: Literal["door", "glass", "open"] = setting("door", description="A door, a glass door (light passes) or an open passage without a door.", level="basic")
+    width: float = setting(0.9, description="Width in metres.", level="basic", ge=0.4, le=12)
+    height: float = setting(2.05, description="Height in metres.", ge=1, le=6)
+    swing: int = setting(0, description="Which way it opens, one of four: 0 and 1 to one side, 2 and 3 to the other, hinged at either end.", ge=0, le=3)
+
+
+class FloorPlan(Strict):
+    """The rooms of one floor of a building."""
+
+    floor: int = setting(0, description="Floor, 0 the ground floor.", ge=0, le=20)
+    rooms: list[PlanRoom] = setting(default_factory=list, description="The rooms; none: not divided yet.", max_length=60)
+    doors: list[PlanDoor] = setting(default_factory=list, description="Doors and passages between the rooms.", max_length=120)
+
+    @model_validator(mode="after")
+    def _rooms_differ(self) -> FloorPlan:
+        if len({room.id for room in self.rooms}) != len(self.rooms):
+            raise ValueError("rooms: every id only once")
+        return self
+
+
 class Wing(Strict):
     """A wing built onto one side of a building: its own walls, roof and PV, facing away from the main building."""
 
@@ -439,6 +489,11 @@ class Building(WithPv):
         default_factory=list, description="Dormers, roof windows and chimneys placed on the roof slopes; no modules lie where they are.", level="basic", max_length=30
     )
     openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=300)
+    plans: list[FloorPlan] = setting(
+        default_factory=list, description="Floor plans: the rooms of each floor, wings included. A floor without one is not divided into rooms.", max_length=21
+    )
+    outer_wall: float = setting(0.36, description="Thickness of the outer walls in metres, for the rooms inside.", ge=0.05, le=1.2)
+    inner_wall: float = setting(0.12, description="Thickness of the walls between rooms in metres.", ge=0.03, le=0.6)
     wings: list[Wing] = setting(
         default_factory=list, description="Wings built onto a side (L- or T-shaped houses, annexes), moving with the building.", level="basic", max_length=8
     )
@@ -449,6 +504,8 @@ class Building(WithPv):
     @model_validator(mode="after")
     def _parts_fit(self) -> Building:
         _check_roof_parts(self.roof, self.roof_parts)
+        if len({plan.floor for plan in self.plans}) != len(self.plans):
+            raise ValueError("plans: one plan for each floor")
         if self.floor_heights and len(self.floor_heights) != self.floors:
             raise ValueError(f"floor_heights: {len(self.floor_heights)} heights for {self.floors} floors")
         if any(not 1.5 <= height <= 10 for height in self.floor_heights):

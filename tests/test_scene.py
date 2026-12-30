@@ -363,11 +363,26 @@ def test_scene_view() -> None:
     assert (placed.x, placed.z) == (4.5, -2) and SiteScene.model_validate({"view": {"zoom": 3}}).view.x is None
 
 
+def test_rooms_run_the_same_way_round() -> None:
+    """A room given the other way round is turned, so neighbours share their walls whoever wrote the plan."""
+    corners = [[0, 0], [2, 0], [2, 3], [0, 3]]
+    houses = [
+        SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "x": 0, "z": 0, "plans": [{"rooms": [{"id": "a", "points": points}]}]}]})
+        for points in (corners, corners[::-1])
+    ]
+
+    turns = [sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(room, [*room[1:], room[0]], strict=True)) for room in (h.objects[0].plans[0].rooms[0].points for h in houses)]
+
+    assert turns == [12, 12]
+
+
 def test_shading_key_ignores_windows() -> None:
-    """Windows and doors lie in the walls: changing them leaves the modules' shading as computed."""
+    """Windows, doors and rooms: changing them leaves the modules' shading as computed."""
     house = {"id": "h", "kind": "building", "x": 0, "z": 0}
     plain, changed = (
-        SiteScene.model_validate({"objects": [house | extra]}) for extra in ({}, {"openings": [{"shape": "round"}], "windows": "none", "blank": ["left"]})
+        SiteScene.model_validate({"objects": [house | extra]}) for extra in ({}, {
+            "openings": [{"shape": "round"}], "windows": "none", "blank": ["left"], "plans": [{"rooms": [{"id": "a", "points": [[0, 0], [2, 0], [2, 2]]}]}],
+        })
     )
 
     assert shading_key(plain, None) == shading_key(changed, None)
@@ -494,6 +509,11 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "dormer", "surface": "roof_top"}]}, False, id="dormer-on-flat-roof"),
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "skylight", "surface": "roof_top"}]}, True, id="skylight-on-flat-roof"),
         pytest.param({"kind": "building", "openings": [{"facade": "left", "type": "french_door"}]}, True, id="opening"),
+        pytest.param({"kind": "building", "plans": [{"floor": 0, "rooms": [{"id": "hall", "points": [[-5, -4], [0, -4], [0, 4], [-5, 4]]}, {"id": "kitchen", "points": [[0, -4], [5, -4], [5, 4], [0, 4]]}], "doors": [{"at": [0, 1], "type": "open"}]}]}, True, id="floor-plan"),
+        pytest.param({"kind": "building", "plans": [{"floor": 0, "rooms": [{"id": "hall", "points": [[-5, -4], [0, -4], [0, 4], [-5, 4]]}, {"id": "hall", "points": [[0, -4], [5, -4], [5, 4], [0, 4]]}]}]}, False, id="two-rooms-one-id"),
+        pytest.param({"kind": "building", "plans": [{"floor": 1}, {"floor": 1}]}, False, id="two-plans-of-a-floor"),
+        pytest.param({"kind": "building", "plans": [{"rooms": [{"id": "x", "points": [[0, 0], [2, 2], [2, 0], [0, 2]]}]}]}, False, id="room-crossing-itself"),
+        pytest.param({"kind": "building", "plans": [{"rooms": [{"id": "x", "points": [[0, 0], [2, 0], [4, 0]]}]}]}, False, id="room-without-area"),
         pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
         pytest.param({"kind": "building", "openings": [{"shape": "arch", "columns": 2, "rows": 2}]}, True, id="opening-arch"),
         pytest.param({"kind": "building", "openings": [{"shape": "gable", "height": 1.5, "rise": 1.5}]}, True, id="opening-triangle"),

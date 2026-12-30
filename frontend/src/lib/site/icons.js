@@ -66,6 +66,13 @@ const ICONS = {
   layers: `<path ${F} d="M12 4 3.5 8.5 12 13l8.5-4.5z"/><path d="M12 4 3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/>`,
   templates: `<rect ${F} x="4" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>`,
   chevron: `<path d="M6 9l6 6 6-6"/>`,
+  // The floor plan and its tools
+  rooms: `<rect ${F} x="4" y="4" width="16" height="16" rx="1"/><path d="M4 4h16v16H4zM12 4v5M12 13v7M4 13h8M12 9h3M18.5 9H20"/>`,
+  pointer: `<path ${F} d="M6 4l12 7-5.2 1.4L10 17.5z"/><path d="M6 4l12 7-5.2 1.4L10 17.5zM12.8 12.4l4 5.6"/>`,
+  wallTool: `<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16" stroke-width="3.4"/>`,
+  doorTool: `<path d="M3 17h4M17 17h4" stroke-width="3"/><path d="M7 17V7"/><path d="M7 7a10 10 0 0 1 10 10" stroke-dasharray="2.5 2.5"/>`,
+  splitX: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14" stroke-width="2.8"/>`,
+  splitY: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h16" stroke-width="2.8"/>`,
   // Sections of the inspector
   move: `<path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/>`,
   roof: `<path ${F} d="M3 14 12 6l9 8z"/><path d="M3 14 12 6l9 8M7 14l5-4.5 5 4.5"/><path d="M5.5 14v5.5h13V14"/>`,

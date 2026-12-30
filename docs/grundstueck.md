@@ -153,6 +153,8 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Schwedenhaus, Landhaus, Sichtbeton).
 - **Dach**: Form, Firstrichtung, Neigungen und Dachdeckung.
 - **PV-Felder**: siehe unten.
+- **Räume**: „Grundriss zeichnen“ öffnet den [Grundriss](#räume-im-grundriss) (auch über „Räume“ oben in
+  der Szene).
 - **Fenster und Türen**: eine Fassade von außen gesehen, oben wählst du die Seite. Zuerst verteilt
   Sunflow Fenster von selbst; ein Klick auf eines macht alle dieser Seite bearbeitbar, „Wand ohne
   Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
@@ -169,6 +171,30 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Schornsteine bleiben die Module frei.
 - **Schild**: ob das Objekt ein Schild hat und auf welcher Seite es steht.
 - **Erweitert (alle Einstellungen)**: alles als JSON, geprüft vom Backend.
+
+### Räume im Grundriss
+
+Der Grundriss zeigt eine Etage von oben, vorn (die Straße) ist unten. Eine Etage beginnt als ein einziger
+Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezeichnet, Anbauten gehören dazu.
+
+- **Wand**: Ein Klick in einen Raum setzt eine Wand quer hindurch, ausgehend von der Wand, der der Zeiger am
+  nächsten ist. Die Vorschau zeigt vorher die Maße beider Räume. **Ziehen** von einer Wand in den Raum
+  trennt eine Ecke ab, etwa ein Gäste-WC. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
+  Vorschlag genügt.
+- **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang. „Anders
+  herum öffnen“ dreht den Anschlag.
+- **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Seine Form und Höhe änderst du in der Fassade.
+- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern.
+
+Wände, Türen und Fenster lassen sich mit jedem Werkzeug ziehen. Wände bewegen sich in Schritten von 5 cm
+und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau); die Pfeiltasten verschieben, was
+gewählt ist, Entf entfernt es. Eine gewählte Wand zeigt den lichten Abstand auf beiden Seiten, ein Raum
+seine Breite und Tiefe: **eine Zahl aus dem Bauplan eintippen**, und die Wand rückt dorthin. Eine
+Wand entfernen verbindet die Räume, so entstehen auch L-förmige.
+
+Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
+Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert
+sich die Größe des Hauses, gehen die Räume mit. Dachgeschoss und Keller lassen sich noch nicht einteilen.
 
 ### Leitungen
 
