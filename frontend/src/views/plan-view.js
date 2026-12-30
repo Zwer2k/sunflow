@@ -556,6 +556,7 @@ class SunflowPlan extends LitElement {
               : html`${LOAD_QUALITY[plan.load_quality] ?? "–"}, ${t("{hours} h Historie", { hours: plan.load_history_hours })}${plan.load_scaled_to_kwh
               ? `, ${t("skaliert auf {kwh} kWh/Tag", { kwh: toDisplay(plan.load_scaled_to_kwh, "kWh") })}`
               : ""}${plan.load_separated_hours ? `, ${t("ohne steuerbare Verbraucher ({hours} h getrennt)", { hours: plan.load_separated_hours })}` : ""}`})</span></span>
+          ${this._dayContextText(plan.day_context)}
           <span class="legend-item total-toggle">
             <input type="checkbox" id="show-raw-pv" aria-label=${t("Unkorrigierte Prognose einblenden")} .checked=${this._showRawPv}
               @change=${(e) => this._setShowRawPv(e.target.checked)}>
@@ -851,6 +852,19 @@ class SunflowPlan extends LitElement {
         </div>
       </section>
     `;
+  }
+
+  /** What calendars and presence changed in the consumption forecast. */
+  _dayContextText(context) {
+    if (!context) return nothing;
+    const day = (iso) => new Date(`${iso}T12:00`).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" });
+    const moment = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+    const parts = [
+      context.days_off.length ? t("freier Tag: {days}", { days: context.days_off.map(day).join(", ") }) : null,
+      context.home_office.length ? t("Homeoffice: {days}", { days: context.home_office.map(day).join(", ") }) : null,
+      ...context.away.map((a) => t("niemand zu Hause: {start} bis {end}, höchstens {power}", { start: moment(a.start), end: moment(a.end), power: formatValue(context.away_w, "W") })),
+    ].filter(Boolean);
+    return html`<span class="muted day-context">${t("Besondere Tage")}: ${parts.join(" · ")}</span>`;
   }
 
   /** Appliances the user starts (washing machine …): when a typical run costs least. */

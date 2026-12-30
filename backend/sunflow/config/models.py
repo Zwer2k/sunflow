@@ -662,6 +662,25 @@ class LearningSources(BaseModel):
     module_temperature: dict[str, str] = Field(default_factory=dict)
 
 
+class CalendarRule(BaseModel):
+    """What the events of a calendar of Home Assistant say about their days."""
+
+    entity_id: str = Field(pattern=r"^calendar\.")
+    # day_off: like a weekend; home_office: someone at home all day; away: nobody at home;
+    # workday: the calendar lists the working days, all others are off (integration Workday)
+    meaning: Literal["day_off", "workday", "home_office", "away"] = "day_off"
+    # Only events with this in their title; None: all of them
+    text: str | None = Field(default=None, max_length=100)
+
+
+class DayContextSettings(BaseModel):
+    """What tells ordinary days from others, for the consumption forecast; nothing is required."""
+
+    calendars: list[CalendarRule] = Field(default_factory=list, max_length=20)
+    # person.* entities: with all of them away for a day, Sunflow plans with nobody at home; empty: not used
+    persons: list[str] = Field(default_factory=list, max_length=50)
+
+
 class WearCalculation(BaseModel):
     """Battery wear from purchase price and the manufacturer's cycle rating."""
 
@@ -1078,6 +1097,7 @@ class SunflowConfig(BaseModel):
     optimizer_settings: OptimizerSettings = Field(default_factory=OptimizerSettings)
     vehicles: list[Vehicle] = Field(default_factory=list)
     learning_sources: LearningSources = Field(default_factory=LearningSources)
+    day_context: DayContextSettings = Field(default_factory=DayContextSettings)
     # Vehicle at wallbox: card, target, ready by
     charging: list[ChargingProfile] = Field(default_factory=list)
     # By device id: how a consumer is planned (missing: defaults)

@@ -117,6 +117,7 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
         "snow": result.snow,
         "exchange_attribution": result.exchange_attribution,
+        "day_context": result.day_context,
         # Within the plan's slots
         "exchange": [
             asdict(p) for p in result.exchange
@@ -155,6 +156,7 @@ async def get_plan(request: Request) -> dict[str, Any]:
             runner.plane_corrections if runner else None,
             chargers=controller.chargers if controller is not None else None,
             pv_spread=runner.pv_spread if runner else None,
+            **({"day_context": runner.day_context} if runner else {}),
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err

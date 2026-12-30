@@ -57,6 +57,7 @@ from .load_forecast import (
     subtract_loads,
     unmeasured_consumers,
 )
+from .day_context import NOTHING, DayContext, away_power
 from .load_model import LoadModel
 from .optimizer import (
     DT_H,
@@ -750,6 +751,8 @@ class PlanResult:
     pv_spread: PvSpread | None = None
     # Snow on the modules now or ahead (planes, since/from, until, cause), None without
     snow: dict[str, Any] | None = None
+    # Days off, home office and nobody at home within the plan, None without any
+    day_context: dict[str, Any] | None = None
     # Exchange price from a service on the internet: its source and licence, to be named with it
     exchange_attribution: dict[str, str] | None = None
     # The net exchange price the plan used (feed-in, grid signal), published and estimated
@@ -2151,6 +2154,26 @@ async def optimize_with_house(
     return plan, house_plan(config, house, setup, shown)
 
 
+def context_summary(context: DayContext, inputs: list[SlotInput], away_w: float | None, tz: tzinfo) -> dict[str, Any] | None:
+    """What the consumption forecast of the plan took from the day context."""
+    if not inputs:
+        return None
+    days = sorted({slot.start.astimezone(tz).date() for slot in inputs})
+    away = [
+        {"start": max(start, inputs[0].start).isoformat(), "end": end.isoformat()}
+        for start, end in context.absences
+        if away_w is not None and end > inputs[0].start and start < inputs[-1].start
+    ]
+    result = {
+        # A weekend is one anyway
+        "days_off": [day.isoformat() for day in days if day in context.days_off and day.weekday() < 5],
+        "home_office": [day.isoformat() for day in days if day in context.home_office and day not in context.days_off and day.weekday() < 5],
+        "away": away,
+        "away_w": away_w if away else None,
+    }
+    return result if any(result.values()) else None
+
+
 async def compute_plan(
     client: HAClient,
     config: SunflowConfig,
@@ -2171,6 +2194,7 @@ async def compute_plan(
     house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
+    day_context: DayContext = NOTHING,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2180,7 +2204,8 @@ async def compute_plan(
     per plane, used instead of the hourly one when switched on; pv_spread: how far the measured
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
     heat pump with the house model and the room temperature, planned with the house (14); snow_past:
-    the last hours (weather, measured planes) to follow snow on the modules from.
+    the last hours (weather, measured planes) to follow snow on the modules from; day_context: days off,
+    home office and times nobody is at home.
     """
     snow_past = snow_past or []
     warnings: list[str] = []
@@ -2365,6 +2390,7 @@ async def compute_plan(
         tz,
         large_load_w=config.optimizer.large_load_threshold_w,
         daily_kwh=config.optimizer.daily_consumption_kwh,
+        context=day_context,
     )
     load.separated_hours = separated
     if load.history_hours < 7 * 24 and not config.optimizer.daily_consumption_kwh:
@@ -2421,10 +2447,15 @@ async def compute_plan(
         # Learned from this household with the outside temperature; slots without a
         # temperature keep the statistical forecast
         inputs = [
-            replace(slot, load_w=load_model.predict(slot.start.astimezone(tz), temperature))
+            replace(slot, load_w=load_model.predict(slot.start.astimezone(tz), temperature, day_context))
             if temperature is not None
             else slot
             for slot, temperature in zip(inputs, weather["temperature"], strict=True)
+        ]
+    away_w = away_power(history, day_context, tz) if any(end > start for _, end in day_context.absences) else None
+    if away_w is not None:
+        inputs = [
+            replace(slot, load_w=min(slot.load_w, away_w)) if day_context.is_away(slot.start) else slot for slot in inputs
         ]
     own = {key: c for key, c in (plane_corrections or {}).items() if c.slots and key in plane_slots}
     site = pv_correction if pv_correction is not None and pv_correction.slots else None
@@ -2607,6 +2638,7 @@ async def compute_plan(
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         exchange_attribution=exchange.attribution if exchange is not None else None,
+        day_context=context_summary(day_context, inputs, away_w, tz),
         exchange=exchange.points if exchange is not None else [],
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
         plane_pv={

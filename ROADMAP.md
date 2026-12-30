@@ -70,11 +70,13 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 ## 2. Verbrauch mit Kontext
 
 1. **Anwesenheit**: Zahl der Personen zu Hause (`person`, `device_tracker`), optional Präsenzmelder.
+   *Umgesetzt für `person`: die Zahl wird aufgezeichnet, genutzt wird sie, um ein leeres Haus zu
+   erkennen (Punkt 4).* Offen: ein Verbrauch je Zahl der Personen, wenn genug aufgezeichnet ist.
 2. **Kalender**: Arbeit, Homeoffice, Urlaub aus einer Kalender-Entität; Ereignisse in der Zukunft
-   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“).
-3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender.
+   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“). *Umgesetzt, auch rückwirkend gelernt.*
+3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender. *Umgesetzt.*
 4. **Urlaub automatisch erkennen**: Ist tagelang niemand zu Hause, plant Sunflow mit dem
-   Grundverbrauch statt mit dem gewohnten Alltag.
+   Grundverbrauch statt mit dem gewohnten Alltag. *Umgesetzt.*
 5. **Die nächsten Stunden genauer**: Der Verbrauch der letzten Stunden als Eingang
    (Kurzfristprognose); bringt viel für die nächsten 1–3 Stunden, wenig für den Tag danach.
 6. **Wärmepumpe**: Verbrauch aus Außentemperatur und Heizgradtagen, später ein einfaches

@@ -287,6 +287,13 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
 - **Hausverbrauch**: Bis genug Verlauf vorliegt, rechnet Sunflow mit Stundenmitteln, danach
   (ab 14 Tagen) mit einem Modell aus Uhrzeit, Wochentag und Temperatur. Steuerbare Verbraucher
   sind herausgerechnet, seltene Spitzen ab der eingestellten Grenze ausgeklammert.
+- **Besondere Tage** (Einstellungen → Planung → „Besondere Tage“): Aus Kalendern in Home Assistant
+  und der Anwesenheit weiß Sunflow, welche Tage anders verlaufen. Ein freier Tag zählt wie ein
+  Wochenende, Homeoffice bekommt einen eigenen gelernten Verbrauch zwischen 8 und 20 Uhr. Kalender
+  kennen auch vergangene Termine, das Lernen berücksichtigt sie also sofort rückwirkend. Ist
+  niemand zu Hause, plant Sunflow höchstens mit dem Verbrauch des leeren Hauses: dem Mittel aus
+  früheren Abwesenheiten (ab 72 Stunden), sonst dem der Nächte von 1 bis 5 Uhr. Solche Zeiten
+  lernt Sunflow nicht als gewohnten Alltag.
 - **Autos und Warmwasser**: Verbrauch je Stunde, Werktag und Wochenende getrennt.
 
 ## Preise jenseits der veröffentlichten
