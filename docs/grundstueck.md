@@ -109,8 +109,21 @@ Palette ist ein Verbraucher in Form einer Außeneinheit; an ihr Gerät gebunden 
 Ein **Balkon** sitzt mit seiner Hinterkante an der Wand: Höhe seines Bodens, Tiefe, auskragend
 oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, als Brüstung oder keins. Eine **Markise**
 hängt ohne Stützen an Wand oder Balkon: Höhe, Ausfall, Neigung und wie weit sie ausgefahren ist.
-Beide werfen Schatten. Ist eine Markise an ihre `cover`-Entität gebunden, folgt sie deren Stellung;
-sie aus Sunflow zu fahren, ist für später geplant.
+Beide werfen Schatten. Ist eine Markise an ihre `cover`-Entität gebunden, folgt sie deren Stellung.
+
+Unter **„Steuerung durch Sunflow“** fährt Sunflow eine gebundene Markise selbst, standardmäßig aus:
+- **Probelauf**: Sunflow entscheidet und sagt nur, was es täte (im Editor und im Log der App), ohne sie
+  zu bewegen. So lässt sich die Steuerung erst einmal beobachten.
+- **an**: Sunflow fährt sie über die `cover`-Entität, aber nur, solange Sunflow überhaupt steuert.
+
+Wind und Regen gehen vor: ab der eingestellten Windgeschwindigkeit (Wind oder Böen) oder bei Regen fährt
+sie ein und bleibt nach Wind noch eine Weile drin. Die Werte kommen aus der Wetter-Entität (ohne eigene
+die der Planung) oder aus einem eigenen Wind- und Regensensor. Nach der Sonne fährt sie aus, wenn die
+Sonne hoch genug vor ihr steht (die Vorderseite der Markise zeigt ihre Richtung) und das Wetter sonnig
+oder heiter ist, auf Wunsch erst ab einer Temperatur; ist die Sonne weg, fährt sie wieder ein. Beides
+erst nach einigen Minuten, damit vorbeiziehende Wolken nichts bewegen. Bewegst du sie von Hand, lässt
+Sunflow sie einige Stunden in Ruhe – Wind und Regen holen sie trotzdem ein. Die Einstellungen gelten,
+sobald das Grundstück gespeichert ist.
 
 Ein Laubbaum hat eine **Kronenform** (oval über die ganze Kronenhöhe, rund, kegel- oder
 säulenförmig), den **Kronenansatz**, wo seine **Äste** beginnen, deren Zahl und **Spreizung**. Von

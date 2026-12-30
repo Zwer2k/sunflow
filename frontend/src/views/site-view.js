@@ -56,6 +56,7 @@ class SunflowSite extends LitElement {
     _orientations: { state: true },
     _live: { state: true },
     _snow: { state: true },
+    _awnings: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
     _selected: { state: true },
@@ -493,6 +494,20 @@ class SunflowSite extends LitElement {
       // The scene keeps the last values; the next poll tries again
     }
     await this._refreshEntities();
+    await this._refreshAwnings();
+  }
+
+  /** What Sunflow decided last for the awnings it moves or watches; only with one under control. */
+  async _refreshAwnings() {
+    if (!(this._site?.objects ?? []).some((object) => object.kind === "awning" && (object.control?.mode ?? "off") !== "off")) {
+      this._awnings = [];
+      return;
+    }
+    try {
+      this._awnings = await api.siteAwnings();
+    } catch {
+      // Shown again with the next poll
+    }
   }
 
   /** The states of the Home Assistant entities bound to objects of the scene. */
@@ -1319,7 +1334,7 @@ class SunflowSite extends LitElement {
         </div>
         ${this._editing && !this._hideInspector
           ? html`<aside>
-              <sf-site-inspector .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+              <sf-site-inspector .awnings=${this._awnings} .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching} .horizonNote=${this._horizonNote}

@@ -128,7 +128,7 @@ const COVERS = {
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A", temp_coefficient: "%/K", noct: "°C", first_year_loss: "%", yearly_loss: "%",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
-  thickness: "m", railing_height: "m",
+  thickness: "m", railing_height: "m", wind_max_kmh: "km/h", out_position: "%",
 };
 // Finer steps than a tenth
 const STEPS = { temp_coefficient: 0.01, first_year_loss: 0.05, yearly_loss: 0.05 };
@@ -143,6 +143,7 @@ export const OPTIONS = {
   },
   ridge: { width: t("der Breite"), depth: t("der Tiefe") },
   orientation: { portrait: t("hochkant"), landscape: t("quer") },
+  mode: { off: t("aus"), dry_run: t("Probelauf"), on: t("an") },
   surface: {
     roof_front: t("Dach vorn"), roof_back: t("Dach hinten"), roof_left: t("Dach links"), roof_right: t("Dach rechts"), roof_top: t("Flachdach"),
     facade_front: t("Fassade/Seite vorn"), facade_back: t("Fassade/Seite hinten"), facade_left: t("Fassade links"), facade_right: t("Fassade rechts"),
@@ -254,6 +255,8 @@ export class SfSiteInspector extends LitElement {
     fit: { attribute: false },
     // Home Assistant's entities to bind to objects: entity_id and name
     entityList: { attribute: false },
+    // What Sunflow decided last for each awning it moves or watches
+    awnings: { attribute: false },
     // The height point chosen in the scene or the list, by its index
     activeHeight: { attribute: false },
     // The plot border clicked in the scene, by its first corner (rectangle: back, right, front, left)
@@ -522,8 +525,8 @@ export class SfSiteInspector extends LitElement {
         .map((entry) => ({ value: entry.entity_id, label: entry.name }));
       // A bound entity stays choosable while the list is still loading
       if (value && !options.some((option) => option.value === value)) options.unshift({ value, label: value });
-      return html`<sf-picker label=${label} empty-label=${t("keine")} .options=${options} .value=${value ?? ""}
-        @focusin=${() => this._emit("entities-wanted")} @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker>`;
+      return html`<div class="field"><span>${label}</span><sf-picker label=${label} empty-label=${t("keine")} .options=${options} .value=${value ?? ""}
+        @focusin=${() => this._emit("entities-wanted")} @change=${(event) => this._set(path, event.detail.value || null)}></sf-picker></div>`;
     }
     if (ui.startsWith("device:")) {
       return html`<sf-picker label=${label} hide-values empty-label=${t("keins")} .options=${this._deviceOptions(ui.slice(7))} .value=${value ?? ""}
@@ -655,6 +658,8 @@ export class SfSiteInspector extends LitElement {
       ${props.roof ? this._section("roof", "roof", t("Dach"), this._fields(resolve(this.schema, props.roof), object.roof ?? {}, "roof.",
         // The parapet belongs to a flat roof
         (key) => !key.startsWith("parapet") || (object.roof?.shape ?? "gable") === "flat")) : nothing}
+      ${props.control ? this._section("control", "bolt", t("Steuerung durch Sunflow"), this._renderAwningControl(object, props.control),
+        { open: (object.control?.mode ?? "off") !== "off" }) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
@@ -1015,6 +1020,34 @@ export class SfSiteInspector extends LitElement {
 
   /** What Sunflow reckons with where the scene names no yield per kWp: the climate data fetched for this place, else a rough value by the latitude. */
   /** How high a building reaches as set: its eaves and the top of its roof. */
+  /** How Sunflow moves an awning by sun, wind and rain, and what it decided last. */
+  _renderAwningControl(object, prop) {
+    const control = object.control ?? {};
+    const labels = {
+      mode: t("Steuerung"), weather: t("Wetter-Entität"), wind_sensor: t("Windsensor"), rain_sensor: t("Regensensor"),
+      wind_max_kmh: t("Einfahren ab Wind"), out_position: t("Ausfahren bis"),
+    };
+    const status = (this.awnings ?? []).find((entry) => entry.object === object.id);
+    const reasons = {
+      rain: t("Regen"), wind: t("Wind"), wind_calm: t("nach Wind noch abwarten"), manual: t("von Hand bewegt, Sunflow wartet"),
+      sun: t("Sonne auf der Markise"), sun_wait: t("Sonne, noch abwarten"), no_sun: t("keine Sonne auf der Markise"),
+      no_sun_wait: t("Sonne weg, noch abwarten"), unavailable: t("Markise nicht erreichbar"),
+    };
+    const reason = status ? reasons[status.reason] ?? status.reason : "";
+    const fields = this._fields(resolve(this.schema, prop), control, "control.", (key) => key === "mode" || (control.mode ?? "off") !== "off", labels);
+    return html`${fields}
+      ${!object.entity ? html`<p class="warn-text">${t("Zuerst unter „Gerät und Energie“ die cover-Entität der Markise wählen.")}</p>` : nothing}
+      ${status
+        ? html`<p class="note">${status.target === null
+            ? t("Zuletzt: bleibt bei {position} % – {reason}.", { position: status.position ?? "–", reason })
+            : status.live
+              ? t("Zuletzt: fährt auf {target} % – {reason}.", { target: status.target, reason })
+              : t("Probelauf: würde auf {target} % fahren – {reason}.", { target: status.target, reason })}
+            ${status.wind_kmh !== null ? t("Wind {kmh} km/h.", { kmh: status.wind_kmh }) : nothing}</p>`
+        : nothing}
+      <p>${t("Wind und Regen fahren die Markise immer ein, auch nach einem Handgriff. Nach der Sonne fährt sie aus, wenn die Sonne hoch genug vor ihr steht und scheint, und wieder ein, wenn sie weg ist – jeweils erst nach einigen Minuten. Im Probelauf sagt Sunflow nur, was es täte; bewegt wird sie nur mit „an“ und wenn Sunflow überhaupt steuert.")}</p>`;
+  }
+
   _renderBuildingHeights(object) {
     const { eave, ridge } = buildingHeights(object);
     const shown = (value) => `${(Math.round(value * 100) / 100).toLocaleString(locale())} m`;

@@ -18,6 +18,7 @@ from sunflow import __version__, energy_charts
 from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig
 from sunflow.config.store import ConfigError, ConfigStore
+from sunflow.control.awning import AwningController
 from sunflow.control.controller import (
     DeviceAccess,
     PlanController,
@@ -185,6 +186,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Another Sunflow App running: the heat pump is not written to either
         app.state.runner.heat_pump.flow.halt = lambda: app.state.controller.blocked
         app.state.snapshots.add_state_listener(app.state.runner.heat_pump.on_state_changed)
+        app.state.runner.awnings = AwningController(app.state.ha)
+        app.state.runner.awnings.halt = lambda: app.state.controller.blocked
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
         config = app.state.store.load()

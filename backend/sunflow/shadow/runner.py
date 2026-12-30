@@ -471,6 +471,9 @@ class ShadowRunner:
         self.counters: EnergyCounters | None = None
         # Records the heat pumps every minute (set by the app; HeatPumpRecorder)
         self.heat_pump: Any = None
+        # Awnings of the property scene moved by sun, wind and rain (control/awning.py)
+        self.awnings: Any = None
+        self._home: tuple[float, float] | None = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
@@ -564,6 +567,11 @@ class ShadowRunner:
                     self.learn_house()
             except Exception as err:
                 _LOGGER.warning("Recording the heat pump failed: %s", err, exc_info=not isinstance(err, HAError))
+        if self.snapshots is not None and self.awnings is not None:
+            try:
+                await self.awnings.tick(self._store.load(), (await self.snapshots.get()).states, await self._home_place(), now)
+            except Exception as err:
+                _LOGGER.warning("Awning control failed: %s", err, exc_info=not isinstance(err, HAError))
         if self.snapshots is not None:
             try:
                 snapshot = await self.snapshots.get()
@@ -584,6 +592,14 @@ class ShadowRunner:
                         self.request_replan()
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    async def _home_place(self) -> tuple[float, float] | None:
+        """Where Home Assistant is, asked once."""
+        if self._home is None:
+            location = await self._client.command("get_config")
+            if location.get("latitude") is not None and location.get("longitude") is not None:
+                self._home = (location["latitude"], location["longitude"])
+        return self._home
 
     def _log_plan(self, warnings: list[str], problem: str | None) -> None:
         """What the plan has to make do without, in the App's log: once when it comes, and when it is gone.

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sunflow.config.shading import SiteShading, plane_power
-from sunflow.planning.pv_scene import compare, leaves_on
+from sunflow.planning.pv_scene import compare, leaves_on, young
 from sunflow.planning.pv_sun import Sample
 
 # Shade below 20 degrees takes 70 percent; above the plane is free
@@ -99,3 +99,39 @@ def test_plane_power_from_the_strings_and_from_the_light() -> None:
     # Two modules by their light: the sun behind one of them brings it nothing
     assert plane_power([light], "p") == {(2, 13): (pytest.approx(0.2), pytest.approx(0.7)), (5, 18): (0.5, 0.5)}
     assert plane_power([wired, light], "other") is None
+
+
+def _months() -> list[Sample]:
+    """Three months of clear hours: the scene's shade low down, the sun climbing through the sky week by week."""
+    start = datetime(2026, 3, 1, tzinfo=UTC)
+    samples = []
+    for day in range(90):
+        # The sun's highest point climbs: the first weeks never see the high cells
+        top = 22 + day // 3
+        for step, elevation in enumerate(range(7, top, 5)):
+            for azimuth in (125, 175, 225):
+                forecast = 400.0 + 20 * step
+                samples.append(Sample(
+                    start=start + timedelta(days=day, hours=step), forecast_wh=forecast, actual_wh=forecast * 0.9 * _share(elevation),
+                    elevation=float(elevation), azimuth=float(azimuth), clear=True,
+                ))
+    return samples
+
+
+def test_a_new_plane_is_predicted_better_with_a_true_scene() -> None:
+    """Taken as new, a plane's first weeks come closer with a scene that knows the shade than with the raw forecast or the learning alone."""
+    result = young(_months(), _model(_share), 50.0, UTC)
+
+    assert result is not None
+    assert result["starts"] >= 1
+    assert result["scene"] < result["raw"] / 3
+    assert result["scene"] < result["by_sun"]
+    # The first week has nothing learned: the scene is all there is
+    first = result["weeks"][0]
+    assert first["by_sun"] == first["raw"]
+    assert first["scene"] < first["raw"]
+
+
+def test_no_full_span_no_verdict() -> None:
+    """A history shorter than the 60 days of a new plane gives nothing."""
+    assert young(_months()[:300], _model(_share), 50.0, UTC) is None
