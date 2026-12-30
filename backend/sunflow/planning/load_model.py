@@ -8,10 +8,14 @@ controllable consumers, forecast temperature of the slot):
 Recent days weigh more (half-life), so the model follows seasons and habits. It is
 used only when it beats the simple per hour average on the last days it was not
 trained on.
+
+Consumers that are only measured (stove, washing machine …) are learned apart where that
+predicts those days better: the regression then sees the load without them, and their
+usual power per hour, on workdays and at the weekend, comes on top.
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 import numpy as np
@@ -45,6 +49,11 @@ class LoadModel:
     samples: int
     error_model: float
     error_average: float
+    # Usual power (W) of the measured consumers by [weekend][hour]; None: not learned apart
+    appliance_w: np.ndarray | None = None
+    # Error (root mean square per hour, W) with and without learning them apart; None: not compared yet
+    error_apart: float | None = None
+    error_whole: float | None = None
 
     @property
     def useful(self) -> bool:
@@ -58,7 +67,10 @@ class LoadModel:
 
     def predict(self, local: datetime, temperature: float) -> float:
         """Base load (W) at a local time and outside temperature."""
-        return max(float(_features(local, temperature) @ self.coefficients), 0.0)
+        base = max(float(_features(local, temperature) @ self.coefficients), 0.0)
+        if self.appliance_w is None:
+            return base
+        return base + float(self.appliance_w[int(local.weekday() >= 5), local.hour])
 
     def as_dict(self) -> dict[str, Any]:
         """For the API."""
@@ -69,6 +81,9 @@ class LoadModel:
             "error_average": self.error_average,
             "useful": self.useful,
             "heating_w_per_k": self.heating_w_per_k,
+            "appliances_apart": self.appliance_w is not None,
+            "error_apart": self.error_apart,
+            "error_whole": self.error_whole,
         }
 
 
@@ -104,8 +119,91 @@ def _hour_average(samples: list[tuple[datetime, float, float]]) -> dict[int, flo
     return {hour: sum(values) / len(values) for hour, values in sums.items()}
 
 
-def fit(rows: list[dict[str, Any]], tz: tzinfo, threshold: float | None = None) -> LoadModel | None:
-    """Fit the model; None until there are enough days with temperature and consumer data."""
+@dataclass(kw_only=True)
+class _Hour:
+    local: datetime
+    temperature: float
+    base: float
+    appliances: float
+
+
+def _hours(
+    rows: list[dict[str, Any]], tz: tzinfo, threshold: float | None, appliances: list[dict[datetime, float]]
+) -> list[_Hour]:
+    """Whole hours with the load, and what the measured consumers had of it (their means are hourly)."""
+    by_hour: dict[datetime, list[tuple[datetime, float, float]]] = {}
+    for sample in _samples(rows, tz, None):
+        hour = sample[0].astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+        by_hour.setdefault(hour, []).append(sample)
+    result = []
+    for hour, samples in sorted(by_hour.items()):
+        if len(samples) < 4 or any(hour not in powers for powers in appliances):
+            continue
+        base = sum(load for _, _, load in samples) / len(samples)
+        measured = sum(powers[hour] for powers in appliances)
+        # What is left is unknown: a large load in it stays out, like in the model of the whole
+        if threshold is not None and base - measured > threshold:
+            continue
+        temperature = sum(t for _, t, _ in samples) / len(samples)
+        result.append(_Hour(local=hour.astimezone(tz), temperature=temperature, base=base, appliances=measured))
+    return result
+
+
+def _appliance_profile(hours: list[_Hour], newest: datetime) -> np.ndarray:
+    """Mean power of the measured consumers by [weekend][hour], recent days weigh more."""
+    sums, weights = np.zeros((2, 24)), np.zeros((2, 24))
+    for hour in hours:
+        weight = 0.5 ** ((newest - hour.local).total_seconds() / 86400 / HALF_LIFE_DAYS)
+        at = int(hour.local.weekday() >= 5), hour.local.hour
+        sums[at] += weight * hour.appliances
+        weights[at] += weight
+    return np.divide(sums, weights, out=np.zeros((2, 24)), where=weights > 0)
+
+
+def _fit_apart(hours: list[_Hour], newest: datetime) -> tuple[np.ndarray, np.ndarray]:
+    rest = _fit([(h.local, h.temperature, h.base - h.appliances) for h in hours], newest)
+    return rest, _appliance_profile(hours, newest)
+
+
+def _learn_apart(
+    model: LoadModel, rows: list[dict[str, Any]], tz: tzinfo, threshold: float | None, appliances: list[dict[datetime, float]]
+) -> LoadModel:
+    """The model with the measured consumers learned apart, if that predicts the held out days better."""
+    hours = _hours(rows, tz, threshold, appliances)
+    if len({h.local.date() for h in hours}) < MIN_DAYS:
+        return model
+    newest = hours[-1].local
+    split = newest - timedelta(days=HOLDOUT_DAYS)
+    train, test = [h for h in hours if h.local < split], [h for h in hours if h.local >= split]
+    # The whole as it is learned otherwise: large loads are left out there
+    known = [(h.local, h.temperature, h.base) for h in train if threshold is None or h.base <= threshold]
+    if not known:
+        return model
+    whole = replace(model, coefficients=_fit(known, split), appliance_w=None)
+    rest, profile = _fit_apart(train, split)
+    apart = replace(model, coefficients=rest, appliance_w=profile)
+
+    def error(candidate: LoadModel) -> float:
+        # Squares: rare runs are judged by their mean energy, absolute errors would favour leaving them out
+        return float(np.sqrt(np.mean([(h.base - candidate.predict(h.local, h.temperature)) ** 2 for h in test])))
+
+    compared = replace(model, error_apart=error(apart), error_whole=error(whole))
+    if compared.error_apart >= compared.error_whole:
+        return compared
+    rest, profile = _fit_apart(hours, newest)
+    return replace(compared, coefficients=rest, appliance_w=profile)
+
+
+def fit(
+    rows: list[dict[str, Any]],
+    tz: tzinfo,
+    threshold: float | None = None,
+    appliances: list[dict[datetime, float]] | None = None,
+) -> LoadModel | None:
+    """Fit the model; None until there are enough days with temperature and consumer data.
+
+    appliances: hourly mean powers (W) of each consumer that is only measured, by start of the hour (UTC).
+    """
     samples = sorted(_samples(rows, tz, threshold))
     days = len({local.date() for local, _, _ in samples})
     if days < MIN_DAYS:
@@ -118,10 +216,11 @@ def fit(rows: list[dict[str, Any]], tz: tzinfo, threshold: float | None = None) 
     average = _hour_average(train)
     error_model = float(np.mean([abs(load - max(float(_features(t, temp) @ coefficients), 0.0)) for t, temp, load in test]))
     error_average = float(np.mean([abs(load - average.get(t.hour, 0.0)) for t, _, load in test]))
-    return LoadModel(
+    model = LoadModel(
         coefficients=_fit(samples, newest),
         days=days,
         samples=len(samples),
         error_model=error_model,
         error_average=error_average,
     )
+    return _learn_apart(model, rows, tz, threshold, appliances) if appliances else model

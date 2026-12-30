@@ -205,6 +205,7 @@ class SunflowPlan extends LitElement {
     _showRawPv: { state: true },
     _rawPast: { state: true },
     _historyError: { state: true },
+    _appliances: { state: true },
     _scales: { state: true },
   };
 
@@ -314,6 +315,8 @@ class SunflowPlan extends LitElement {
     const history = this._loadHistory();
     this._loadPvAhead();
     this._loadRawPast();
+    // Hints of their own: without them the plan still shows
+    api.appliances().then((list) => (this._appliances = list)).catch(() => (this._appliances = null));
     try {
       const known = Boolean(this._plan?.exchange?.length);
       this._plan = await (fresh ? api.plan() : api.latestPlan());
@@ -493,7 +496,8 @@ class SunflowPlan extends LitElement {
         </ol>
       </section>`,
 
-      consumers: () => (plan.flex?.length ? this._renderFlex(plan) : html`<p class="muted">${t("Keine steuerbaren Verbraucher im Plan.")}</p>`),
+      consumers: () => html`${plan.flex?.length ? this._renderFlex(plan) : html`<p class="muted">${t("Keine steuerbaren Verbraucher im Plan.")}</p>`}
+        ${this._renderStarts()}`,
 
       // The time shown, above the first chart: all charts of the page follow it
       window: () => html`<section>
@@ -845,6 +849,30 @@ class SunflowPlan extends LitElement {
             `;
           })}
         </div>
+      </section>
+    `;
+  }
+
+  /** Appliances the user starts (washing machine …): when a typical run costs least. */
+  _renderStarts() {
+    const list = (this._appliances ?? []).filter((d) => d.start_hint);
+    if (!list.length) return nothing;
+    const hint = (d) => {
+      if (!d.run) return html`<span class="muted">${t("noch zu wenige Läufe gemessen (mindestens zwei in den letzten 10 Tagen)")}</span>`;
+      if (!d.start) return html`<span class="muted">${t("der Plan reicht für einen Lauf nicht weit genug")}</span>`;
+      if (d.start.state === "running") return t("läuft gerade");
+      if (d.start.state === "now") return html`<strong>${t("jetzt starten")}</strong> · ${t("etwa {cost}, später wird es nicht nennenswert günstiger", { cost: euro.format(d.start.cost_now_eur) })}`;
+      return html`<strong>${t("am günstigsten ab {time}", { time: dayTime.format(new Date(d.start.start)) })}</strong> · ${t("etwa {cost} statt {now} jetzt", {
+        cost: euro.format(d.start.cost_eur), now: euro.format(d.start.cost_now_eur),
+      })}`;
+    };
+    return html`
+      <section>
+        <h2>${t("Selbst gestartete Geräte")}</h2>
+        <ul class="small">${list.map((d) => html`<li><strong>${d.name}</strong>: ${hint(d)}${d.run
+          ? html` <span class="muted">(${t("typischer Lauf {energy} in {minutes} min", { energy: formatValue(d.run.energy_wh, "Wh"), minutes: d.run.duration_min })})</span>`
+          : nothing}</li>`)}</ul>
+        <p class="small muted help">${t("Sunflow schaltet diese Geräte nicht. Gerechnet mit den Preisen und dem PV-Überschuss des Plans für die nächsten 24 Stunden.")}</p>
       </section>
     `;
   }

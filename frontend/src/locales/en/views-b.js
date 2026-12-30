@@ -84,7 +84,6 @@ export default {
   "aus dem Netz": "from the grid",
   "Aus den Energiezählern (Netz aus dem Energie-Dashboard) seit {time}": "From the energy meters (grid from the energy dashboard) since {time}",
   "Aus den Energiezählern der Wechselrichter seit {time}": "From the inverters' energy meters since {time}",
-  "Aus den Stundenwerten der letzten 8 Wochen. Sunflow schaltet diese Geräte nicht; die Planung nutzt das noch nicht.": "From the hourly values of the last 8 weeks. Sunflow does not switch these devices; planning does not use this yet.",
   "Aus der Verschmutzung in der Historie: je Monat der verschmutzte Anteil der Tage und wie viel die Fläche dann lieferte, und nach wie vielen Tagen Laub nach einer Reinigung zurückkam. Die Planung rechnet weiter mit dem aktuellen Stand; der Vergleich zeigt, welche Erwartung näher an der Messung lag.": "From the soiling in the history: per month the soiled part of the days and how much the plane delivered then, and after how many days leaves came back after a cleaning. Planning keeps using the current state; the comparison shows which expectation was closer to the measurement.",
   "Aus einer Zone": "From a zone",
   "Aus Energiezählern und dem Preisverlauf der Tarif-Entität; Einspeisung zur eingestellten Vergütung.": "From energy meters and the price history of the tariff entity; export at the configured feed-in tariff.",
