@@ -96,6 +96,7 @@
           "limit_charge": "Laden begrenzen",
           "limit_discharge": "Entladen begrenzen",
           "charge": "Lädt",
+          "minimum": "Lädt mit kleinster Leistung",
           "stop": "Gestoppt",
           "follow": "Folgt PV-Überschuss",
           "release": "Gerät regelt selbst",

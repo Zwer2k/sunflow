@@ -204,6 +204,10 @@ def plugs_differ(previous: dict[str, tuple[str | None, str | None]], current: di
     return False
 
 
+def _runs(task: asyncio.Task[Any] | None) -> bool:
+    return task is not None and not task.done()
+
+
 async def current_plan(
     client: HAClient,
     store: ConfigStore,
@@ -485,8 +489,9 @@ class ShadowRunner:
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
-        # The control step after a requested replan
+        # The control step after a requested replan or a switch of the control
         self._control_task: asyncio.Task[None] | None = None
+        self._control_again = False
         self.plan_timings: deque[PlanTiming] = deque(maxlen=PLAN_TIMINGS)
         self._slow_plan = False
         # Slot of the last successful plan; a failed replan is retried on the next tick
@@ -614,16 +619,20 @@ class ShadowRunner:
 
     async def _control_now(self) -> None:
         """What the user changed, or a car plugged in, takes effect with its plan instead of with the next minute."""
-        if self.controller is None or self.snapshots is None or not self._client.connected:
-            return
-        try:
-            live = await take_sample(self._client, self._store, self._library, self.snapshots)
-            snapshot = await self.snapshots.get()
-            # Not while the App stops: the devices are given back
-            if self.status.running:
-                await self._control(snapshot, datetime.now(UTC), live)
-        except Exception as err:
-            _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+        while True:
+            self._control_again = False
+            if self.controller is None or self.snapshots is None or not self._client.connected:
+                return
+            try:
+                live = await take_sample(self._client, self._store, self._library, self.snapshots)
+                snapshot = await self.snapshots.get()
+                # Not while the App stops: the devices are given back
+                if self.status.running:
+                    await self._control(snapshot, datetime.now(UTC), live)
+            except Exception as err:
+                _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+            if not self._control_again:
+                return
 
     async def _without_ha(self, now: datetime) -> None:
         """Directly connected devices would go on with the last command: they get back to their own logic, as with an old plan."""
@@ -782,7 +791,7 @@ class ShadowRunner:
 
     def request_replan(self) -> None:
         """Replan right away (after a change in the control tab), in the background."""
-        if self._replan_task is not None and not self._replan_task.done():
+        if self.replanning:
             self._replan_again = True
             return
         self._replan_task = asyncio.create_task(self._replan_now())
@@ -808,7 +817,12 @@ class ShadowRunner:
     @property
     def replanning(self) -> bool:
         """A requested replan runs: the latest plan is from before the change."""
-        return self._replan_task is not None and not self._replan_task.done()
+        return _runs(self._replan_task)
+
+    @property
+    def pending(self) -> bool:
+        """A change is still being planned or carried out."""
+        return self.replanning or _runs(self._control_task)
 
     async def _replan_now(self) -> None:
         while True:
@@ -826,8 +840,14 @@ class ShadowRunner:
                 self.status.last_error = f"Plan: {err}"
             if not self._replan_again:
                 break
-        if self._control_task is None or self._control_task.done():
-            self._control_task = asyncio.create_task(self._control_now())
+        self.request_control()
+
+    def request_control(self) -> None:
+        """Carry the plan out right away (the control was switched), in the background."""
+        if _runs(self._control_task):
+            self._control_again = True
+            return
+        self._control_task = asyncio.create_task(self._control_now())
 
     def recent_means(self) -> tuple[float, float] | None:
         """Mean grid and battery power of the last minutes, None while too few samples.

@@ -96,6 +96,7 @@
           "limit_charge": "Limit charging",
           "limit_discharge": "Limit discharging",
           "charge": "Charging",
+          "minimum": "Charging with the smallest power",
           "stop": "Stopped",
           "follow": "Follows PV surplus",
           "release": "Device decides",

@@ -14,7 +14,7 @@ import pytest
 from sunflow.api import app as app_module
 from sunflow.config.models import RoleOverride, SunflowConfig
 from sunflow.control import controller as controller_module
-from sunflow.control.controller import DeviceAccess, PlanController, TakeoverMarker
+from sunflow.control.controller import DeviceAccess, PlanController
 from sunflow.devices.profiles import ProfileLibrary
 
 from tests.house import House, after, config_of, device_of, plan_of

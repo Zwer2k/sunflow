@@ -67,7 +67,10 @@ Notes:
 
 - **Flash values:** Huawei, GoodWe, Kostal, Victron and the operating mode of the Sofar store
   their settings permanently in flash. Sunflow only writes them when they change, and at most as
-  often per day as the profile allows.
+  often per day as the profile allows. Giving back (battery to self-consumption, lifting a
+  curtailment) always works, also when that is used up.
+- **Devices connected directly (Modbus TCP, HTTP):** If one does not answer, the others carry on as usual.
+  When Home Assistant is out of reach for 30 minutes, they get their own control back.
 - **SolarEdge:** The inverter sometimes drops the storage remote control command by itself: after a
   Modbus interruption of about 25 s or more (it comes back with its defaults) and when its status
   changes to MPPT while charging from the grid. The control log shows this as an outside change;
@@ -88,7 +91,9 @@ Notes:
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only
-  when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
+  when exporting costs money (negative feed-in tariff, above the grid-friendly limit). Sunflow never
+  exceeds a limit the inverter already had (e.g. 70 % set by the grid operator) and sets it again
+  afterwards. Where the limit is kept in flash (Huawei, Kostal), Sunflow changes it only when the need lasts.
 - **Hybrid inverters without a battery:** Many integrations create the battery's values even when none is
   connected; the state of charge then reads exactly 0 %. Sunflow then picks the profile without a battery where there
   is one. If the device was already taken over with a battery, or one is added later, the device's page under

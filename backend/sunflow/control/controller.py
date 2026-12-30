@@ -1203,9 +1203,6 @@ class PlanController:
             ):
                 # A current the charger keeps: not rewritten every minute
                 runtime["current_a"] = status.current_a
-            if action == "charge" and "phases" in params:
-                # What the current on these phases gives (e.g. one phase: at most 3.7 kW at 16 A)
-                power = min(power, (params.get("max_current_a") or 16) * VOLTS * params["phases"])
             if action == "charge":
                 # For chargers set by power instead of current (e.g. in 100 W steps)
                 runtime["power_w"] = runtime["current_a"] * VOLTS * int(params.get("phases") or 3)
@@ -1220,8 +1217,10 @@ class PlanController:
                         bound = [p for p in RELAY_PHASES if f"switch_{p}" in device.role_overrides]
                         runtime |= relay_states(int(option), bound, now.toordinal())
             if action == "charge":
-                set_w = steps[option] if steps else power if binary or "setpoint" in roles else runtime["power_w"]
-                self._sun.decided(device.id, set_w, follows=partial)
+                # What the device is set to: on is full power, as is evcc's mode "now"
+                full = binary or "follow" in profile["charge_control"]
+                power = steps[option] if steps else (max_power or power) if full else power if "setpoint" in roles else runtime["power_w"]
+                self._sun.decided(device.id, power, follows=partial)
             else:
                 self._sun.decided(device.id, 0.0 if action == "stop" else None)
                 power = None if action == "stop" else power
@@ -1294,7 +1293,7 @@ class PlanController:
         )
         if step == WALLBOX:
             _LOGGER.info("%s: %s does not start charging, waking it through the wallbox (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
-            await apply(access, DeviceControl(device_id=device.id, name=device.name), "wake", None, now, {}, reason=t("Auto wecken"))
+            await apply(access, DeviceControl(device_id=device.id, name=device.name), "wake", None, now, {}, reason=t("{vehicle} lädt nicht, obwohl die Wallbox freigibt", vehicle=vehicle.name))
         elif step == CAR and commander is not None:
             _LOGGER.info("%s: %s does not start charging, waking the car (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
             await commander.send(vehicle, "wake", snapshot, now)

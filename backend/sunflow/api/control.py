@@ -20,7 +20,7 @@ from sunflow.config.models import (
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
 from sunflow.control.controller import PlanController
-from sunflow.devices.profiles import controls_battery
+from sunflow.devices.profiles import charges_by_current, controls_battery
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_category, device_kind
 from sunflow.i18n import t
@@ -29,7 +29,7 @@ from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import METHODS, scanned_card, vehicle_at
 from sunflow.shadow.runner import ShadowRunner
 
-from .common import _configured_device, _library, _replan, _snapshot
+from .common import _carry_out, _configured_device, _library, _replan, _snapshot
 from .plan import _flex_windows
 
 router = APIRouter()
@@ -182,6 +182,8 @@ async def get_control(request: Request) -> dict[str, Any]:
             if d["kind"] in ("vehicle", "heater")
         ],
         "plan_computed": runner.status.last_plan.isoformat() if runner.status.last_plan else None,
+        # A change is still being planned or carried out: what is shown is about to change
+        "pending": runner.pending,
         "plug_in_hints": latest.plug_in_hints if latest else [],
     }
 
@@ -287,16 +289,19 @@ async def _control_status(request: Request, config: SunflowConfig) -> dict[str, 
     for device in config.devices:
         if not controller.controllable(device):
             continue
-        status = controller.statuses.get(device.id)
+        profile = _library(request).profiles[device.profile]
+        status = asdict(controller.statuses[device.id]) if device.id in controller.statuses else None
+        if status is not None and not charges_by_current(profile):
+            status["current_a"] = None
         devices.append(
             {
                 "device_id": device.id,
                 "name": device.name,
                 "enabled": config.control.devices.get(device.id, False),
                 "blocked": controller.eligible(config, device),
-                "status": asdict(status) if status else None,
-                "kind": "loadpoint" if "charge_control" in _library(request).profiles[device.profile] else "battery",
-                "category": device_category(_library(request).profiles[device.profile], device, snapshot),
+                "status": status,
+                "kind": "loadpoint" if "charge_control" in profile else "battery" if controls_battery(profile) else "pv",
+                "category": device_category(profile, device, snapshot),
             }
         )
     return {"enabled": config.control.enabled, "paused": controller.paused, "devices": devices}
@@ -344,7 +349,7 @@ async def set_takeover(request: Request, body: ControlSwitch, confirm: bool = Fa
     if switching_on and not confirm:
         raise HTTPException(status_code=400, detail="Control writes to the devices; pass confirm=true")
     store.save(config)
-    # Applied (or handed back) within the next minute by the background loop
+    _carry_out(request)
     return await _control_status(request, config)
 
 
