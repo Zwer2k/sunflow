@@ -127,6 +127,8 @@ const signed = (value) => `${value > 0 ? "+" : ""}${length(value)}`;
 // Colours of the energy by where it comes from or goes
 const FLOW = { pv: "#f5c542", battery: "#2ed3c6", import: "#ff5a5a", export: "#3ddc84", vehicle: "#a78bfa", load: "#ff9f43" };
 const ACTIVE_W = 20;
+// The sky's dome is drawn this much lower than it is wide
+const SKY_HEIGHT = 0.6;
 // From this width the labels stand in columns at both sides, the scene between them
 const COLUMNS_FROM = 640;
 const GAP = 6;
@@ -1047,13 +1049,14 @@ export class SfSiteScene extends LitElement {
     const place = (target, { azimuth, elevation }) => {
       const direction = sceneDirection(azimuth, north);
       const flat = Math.cos(elevation * RAD) * radius;
-      return target.set(centre.x + direction.x * flat, centre.y + Math.sin(elevation * RAD) * radius, centre.z + direction.z * flat);
+      // Lower than a true dome, so the summer's high path stays in the picture
+      return target.set(centre.x + direction.x * flat, centre.y + Math.sin(elevation * RAD) * radius * SKY_HEIGHT, centre.z + direction.z * flat);
     };
     // The path is built once a day, place and size
     const moment = this._now();
     const day = new Date(moment);
     day.setHours(0, 0, 0, 0);
-    const key = `${day.getTime()}|${location.latitude}|${location.longitude}|${north}|${radius.toFixed(1)}|${centre.y.toFixed(1)}`;
+    const key = `${day.getTime()}|${location.latitude}|${location.longitude}|${north}|${radius.toFixed(1)}|${centre.y.toFixed(1)}|${this.site?.effects?.sun_path !== false}`;
     if (this._skyKey !== key) {
       this._skyKey = key;
       const points = [];
@@ -1068,6 +1071,8 @@ export class SfSiteScene extends LitElement {
       path.geometry = new THREE.BufferGeometry().setFromPoints(points);
       hours.geometry.dispose();
       hours.geometry = new THREE.BufferGeometry().setFromPoints(marks);
+      // The frame takes the new path in
+      if (this.site?.effects?.sun_path !== false) this._fit();
     }
     const showPath = this.site?.effects?.sun_path !== false;
     path.visible = showPath;
@@ -1118,6 +1123,15 @@ export class SfSiteScene extends LitElement {
           bottom = Math.min(bottom, corner.y);
         }
       }
+    }
+    // The sun's path in the picture too, while it is shown
+    const path = this._sky?.path;
+    const along = path?.visible && this._sky.group.visible ? path.geometry.attributes.position : null;
+    for (let at = 0; along && at < along.count; at += 6) {
+      const point = new THREE.Vector3().fromBufferAttribute(along, at).applyMatrix4(camera.matrixWorldInverse);
+      halfX = Math.max(halfX, Math.abs(point.x));
+      top = Math.max(top, point.y);
+      bottom = Math.min(bottom, point.y);
     }
     // Room for the label columns at both sides
     const side = width >= COLUMNS_FROM ? Math.min(210, width * 0.2) : 0;
