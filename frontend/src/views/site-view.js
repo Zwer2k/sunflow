@@ -1656,7 +1656,9 @@ class SunflowSite extends LitElement {
               : html`<button aria-pressed=${!off.includes(string.string)} title=${t("Weglassen oder wieder mitzählen")}
                   @click=${() => this._pickString(string.string)}>${stringNames[index]}</button>`))}</div>
             <p>${left
-              ? t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
+              ? off.some((entry) => entry.endsWith(PRESENT_PART) || entry.endsWith(PLANNED_PART))
+                ? t("Auswahl: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })
+                : t("{count} von {total} Strings: zusammen {kwh} kWh im Jahr", { count: picked.length, total: strings.length, kwh: number(total([...present, ...planned], (value) => value)) })
               : t("Alle Strings: zusammen {kwh} kWh im Jahr", { kwh: number(total([...present, ...planned], (value) => value)) })}</p>`
         : strings.length > 1 ? html`<p>${t("Für die Auswahl einzelner Strings einmal neu berechnen.")}</p>` : nothing}
       <div class="plot" @pointerleave=${() => show(null)}><svg viewBox="0 0 ${width} ${height + 14}" role="img">

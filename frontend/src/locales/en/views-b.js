@@ -104,6 +104,7 @@ export default {
   "Ausschalten gibt alles zurück.": "Switching off hands everything back.",
   "Aussehen": "Appearance",
   "Auswahl aufheben (Esc)": "Clear selection (Esc)",
+  "Auswahl: zusammen {kwh} kWh im Jahr": "Selection: {kwh} kWh a year together",
   "Autark": "Self-suff.",
   "Automatisch aus dem Datenblatt gelesen und noch nicht geprüft – vergleiche die Werte.": "Read from the data sheet automatically and not checked yet – compare the values.",
   "automatisch erkennen": "detect automatically",
