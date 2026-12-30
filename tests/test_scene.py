@@ -363,6 +363,16 @@ def test_scene_view() -> None:
     assert (placed.x, placed.z) == (4.5, -2) and SiteScene.model_validate({"view": {"zoom": 3}}).view.x is None
 
 
+def test_shading_key_ignores_windows() -> None:
+    """Windows and doors lie in the walls: changing them leaves the modules' shading as computed."""
+    house = {"id": "h", "kind": "building", "x": 0, "z": 0}
+    plain, changed = (
+        SiteScene.model_validate({"objects": [house | extra]}) for extra in ({}, {"openings": [{"shape": "round"}], "windows": "none", "blank": ["left"]})
+    )
+
+    assert shading_key(plain, None) == shading_key(changed, None)
+
+
 def test_shading_key_ignores_view_and_labels() -> None:
     """The view a scene opens with, a bound entity and an energy line's route leave the shading as it was."""
     base = {"objects": [{"id": "b", "kind": "battery"}]}
@@ -485,6 +495,14 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "roof": {"shape": "flat"}, "roof_parts": [{"type": "skylight", "surface": "roof_top"}]}, True, id="skylight-on-flat-roof"),
         pytest.param({"kind": "building", "openings": [{"facade": "left", "type": "french_door"}]}, True, id="opening"),
         pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
+        pytest.param({"kind": "building", "openings": [{"shape": "arch", "columns": 2, "rows": 2}]}, True, id="opening-arch"),
+        pytest.param({"kind": "building", "openings": [{"shape": "gable", "height": 1.5, "rise": 1.5}]}, True, id="opening-triangle"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.7, 1], [0, 0.6]]}]}, True, id="opening-own-outline"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0]]}]}, False, id="opening-of-two-corners"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1.2, 0], [0, 1]]}]}, False, id="opening-corner-outside-its-size"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 1], [1, 0], [0, 1]]}]}, False, id="opening-crossing-itself"),
+        pytest.param({"kind": "building", "wings": [{"openings": [{"facade": "front", "shape": "round"}]}]}, True, id="wing-window"),
+        pytest.param({"kind": "building", "wings": [{"openings": [{"facade": "back"}]}]}, False, id="wing-window-in-its-back"),
         pytest.param({"kind": "street", "sidewalks": "both", "markings": "solid"}, True, id="street"),
         pytest.param({"kind": "inverter", "device": "inv", "mount": 1.2}, True, id="inverter"),
         pytest.param({"kind": "inverter", "pv": [{"surface": "roof_top"}]}, False, id="inverter-has-no-pv"),

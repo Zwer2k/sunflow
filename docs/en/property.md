@@ -148,7 +148,17 @@ An object's settings are in folding sections:
   house, country house, exposed concrete).
 - **Roof**: shape, ridge direction, pitches and roofing.
 - **PV arrays**: see below.
-- **Wings**, **Dormers, roof windows, chimneys**, **Windows and doors**: parts of a building with
+- **Windows and doors**: a facade seen from outside, its side chosen above. At first Sunflow spreads
+  windows by itself; a click on one makes all of that side editable, "Wall without windows" leaves it
+  empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
+  glazing bars, arch, round, gable triangle, roof slope, front door, garage door) places it at the next
+  free spot. Dragging moves a window and catches at the edges of the others (Alt: without), the dots on
+  its edges size it, "Closer" zooms in. Its **shape** is a rectangle, an arch, round, pointed (up to a
+  triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
+  sets how high the shaped top is. Casements and panes divide the glass. A window can be copied beside
+  itself or to the other floors. A floor above the last one means: in the gable. Wings have windows of
+  their own.
+- **Wings**, **Dormers, roof windows, chimneys**: parts of a building with
   their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
   windows and chimneys.
 - **Label**: whether the object has a label and on which side it stands.

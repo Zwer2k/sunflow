@@ -145,3 +145,20 @@ export function shadeColor(share) {
   const from = Math.min(Math.floor(at), SHADES.length - 2);
   return `#${SHADES[from].map((value, channel) => Math.round(value + (SHADES[from + 1][channel] - value) * (at - from)).toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** Windows and doors to start from: a click places one, everything about it can be changed after. */
+export const OPENINGS = [
+  { key: "single", label: t("Fenster"), opening: { type: "window" } },
+  { key: "double", label: t("Fenster, zweiflügelig"), opening: { type: "window", width: 1.6, columns: 2 } },
+  { key: "tall", label: t("Bodentiefes Fenster"), opening: { type: "french_door", width: 1 } },
+  { key: "terrace", label: t("Terrassentür"), opening: { type: "french_door", width: 2, columns: 2 } },
+  { key: "band", label: t("Fensterband"), opening: { type: "window", width: 3, height: 0.7, sill: 1.6, columns: 3 } },
+  { key: "bars", label: t("Sprossenfenster"), opening: { type: "window", columns: 2, rows: 3 } },
+  { key: "arch", label: t("Rundbogenfenster"), opening: { type: "window", shape: "arch", height: 1.6 } },
+  { key: "round", label: t("Rundes Fenster"), opening: { type: "window", shape: "round", width: 0.8, height: 0.8, sill: 1.2 } },
+  { key: "triangle", label: t("Dreiecksfenster (Giebel)"), opening: { type: "window", shape: "gable", width: 2, height: 1.2, rise: 1.2 } },
+  { key: "slant", label: t("Fenster an der Dachschräge"), opening: { type: "window", shape: "slant_left", width: 1.4, height: 1.6, rise: 0.8 } },
+  { key: "own", label: t("Eigene Form"), opening: { type: "window", shape: "polygon", width: 1.6, height: 1.6, points: [[0, 0], [1, 0], [1, 0.6], [0.6, 1], [0, 0.8]] } },
+  { key: "door", label: t("Haustür"), opening: { type: "door" } },
+  { key: "garage", label: t("Garagentor"), opening: { type: "garage_door" } },
+];
