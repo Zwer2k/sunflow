@@ -45,7 +45,7 @@ The toolbar below the scene, from the left:
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
-| Shading of the modules | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) |
+| Shade and light | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) and how much light the windows get (see [Light on the windows](#light-on-the-windows)) |
 | How to use | the mouse and key commands in short |
 
 ### The sun on another day
@@ -156,7 +156,8 @@ An object's settings are in folding sections:
   its edges size it, "Closer" zooms in. Its **shape** is a rectangle, an arch, round, pointed (up to a
   triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
   sets how high the shaped top is. Casements and panes divide the glass. A window can be copied beside
-  itself or to the other floors. A floor above the last one means: in the gable. Wings have windows of
+  itself or to the other floors. A name ("Kitchen", say) helps in the list of the
+  [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
   their own.
 - **Wings**, **Dormers, roof windows, chimneys**: parts of a building with
   their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
@@ -255,8 +256,8 @@ With no object selected, the right side shows the property:
   outside the scene rise above the horizon. "Propose the horizon from the measurements" enters
   what Sunflow learned: up to which height of the sun in each direction all forecast planes stay
   dark under a clear sky although the sun stands in front of them. It needs planes with at least
-  two months of history that know a high sun too. What the scene shades itself (by the "Shading
-  of the modules" computed last) is left out: the proposal holds only what the scene does not
+  two months of history that know a high sun too. What the scene shades itself (by the "Shade and
+  light" computed last) is left out: the proposal holds only what the scene does not
   explain. It is to be checked: near trees or houses that shade all planes at once and are missing
   in the scene count too. What shades one plane only counts as near and is left out.
 - **Shape and size**: a rectangle with width and depth, or a free shape whose corners you drag in
@@ -308,7 +309,7 @@ with locations of their own takes the first.
 
 ![Shading](../images/en/property-shading.png)
 
-"Shading of the modules" → "Compute" sends rays from every module to the sun, for each place it
+"Shade and light" → "PV modules" → "Compute" sends rays from every module to the sun, for each place it
 reaches over the year, and checks what stands in between: buildings, dormers, fences, walls,
 other modules, the terrain, the horizon and trees, with leaves (May to October) and without. The
 browser does the computing; depending on the scene and the device it takes from seconds to a few
@@ -419,6 +420,23 @@ This happens only if you allow it, and only on your click ("Allow and fetch clim
 and direction of every PV face. You withdraw the permission there or under
 [Settings → Display](settings.md#display). "Take the horizon from the climate data" enters the
 horizon from PVGIS into the scene.
+
+### Light on the windows
+
+"Shade and light" → "Window" → "Compute" shows for every window of a building (roof windows and
+dormers too) how much light it gets and what planned modules and awnings take from it:
+
+- **Sun**: hours a day under a clear sky, averaged over the year, counted by the sunlit part of the glass.
+- **Sky**: how much of the sky's light arrives, against a window with nothing in front.
+- **Light**: the loss over the year to what is ticked above: "with the planned modules" (all PV arrays
+  marked as planned, also on a fence) and "with the awning out".
+
+A click on a window shows it month by month, as light of a usual year or as hours of sun, and tells the
+difference between summer and winter. "Colour the windows" shows the light in the scene, dark for
+little, yellow for much. It is worked out in the browser and not stored.
+
+The numbers are for comparing, not a proof: light thrown back by neighbouring walls or the underside of
+a canopy is not in them, nor what the glass itself takes.
 
 ### Comparison with the measurements
 

@@ -146,6 +146,16 @@ export function shadeColor(share) {
   return `#${SHADES[from].map((value, channel) => Math.round(value + (SHADES[from + 1][channel] - value) * (at - from)).toString(16).padStart(2, "0")).join("")}`;
 }
 
+// From little light to much
+const LIGHTS = [[52, 60, 92], [122, 108, 120], [214, 160, 70], [255, 222, 120]];
+
+/** The colour of a window by its light, 0 none to 1 all there could be. */
+export function lightColor(share) {
+  const at = Math.min(Math.max(share, 0), 1) * (LIGHTS.length - 1);
+  const from = Math.min(Math.floor(at), LIGHTS.length - 2);
+  return `#${LIGHTS[from].map((value, channel) => Math.round(value + (LIGHTS[from + 1][channel] - value) * (at - from)).toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** Windows and doors to start from: a click places one, everything about it can be changed after. */
 export const OPENINGS = [
   { key: "single", label: t("Fenster"), opening: { type: "window" } },

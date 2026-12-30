@@ -591,7 +591,10 @@ function addArrays(group, object, surfaces, look) {
     const modules = sticksOut ? canopy?.modules
       : array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
     if (!modules) return;
-    if (canopy) group.add(...canopy.brackets);
+    if (canopy) {
+      for (const bracket of canopy.brackets) bracket.userData.planned = Boolean(array.planned);
+      group.add(...canopy.brackets);
+    }
     modules.userData.array = index;
     modules.userData.plane = array.plane;
     modules.userData.modules = modules.count;
@@ -745,6 +748,9 @@ const FACADES = {
 };
 // How far the frame shows round a window, how wide the bars between its panes are, and what doors are made of
 const FRAME = 0.06;
+// How deep the glass sits in the wall where nothing is set, and in a roof (metres)
+const REVEAL = 0.15;
+const ROOF_REVEAL = 0.1;
 const BAR = 0.05;
 const LEAF = { door: "#4a3426", garage_door: "#3d434b" };
 
@@ -778,7 +784,7 @@ function slab(outline, depth) {
 /** Windows and doors on the facades: each pane or leaf a mesh of its own (panes glow one by one), all frames and bars in one. */
 function openings(group, owner, list, look, framed = true) {
   const frames = [];
-  for (const opening of list) {
+  for (const [index, opening] of list.entries()) {
     const facade = FACADES[opening.facade ?? "front"];
     const turn = Math.atan2(facade.out.x, facade.out.z);
     const at = facade.out.clone().multiplyScalar(facade.half(owner.width, owner.depth)).addScaledVector(facade.along, opening.offset ?? 0);
@@ -786,6 +792,8 @@ function openings(group, owner, list, look, framed = true) {
     const leaf = mesh(slab(outline, 0.08), LEAF[opening.type] ? material(LEAF[opening.type]) : look.glass, { cast: false });
     leaf.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
     leaf.rotation.y = turn;
+    // For the light through it: which one it is, its outline in the leaf's own plane from its lower edge
+    if (!LEAF[opening.type]) leaf.userData.pane = { key: `${framed ? "" : `${opening.facade}-`}${index}`, opening, outline, reveal: opening.reveal ?? REVEAL };
     group.add(leaf);
     if (!framed) continue;
     const bars = openingBars(opening).map(([x0, y0, x1, y1]) => {
@@ -810,7 +818,11 @@ function openings(group, owner, list, look, framed = true) {
  */
 function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
   const up = v3(0, 1, 0);
-  for (const part of parts) {
+  const pane = (mesh, index, width, height, lying) => {
+    const outline = [[-width / 2, 0], [width / 2, 0], [width / 2, height], [-width / 2, height]];
+    mesh.userData.pane = { key: `roof-${index}`, part: parts[index], outline, lying, reveal: ROOF_REVEAL };
+  };
+  for (const [index, part] of parts.entries()) {
     const slope = surfaces[part.surface];
     if (!slope) continue;
     const u = new THREE.Vector3().subVectors(slope.p1, slope.p0);
@@ -830,10 +842,11 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
     const type = part.type ?? "dormer";
     const ownWall = part.color ? material(part.color, { side: THREE.DoubleSide }) : wallMat;
     if (type === "skylight") {
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, height), look.glass);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, height), look.glass);
+      pane(glass, index, width, height, true);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, 0.05, height + 0.12), material("#3a3d42"));
       const basis = new THREE.Matrix4().makeBasis(u, slope.normal, new THREE.Vector3().crossVectors(u, slope.normal));
-      for (const [m, lift] of [[frame, 0.03], [pane, 0.06]]) {
+      for (const [m, lift] of [[frame, 0.03], [glass, 0.06]]) {
         m.applyMatrix4(basis);
         m.position.copy(at(along, s0 + height / 2)).addScaledVector(slope.normal, lift);
         group.add(m);
@@ -856,7 +869,8 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
       const onSlope = (point, t) => point.clone().addScaledVector(inward, t).addScaledVector(up, t * rise);
       const roof = part.roof ?? "shed";
       const dormerRoof = part.color ? material(part.color, { side: THREE.DoubleSide }) : roofMat;
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(width * 0.6, height * 0.55, 0.06), look.glass);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(width * 0.6, height * 0.55, 0.06), look.glass);
+      pane(glass, index, width * 0.6, height * 0.55, false);
       let depth;
       if (roof === "gable") {
         const ridgeRise = (width / 2) * pitch;
@@ -880,9 +894,9 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
       }
       if (part.window !== false) {
         const centre = leftFoot.clone().lerp(rightFoot, 0.5).addScaledVector(up, height * 0.5).addScaledVector(inward, -0.03);
-        pane.position.copy(centre);
-        pane.lookAt(centre.clone().sub(inward));
-        group.add(pane);
+        glass.position.copy(centre);
+        glass.lookAt(centre.clone().sub(inward));
+        group.add(glass);
       }
       block(s0 + depth * Math.hypot(1, rise), 0.2);
     }
@@ -952,6 +966,7 @@ function building(object, look) {
     const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);
     part.position.copy(at);
     part.rotation.y = WING_TURN[side];
+    part.traverse((child) => { if (child.userData.pane) child.userData.pane.wing = index; });
     for (const modules of part.userData.arrays) {
       modules.userData.wing = index;
       arrays.push(modules);

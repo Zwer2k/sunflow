@@ -306,11 +306,13 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        in einer Fassadenansicht gezogen, Vorlagen, Flügel und Sprossen, auch an Anbauten.
        *Umgesetzt. Offen: Fenster direkt in der 3D-Szene ziehen.*
     2. **Licht je Fenster**: Sonnenstunden und Himmelslicht je Monat, mit und ohne geplante Module,
-       mit ein- und ausgefahrener Markise; dafür Lichtdurchlass des Glases, Tiefe der Laibung, Rollladen.
+       mit ein- und ausgefahrener Markise, die Tiefe der Laibung zählt mit.
+       *Umgesetzt, auch für Dachfenster und Gauben. Offen: Prüfung an einem echten Haus.*
     3. **Räume**: eine Etage beginnt als ein Raum und wird mit Wänden geteilt; Innentüren, Durchgänge,
        Treppenöffnungen. Ansicht einer Etage: Dach und obere Etagen ausgeblendet, ihr Schatten bleibt.
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
-       Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
+       Sonnenstunden je Raum; dafür Lichtdurchlass des Glases und Rollladen. Eine Näherung zum
+       Vergleichen, kein Nachweis.
     5. **Später**: Räume mit Bereichen aus Home Assistant verbinden (Temperatur, Licht, Rollläden,
        Fensterkontakte), zuletzt Möbel.
 

@@ -1,6 +1,7 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/site-scene.js";
 import { KINDS, OPTIONS } from "../components/site-inspector.js";
+import "../components/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { poll } from "../lib/poll.js";
@@ -57,6 +58,8 @@ class SunflowSite extends LitElement {
     _live: { state: true },
     _snow: { state: true },
     _awnings: { state: true },
+    // The windows coloured by their light while that is looked at
+    _windowTint: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
     _selected: { state: true },
@@ -343,7 +346,7 @@ class SunflowSite extends LitElement {
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
     this._shadingKey = null;
-    this._shade = { open: false, busy: false, progress: 0, tint: false, mode: "year", array: 0, leaves: true, off: [], month: null, per_kwp: false, hidden: [] };
+    this._shade = { open: false, busy: false, progress: 0, of: "modules", tint: false, mode: "year", array: 0, leaves: true, off: [], month: null, per_kwp: false, hidden: [] };
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1280,7 +1283,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${this._tintData()} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${this._shade.open && this._shade.of === "windows" ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @border-select=${(event) => this._chooseBorder(event.detail.index)}
@@ -1458,7 +1461,7 @@ class SunflowSite extends LitElement {
             <span class="sep extra"></span>`
         : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
-      ${tool("shade", t("Verschattung der Module"), () => this._toggleShade(), this._shade.open)}
+      ${tool("shade", t("Verschattung und Licht"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}
       <button class="more" title=${t("Mehr")} aria-label=${t("Mehr")} aria-expanded=${String(Boolean(this._more))}
         @click=${() => { this._more = !this._more; }}>${icon("more")}</button>
@@ -1502,8 +1505,18 @@ class SunflowSite extends LitElement {
     const chosen = arrays[Math.min(state.array, arrays.length - 1)];
     const names = this._arrayNames(arrays);
     const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
-    return html`<div class="shade" role="dialog" aria-label=${t("Verschattung der Module")}>
-      <h3><span>${t("Verschattung der Module")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
+    const windows = state.of === "windows";
+    return html`<div class="shade" role="dialog" aria-label=${t("Verschattung und Licht")}>
+      <h3><span>${t("Verschattung und Licht")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
+      <div class="seg text"><button aria-pressed=${!windows} @click=${() => set({ of: "modules" })}>${t("PV-Module")}</button>
+        <button aria-pressed=${windows} @click=${() => set({ of: "windows" })}>${t("Fenster")}</button></div>
+      <sf-window-light ?hidden=${!windows} .site=${this._site} .scene=${this._scene} .location=${this._location} @tint=${(event) => { this._windowTint = event.detail; }}></sf-window-light>
+      ${windows ? nothing : this._renderModuleShade(shading, state, stale, arrays, chosen, names, set)}</div>`;
+  }
+
+  /** What shade costs the modules: the button to work it out, the arrays, their months, strings and self-use. */
+  _renderModuleShade(shading, state, stale, arrays, chosen, names, set) {
+    return html`
       <p>${!shading
         ? t("Noch nicht berechnet. Sunflow schickt von jedem Modul Strahlen zur Sonne, für jeden Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht.")
         : stale
@@ -1562,7 +1575,7 @@ class SunflowSite extends LitElement {
           ? html`<p>${t("Die Szene hat keine PV-Felder.")}</p>`
           : nothing}
       ${this._location ? nothing : html`<div class="alert warn">${t("Ohne Standort ist der Lauf der Sonne unbekannt: unter „Standort (GPS)“ eintragen.")}</div>`}
-    </div>`;
+    `;
   }
 
   /**
