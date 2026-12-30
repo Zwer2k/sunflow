@@ -330,8 +330,8 @@ else typical for central Europe (the German weather service's monthly means of 1
 almost three quarters of the light there come scattered from the whole sky, in summer just under half: flat
 roofs and those facing north therefore give more in winter than the sun's path suggests, and shade costs
 less then. That cool modules give more power counts too. At first all strings count. A click on a string, at the
-chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. A string with present and planned modules has a second button
-"· planned" that leaves out only the planned ones. Arrays without a string are named after their array. Pointing at a month (or tapping it) shows its value.
+chart or in the table of strings, leaves it out; another click counts it again, "All" takes them all in again. A string with present and planned modules has two buttons,
+"· present" and "· planned": each counts only its part, so the planned modules can be shown alone too. Arrays without a string are named after their array. Pointing at a month (or tapping it) shows its value.
 The switch "per kWp" shows each array as a line of its own instead, divided by its power: so you see
 which tilt and direction gives more in which month (steep modules in winter, say). A click on an array hides
 or shows it; below the chart are the values of the month pointed at.
