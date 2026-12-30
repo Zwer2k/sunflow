@@ -47,7 +47,7 @@ def test_sun_that_differs_from_the_plan_is_shared_by_rank(pv: float, export: flo
     shares = SunShares()
     consumers = [_consumer("a", 5000, before_battery=False), _consumer("b", 4000, before_battery=False)]
 
-    shares.begin(_live(pv), _slot(10000, load_w=1000, export_w=export), consumers)
+    shares.begin(_live(pv), _slot(10000, load_w=1000, export_w=export), consumers, NOW)
 
     assert (shares.planned("a")[0], shares.planned("b")[0]) == targets
 
@@ -57,7 +57,7 @@ def test_with_less_sun_the_battery_gives_way_to_those_before_it() -> None:
     shares = SunShares()
     consumers = [_consumer("a", 5000), _consumer("b", 4000, before_battery=False)]
 
-    shares.begin(_live(11000, battery=1000, a=5000, b=4000), _slot(13000, load_w=1000), consumers)
+    shares.begin(_live(11000, battery=1000, a=5000, b=4000), _slot(13000, load_w=1000), consumers, NOW)
 
     assert (shares.planned("a")[0], shares.planned("b")[0]) == (5000, 2000)
 
@@ -89,14 +89,14 @@ def test_planned_power_that_is_not_from_the_sun_is_held(slot: Any, steady: tuple
 def test_who_follows_the_sun(planned: float, adjustable: bool, follows: bool) -> None:
     """Only a planned consumer whose power Sunflow sets."""
     shares = SunShares()
-    shares.begin(_live(9000), _slot(9000), [_consumer("a", planned, adjustable=adjustable)])
+    shares.begin(_live(9000), _slot(9000), [_consumer("a", planned, adjustable=adjustable)], NOW)
     assert shares.follows("a") is follows
 
 
 def test_a_consumer_from_the_grid_does_not_follow() -> None:
     """Cheap night hours: the car charges with what the plan gives it, whatever the meter shows."""
     shares = SunShares()
-    shares.begin(_live(200, grid=11500), _slot(0), [_consumer("a", 11000)])
+    shares.begin(_live(200, grid=11500), _slot(0), [_consumer("a", 11000)], NOW)
     assert not shares.follows("a")
 
 
@@ -117,11 +117,11 @@ def test_room_is_what_the_meter_shows(live: Any, room: float) -> None:
     """The most a planned consumer may take: the sun there is for it and a small margin."""
     shares = SunShares()
     consumers = [_consumer("a", 5000), _consumer("b", 4000)]
-    shares.begin(live, _slot(9000), consumers)
+    shares.begin(live, _slot(9000), consumers, NOW)
     shares.decided("a", 4000, follows=True)
     shares.decided("b", 2000, follows=True)
 
-    shares.begin(live, _slot(9000), consumers)
+    shares.begin(live, _slot(9000), consumers, after(1))
 
     assert shares.planned("a")[1] == room
 
@@ -129,7 +129,7 @@ def test_room_is_what_the_meter_shows(live: Any, room: float) -> None:
 def test_what_one_consumer_was_given_is_gone_for_the_next() -> None:
     """The meter does not show it yet in the same minute."""
     shares = SunShares()
-    shares.begin(_live(9000, grid=-9000), _slot(0), [_consumer("a", 0), _consumer("b", 0)])
+    shares.begin(_live(9000, grid=-9000), _slot(0), [_consumer("a", 0), _consumer("b", 0)], NOW)
     assert shares.spare("a") == 9000
 
     shares.decided("a", 5000, follows=True)
@@ -152,7 +152,7 @@ def test_sun_planned_for_another_consumer_is_not_spare(planned: float, spare: fl
     consumers = [_consumer("a", 0), _consumer("b", planned)]
     shares.decided("b", 6000, follows=True)
 
-    shares.begin(_live(9000, grid=-500, a=0, b=6000), _slot(9000), consumers)
+    shares.begin(_live(9000, grid=-500, a=0, b=6000), _slot(9000), consumers, NOW)
 
     assert shares.spare("a") == spare
 
@@ -164,7 +164,7 @@ def test_a_consumer_handed_back_no_longer_gives_way() -> None:
     shares.decided("b", 6000, follows=True)
     shares.decided("b", None)
 
-    shares.begin(_live(9000, grid=-500, a=0, b=6000), _slot(9000), consumers)
+    shares.begin(_live(9000, grid=-500, a=0, b=6000), _slot(9000), consumers, NOW)
 
     assert shares.spare("a") == 500
 
@@ -183,13 +183,56 @@ def test_power_set_before_is_not_counted_again(measured: dict[str, float], spare
     """Only the change of this step counts; the meter shows the rest."""
     shares = SunShares()
     consumers = [_consumer("a", 0), _consumer("b", 0)]
-    shares.begin(_live(9000, grid=-10000), _slot(0), consumers)
+    shares.begin(_live(9000, grid=-10000), _slot(0), consumers, NOW)
     shares.decided("a", 5000)
 
-    shares.begin(_live(9000, grid=-5000, **measured), _slot(0), consumers)
+    shares.begin(_live(9000, grid=-5000, **measured), _slot(0), consumers, after(1))
     shares.decided("a", 5000)
 
     assert shares.spare("b") == spare
+
+
+@pytest.mark.parametrize("measured", [pytest.param({"a": 0.0, "b": 0.0}, id="measured"), pytest.param({}, id="not-measured")])
+def test_a_step_right_after_the_last_one_decides_the_same(measured: dict[str, float]) -> None:
+    """The user changed something ten seconds later: the meter still shows the time before the last step."""
+    shares = SunShares()
+    consumers = [_consumer("a", 0), _consumer("b", 0)]
+    seen = []
+    for seconds in (0, 10):
+        shares.begin(_live(9000, grid=-9000, **measured), _slot(0), consumers, NOW + timedelta(seconds=seconds))
+        first = shares.spare("a")
+        shares.decided("a", 5000)
+        seen.append((first, shares.spare("b")))
+
+    assert seen == [(9000, 4000), (9000, 4000)]
+
+
+@pytest.mark.parametrize("measured", [pytest.param({"a": 8000.0, "b": 0.0}, id="measured"), pytest.param({}, id="not-measured")])
+def test_power_given_up_a_moment_ago_is_free_for_the_next(measured: dict[str, float]) -> None:
+    """Lowered from 8 to 5 kW ten seconds ago, which the meter does not show yet."""
+    shares = SunShares()
+    consumers = [_consumer("a", 0), _consumer("b", 0)]
+    shares.decided("a", 8000)
+    seen = []
+    for seconds in (0, 10):
+        shares.begin(_live(9000, grid=0, **measured), _slot(0), consumers, NOW + timedelta(seconds=seconds))
+        shares.decided("a", 5000)
+        seen.append(shares.spare("b"))
+
+    assert seen == [3000, 3000]
+
+
+def test_the_age_of_the_reading_counts() -> None:
+    """A reading from before the last change does not show it, however late the step comes."""
+    shares = SunShares()
+    consumers = [_consumer("a", 0), _consumer("b", 0)]
+    for at, minute in ((NOW, 0), (NOW, 0.9)):
+        live = _live(9000, grid=-9000, a=0, b=0)
+        live.at = at
+        shares.begin(live, _slot(0), consumers, after(minute))
+        shares.decided("a", 5000)
+
+    assert shares.spare("b") == 4000
 
 
 def test_an_unmeasured_consumer_counts_with_what_it_was_set_to() -> None:
@@ -197,7 +240,7 @@ def test_an_unmeasured_consumer_counts_with_what_it_was_set_to() -> None:
     shares = SunShares()
     shares.decided("a", 5000)
 
-    shares.begin(_live(9000, grid=-500), _slot(0), [_consumer("a", 0)])
+    shares.begin(_live(9000, grid=-500), _slot(0), [_consumer("a", 0)], NOW)
 
     assert shares.spare("a") == 5500
 
@@ -215,14 +258,14 @@ def test_an_unmeasured_consumer_counts_with_what_it_was_set_to() -> None:
 def test_spare_sun_and_the_battery(before_battery: bool, battery: float, spare: float) -> None:
     """What charges the battery is surplus only for a consumer before it."""
     shares = SunShares()
-    shares.begin(_live(9000, grid=-1000, battery=battery), _slot(0), [_consumer("a", 0, before_battery=before_battery)])
+    shares.begin(_live(9000, grid=-1000, battery=battery), _slot(0), [_consumer("a", 0, before_battery=before_battery)], NOW)
     assert shares.spare("a") == spare
 
 
 def test_no_meter_no_spare_sun_but_the_plan_goes_on() -> None:
     """Without live values nothing unplanned starts; a planned consumer runs as planned."""
     shares = SunShares()
-    shares.begin(None, _slot(9000), [_consumer("a", 5000)])
+    shares.begin(None, _slot(9000), [_consumer("a", 5000)], NOW)
     assert (shares.spare("a"), shares.planned("a")) == (0.0, (5000, None))
 
 

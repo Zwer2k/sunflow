@@ -48,3 +48,11 @@ def load_json(path: Path, default: Any) -> Any:
         return default
     _STATE_FILES.ok(str(path))
     return data
+
+
+def save_json(path: Path, data: Any) -> None:
+    """Write a state file whole or not at all, so that a crash leaves the previous one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)

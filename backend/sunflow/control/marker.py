@@ -1,10 +1,9 @@
 """What each device had before Sunflow, kept in the data directory: it survives a restart of the App."""
 
-import json
 from pathlib import Path
 from typing import Any
 
-from sunflow.log_state import load_json
+from sunflow.log_state import load_json, save_json
 
 
 class TakeoverMarker:
@@ -26,16 +25,10 @@ class TakeoverMarker:
 
     def set(self, device_id: str, previous: Any) -> None:
         """Remember what the device had."""
-        self._write(self.get() | {device_id: previous})
+        save_json(self._path, self.get() | {device_id: previous})
 
     def clear(self, device_id: str) -> None:
         """Forget a device after it was handed back."""
         data = self.get()
         if device_id in data:
-            self._write({k: v for k, v in data.items() if k != device_id})
-
-    def _write(self, data: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(self._path)
+            save_json(self._path, {k: v for k, v in data.items() if k != device_id})

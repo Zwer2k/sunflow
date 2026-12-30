@@ -170,3 +170,26 @@ async def test_one_error_of_a_device_does_not_hide_another(library: ProfileLibra
     assert controller.statuses["dev1"].error is None
     told = f"Control of Wallbox failed: {DISCHARGE} ist in Home Assistant nicht verfügbar"
     assert [r.getMessage() for r in caplog.records if "failed" in r.getMessage()] == [told, f"Works again: {told}"]
+
+
+async def test_after_evcc_had_the_battery_everything_is_written_anew(tmp_path: Path) -> None:
+    """While evcc controls the battery Sunflow says so and shows no action of its own; what evcc changed need not show."""
+    evcc = "sensor.evcc_battery_mode"
+    house = House("remote", {"select.mode": "Remote Control", "select.command": "self", evcc: "normal"})
+    controller = house.controller(REMOTE, tmp_path)
+    config = config_of(device_of("remote"))
+    plan = plan_of({"action": "hold"})
+    await controller.tick(config, plan, after(0), house.snapshot(), after(0), None)
+    status = controller.statuses["dev1"]
+    assert (status.active, status.action) == (True, "hold")
+
+    house.values[evcc] = "charge"
+    await controller.tick(config, plan, after(1), house.snapshot(), after(1), None)
+    assert (status.active, status.action) == (False, None)
+    assert status.reason == "evcc steuert gerade den Hausspeicher – Sunflow wartet"
+
+    house.values[evcc] = "normal"
+    house.calls.clear()
+    await controller.tick(config, plan, after(2), house.snapshot(), after(2), None)
+
+    assert house.calls == [("select.select_option", {"option": "hold"}, "select.command")]

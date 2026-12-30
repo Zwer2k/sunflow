@@ -342,6 +342,7 @@ async def take_sample(
         persons=persons_home(snapshot.states, PresenceSettings(persons=config.day_context.persons)) if config.day_context.persons else None,
         battery_socs=socs,
         battery_powers=powers,
+        at=datetime.now(UTC),
     )
 
 
@@ -484,6 +485,8 @@ class ShadowRunner:
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
+        # The control step after a requested replan
+        self._control_task: asyncio.Task[None] | None = None
         self.plan_timings: deque[PlanTiming] = deque(maxlen=PLAN_TIMINGS)
         self._slow_plan = False
         # Slot of the last successful plan; a failed replan is retried on the next tick
@@ -591,20 +594,36 @@ class ShadowRunner:
                     # Plugged in, unplugged or a card scanned: the car is planned now, not at the next quarter hour
                     _LOGGER.info("Replanning early: wallbox plugged, unplugged or card changed")
                     self.request_replan()
-                if self.controller is not None:
-                    # Old live values (samples failing) would steer by what was, not what is
-                    fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
-                    self._controlled_at = now
-                    CONDITIONS.ok("ha_away")
-                    await self.controller.tick(
-                        self._store.load(), self.latest, self.status.last_plan, snapshot, now, self.last_sample if fresh else None
-                    )
-                    # A charger became ready (test) or full: the plan follows right away
-                    if self.controller.chargers.changed:
-                        self.controller.chargers.changed = False
-                        self.request_replan()
+                # Old live values (samples failing) would steer by what was, not what is
+                fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
+                await self._control(snapshot, now, self.last_sample if fresh else None)
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    async def _control(self, snapshot: Snapshot, now: datetime, live: Sample | None) -> None:
+        """Carry the plan out where the user switched control on."""
+        if self.controller is None:
+            return
+        self._controlled_at = now
+        CONDITIONS.ok("ha_away")
+        await self.controller.tick(self._store.load(), self.latest, self.status.last_plan, snapshot, now, live)
+        # A charger became ready (test) or full: the plan follows right away
+        if self.controller.chargers.changed:
+            self.controller.chargers.changed = False
+            self.request_replan()
+
+    async def _control_now(self) -> None:
+        """What the user changed, or a car plugged in, takes effect with its plan instead of with the next minute."""
+        if self.controller is None or self.snapshots is None or not self._client.connected:
+            return
+        try:
+            live = await take_sample(self._client, self._store, self._library, self.snapshots)
+            snapshot = await self.snapshots.get()
+            # Not while the App stops: the devices are given back
+            if self.status.running:
+                await self._control(snapshot, datetime.now(UTC), live)
+        except Exception as err:
+            _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
 
     async def _without_ha(self, now: datetime) -> None:
         """Directly connected devices would go on with the last command: they get back to their own logic, as with an old plan."""
@@ -806,7 +825,9 @@ class ShadowRunner:
                 _LOGGER.warning("Replan failed: %s", err)
                 self.status.last_error = f"Plan: {err}"
             if not self._replan_again:
-                return
+                break
+        if self._control_task is None or self._control_task.done():
+            self._control_task = asyncio.create_task(self._control_now())
 
     def recent_means(self) -> tuple[float, float] | None:
         """Mean grid and battery power of the last minutes, None while too few samples.

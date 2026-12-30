@@ -141,6 +141,7 @@ RELEASE_TIMEOUT = timedelta(seconds=12)
 # left evenly over the rest of the slot, so the grid draw stays steady (only where the limit is not
 # stored in flash)
 BUDGET_STEP_W = 100.0
+BUDGET_KEEP_W = 75.0
 BUDGET_MIN_WH = 5.0
 BUDGET_MAX_STEP = timedelta(minutes=5)
 # Actions that give a device back to its own logic: a direct device's keepalive stops
@@ -226,6 +227,7 @@ class DischargeBudget:
     energy_wh: float
     last: datetime
     used_wh: float = 0.0
+    limit_w: float | None = None
 
 
 def desired_action(
@@ -882,7 +884,8 @@ class PlanController:
             self._limits.known(device.id, device.id in self._marker.get())
         order = config.priority_order()
         ranked = sorted(config.devices, key=lambda d: order.index(d.id))
-        self._sun.begin(live, slot := followed_slot(plan, plan_at, now), self._consumers(config, plan, slot, ranked, live))
+        slot = followed_slot(plan, plan_at, now)
+        self._sun.begin(live, slot, self._consumers(config, plan, slot, ranked, live), now)
         for device in ranked:
             if not self.wanted(config, device):
                 continue
@@ -891,7 +894,10 @@ class PlanController:
             if "charge_control" in profile:
                 steps.append(lambda d, s: self._charge(d, s, plan, plan_at, now, live, snapshot))
             elif controls_battery(profile) and self.paused:
-                self._status(device).reason = self.paused
+                status = self._status(device)
+                status.idle(self.paused)
+                # evcc sets the device now: afterwards everything is written anew
+                status.incomplete = True
             elif controls_battery(profile):
                 steps.append(lambda d, s: self._battery(d, s, plan, plan_at, now, snapshot, live))
             if "pv_limit" in profile:
@@ -1089,9 +1095,11 @@ class PlanController:
         if remaining_wh < BUDGET_MIN_WH:
             return "hold", None
         # Less used so far (lower load) raises the limit for the rest; the last minute counts as a whole one
-        hours_left = max((end - now).total_seconds(), 60.0) / 3600
-        limit = max(math.floor(remaining_wh / hours_left / BUDGET_STEP_W + 0.5), 1) * BUDGET_STEP_W
-        return "limit_discharge", min(limit, max_discharge) if max_discharge else limit
+        wanted = remaining_wh / (max((end - now).total_seconds(), 60.0) / 3600)
+        # Between two steps the limit stays, instead of changing every minute
+        if budget.limit_w is None or abs(wanted - budget.limit_w) > BUDGET_KEEP_W:
+            budget.limit_w = max(math.floor(wanted / BUDGET_STEP_W + 0.5), 1) * BUDGET_STEP_W
+        return "limit_discharge", min(budget.limit_w, max_discharge) if max_discharge else budget.limit_w
 
     async def _charge(
         self, device: DeviceConfig, status: DeviceControl, plan: Any, plan_at: datetime | None, now: datetime, live: Any,

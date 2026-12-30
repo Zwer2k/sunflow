@@ -1,6 +1,7 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
 from datetime import UTC, date, datetime, time
+from itertools import count
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 import uuid
@@ -1135,6 +1136,18 @@ class SunflowConfig(BaseModel):
     migration_notes: MigrationNotes = Field(default_factory=MigrationNotes)
     # Devices left out when loading because their profile is unknown (config/store.py); saved again
     _set_aside: dict[str, list[DeviceConfig]] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _names_apart(self) -> SunflowConfig:
+        # The plan gives every consumer its power by name: two of the same name would both follow one plan
+        names, seen = {d.name for d in self.devices}, set()
+        for device in self.devices:
+            if device.name in seen:
+                number = next(n for n in count(2) if f"{device.name} {n}" not in names)
+                device.name = f"{device.name} {number}"
+                names.add(device.name)
+            seen.add(device.name)
+        return self
 
     @property
     def set_aside(self) -> dict[str, list[DeviceConfig]]:

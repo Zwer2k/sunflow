@@ -8,7 +8,6 @@ within the profile's command_interval_min. When each was sent is kept across res
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
-import json
 import logging
 import math
 from pathlib import Path
@@ -16,11 +15,11 @@ from typing import Any
 
 from sunflow.config.models import Vehicle
 from sunflow.devices.discovery import Snapshot
-from sunflow.devices.executor import EepromGuard, ExecutorError, execute, plan_steps
+from sunflow.devices.executor import EepromGuard, ExecutorError, execute, failure, plan_steps
 from sunflow.devices.resolver import device_entities
 from sunflow.devices.vehicle_values import available_commands
 from sunflow.ha.client import HAClient, HAError
-from sunflow.log_state import Conditions, load_json
+from sunflow.log_state import Conditions, load_json, save_json
 
 _LOGGER = logging.getLogger(__name__)
 CONDITIONS = Conditions(_LOGGER)
@@ -86,12 +85,18 @@ class VehicleCommander:
             CONDITIONS.failed(key, "%s: command %s not possible: %s", vehicle.name, command, err)
             return False
         # Counted before it runs: a failing cloud is not asked again every minute either
-        self._sent[key] = now.isoformat()
+        last, self._sent[key] = self._sent.get(key), now.isoformat()
         self._save()
         try:
             await execute(self._client, calls, snapshot.states, self._guard, dry_run=False)
         except (HAError, ExecutorError) as err:
             CONDITIONS.failed(key, "%s: command %s failed: %s", vehicle.name, command, err)
+            return False
+        if (left_out := [c for c in calls if c.status not in ("done", "skipped")]) and all(c.status != "done" for c in calls):
+            # Nothing reached the car: the next try need not wait for the interval
+            self._sent = {k: v for k, v in (self._sent | {key: last}).items() if v is not None}
+            self._save()
+            CONDITIONS.failed(key, "%s: command %s failed: %s", vehicle.name, command, failure(left_out[0]))
             return False
         CONDITIONS.ok(key)
         _LOGGER.info("%s: %s sent to the car%s", vehicle.name, command, f" ({variables})" if variables else "")
@@ -99,6 +104,6 @@ class VehicleCommander:
 
     def _save(self) -> None:
         try:
-            self._path.write_text(json.dumps(self._sent))
+            save_json(self._path, self._sent)
         except OSError as err:
             CONDITIONS.failed("vehicle_commands_file", "Times of the vehicle commands not saved: %s", err)

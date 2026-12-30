@@ -859,15 +859,19 @@ def _window(storage: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("storage", "load_w", "expected"),
+    ("storage", "planned", "load_w", "expected"),
     [
-        pytest.param("volatile", 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
-        pytest.param("volatile", 500.0, [1000, 1100, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
-        pytest.param("eeprom", 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
+        pytest.param("volatile", 1000, 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
+        pytest.param("volatile", 1000, 500.0, [1000, 1000, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
+        # Between two steps (1050 W): not up and down every minute
+        pytest.param("volatile", 1050, 2000.0, [1100, 1100, 1100, 1100, 1000, 1000], id="ram-between-two-steps"),
+        pytest.param("eeprom", 1000, 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
     ],
 )
-async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage: str, load_w: float, expected: list) -> None:
-    """1000 W planned for the rest of the slot (10 min, ~167 Wh): the battery follows the limit up to the load."""
+async def test_partial_discharge_is_energy_for_the_slot(
+    tmp_path: Path, storage: str, planned: float, load_w: float, expected: list
+) -> None:
+    """Planned for the rest of the slot (1000 W for 10 min: ~167 Wh): the battery follows the limit up to the load."""
     written: list[tuple[str, float | None]] = []
 
     async def plan(action: str, runtime: dict) -> tuple:
@@ -882,7 +886,7 @@ async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage:
     live = SimpleNamespace(battery_w=None)
 
     for minute in range(6):
-        await controller.tick(_config(), _plan("limit_discharge", 1000), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
+        await controller.tick(_config(), _plan("limit_discharge", planned), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
         live.battery_w = -min(written[-1][1], load_w)
 
     assert written == [("limit_discharge", p) for p in expected]

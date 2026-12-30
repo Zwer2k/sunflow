@@ -9,7 +9,7 @@ measurement yet and is taken into account for the next.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 # Grid import tolerated while following the sun (the control runs once a minute)
@@ -24,6 +24,8 @@ SURPLUS_STOP = timedelta(minutes=3)
 STEADY_SHARE = 0.9
 # The plan limits this much PV away: there is more sun than the consumers can take, though the meter shows none
 CURTAILED_W = 100.0
+# A meter reading shows what a consumer was set to only this long afterwards
+SETTLING = timedelta(seconds=45)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -38,6 +40,15 @@ class Consumer:
     adjustable: bool
     # Ranked above the battery: with too little sun the battery gives way
     before_battery: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Setting:
+    """What a consumer was set to, since when, and what it had until then."""
+
+    power: float
+    since: datetime
+    before: float
 
 
 @dataclass(kw_only=True)
@@ -56,19 +67,21 @@ class SunShares:
     def __init__(self) -> None:
         """Nothing runs yet."""
         self._live: Any = None
+        self._now = self._read_at = datetime.min.replace(tzinfo=UTC)
         self._consumers: dict[str, Consumer] = {}
         self._targets: dict[str, float] = {}
         self._steady: dict[str, float] = {}
         # Change of the consumption this step has decided so far
         self._moved = 0.0
-        # Power every consumer was last set to, and those that follow the sun
-        self._set: dict[str, float] = {}
+        # What every consumer was last set to, and those that follow the sun
+        self._set: dict[str, Setting] = {}
         self._following: set[str] = set()
         self._gates: dict[str, Gate] = {}
 
-    def begin(self, live: Any, slot: Any, consumers: list[Consumer]) -> None:
+    def begin(self, live: Any, slot: Any, consumers: list[Consumer], now: datetime) -> None:
         """A new step; consumers in the order of the priorities, slot: of the current plan."""
-        self._live, self._moved = live, 0.0
+        self._live, self._moved, self._now = live, 0.0, now
+        self._read_at = getattr(live, "at", None) or now
         self._consumers = {c.device_id: c for c in consumers}
         self._steady = steady_powers(slot, consumers)
         self._targets = {
@@ -101,9 +114,15 @@ class SunShares:
     def own(self, device_id: str) -> float:
         """Power a consumer takes now; what it was set to where that is not measured."""
         measured = (getattr(self._live, "consumers", None) or {}).get(device_id)
-        if measured is None or device_id in (getattr(self._live, "missing", None) or ()):
-            return self._set.get(device_id, 0.0)
-        return measured
+        if measured is not None and device_id not in (getattr(self._live, "missing", None) or ()):
+            return measured
+        if (last := self._set.get(device_id)) is None:
+            return 0.0
+        return last.before if self._settling(last) else last.power
+
+    def _settling(self, last: Setting) -> bool:
+        """The meter does not show it yet (a step soon after the last one, e.g. because the user changed something)."""
+        return self._read_at - last.since < SETTLING
 
     def _sun(self, device_id: str) -> float | None:
         """Sun there is for a consumer: what it takes, what is exported, what the battery takes and what others give up for it.
@@ -174,12 +193,14 @@ class SunShares:
         if power is None:
             self._set.pop(device_id, None)
             return
-        before, own = self._set.get(device_id, 0.0), self.own(device_id)
-        if power > before:
-            self._moved += max(power - max(before, own), 0.0)
-        elif power < before:
+        last, own = self._set.get(device_id), self.own(device_id)
+        shown = own if last is None or self._settling(last) else last.power
+        if power > shown:
+            self._moved += max(power - max(shown, own), 0.0)
+        elif power < shown:
             self._moved += min(power - own, 0.0)
-        self._set[device_id] = power
+        if last is None or power != last.power:
+            self._set[device_id] = Setting(power=power, since=self._now, before=own if last is None else last.power)
 
 
 def sun_of(slot: Any) -> float:
