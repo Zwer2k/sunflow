@@ -476,6 +476,12 @@ export async function computeShading({ site, groups, ground, location, planes = 
       (facts.places ??= []).push(new THREE.Vector3().setFromMatrixPosition(matrix));
       // Just above the glass, so a module does not shade itself
       const points = samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, 0.07, z).applyMatrix4(matrix));
+      // A bifacial module's rear side: what of the sun behind it and of its half of the sky the scene hides
+      const backPoints = facts.rear ? samplePoints(width, depth).map(([x, z]) => new THREE.Vector3(x, -0.07, z).applyMatrix4(matrix)) : null;
+      const rearSky = facts.rear
+        ? skyShare(new THREE.Vector3(0, -0.07, 0).applyMatrix4(matrix), skyRays(normal.clone().negate(), across, along), site, world)
+        : null;
+      let [rearAll, rearLost] = [0, 0];
       const on = [];
       const off = [];
       // For the strings: the light on each of its three groups of cells per sun cell, and what it would be unshaded
@@ -485,6 +491,12 @@ export async function computeShading({ site, groups, ground, location, planes = 
       suns.forEach((sun, at) => {
         const facing = normal.dot(sun.vector);
         electric.free[at] = DIFFUSE + Math.max(facing, 0);
+        if (backPoints && facing < -0.02) {
+          const reaching = sun.hidden ? backPoints.map(() => BLOCKED) : backPoints.map((point) => light(point, sun.vector, world));
+          const [shareOn, shareOff] = ["on", "off"].map((key) => reaching.reduce((sum, value) => sum + value[key], 0) / backPoints.length);
+          rearAll += -facing * (cells[at].on + cells[at].off);
+          rearLost += -facing * (cells[at].on * (1 - shareOn) + cells[at].off * (1 - shareOff));
+        }
         if (facing <= 0.02) {
           // The sun behind the module: only the sky's light, on all groups alike
           on.push(-1);
@@ -518,6 +530,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
       const member = {
         ...electric, plane: spec?.plane ?? null, optimizer: Object.hasOwn(spec?.optimizers ?? {}, String(index)),
         power: spec?.module?.power_wp ?? 425, current: moduleCurrent(spec?.module), sky,
+        rear: rearSky ? { direct: rearAll ? rearLost / rearAll : 0, sky: rearSky } : null,
       };
       members.get(string).push(member);
       facts.members.push(member);
@@ -570,7 +583,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
     });
     const warmed = (light) => (light.total ? light.months.reduce((sum, value, month) => sum + value * facts.warmth[month], 0) / light.total : 1);
     const frontYield = (fetched(facts.normal) ?? (specific * front.total) / best) * warmed(front);
-    // The rear side of a free-standing bifacial module adds its share; what shades it is not looked at
+    // The rear side of a free-standing bifacial module adds its share, less what the scene hides of its sun and sky
     const back = facts.rear ? yearlyLight(behind, moments, albedo) : null;
     const rearYield = back ? facts.rear * (fetched(behind) ?? (specific * back.total) / best) * warmed(back) : 0;
     Object.assign(facts, { albedo, front, back, behind });
@@ -578,7 +591,12 @@ export async function computeShading({ site, groups, ground, location, planes = 
     // from the sky's part as far as the scene hides the sky from the module; a string of different module types
     // holds back those that could carry more current, in any light
     const skyLost = (member) => front.sky.on * (1 - member.sky.on) + front.sky.off * (1 - member.sky.off);
-    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade - skyLost(member) / front.total) + rearYield) * member.matched);
+    const rearLost = (member) => (member.rear && back?.total
+      ? ((back.direct * member.rear.direct) + back.sky.on * (1 - member.rear.sky.on) + back.sky.off * (1 - member.rear.sky.off)) / back.total
+      : 0);
+    const perKwp = facts.members.map((member) => (frontYield * (1 - (front.direct / front.total) * member.shade - skyLost(member) / front.total)
+      + rearYield * (1 - rearLost(member))) * member.matched);
+    if (back) result.rear_lost = facts.members.map((member) => Math.round(rearLost(member) * 100));
     const skyAll = front.sky.on + front.sky.off;
     result.sky_lost = facts.members.map((member) => (skyAll ? Math.round((skyLost(member) / skyAll) * 100) : 0));
     // Each string's part of the array: its modules, with what shade and mismatch cost that string

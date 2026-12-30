@@ -230,7 +230,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    bifaziale Module und den PV-Zaun, Schnee je PV-Feld statt pauschal.
    *Umgesetzt: der Horizont ist im Editor je Himmelsrichtung einstellbar und zählt
    in der Verschattung; die Ertragsschätzung rechnet das vom Boden zurückgeworfene Licht und bei
-   einem bifazialen PV-Zaun die Rückseite mit (deren Verschattung noch nicht); Schnee liegt nur
+   einem bifazialen PV-Zaun die Rückseite mit, samt ihrer Verschattung durch die Szene; Schnee liegt nur
    auf den Feldern der Flächen, für die Sunflow ihn erkennt; die Rückstrahlung nach dem Belag rings
    um jedes Feld; die Rückseite bifazialer Module auf Gestellen (zu 60 %); der Horizont als
    Vorschlag aus den gelernten Daten (wo bei klarem Himmel alle Flächen dunkel bleiben).*

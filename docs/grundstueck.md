@@ -337,7 +337,8 @@ Ort, umgerechnet auf Richtung und Neigung jedes Felds, abzüglich dessen, was de
 Strings kostet. Ein bifazialer PV-Zaun zählt seine Rückseite und das vom Boden zurückgeworfene
 Licht mit; zurückgeworfen wird nach dem Belag rings um jedes Feld (etwa 6 m weit), Sand und Kies
 mehr als Rasen, Asphalt weniger. Bifaziale Module auf Gestellen zählen ihre Rückseite zu 60 % (die
-Reihen verschatten den Boden darunter). Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
+Reihen verschatten den Boden darunter). Was die Szene der Rückseite nimmt (die Sonne von hinten und
+ihre Hälfte des Himmels), zieht Sunflow ab; die Tabelle nennt es als „Rückseite … % verschattet“. Den Ausgangswert trägst du unter „Standort (GPS)“ ein (aus einer Ertragskarte oder vom
 Installateur), holst ihn von PVGIS, oder Sunflow nimmt einen groben Wert nach dem Breitengrad.
 
 Unter der Tabelle steht der **Ertrag je Monat** als Balken (geplante Felder heller obendrauf): das

@@ -323,7 +323,9 @@ The **yield of a year** is an estimate: the yield per kWp of an optimally placed
 place, converted to the direction and tilt of each array, less what shade costs its strings. A
 bifacial PV fence counts its rear side and the light the ground throws back, by the cover around
 each array (about 6 m around): sand and gravel more than lawn, asphalt less. Bifacial modules on
-racks count their rear side at 60 % (the rows shade the ground below them). You enter the
+racks count their rear side at 60 % (the rows shade the ground below them). What the scene keeps from
+the rear side (the sun from behind and its half of the sky) is taken off; the table names it as
+"rear side … % shaded". You enter the
 starting value under "Location (GPS)" (from a yield map or your installer), fetch it from PVGIS,
 or Sunflow takes a rough value by the latitude.
 

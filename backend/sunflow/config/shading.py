@@ -55,6 +55,10 @@ class ArrayShading(Strict):
         default=None,
         description="Per module: percent of a usual year's light from the sky (diffuse) that the scene keeps from it, by rays over its half of the sky above the horizon. None: computed before Sunflow reckoned it.",
     )
+    rear_lost: list[int] | None = Field(
+        default=None,
+        description="Per module of bifacial modules standing free: percent of the rear side's light (the sun behind it and its half of the sky) that the scene keeps from it. None: one-sided modules, or computed before Sunflow reckoned it.",
+    )
     planned: bool = Field(default=False, description="The array is planned, not installed.")
     kwp: float = Field(default=0, ge=0, le=1000, description="Rated power of the array in kWp: its modules times their watt peak.")
     yield_kwh: float | None = Field(
@@ -74,6 +78,8 @@ class ArrayShading(Strict):
             raise ValueError("shares are percent from 0 to 100, or -1")
         if self.sky_lost is not None and (len(self.sky_lost) != self.modules or any(not 0 <= value <= 100 for value in self.sky_lost)):
             raise ValueError("sky_lost needs one percent from 0 to 100 per module")
+        if self.rear_lost is not None and (len(self.rear_lost) != self.modules or any(not 0 <= value <= 100 for value in self.rear_lost)):
+            raise ValueError("rear_lost needs one percent from 0 to 100 per module")
         return self
 
 
@@ -253,6 +259,7 @@ def summary(shading: SiteShading) -> dict[str, Any]:
             "planned": array.planned, "kwp": array.kwp, "yield_kwh": array.yield_kwh, "unshaded_kwh": array.unshaded_kwh,
             "lost_pct": array.lost, "mean_lost_pct": round(sum(array.lost) / array.modules, 1),
             "sky_lost_pct": array.sky_lost, "mean_sky_lost_pct": None if array.sky_lost is None else round(sum(array.sky_lost) / array.modules, 1),
+            "rear_lost_pct": array.rear_lost, "mean_rear_lost_pct": None if array.rear_lost is None else round(sum(array.rear_lost) / array.modules, 1),
             "cells": cells,
         })
     strings = [string.model_dump(exclude={"leaf_on", "leaf_off"}) for string in shading.strings]
