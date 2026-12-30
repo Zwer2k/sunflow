@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.17
+
+### New
+
+Property scene: light on the windows: hours of sun, sky and light by month for every window of a building, and what planned modules and awnings take from it, coloured in the scene ("Shade and light" → "Windows").
+
 ## 0.84.16
 
 ### New
