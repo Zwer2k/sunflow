@@ -276,7 +276,8 @@ def expected_pv_w(
 async def take_sample(
     client: HAClient, store: ConfigStore, library: ProfileLibrary, snapshots: SnapshotCache | None = None
 ) -> Sample | None:
-    """Read SoC, battery, grid and load of the battery inverter and the site PV."""
+    """Read SoC, battery, grid and load of the battery inverter and the site PV; without a battery the rest (the
+    recording of PV, grid, load and consumers does not depend on one)."""
     config = store.load()
     profiles = library.profiles
     device = planned_battery(config.devices, profiles)
@@ -299,8 +300,6 @@ async def take_sample(
     consumers = consumer_powers(config, profiles, values, missing)
     # Also without a battery: the cars' SoC between their reports
     estimator.observe(config.vehicles, snapshot.states, vehicle_charging(config, profiles, snapshot, consumers), datetime.now(UTC))
-    if device is None:
-        return None
 
     socs: dict[str, float] = {}
     powers: dict[str, float] = {}
@@ -319,8 +318,8 @@ async def take_sample(
     measured = site_values(config, profiles, snapshot, site)
     return Sample(
         # All batteries as one, like the plan; unknown while the first one's SoC is
-        soc_wh=sum(socs.values()) if device.id in socs else None,
-        battery_w=sum(powers.values()) if device.id in powers else None,
+        soc_wh=sum(socs.values()) if device is not None and device.id in socs else None,
+        battery_w=sum(powers.values()) if device is not None and device.id in powers else None,
         grid_w=measured["grid"].value,
         pv_w=site.pv_total,
         load_w=measured["load"].value,
