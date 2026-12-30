@@ -69,6 +69,7 @@ from sunflow.ha import HAClient
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import load_json
 from sunflow.planning.optimizer import ON_OFF_MIN_SHARE
+from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import (
     car_limit,
     syncs_limit,
@@ -1303,9 +1304,13 @@ class PlanController:
             wanted = limit_value(info.target, commander.limits(vehicle))
             if car_limit(vehicle, snapshot.states) != wanted:
                 await commander.send(vehicle, "set_charge_limit", snapshot, now, {"limit_pct": wanted})
+        power = roles["charge_power"].value if "charge_power" in roles else None
+        if isinstance(power, int | float):
+            # Only a current Sunflow set itself tells whether the car takes less than it could
+            setting = f"{status.current_a} A/{status.phases or '-'}" if action == "charge" and status.current_a else None
+            estimator.offered(vehicle, snapshot.states, setting, power, now)
         if not vehicle.wake:
             return
-        power = roles["charge_power"].value if "charge_power" in roles else None
         limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
         car_can = commander is not None and (commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot))
         state = self._wake.setdefault(device.id, WakeState())

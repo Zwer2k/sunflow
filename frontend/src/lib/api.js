@@ -225,6 +225,7 @@ export const api = {
   },
   learningSources: () => request("GET", "/config/learning-sources"),
   setLearningSources: (sources) => request("PUT", "/config/learning-sources", sources),
+  enterVehicleSoc: (id, soc) => request("PUT", `/vehicles/${encodeURIComponent(id)}/soc`, { soc_pct: soc }),
   dayContext: () => request("GET", "/config/day-context"),
   setDayContext: (settings) => request("PUT", "/config/day-context", settings),
   learningSourceQuality: () => request("GET", "/config/learning-sources/quality"),
