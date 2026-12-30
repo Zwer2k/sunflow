@@ -18,12 +18,12 @@ class Conditions:
         self._logger = logger
         self._active: dict[str, str] = {}
 
-    def failed(self, key: str, message: str, *args: Any) -> None:
-        """Something failed: logged as a warning unless it already is."""
+    def failed(self, key: str, message: str, *args: Any, exc_info: BaseException | None = None) -> None:
+        """Something failed: logged as a warning unless it already is; exc_info: an unexpected error, with its traceback."""
         if key in self._active:
             return
         self._active[key] = message % args if args else message
-        self._logger.warning(message, *args)
+        self._logger.warning(message, *args, exc_info=exc_info)
 
     def ok(self, key: str) -> None:
         """It works (again): logged as an info if it had failed."""

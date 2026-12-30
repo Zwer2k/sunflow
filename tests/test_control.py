@@ -83,7 +83,7 @@ def _controller(tmp_path: Path, device: FakeDevice) -> PlanController:
     return PlanController(TakeoverMarker(tmp_path), lambda d: device.access(), lambda: {"sofar": SOFAR})
 
 
-SNAPSHOT = SimpleNamespace(states={})
+SNAPSHOT = Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
 
 
 @pytest.mark.parametrize(
@@ -276,8 +276,8 @@ class FakeCharger:
         return DeviceAccess(plan=plan, run=run, release="release")
 
 
-GOE = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
-EVCC = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
+GOE = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
+EVCC = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
 
 
 def _charge_plan(power: float, pv: float = 6000, grid: float = 0) -> SimpleNamespace:
@@ -968,7 +968,7 @@ def test_limit_discharge_storage_of_the_profiles(profile: str, volatile: bool) -
     assert volatile_action(library.profiles[profile], "limit_discharge") is volatile
 
 
-GOE_CURRENT = GOE | {"roles": {"current": {}}}
+GOE_CURRENT = GOE | {"roles": {"current": {"key": "amp"}}}
 
 
 def _surplus_plan() -> SimpleNamespace:
@@ -1076,6 +1076,7 @@ CAR_SNAPSHOT = Snapshot(
         "sensor.wb_power": {"state": "0", "attributes": {"unit_of_measurement": "W"}},
         "number.m3_limit": {"state": "70", "attributes": {}},
         "switch.m3_charge": {"state": "off", "attributes": {}},
+        "button.m3_wake": {"state": "unknown", "attributes": {}},
     },
     energy_prefs=None,
 )

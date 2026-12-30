@@ -54,11 +54,11 @@ async def test_failed_commit_is_written_again() -> None:
     inverter, status = Inverter(), DeviceControl(device_id="bat", name="Battery")
     inverter.fail_press = True
     with pytest.raises(RuntimeError):
-        await apply(inverter.access(), status, "force_charge", 2000, NOW, services_on_change=True)
+        await apply(inverter.access(), status, "force_charge", 2000, NOW)
     inverter.fail_press = False
 
-    await apply(inverter.access(), status, "force_charge", 2000, NOW + timedelta(minutes=1), services_on_change=True)
-    await apply(inverter.access(), status, "force_charge", 2000, NOW + timedelta(minutes=2), services_on_change=True)
+    await apply(inverter.access(), status, "force_charge", 2000, NOW + timedelta(minutes=1))
+    await apply(inverter.access(), status, "force_charge", 2000, NOW + timedelta(minutes=2))
 
     assert inverter.ran == [["set_value"], ["set_value", "press", "forcible_charge"]]
     assert inverter.forced == [False, True]
@@ -69,9 +69,9 @@ async def test_service_call_is_sent_again_when_its_power_changes() -> None:
     """An action call cannot be read back: sent when the action or its values change, not every minute."""
     inverter, status = Inverter(), DeviceControl(device_id="bat", name="Battery")
     access = inverter.access()
-    await apply(access, status, "force_charge", 2000, NOW, services_on_change=True)
-    await apply(access, status, "force_charge", 2000, NOW + timedelta(minutes=1), services_on_change=True)
-    await apply(access, status, "force_charge", 3000, NOW + timedelta(minutes=2), services_on_change=True)
+    await apply(access, status, "force_charge", 2000, NOW)
+    await apply(access, status, "force_charge", 2000, NOW + timedelta(minutes=1))
+    await apply(access, status, "force_charge", 3000, NOW + timedelta(minutes=2))
 
     assert [calls[-1] for calls in inverter.ran] == ["forcible_charge", "forcible_charge"]
 
@@ -82,10 +82,10 @@ async def test_refresh_is_due_after_a_restart() -> None:
     inverter.number = 2000.0
     access = inverter.access()
 
-    other = DeviceControl(device_id="other", name="Other", last_action="force_charge", last_runtime={"P": 2000})
-    await apply(access, status, "force_charge", 2000, NOW, refresh=timedelta(minutes=10), services_on_change=True)
-    await apply(access, status, "force_charge", 2000, NOW + timedelta(minutes=1), refresh=timedelta(minutes=10), services_on_change=True)
-    await apply(access, other, "force_charge", 2000, NOW, services_on_change=True)
+    other = DeviceControl(device_id="other", name="Other", last_action="force_charge", last_calls=[{"action": "huawei.forcible_charge", "data": {"power": 2000}}], last_calls_at=NOW)
+    await apply(access, status, "force_charge", 2000, NOW, refresh=timedelta(minutes=10))
+    await apply(access, status, "force_charge", 2000, NOW + timedelta(minutes=1), refresh=timedelta(minutes=10))
+    await apply(access, other, "force_charge", 2000, NOW)
 
     # Written once for the device with a refresh, not again a minute later, and never without a refresh
     assert inverter.forced == [True]
@@ -111,7 +111,7 @@ async def test_a_routine_refresh_stays_out_of_the_journal() -> None:
     access = replace(inverter.access(), journal=journal)
 
     for minute, power in ((0, 2000), (1, 2000), (2, 3000)):
-        await apply(access, status, "force_charge", power, NOW + timedelta(minutes=minute), refresh=timedelta(minutes=1), services_on_change=True)
+        await apply(access, status, "force_charge", power, NOW + timedelta(minutes=minute), refresh=timedelta(minutes=1))
 
     assert journal.quiet == [False, True, False]
 

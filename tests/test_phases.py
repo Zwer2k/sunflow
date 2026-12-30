@@ -2,10 +2,15 @@
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from sunflow.control.controller import PhaseSettings, PhaseState, choose_phases
+from sunflow.control.controller import PlanController, TakeoverMarker
+from sunflow.control.phases import PhaseSettings, PhaseState, PhaseStore, choose_phases
+from sunflow.devices.profiles import ProfileLibrary
+
+from tests.house import House, after, config_of, device_of, plan_of
 
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
 SETTINGS = PhaseSettings()
@@ -159,3 +164,131 @@ def test_delays_and_interval_never_below_their_minimum() -> None:
     assert (settings.up_delay, settings.down_delay, settings.min_interval, settings.max_per_day) == (
         timedelta(minutes=1), timedelta(minutes=1), timedelta(minutes=5), 1,
     )
+
+
+BOX: dict[str, Any] = {
+    "profile": "box",
+    "capabilities": ["loadpoint"],
+    "roles": {"current": {"key": "amp"}},
+    "charge_control": {
+        "charge": [
+            {"number": {"key": "amp", "value": "{{ current_a }}", "write": "if_differs"}},
+            {"select": {"key": "frc", "option": "on", "write": "if_differs"}},
+        ],
+        "stop": [{"select": {"key": "frc", "option": "off", "write": "if_differs"}}],
+        "release": [{"select": {"key": "frc", "option": "neutral", "write": "if_differs"}}],
+    },
+    "parameters": {
+        "phases": {"default": 3, "unit": ""}, "max_power": {"default": 11000, "unit": "W"},
+        "min_current_a": {"default": 6, "unit": "A"}, "max_current_a": {"default": 16, "unit": "A"},
+    },
+}
+SELECT = {
+    "remember": {"key": "psm"},
+    "one": [{"select": {"key": "psm", "option": "one_phase", "storage": "eeprom", "write": "if_differs"}}],
+    "three": [{"select": {"key": "psm", "option": "three_phases", "storage": "eeprom", "write": "if_differs"}}],
+}
+SWITCH = {
+    "one": [{"switch": {"key": "single", "state": "on", "storage": "eeprom", "write": "if_differs"}}],
+    "three": [{"switch": {"key": "single", "state": "off", "storage": "eeprom", "write": "if_differs"}}],
+}
+CALL = {
+    "one": [{"service": {"action": "box.phases", "data": {"serial": "{{ device_serial }}", "count": 1}}}],
+    "three": [{"service": {"action": "box.phases", "data": {"serial": "{{ device_serial }}", "count": 3}}}],
+}
+BASE = {"select.frc": "neutral", "number.amp": "16"}
+# 2.3 kW of surplus: too little for three phases
+LITTLE = plan_of({"flex_w": {"Wallbox": 2300}, "pv_w": 2500}, {"flex_w": {"Wallbox": 2300}, "pv_w": 2500})
+LIVE = SimpleNamespace(grid_w=0.0, pv_w=2500.0, battery_w=0.0, consumers={"dev1": 2300.0}, levels={}, soc_wh=None)
+
+
+async def _follow(controller: PlanController, house: House, minutes: range, enabled: bool = True) -> list[tuple[int | None, str | None, str]]:
+    """Charge from little surplus in these minutes: phases, action and current per minute."""
+    seen = []
+    for minute in minutes:
+        now = after(minute)
+        await controller.tick(config_of(device_of("box"), enabled=enabled), LITTLE, now, house.snapshot(), now, LIVE)
+        status = controller.statuses["dev1"]
+        seen.append((status.phases, status.action, house.values["number.amp"]))
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("switch", "states"),
+    [
+        pytest.param(SWITCH, BASE | {"switch.single": "off"}, id="switch"),
+        # Nothing to read back: what Sunflow set counts
+        pytest.param(CALL, BASE, id="action-call"),
+    ],
+)
+async def test_phases_without_a_mode_to_remember(tmp_path: Path, switch: dict[str, Any], states: dict[str, str]) -> None:
+    """Switched to one phase it charges with that phase's current, stays there, and is on three again when handed back."""
+    house = House("box", states)
+    controller = house.controller(BOX | {"phase_switch": switch}, tmp_path)
+
+    seen = await _follow(controller, house, range(40))
+    assert seen[-1] == (1, "charge", "10")
+    # Not switched again although the charger may not tell its phases
+    assert len([c for c in house.calls if c[0] in ("switch.turn_on", "box.phases")]) == 1
+
+    # A restart forgets neither the phases nor the switch made today
+    again = house.controller(BOX | {"phase_switch": switch}, tmp_path)
+    assert await _follow(again, house, range(40, 43)) == [(1, "charge", "10")] * 3
+    assert again._phases.of("dev1").switches == 1
+
+    await _follow(again, house, range(43, 44), enabled=False)
+    back = [c for c in house.calls if c[0] in ("switch.turn_off", "box.phases")][-1]
+    assert (back[0], back[1].get("count")) in (("switch.turn_off", None), ("box.phases", 3))
+    assert TakeoverMarker(tmp_path).get() == {}
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+async def test_the_phase_mode_is_not_touched_while_unreadable(tmp_path: Path, state: str) -> None:
+    """What was set before could not be restored later: it charges on three phases meanwhile, then switches."""
+    house = House("box", BASE | {"select.psm": state})
+    controller = house.controller(BOX | {"phase_switch": SELECT}, tmp_path)
+    await _follow(controller, house, range(5))
+    assert house.values["select.psm"] == state
+    assert controller.statuses["dev1"].error is None
+
+    house.values["select.psm"] = "auto"
+    await _follow(controller, house, range(5, 10))
+    assert house.values["select.psm"] == "one_phase"
+    await _follow(controller, house, range(10, 11), enabled=False)
+    assert house.values["select.psm"] == "auto"
+
+
+async def test_a_failing_phase_switch_does_not_stop_the_control(tmp_path: Path) -> None:
+    """The charger refuses: it goes on with the phases it has, with a warning, and the switch is tried again less and less often."""
+    house = House("box", BASE | {"number.count": "3"}, maximum={"number.count": 0})
+    count = {
+        name: [{"number": {"key": "count", "value": value, "storage": "eeprom", "write": "if_differs"}}] for name, value in (("one", 1), ("three", 3))
+    }
+    controller = house.controller(BOX | {"phase_switch": count}, tmp_path)
+
+    seen = await _follow(controller, house, range(30))
+
+    status = controller.statuses["dev1"]
+    assert (seen[-1][:2], status.error) == ((3, "stop"), None)
+    assert status.warning is not None
+    assert status.warning.startswith("Phasen nicht umgeschaltet: ")
+    # After 2, 7 and 17 minutes
+    assert len([c for c in house.calls if c[2] == "number.count"]) == 3
+
+
+async def test_easee_switches_its_phases(library: ProfileLibrary, tmp_path: Path) -> None:
+    """Its phase mode is an action call naming the charger by its serial number; it waits 5 minutes before going down."""
+    house = House("easee", {"sensor.status": "charging", "sensor.power": "0"})
+    controller = house.controller(library.profiles["easee/charger"], tmp_path)
+    for minute in range(7):
+        now = after(minute)
+        await controller.tick(config_of(device_of("easee/charger")), LITTLE, now, house.snapshot(), now, LIVE)
+    assert [c[1] for c in house.calls if c[0] == "easee.set_charger_phase_mode"] == [{"charger_id": "SN1", "phase_mode": "1_phase"}]
+    assert controller.statuses["dev1"].error is None
+
+
+def test_state_of_older_versions(tmp_path: Path) -> None:
+    """Only the mode from before was kept; one remembered while the charger was away is not restored."""
+    (tmp_path / "phase_modes.json").write_text('{"a": "auto", "b": "unavailable", "c": null}')
+    store = PhaseStore(tmp_path)
+    assert [store.of(d).restore() for d in ("a", "b", "c", "new")] == [{"phase_option": "auto"}, None, None, None]

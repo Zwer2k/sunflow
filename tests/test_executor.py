@@ -14,6 +14,7 @@ from sunflow.devices.executor import (
     render,
 )
 from sunflow.devices.profiles import ProfileLibrary
+from sunflow.ha import HATimeout
 
 KEYS = {
     "number": ["passive_mode_grid_power", "passive_mode_battery_power_min", "passive_mode_battery_power_max"],
@@ -119,7 +120,11 @@ async def test_execute_eeprom_steps(tmp_path: Path) -> None:
     """EEPROM steps skip a value already set and count the writes."""
     client = FakeClient()
     calls = plan_steps(EEPROM_STEPS, {}, ENTITIES, "eeprom")
-    states = {"select.sofar_charger_use_mode": {"state": "Passive Mode"}}
+    states = {
+        "select.sofar_passive_mode_timeout": {"state": "10 min"},
+        "button.sofar_passive_mode_update_timeout": {"state": "unknown"},
+        "select.sofar_charger_use_mode": {"state": "Passive Mode"},
+    }
     guard = EepromGuard(tmp_path, 10)
 
     await execute(client, calls, states, guard, dry_run=False)
@@ -165,3 +170,51 @@ async def test_eeprom_guard_blocks(tmp_path: Path) -> None:
     assert [c.status for c in first] == ["done", "done"]
     assert [c.status for c in second] == ["blocked", "done"]
     assert EepromGuard(tmp_path, 1).allowed("select.mode") is False
+
+
+@pytest.mark.parametrize(
+    ("limit", "reserve", "allowed"),
+    [
+        pytest.param(5, 0, 5, id="all-of-the-day"),
+        pytest.param(5, 2, 3, id="some-left-to-others"),
+        pytest.param(5, -2, 7, id="beyond-the-limit"),
+        pytest.param(1, 2, 1, id="a-single-write-is-never-reserved"),
+        pytest.param(0, 2, 0, id="no-writes-at-all"),
+    ],
+)
+def test_eeprom_guard_reserves_writes(tmp_path: Path, limit: int, reserve: int, allowed: int) -> None:
+    """Control leaves the last writes of a day to going back to normal."""
+    guard = EepromGuard(tmp_path, limit)
+    made = 0
+    while guard.allowed("number.limit", reserve):
+        guard.record("number.limit")
+        made += 1
+    assert made == allowed
+
+
+async def test_a_flash_write_without_an_answer_counts(tmp_path: Path) -> None:
+    """No answer in time: the device may have stored the value all the same."""
+
+    class SilentClient:
+        async def call_service(self, *_: Any) -> None:
+            raise HATimeout("No answer")
+
+    call = PlannedCall(domain="number", service="set_value", data={"value": 1}, entity_id="number.limit", storage="eeprom", write="if_differs")
+    with pytest.raises(HATimeout):
+        await execute(SilentClient(), [call], {"number.limit": {"state": "2"}}, EepromGuard(tmp_path, 1), dry_run=False)
+    assert not EepromGuard(tmp_path, 1).allowed("number.limit")
+
+
+async def test_an_unavailable_entity_is_left_out(tmp_path: Path) -> None:
+    """Home Assistant would skip it and answer with success; the other calls still run."""
+    client = FakeClient()
+    calls = [
+        PlannedCall(domain="switch", service="turn_off", data={}, entity_id=f"switch.relay_{n}", storage="volatile", write="if_differs")
+        for n in (1, 2, 3)
+    ]
+    states = {"switch.relay_1": {"state": "on"}, "switch.relay_2": {"state": "unavailable"}}
+
+    await execute(client, calls, states, EepromGuard(tmp_path, 1), dry_run=False)
+
+    assert [c.status for c in calls] == ["done", "unavailable", "unavailable"]
+    assert [c[3] for c in client.calls] == [{"entity_id": "switch.relay_1"}]
