@@ -294,6 +294,7 @@ def _crosses_itself(points: list[tuple[float, float]]) -> bool:
 class Opening(Strict):
     """A window or door set by hand on a facade."""
 
+    name: str | None = setting(None, description="What it is called in lists (e.g. Kitchen).", level="basic", max_length=60)
     facade: Side = setting("front", description="The facade it is in.", level="basic")
     type: Literal["window", "door", "french_door", "garage_door"] = setting("window", description="Window, door, glass door to a terrace, or garage door.", level="basic")
     floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
@@ -315,6 +316,7 @@ class Opening(Strict):
         description="Polygon: its corners in order as [across, up], shares from 0 to 1 of width and height, seen from outside from the lower left; so it keeps its form when sized.",
         max_length=16,
     )
+    reveal: float = setting(0.15, description="How deep the glass sits behind the wall's outside, in metres: a deep one takes light that comes in at an angle.", level="basic", ge=0, le=1)
     columns: int = setting(1, description="Panes side by side, divided by the frame.", level="basic", ge=1, le=12)
     rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
 

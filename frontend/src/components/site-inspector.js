@@ -130,7 +130,7 @@ const COVERS = {
 const UNITS = {
   x: "m", z: "m", width: "m", depth: "m", height: "m", mount: "m", crown_diameter: "m", wall_height: "m", floor_height: "m", parapet: "m", parapet_thickness: "m", crown_base: "m", branch_spread: "°", offset: "m", offset_up: "m", rise: "m", power_wp: "Wp", current_a: "A", temp_coefficient: "%/K", noct: "°C", first_year_loss: "%", yearly_loss: "%",
   rotation: "°", pitch_front: "°", pitch_back: "°", pitch: "°", north: "°", direction: "°", slope: "%", tilt: "°", facing: "°", row_spacing: "m", column_gap: "m", ac_power_kw: "kW",
-  thickness: "m", railing_height: "m", wind_max_kmh: "km/h", out_position: "%",
+  thickness: "m", railing_height: "m", sill: "m", reveal: "m", wind_max_kmh: "km/h", out_position: "%",
 };
 // Finer steps than a tenth
 const STEPS = { temp_coefficient: 0.01, first_year_loss: 0.05, yearly_loss: 0.05 };
@@ -783,7 +783,8 @@ export class SfSiteInspector extends LitElement {
       own.shape = value;
     });
     return html`<div class="card">
-      <div class="card-head">${icon("window", 16)}<span class="grow">${OPTIONS.type[opening.type ?? "window"]}</span>
+      <div class="card-head">${icon("window", 16)}<input class="grow" type="text" maxlength="60" placeholder=${t("{type}: Name (z. B. Küche)", { type: OPTIONS.type[opening.type ?? "window"] })} aria-label=${t("Name")} .value=${opening.name ?? ""}
+          @change=${(event) => change((target) => { target.openings[index].name = event.target.value || null; })} />
         <button class="icon-button small" title=${t("Daneben noch eins")} aria-label=${t("Daneben noch eins")} ?disabled=${(owner.openings ?? []).length >= 300} @click=${() => {
           const { width } = openingSize(opening);
           const copy = freePlace(owner, { ...structuredClone(opening), facade: opening.facade ?? "front", offset: Math.round(((opening.offset ?? 0) + width + 0.4) * 100) / 100 });
@@ -795,7 +796,7 @@ export class SfSiteInspector extends LitElement {
       <div class="field"><span>${t("Form")}</span><div class="thumbs">
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${() => pick(value)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
-        { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
+        { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
       ${others.length
         ? html`<button class="secondary wide" @click=${() => change((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`

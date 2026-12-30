@@ -47,7 +47,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Objekte, Eigenschaften, Schilder (nur im Editor) | blendet die Palette links und die Eigenschaften rechts aus und ein, für mehr Platz in der Szene; die Schilder sind im Editor zunächst aus und lassen sich hier zeigen. Jeder Browser merkt sich die Wahl |
 | Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Strg beim Ziehen auf 2,5 cm, Alt setzt frei |
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
-| Verschattung der Module | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) |
+| Verschattung und Licht | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) und wie viel Licht die Fenster bekommen (siehe [Licht an den Fenstern](#licht-an-den-fenstern)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
 
 ### Sonnenstand an einem anderen Tag
@@ -162,7 +162,8 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
   Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
   Flügel und Felder teilen das Glas. Ein Fenster lässt sich daneben kopieren oder auf die anderen
-  Etagen übernehmen. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster.
+  Etagen übernehmen. Ein Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern), die
+  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster.
 - **Anbauten**, **Gauben, Dachfenster, Schornsteine**: Gebäudeteile mit
   eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
   Schornsteine bleiben die Module frei.
@@ -265,7 +266,7 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   Sunflow gelernt hat: bis zu welcher Sonnenhöhe in jeder Richtung alle Prognoseflächen bei klarem
   Himmel dunkel bleiben, obwohl die Sonne vor ihnen steht. Es braucht dafür Flächen mit mindestens
   zwei Monaten Historie, die auch eine hohe Sonne kennen. Was die Szene selbst verschattet (nach
-  der zuletzt berechneten „Verschattung der Module“), ist ausgenommen: Der Vorschlag enthält nur,
+  der zuletzt berechneten „Verschattung und Licht“), ist ausgenommen: Der Vorschlag enthält nur,
   was die Szene nicht erklärt. Er ist zu prüfen: Nahe Bäume oder Häuser, die alle Flächen zugleich
   verschatten und in der Szene fehlen, zählen mit. Was nur eine Fläche verschattet, gilt als nah
   und bleibt außen vor.
@@ -320,7 +321,7 @@ Fläche auf mehreren Grundstücken mit eigenem Standort, zählt das erste.
 
 ![Verschattung](images/property-shading.png)
 
-„Verschattung der Module“ → „Berechnen“ schickt von jedem Modul Strahlen zur Sonne, für jeden
+„Verschattung und Licht“ → „PV-Module“ → „Berechnen“ schickt von jedem Modul Strahlen zur Sonne, für jeden
 Stand, den sie im Jahr erreicht, und prüft, was dazwischen steht: Gebäude, Gauben, Zäune, Mauern,
 andere Module, Gelände, der Horizont und Bäume, mit Laub (Mai bis Oktober) und ohne. Gerechnet
 wird im Browser; das dauert je nach Szene und Gerät von Sekunden bis zu ein paar Minuten. Das
@@ -437,6 +438,25 @@ abrufen …“ unter „Standort (GPS)“). Gesendet werden der Standort des Gru
 Kilometer gerundet, sowie Neigung und Richtung jeder PV-Fläche. Die Freigabe ziehst du dort oder
 unter [Einstellungen → Anzeige](einstellungen.md#anzeige) zurück. „Horizont aus den Klimadaten
 übernehmen“ trägt den Horizont von PVGIS in die Szene ein.
+
+### Licht an den Fenstern
+
+„Verschattung und Licht“ → „Fenster“ → „Berechnen“ zeigt für jedes Fenster eines Gebäudes (auch
+Dachfenster und Gauben), wie viel Licht es bekommt und was ihm geplante Module und Markisen davon
+nehmen:
+
+- **Sonne**: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, gezählt nach dem besonnten Teil
+  des Glases.
+- **Himmel**: wie viel vom Himmelslicht ankommt, gegenüber einem Fenster, vor dem nichts steht.
+- **Licht**: der Verlust im Jahr durch das, was oben angehakt ist – „mit den geplanten Modulen“ (alle
+  PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“.
+
+Ein Klick auf ein Fenster zeigt es Monat für Monat, als Licht eines üblichen Jahres oder als
+Sonnenstunden, und sagt den Unterschied zwischen Sommer und Winter. „Fenster einfärben“ zeigt das
+Licht in der Szene, dunkel für wenig, gelb für viel. Gerechnet wird im Browser, gespeichert wird nichts.
+
+Die Werte sind zum Vergleichen gedacht, nicht als Nachweis: Licht, das Nachbarwände oder die Unterseite
+eines Vordachs zurückwerfen, fehlt darin, ebenso, was das Glas selbst schluckt.
 
 ### Vergleich mit den Messwerten
 

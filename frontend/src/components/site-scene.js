@@ -4,7 +4,8 @@ import {
   buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
-import { shadeColor } from "../lib/site/palette.js";
+import { windowLight } from "../lib/site/window-light.js";
+import { lightColor, shadeColor } from "../lib/site/palette.js";
 import { daylight, moonPosition, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -15,6 +16,14 @@ const ROTATE_SNAP = 15;
 // The camera's direction (° in the scene, 225 = from the front left) and height over the ground per metre away
 const VIEW_AZIMUTH = 225;
 // Close enough to place points to a few centimetres
+const paneTints = new Map();
+/** The glass of a window tinted by its light, one per colour. */
+function paneTint(share) {
+  const color = lightColor(Math.round(share * 20) / 20);
+  if (!paneTints.has(color)) paneTints.set(color, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  return paneTints.get(color);
+}
+
 /** An entity's state as a label shows it: a position, a number with its unit, on or off, open or closed. */
 function entityValue(state) {
   if (state.position !== null && state.position !== undefined) return `${Math.round(state.position)} %`;
@@ -227,6 +236,8 @@ export class SfSiteScene extends LitElement {
     // With snow: the forecast planes it lies on (their keys); null: on everything
     snowPlanes: { attribute: false },
     editing: { type: Boolean },
+    // Windows in the colour of their light: {id, values: Map of "wing/key" to a share from 0 to 1}; null: their glass
+    windowTint: { attribute: false },
     selected: { type: String },
     // The labels with their values left out (while editing, unless asked for)
     hideLabels: { type: Boolean },
@@ -481,7 +492,7 @@ export class SfSiteScene extends LitElement {
     // (also the first time: the states come only after the scene was first built)
     const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => object.kind === "awning" && this._builtOut[object.id] !== this._out(object));
     if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
-    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("entities")) this._apply();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities")) this._apply();
     if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
@@ -919,6 +930,7 @@ export class SfSiteScene extends LitElement {
     this._labels = labels;
     this._updateFlows(arrayPower, live, batteries, consumers);
     this._tint();
+    this._tintWindows();
   }
 
   /**
@@ -929,6 +941,31 @@ export class SfSiteScene extends LitElement {
     if (!this.site || !this.location) return null;
     this._scene.updateMatrixWorld(true);
     return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes, climate: this.climate }, progress);
+  }
+
+  /** The light on the windows of a building (lib/site/window-light.js), with its awnings rolled in and out; null without a place on earth. */
+  async computeWindowLight(id, progress) {
+    if (!this.site || !this.location || !this._objects.has(id)) return null;
+    this._scene.updateMatrixWorld(true);
+    const rolled = (extension) => this.site.objects.filter((object) => object.kind === "awning").map((object) => {
+      const group = buildObject({ ...object, extension }, this._look(), this.site);
+      group.userData.object = object;
+      return group;
+    });
+    return windowLight({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, id, awnings: { in: rolled(0), out: rolled(1) } }, progress);
+  }
+
+  /** The windows in the colour of their light where it is asked for, else their glass. */
+  _tintWindows() {
+    for (const [id, group] of this._objects) {
+      group.traverse((child) => {
+        const pane = child.userData.pane;
+        if (!pane) return;
+        const share = this.windowTint?.id === id ? this.windowTint.values.get(`${pane.wing ?? ""}/${pane.key}`) : undefined;
+        pane.glass ??= child.material;
+        child.material = share === undefined ? pane.glass : paneTint(share);
+      });
+    }
   }
 
   /** With shade to show: every module in the colour of its value, light for none to dark for full, grey where nothing is known. */

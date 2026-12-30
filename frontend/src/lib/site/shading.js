@@ -54,9 +54,9 @@ function coolness(month, { temp_coefficient: coefficient, noct } = {}) {
 /**
  * A usual year of light at a place, not a clear one: the moments of clearYear, each with the direct
  * light, the sky's light and both on level ground, scaled to what the months bring (kWh/m²), cloudy
- * hours included. diffuse_share of the scene moves the share of the sky's light in every month.
+ * hours included, less what warm modules lose (without modules: the light alone). diffuse_share of the scene moves the share of the sky's light in every month.
  */
-function usualYear(site, location, cells) {
+export function usualYear(site, location, cells, modules = true) {
   const moments = [];
   const outside = new Array(12).fill(0);
   const direct = new Array(12).fill(0);
@@ -73,7 +73,7 @@ function usualYear(site, location, cells) {
     const month = (moment.month + south) % 12;
     // Ten minutes each, on some of the month's days, which stand for all of them
     const all = new Date(Date.UTC(2025, moment.month + 1, 0)).getUTCDate() / days[moment.month].size;
-    const light = (outside[moment.month] * SOLAR_CONSTANT * CLEARNESS[month] * coolness(month) * all) / 6 / 1000;
+    const light = (outside[moment.month] * SOLAR_CONSTANT * CLEARNESS[month] * (modules ? coolness(month) : 1) * all) / 6 / 1000;
     const diffuse = Math.min(DIFFUSE_MONTHS[month] * more, 0.95);
     moment.beam = (light * (1 - diffuse) * moment.direct) / direct[moment.month];
     moment.sky = (light * diffuse * moment.sun.y) / outside[moment.month];
@@ -92,7 +92,7 @@ function taken(normal, sun) {
  * The light on a face at a moment of the usual year: the sun's as far as it reaches the modules, the sky's
  * by how much of it the face sees (sky: the share of that the scene leaves it), and the ground's.
  */
-const usualLight = (normal, moment, albedo, reaching = 1, sky = 1) => moment.beam * taken(normal, moment.sun) * reaching
+export const usualLight = (normal, moment, albedo, reaching = 1, sky = 1) => moment.beam * taken(normal, moment.sun) * reaching
   + (moment.sky * sky * (1 + normal.y)) / 2 + (moment.level * albedo * (1 - normal.y)) / 2;
 
 /** The light of a usual year on a face: its total, by months, the direct part that shade can take, and the sky's part with and without leaves on the trees. */
@@ -113,7 +113,7 @@ function yearlyLight(normal, moments, albedo) {
  * rings around the normal, the spokes of each ring turned by half a step against the last. across and
  * along: the face's own axes.
  */
-function skyRays(normal, across, along) {
+export function skyRays(normal, across, along) {
   const rays = [];
   for (let ring = 0; ring < SKY_RINGS; ring++) {
     const r = Math.sqrt((ring + 0.5) / SKY_RINGS);
@@ -175,7 +175,7 @@ export function sunCells(latitude, longitude) {
 }
 
 /** How high the far horizon stands in a direction (degrees), between the points the scene gives. */
-function horizonAt(site, azimuth) {
+export function horizonAt(site, azimuth) {
   const points = [...(site.horizon ?? [])].sort((a, b) => a[0] - b[0]);
   if (!points.length) return 0;
   if (points.length === 1) return points[0][1];
@@ -210,15 +210,15 @@ function hitsCrown(origin, direction, tree) {
   return root >= 0 && -b + Math.sqrt(root) > 0;
 }
 
-/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. */
-function occluders(site, groups, ground) {
+/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. skip: meshes left out. */
+export function occluders(site, groups, ground, skip = () => false) {
   const solids = [];
   const trees = [];
   const sphereOf = (part) => new THREE.Box3().setFromObject(part).getBoundingSphere(new THREE.Sphere());
   const add = (root, light, without = []) => {
     const meshes = [];
     root.traverseVisible((child) => {
-      if (child.isMesh && child.castShadow && !without.includes(child)) meshes.push({ mesh: child, sphere: sphereOf(child) });
+      if (child.isMesh && child.castShadow && !without.includes(child) && !skip(child)) meshes.push({ mesh: child, sphere: sphereOf(child) });
     });
     if (meshes.length) solids.push({ light, sphere: sphereOf(root), meshes });
   };
@@ -267,7 +267,7 @@ raycaster.far = 400;
 const hits = [];
 
 /** The direct light reaching a point from a direction: 1 free, 0 blocked, between through trees and open fences; with leaves on and off. */
-function light(origin, direction, world) {
+export function light(origin, direction, world) {
   let on = 1;
   let off = 1;
   for (const tree of world.trees) {
@@ -827,7 +827,7 @@ const GROUND_REACH = 6;
 const GROUND_STEP = 1.5;
 
 /** Share of the light the ground around some places throws back: the mean of the covers within GROUND_REACH of them. */
-function groundAround(site, places) {
+export function groundAround(site, places) {
   const centre = places.reduce((sum, place) => sum.add(place), new THREE.Vector3()).divideScalar(places.length);
   // As wide as the array itself plus the reach
   const spread = Math.max(...places.map((place) => Math.hypot(place.x - centre.x, place.z - centre.z))) + GROUND_REACH;
