@@ -14,7 +14,7 @@ itself although the wallbox gives power, or as the user enters it; from full to 
 is learned, which counts down while it is away.
 """
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 import json
 import logging
@@ -127,13 +127,27 @@ class SocEstimator:
     def load(self, data_dir: Path) -> None:
         """Read what was learned before."""
         self.path = data_dir / FILE
+        self.learned |= self._read(self.path)
+
+    def take_over(self, path: Path) -> int:
+        """What another installation learned about the same cars; how many cars."""
+        theirs = self._read(path)
+        self.learned |= theirs
+        self._save()
+        return len(theirs)
+
+    @staticmethod
+    def _read(path: Path) -> dict[str, Learned]:
+        known = {f.name for f in fields(Learned)}
         try:
-            raw = json.loads(self.path.read_text())
-            self.learned = {key: Learned(**value) for key, value in raw.items()}
+            raw = json.loads(path.read_text())
+            # Values of a newer version are left out
+            return {key: Learned(**{name: v for name, v in value.items() if name in known}) for key, value in raw.items()}
         except FileNotFoundError:
-            pass
-        except (OSError, ValueError, TypeError) as err:
+            return {}
+        except (OSError, ValueError, TypeError, AttributeError) as err:
             _LOGGER.warning("Learned vehicle charging not readable, starting anew: %s", err)
+            return {}
 
     def _save(self) -> None:
         if self.path is None:

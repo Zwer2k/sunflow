@@ -199,7 +199,11 @@ configuration, control log and current plan. "Import export" merges the recordin
 over the settings, **Recording only** leaves them as they are.
 The recording comprises the time slots with plan and measurement, the expectations of the plan and of
 PV soiling, and charging sessions imported from evcc; entries for the same moment are replaced by
-those from the export. If the import fails, the recording stays as it was. Keys
+those from the export. Sunflow learns the PV and load forecast, the battery and the heat pump from it
+again right after the import. **With configuration** also brings what is not in the recording: charging
+losses and state of charge of the cars, the energy per charge of batteries on switched sockets, and the
+counters of the PV strings. Departures, hot water and loads are learned from Home Assistant's history,
+which is not part of the export. If the import fails, the recording stays as it was. Keys
 (integration, MCP) are never part of the export. For connecting a heat pump the export holds a diagnosis of the devices that
 look like heat pumps: their entities with states and setting ranges and their history of the last 7 days – no
 other devices of Home Assistant.

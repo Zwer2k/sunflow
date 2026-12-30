@@ -172,6 +172,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    dort lernt.*
 2. **Gelernte Modelle sichern**: Export und Import enthalten auch gelernte Faktoren, damit ein Umzug
    nicht von vorn beginnt.
+   *Umgesetzt: PV-, Last- und Speichermodelle entstehen sofort aus der importierten Aufzeichnung neu, der
+   Rest (Autos, Akkus an Steckdosen, String-Zähler) kommt mit der Konfiguration mit.* Was aus dem Verlauf
+   von Home Assistant gelernt wird, braucht diesen Verlauf.
 3. **Aufzeichnung über Jahre**: Größe der Datenbank im Blick behalten, ältere Viertelstunden zu
    Stunden verdichten.
 4. **Integration übersetzen**: Eintragstitel und Gerätemodelle der Home-Assistant-Integration auf
@@ -180,7 +183,10 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Node.js 24 heben.
 6. **Verbindungsabbrüche beim Schreiben**: An einer Sofar-Anlage bricht die Modbus-Verbindung beim
    Schreiben (Register 0x1187) in Abständen von 21 Minuten oder einem Vielfachen davon ab, der
-   nächste Versuch eine Minute später gelingt. Offen: was die Verbindung in diesem Takt trennt.
+   nächste Versuch eine Minute später gelingt.
+   *Wahrscheinliche Ursache: der Ethernet-Adapter (Waveshare RS485) startete sich nach dem Vierfachen
+   seiner „Keep Alive Time“ selbst neu (gemessen: alle 246 s bei 60 s, alle 485 s bei 120 s); Schreiben
+   scheiterte, wenn es in einen Neustart fiel.* Mit einem neuen Adapter prüfen.
 
 ## 8. Grundstück als 3D-Modell
 
