@@ -150,6 +150,11 @@ the car has no such sensor, the state of charge the wallbox reports counts. Only
 it from the car can do that: evcc, EEBUS and OCPP wallboxes with ISO 15118 (enable the measurand
 "SoC" in the OCPP integration). Ordinary AC wallboxes do not know it.
 
+Several cars at one wallbox: add each one under Settings → Vehicles with its own state of charge
+sensor and assign it to the wallbox under Settings → Charging. The field "Vehicle state of charge"
+of the wallbox takes only one sensor; it disappears once vehicles are assigned to the wallbox and no
+sensor is chosen there.
+
 Phase switching (go-e, wallbox parameters): for a planned fixed power (e.g. from the grid)
 Sunflow chooses the phases immediately. For PV surplus the average of the last minutes decides:
 switching up to 3 phases only after the switch-up delay and only if the plan also expects enough

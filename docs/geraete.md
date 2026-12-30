@@ -154,6 +154,11 @@ Fahrzeuge). Hat das Auto keinen solchen Sensor, gilt der Ladestand, den die Wall
 können nur Wallboxen, die ihn vom Auto bekommen: evcc, EEBUS und OCPP-Wallboxen mit ISO 15118
 (Messwert „SoC“ in der OCPP-Integration aktivieren). Gewöhnliche AC-Wallboxen kennen ihn nicht.
 
+Mehrere Autos an einer Wallbox: Jedes unter Einstellungen → Fahrzeuge mit seinem eigenen
+Ladestand-Sensor anlegen und unter Einstellungen → Laden der Wallbox zuordnen. Das Feld „Ladestand
+des Fahrzeugs“ bei der Wallbox kennt nur einen Sensor; es entfällt, sobald ihr Fahrzeuge zugeordnet
+sind und dort keiner gewählt ist.
+
 Phasenumschaltung (go-e, Kenndaten der Wallbox): Bei geplanter fester Leistung (z. B. aus dem
 Netz) wählt Sunflow die Phasen sofort. Beim PV-Überschuss entscheidet das Mittel der letzten
 Minuten: hoch auf 3 Phasen erst nach der Hochschalt-Verzögerung und nur, wenn der Plan auch für

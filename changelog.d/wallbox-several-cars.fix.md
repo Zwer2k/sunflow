@@ -1,0 +1,1 @@
+The field "Vehicle state of charge" of a wallbox now points to Settings → Vehicles, where every car gets its own sensor, and disappears once vehicles are assigned to the wallbox and no sensor is chosen there.
