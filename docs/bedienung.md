@@ -124,6 +124,9 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
   „Carport“, landet sie dort, sonst der Reihe nach. E-Bike (hinten in der Nordecke), Wärmepumpe, Warmwasserspeicher,
   Waschmaschine, Trockner und Herd erscheinen nur, wenn sie als Verbraucher mit Leistungsmessung
   eingerichtet sind (erkannt am Namen); die Geräte im Haus sieht man durchs große Fenster.
+- **Grundstück**: die 3D-Szene des Grundstücks (Seite „Grundstück“) mit ihren Live-Werten, in deiner
+  gespeicherten Ansicht. Sie rechnet am meisten von allen Ansichten, aber nur, solange sie gewählt und
+  zu sehen ist; „Bewegung der Energie: sparsam“ beim Grundstück entlastet schwache Geräte.
 
 - **Haus** zeigt den Verbrauch ohne die steuerbaren Verbraucher, darunter „gesamt“ mit ihnen.
 - **Speicher** zeigt Leistung, Richtung und Ladestand; der Ring ist der Ladestand. Meldet der
