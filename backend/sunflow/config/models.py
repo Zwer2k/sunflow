@@ -170,6 +170,11 @@ class Vehicle(BaseModel):
     charge_overhead_w: float = Field(default=300.0, ge=0, le=2000)
     # Extra battery wear per kWh charged at full power (ct), rising with the power from none at 0
     fast_wear_ct: float = Field(default=0.5, ge=0, le=10)
+    # Its trips: a calendar of Home Assistant, only events with this in their title (None: all of them)
+    trip_calendar: str | None = Field(default=None, pattern=r"^calendar\.")
+    trip_text: str | None = Field(default=None, max_length=100)
+    # What it uses on the road, for the charge a trip needs
+    consumption_kwh_100km: float = Field(default=20.0, ge=5, le=60)
 
 
 class ChargingCard(BaseModel):

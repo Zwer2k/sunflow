@@ -1,7 +1,6 @@
 // English texts of views-a, keyed by the German source text.
 export default {
   "(Prognose an die Anlage angepasst: Ø {pct} % aus {days} Tagen)": "(forecast adjusted to the system: Ø {pct} % from {days} days)",
-  "(übliche Abfahrt, gelernt)": "(usual departure, learned)",
   "+ Trenner": "+ Separator",
   "100 % = bestes Modul": "100 % = best module",
   "3D": "3D",

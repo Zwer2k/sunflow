@@ -31,6 +31,7 @@ const ENTRIES = [
   ["heat_pump", "Haus", "haus house raum räume raum-soll raumsoll sollwert thermostat setpoint vorlauf-ziel korrektur raumtemperatur abkühlung auskühlen wärmemodell wärmemengenzähler"],
   ["charging", "Karte an der Wallbox", "rfid karte chip fahrzeug erkennen"],
   ["charging", "Ziel-Ladestand", "soc ziel prozent ladeziel target"],
+  ["vehicles", "Fahrten aus dem Kalender", "termin abfahrt strecke km reise ausflug zone"],
   ["charging", "Fertig bis (täglich)", "abfahrt uhrzeit bereit deadline morgens"],
   ["charging", "Hausspeicher", "speicher batterie entladen ins auto"],
   ["consumers", "Verbraucher", "warmwasser heizstab wärmepumpe pool strategie pv überschuss"],

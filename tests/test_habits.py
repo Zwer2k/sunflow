@@ -1,9 +1,9 @@
 """Tests for learning the typical departure of the car."""
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sunflow.planning.habits import departures_from
+from sunflow.planning.habits import Departure, departures_from
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -13,7 +13,7 @@ def _session(plug: datetime, unplug: datetime) -> list[dict[str, object]]:
 
 
 def test_typical_departure_per_day_type() -> None:
-    """Overnight stays on workdays end around 07:30; short re-plugging does not count."""
+    """Overnight stays on workdays end from 07:20 on: ready for the early one; short re-plugging does not count."""
     states = []
     monday = datetime(2026, 10, 12, 18, 0, tzinfo=BERLIN)
     for day, minute in zip(range(4), (20, 30, 35, 40), strict=True):  # Mon-Thu evening to next morning
@@ -24,12 +24,34 @@ def test_typical_departure_per_day_type() -> None:
 
     departure = departures_from(states, BERLIN)
 
-    assert departure.workday == time(7, 32)
+    assert departure.workday == time(7, 20)
     assert departure.weekend is None  # no weekend sessions
     assert departure.sessions == 4
     # Friday evening: next workday departure is Monday morning, the weekend has none learned
     friday = datetime(2026, 10, 23, 20, 0, tzinfo=BERLIN)
-    assert departure.next_after(friday, BERLIN) == datetime(2026, 10, 26, 7, 32, tzinfo=BERLIN)
+    assert departure.next_after(friday, BERLIN) == datetime(2026, 10, 26, 7, 20, tzinfo=BERLIN)
+
+
+def test_ready_for_all_but_the_earliest_departures() -> None:
+    """Ten workdays, one of them very early: that one day does not decide, the median would be too late."""
+    states = []
+    minutes = [5 * 60, *(7 * 60 + m for m in (0, 10, 20, 30, 40, 45, 50, 55, 58))]
+    workdays = [day for day in range(14) if day % 7 < 5]
+    for day, minute in zip(workdays, minutes, strict=True):
+        morning = datetime(2026, 10, 12, tzinfo=BERLIN) + timedelta(days=day)
+        states += _session(morning - timedelta(hours=6), morning + timedelta(minutes=minute))
+
+    departure = departures_from(states, BERLIN)
+
+    assert departure.workday == time(7, 10)
+
+
+def test_a_day_off_has_the_departure_of_a_weekend() -> None:
+    """A holiday on a Monday."""
+    departure = Departure(workday=time(7), weekend=time(10), sessions=20)
+    sunday = datetime(2026, 10, 25, 20, 0, tzinfo=BERLIN)
+
+    assert departure.next_after(sunday, BERLIN, frozenset({date(2026, 10, 26)})) == datetime(2026, 10, 26, 10, 0, tzinfo=BERLIN)
 
 
 def test_too_few_sessions_learn_nothing() -> None:

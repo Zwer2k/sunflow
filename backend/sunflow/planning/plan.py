@@ -89,6 +89,7 @@ from .sources import (
     with_surcharges,
 )
 from .timing import lap, timed
+from .trips import Trip, next_trip, vehicle_trips
 from .vehicle_usage import VehicleUsage, usage_from as vehicle_usage_from
 from .vehicles import (
     PHASE_VOLTS,
@@ -113,6 +114,8 @@ HORIZON_HOURS = 96
 # the load on the recorder low. On a failure the last result stays good enough
 HOURLY_TTL = timedelta(hours=1)
 HABITS_TTL = timedelta(hours=6)
+# A trip entered in the calendar soon counts
+TRIPS_TTL = timedelta(minutes=5)
 # Price history whose mean per hour estimates prices not published yet
 PRICE_HISTORY_DAYS = 14
 _query_cache: dict[tuple[str, ...], tuple[float, Any]] = {}
@@ -189,8 +192,10 @@ class FlexInfo:
     daily_wh: float = 0.0
     # May draw from the home battery (the user's setting; "only PV surplus" never does)
     uses_battery: bool = True
-    # The deadline is the typical departure learned from the history
+    # The deadline is the departure learned from the history
     learned_departure: bool = False
+    # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
+    trip: Trip | None = None
     reason: str | None = None  # why nothing is planned
     # Wallboxes with assigned vehicles: the one recognized, and how
     vehicle_id: str | None = None
@@ -364,6 +369,8 @@ def flex_loads(
     vehicle_usages: dict[str, VehicleUsage] | None = None,
     presences: dict[str, Departure] | None = None,
     chargers: dict[str, ChargerReady] | None = None,
+    trips: dict[str, list[Trip]] | None = None,
+    days_off: frozenset[date] = frozenset(),
 ) -> tuple[list[FlexLoad], list[FlexInfo], list[str], tuple[tuple[str, float], ...]]:
     """Derive the energy need of every flexible consumer from live values and its settings.
 
@@ -538,13 +545,25 @@ def flex_loads(
             learned = (departures or {}).get(device.id)
             if ready_by:
                 info.deadline = min(ready_by, horizon_end)
-            elif learned and (departure := learned.next_after(info.expected_arrival or slot_starts[0], tz)) is not None:
+            elif learned and (departure := learned.next_after(info.expected_arrival or slot_starts[0], tz, days_off)) is not None:
                 # No departure set: the car usually leaves at this time
                 info.deadline = min(departure, horizon_end)
                 info.learned_departure = True
             else:
                 # A longer plan must not put charging off for days
                 info.deadline = min(slot_starts[0] + VEHICLE_DEADLINE, horizon_end)
+            known = ready_by or info.learned_departure
+            trip = next_trip(
+                (trips or {}).get(info.vehicle_id or "", []), info.deadline if known else None,
+                info.expected_arrival or slot_starts[0], horizon_end, tz,
+            )  # fmt: skip
+            if trip is not None:
+                info.trip = trip
+                if trip.departure < info.deadline or not known:
+                    info.deadline, info.learned_departure = trip.departure, False
+                if trip.soc_pct is not None and target is not None and not info.min_soc_charge:
+                    # Never below the usual target, nor above what the car itself allows
+                    target = info.target = max(target, min(trip.soc_pct, info.car_limit or 100.0))
             plan_soc = roles["plan_soc"].value if "plan_soc" in roles else None
             plan_time = roles["plan_time"].raw_state if "plan_time" in roles else None
             if plan_soc and plan_time and plan_time not in ("unknown", "unavailable"):
@@ -2525,6 +2544,10 @@ async def compute_plan(
     hot_water = await timed("consumers", hot_water_usages(client, config, profiles, snapshot, start, tz))
     vehicle_usages = await timed("consumers", learned_vehicle_usages(client, config, start, tz, vehicle_hours))
     presences = await timed("consumers", vehicle_presences(client, config, tz))
+    trips = await timed(
+        "consumers",
+        vehicle_trips(client, config, snapshot.states, start, tz, lambda entity, fetch: cached(("trips", entity), TRIPS_TTL, fetch)),
+    )
     loads, flex_infos, flex_warnings, battery_gate = flex_loads(
         config,
         profiles,
@@ -2538,6 +2561,8 @@ async def compute_plan(
         vehicle_usages=vehicle_usages,
         presences=presences,
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
+        trips=trips,
+        days_off=day_context.days_off,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")

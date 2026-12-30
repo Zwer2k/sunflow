@@ -1,9 +1,11 @@
 """Habits learned from the history: when the car usually leaves and comes back.
 
 From the "connected" history of a loadpoint, charging sessions (plug in until
-unplug) are found. The typical departure is the median unplug time per day type
-(workday / weekend) of sessions that lasted long enough to be a real stay; the
-typical arrival the median plug-in time of those stays.
+unplug) are found. Departures scatter, and a car that leaves before it is charged is
+worse than one charged a little early: planned is with the time by which it has left
+on at most one day in five (EARLY_SHARE), per day type (workday / weekend) and from
+sessions that lasted long enough to be a real stay. The typical arrival is the median
+plug-in time of those stays.
 """
 
 from dataclasses import dataclass, replace
@@ -20,11 +22,13 @@ MIN_ARRIVALS = 5
 # Shorter stays are re-plugging or a quick top-up, not a parking period
 MIN_STAY = timedelta(hours=2)
 HISTORY_DAYS = 28
+# Share of the days on which the car may leave before the planned departure
+EARLY_SHARE = 0.2
 
 
 @dataclass(frozen=True, kw_only=True)
 class Departure:
-    """Typical unplug time (local) per day type; None without enough sessions."""
+    """Time (local) by which the car has rarely left yet, per day type; None without enough sessions."""
 
     workday: time | None
     weekend: time | None
@@ -41,16 +45,18 @@ class Departure:
         """The next typical arrival after moment."""
         return _next_typical(moment, tz, self.arrival_workday, self.arrival_weekend)
 
-    def next_after(self, moment: datetime, tz: tzinfo) -> datetime | None:
-        """The next typical departure after moment."""
-        return _next_typical(moment, tz, self.workday, self.weekend)
+    def next_after(self, moment: datetime, tz: tzinfo, days_off: frozenset[date] = frozenset()) -> datetime | None:
+        """The next departure to be ready for after moment; a day off counts as a weekend."""
+        return _next_typical(moment, tz, self.workday, self.weekend, days_off)
 
 
-def _next_typical(moment: datetime, tz: tzinfo, workday: time | None, weekend: time | None) -> datetime | None:
+def _next_typical(
+    moment: datetime, tz: tzinfo, workday: time | None, weekend: time | None, days_off: frozenset[date] = frozenset()
+) -> datetime | None:
     local = moment.astimezone(tz)
     for offset in range(8):
         day: date = (local + timedelta(days=offset)).date()
-        typical = weekend if day.weekday() >= 5 else workday
+        typical = weekend if day.weekday() >= 5 or day in days_off else workday
         if typical is None:
             continue
         candidate = datetime.combine(day, typical, tzinfo=tz)
@@ -79,18 +85,24 @@ def departures_from(
                 plug_in[arrived].append(plugged_at.hour * 60 + plugged_at.minute)
             plugged_at = None
 
-    def typical(minutes: list[int], least: int = MIN_SESSIONS) -> time | None:
-        if len(minutes) < least:
+    def ready_by(minutes: list[int]) -> time | None:
+        if len(minutes) < MIN_SESSIONS:
+            return None
+        value = sorted(minutes)[int(EARLY_SHARE * len(minutes))]
+        return time(value // 60, value % 60)
+
+    def typical(minutes: list[int]) -> time | None:
+        if len(minutes) < MIN_ARRIVALS:
             return None
         value = int(median(minutes))
         return time(value // 60, value % 60)
 
     return Departure(
-        workday=typical(unplug["workday"]),
-        weekend=typical(unplug["weekend"]),
+        workday=ready_by(unplug["workday"]),
+        weekend=ready_by(unplug["weekend"]),
         sessions=len(unplug["workday"]) + len(unplug["weekend"]),
-        arrival_workday=typical(plug_in["workday"], MIN_ARRIVALS),
-        arrival_weekend=typical(plug_in["weekend"], MIN_ARRIVALS),
+        arrival_workday=typical(plug_in["workday"]),
+        arrival_weekend=typical(plug_in["weekend"]),
     )
 
 

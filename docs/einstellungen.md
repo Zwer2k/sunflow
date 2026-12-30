@@ -49,6 +49,12 @@ Was das Auto ist, unabhängig von der Wallbox:
 - **12-V-Batterie schützen**: Mit dem Spannungssensor des Autos lädt die Wallbox kurz mit
   kleinstem Strom, wenn die Bordnetzbatterie unter die Grenze fällt (Vorgabe 12,2 V, 5 min
   laden, danach mindestens 60 min Pause). Einzelheiten unter [Unterstützte Geräte](geraete.md).
+- **Fahrten aus dem Kalender**: ein Kalender aus Home Assistant, auf Wunsch nur Termine mit einem Text
+  im Titel. Sunflow lädt rechtzeitig vor dem Termin: 30 Minuten Vorlauf, bei bekannter Strecke die
+  Fahrzeit mit 60 km/h; ein ganztägiger Termin beginnt um 8 Uhr. Wie viel nötig ist, steht im Termin
+  („120 km“ für hin und zurück, oder „80 %“) oder ergibt sich aus dem Ort, wenn er den Namen einer
+  Zone aus Home Assistant enthält (Luftlinie × 1,3, hin und zurück). Sunflow fragt dafür keinen
+  Kartendienst. Der **Verbrauch auf der Straße** rechnet die Strecke in Ladestand um.
 
 Sunflow lernt aus dem Ladestand-Verlauf der letzten vier Wochen, wie viel das Auto je Stunde
 verbraucht (Werktag und Wochenende getrennt, ab 14 Tagen mit Daten).
