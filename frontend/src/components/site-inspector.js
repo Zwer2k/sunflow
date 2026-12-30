@@ -908,7 +908,7 @@ export class SfSiteInspector extends LitElement {
         ${only("night_brightness", "day_brightness")}
         <button class="secondary wide" @click=${() => this._emit("sun")}>${icon("sun", 16)}${t("Sonnenstand: Tag und Uhrzeit wählen")}</button>
         ${only("quality")}
-        ${Object.entries({ stars: t("Sterne und Mond in der Nacht"), seasons: t("Jahreszeiten an Bäumen und Rasen"), snow: t("Schnee, wenn Sunflow Schnee auf den Modulen erkennt") }).map(([key, label]) => html`
+        ${Object.entries({ stars: t("Sterne und Mond"), sun_path: t("Sonnenbahn des Tages mit den vollen Stunden"), seasons: t("Jahreszeiten an Bäumen und Rasen"), snow: t("Schnee, wenn Sunflow Schnee auf den Modulen erkennt") }).map(([key, label]) => html`
           <label class="check"><input type="checkbox" .checked=${site.effects?.[key] !== false} @change=${(event) => this._set(`effects.${key}`, event.target.checked)} /> ${label}</label>`)}
         <div class="field"><span>${t("Bewegung der Energie")}</span><div class="seg text">
           ${[["smooth", t("flüssig")], ["calm", t("sparsam")], ["off", t("aus")]].map(([value, label]) => html`<button aria-pressed=${(site.effects?.flow ?? "smooth") === value}

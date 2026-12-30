@@ -5,7 +5,7 @@ import {
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
 import { shadeColor } from "../lib/site/palette.js";
-import { daylight, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
+import { daylight, moonPosition, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
 import { formatPower } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 
@@ -140,6 +140,63 @@ const STARS = (() => {
   return Array.from({ length: 90 }, () => `${Math.round(random() * 2400)}px ${Math.round(random() * 900)}px 0 ${random() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.4 + random() * 0.6).toFixed(2)})`).join(",");
 })();
 
+/** A soft disc for the sun: a bright core and a glow fading out. */
+function sunTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext("2d");
+  const glow = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+  glow.addColorStop(0, "rgba(255, 252, 235, 1)");
+  glow.addColorStop(0.22, "rgba(255, 240, 190, 1)");
+  glow.addColorStop(0.3, "rgba(255, 214, 120, 0.55)");
+  glow.addColorStop(1, "rgba(255, 190, 90, 0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** The sky's things: the sun's path with a dot each full hour, the sun and the moon; none of them in the way of a click. */
+function skyGroup() {
+  const group = new THREE.Group();
+  const path = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#ffd27a", transparent: true, depthWrite: false }));
+  const hours = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: "#ffe2a0", size: 4, sizeAttenuation: false, transparent: true, depthWrite: false }));
+  const sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTexture(), transparent: true, depthWrite: false, toneMapped: false }));
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const moonMap = new THREE.CanvasTexture(canvas);
+  moonMap.colorSpace = THREE.SRGBColorSpace;
+  const moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonMap, transparent: true, depthWrite: false, toneMapped: false }));
+  for (const thing of [path, hours, sunDisc, moonDisc]) thing.raycast = () => {};
+  group.add(path, hours, sunDisc, moonDisc);
+  return { group, path, hours, sunDisc, moonDisc, moonCanvas: canvas, moonMap, phase: null };
+}
+
+/** The moon's disc with its lit part (as seen from the northern half of the earth: waxing lit on the right). */
+function paintMoon(sky, moon) {
+  const phase = `${Math.round(moon.lit * 40)}|${moon.waxing}`;
+  if (sky.phase === phase) return;
+  sky.phase = phase;
+  const context = sky.moonCanvas.getContext("2d");
+  const [size, r] = [64, 26];
+  context.clearRect(0, 0, size, size);
+  // The dark part faintly, by the earth's light
+  context.fillStyle = "rgba(200, 205, 220, 0.18)";
+  context.beginPath();
+  context.arc(size / 2, size / 2, r, 0, 2 * Math.PI);
+  context.fill();
+  context.fillStyle = "#f4efd8";
+  for (let row = -r; row <= r; row++) {
+    const half = Math.sqrt(r * r - row * row);
+    // Where the lit part begins on this row: from the edge (new) over the middle (half) to the other edge (full)
+    const edge = half * (1 - 2 * moon.lit);
+    const [from, to] = moon.waxing ? [edge, half] : [-half, -edge];
+    if (to > from) context.fillRect(size / 2 + from, size / 2 + row, to - from, 1);
+  }
+  sky.moonMap.needsUpdate = true;
+}
+
 /**
  * The property as a 3D scene with the live values: buildings, PV on their roofs, battery, grid,
  * wallboxes and consumers, energy flowing between them, light and sky by the sun's position.
@@ -157,6 +214,7 @@ const STARS = (() => {
  * button turns and tilts the view, the wheel zooms; two fingers zoom and move the view. A selected
  * object shows handles: its edges to size it, one in front of it to turn it. Alt drags without the grid.
  */
+
 export class SfSiteScene extends LitElement {
   static properties = {
     site: { attribute: false },
@@ -201,8 +259,6 @@ export class SfSiteScene extends LitElement {
     :host { display: block; position: relative; overflow: hidden; border-radius: 12px; min-height: 320px; container-type: inline-size;
       background: linear-gradient(var(--sky-top, #0b1020), var(--sky-horizon, #1d2a4a)); touch-action: none; }
     .stars { position: absolute; left: 0; top: 0; width: 1px; height: 1px; border-radius: 50%; pointer-events: none; }
-    .moon { position: absolute; right: 9%; top: 9%; width: 34px; height: 34px; border-radius: 50%; pointer-events: none;
-      background: radial-gradient(circle at 40% 40%, #fffbe8, #e7e1c4); box-shadow: 0 0 24px rgba(255, 248, 220, 0.5); }
     canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
     canvas.dots { width: auto; height: auto; inset: auto; left: 0; top: 0; pointer-events: none; }
     .labels { position: absolute; inset: 0; pointer-events: none; }
@@ -308,7 +364,6 @@ export class SfSiteScene extends LitElement {
   render() {
     return html`
       <div class="stars" style="box-shadow: ${STARS}"></div>
-      <div class="moon"></div>
       <svg class="leaders" ?hidden=${!this.leaders || this.hideLabels}>${this._labels.map((label) => svg`<g data-id=${label.id}><line></line><circle r="3"></circle></g>`)}</svg>
       <div class="labels" ?hidden=${this.hideLabels}>
         ${this._labels.map((label) => label.compact
@@ -363,6 +418,8 @@ export class SfSiteScene extends LitElement {
     this._moon = new THREE.DirectionalLight("#9db4ff", 0.3);
     this._moon.position.set(-30, 40, 20);
     this._scene.add(this._hemi, this._sun, this._sun.target, this._moon);
+    this._sky = skyGroup();
+    this._scene.add(this._sky.group);
     // Windows share a few glass materials, each lit from its own share of the evening on, so only some glow
     this._glasses = Array.from({ length: GLASSES }, () => new THREE.MeshStandardMaterial({ color: "#28313f", emissive: new THREE.Color("#ffbf66"),
       emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 }));
@@ -952,8 +1009,6 @@ export class SfSiteScene extends LitElement {
     const stars = this.renderRoot.querySelector(".stars");
     const starry = this.site?.effects?.stars === false ? 0 : light.stars;
     if (stars) stars.style.opacity = String(starry);
-    const moon = this.renderRoot.querySelector(".moon");
-    if (moon) moon.style.opacity = String(starry);
     const direction = sceneDirection(sun.azimuth, this.site?.north ?? 0);
     const up = Math.tan(Math.max(sun.elevation, 2) * RAD);
     const bounds = this._bounds ?? siteBounds(this.site);
@@ -978,6 +1033,60 @@ export class SfSiteScene extends LitElement {
     cam.bottom = -span;
     cam.far = 60 * Math.hypot(1, up) + span + 20;
     cam.updateProjectionMatrix();
+    this._showSky(sun, light, centre, span, starry);
+  }
+
+  /** The sun's path of the day over the plot with its hours, the sun on it and the moon: directions at a glance. */
+  _showSky(sun, light, centre, span, starry) {
+    const { group, path, hours, sunDisc, moonDisc } = this._sky;
+    const location = this.location;
+    group.visible = Boolean(location);
+    if (!location) return;
+    const north = this.site?.north ?? 0;
+    const radius = span;
+    const place = (target, { azimuth, elevation }) => {
+      const direction = sceneDirection(azimuth, north);
+      const flat = Math.cos(elevation * RAD) * radius;
+      return target.set(centre.x + direction.x * flat, centre.y + Math.sin(elevation * RAD) * radius, centre.z + direction.z * flat);
+    };
+    // The path is built once a day, place and size
+    const moment = this._now();
+    const day = new Date(moment);
+    day.setHours(0, 0, 0, 0);
+    const key = `${day.getTime()}|${location.latitude}|${location.longitude}|${north}|${radius.toFixed(1)}|${centre.y.toFixed(1)}`;
+    if (this._skyKey !== key) {
+      this._skyKey = key;
+      const points = [];
+      const marks = [];
+      for (let minute = 0; minute <= 1440; minute += 5) {
+        const position = sunPosition(new Date(day.getTime() + minute * 60_000), location.latitude, location.longitude);
+        if (position.elevation < 0) continue;
+        points.push(place(new THREE.Vector3(), position));
+        if (minute % 60 === 0) marks.push(points.at(-1).clone());
+      }
+      path.geometry.dispose();
+      path.geometry = new THREE.BufferGeometry().setFromPoints(points);
+      hours.geometry.dispose();
+      hours.geometry = new THREE.BufferGeometry().setFromPoints(marks);
+    }
+    const showPath = this.site?.effects?.sun_path !== false;
+    path.visible = showPath;
+    hours.visible = showPath;
+    path.material.opacity = 0.25 + 0.4 * light.day;
+    hours.material.opacity = 0.35 + 0.5 * light.day;
+    sunDisc.visible = sun.elevation > -1;
+    place(sunDisc.position, { azimuth: sun.azimuth, elevation: Math.max(sun.elevation, 0) });
+    sunDisc.scale.setScalar(radius * 0.14);
+    const moon = moonPosition(moment, location.latitude, location.longitude);
+    // With the stars: at night, and paler by day
+    moonDisc.visible = moon.elevation > -1 && this.site?.effects?.stars !== false;
+    if (moonDisc.visible) {
+      place(moonDisc.position, { azimuth: moon.azimuth, elevation: Math.max(moon.elevation, 0) });
+      moonDisc.scale.setScalar(radius * 0.08);
+      moonDisc.material.opacity = 0.45 + 0.55 * Math.max(starry, 1 - light.day);
+      paintMoon(this._sky, moon);
+      this._moon.position.copy(moonDisc.position);
+    }
   }
 
   /** Camera from the front left (turned by quarter turns), the plot and what stands around it in view. */

@@ -252,7 +252,8 @@ With no object selected, the right side shows the property:
   (0 m, 1 m, 0 m) a bank, four (0, 1, 1, 0 m) a bank with a flat crest. Beyond the outermost line
   the ground goes on at its height.
 - **Light and display**: brightness at night and by day, quality (low for weak devices), stars
-  and moon, seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
+  and moon (the moon where it really stands, with its phase), the **sun's path** of the day as an arc over
+  the plot with a dot each full hour and the sun on it (so the directions show at a glance), seasons on trees and lawn, snow on the modules, and the **motion of the energy**:
   "smooth" (the default) draws 30 times a second, "calm" 12 times, "off" shows the lines without motion and puts
   no load on the computer or tablet.
 - **Objects**: all objects of the scene, to select them.

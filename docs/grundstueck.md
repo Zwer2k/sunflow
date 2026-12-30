@@ -263,7 +263,9 @@ Ohne ausgewähltes Objekt zeigt die rechte Seite das Grundstück:
   (0, 1, 1, 0 m) einen Wall mit flacher Krone. Hinter der äußersten Linie geht der Boden mit
   ihrer Höhe weiter.
 - **Licht und Darstellung**: Helligkeit bei Nacht und Tag, Qualität (niedrig für schwache
-  Geräte), Sterne und Mond, Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
+  Geräte), Sterne und Mond (der Mond steht, wo er wirklich steht, mit seiner Phase), die **Sonnenbahn**
+  des Tages als Bogen über dem Grundstück mit einem Punkt je voller Stunde und der Sonne darauf (so ist
+  die Himmelsrichtung auf einen Blick zu sehen), Jahreszeiten an Bäumen und Rasen, Schnee auf den Modulen, und die
   **Bewegung der Energie**: „flüssig“ (Standard) zeichnet 30-mal pro Sekunde, „sparsam“ 12-mal, „aus“ zeigt
   die Linien ohne Bewegung und belastet Rechner und Tablet nicht.
 - **Objekte**: alle Objekte der Szene zum Auswählen.
