@@ -25,7 +25,7 @@ const NARROWEST = 0.2;
 const FLAT = 0.2;
 // What a door keeps clear of the walls at the ends of its own, and the narrowest one
 const DOOR_CLEAR = 0.03;
-const DOOR_LEAST = 0.5;
+export const DOOR_LEAST = 0.5;
 // Away from the house in a wing's own direction, in the building's frame
 const WING_AWAY = { front: [0, 1], right: [1, 0], back: [0, -1], left: [-1, 0] };
 
