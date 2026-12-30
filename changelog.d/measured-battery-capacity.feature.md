@@ -1,1 +1,0 @@
-Planning uses the battery's measured usable capacity instead of the value the device reports, once at least three of the last six measured months agree. A capacity you entered yourself still comes first; Sunflow recommends the measured one when they differ by 5 % or more.
