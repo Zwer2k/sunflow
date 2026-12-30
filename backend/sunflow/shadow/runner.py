@@ -1299,6 +1299,12 @@ class ShadowRunner:
         self._planned_slot = start
         self._log_plan(result.warnings, None if result.plan.slots else result.plan.status or "empty")
         if not result.plan.slots:
+            if (outlook := result.outlook) is not None:
+                # Learning compares forecast and measurement; that needs no battery
+                await asyncio.to_thread(self.shadow.store_outlook, start, {
+                    "price": outlook.price, "forecast_pv": outlook.pv_w, "cloud": outlook.cloud, "temp": outlook.temperature,
+                    "planes": json.dumps(outlook.planes), "unused_planes": json.dumps(outlook.unused_planes),
+                })  # fmt: skip
             return
         first = result.plan.slots[0]
         planned: dict[str, Any] = {

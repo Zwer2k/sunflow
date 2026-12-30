@@ -491,6 +491,27 @@ class ShadowStore:
             )
             self._db.commit()
 
+    def store_outlook(self, start: datetime, outlook: dict[str, Any]) -> None:
+        """Store forecast, weather and price of a slot without a plan; what a plan stored for it before stays."""
+        with self._lock:
+            self._db.execute(
+                """
+                INSERT INTO slots (start, planned_price, forecast_pv_w, weather_cloud, weather_temp, plane_forecasts,
+                                   unused_plane_forecasts)
+                VALUES (:start, :price, :forecast_pv, :cloud, :temp, :planes, :unused_planes)
+                ON CONFLICT(start) DO UPDATE SET
+                    planned_price = excluded.planned_price,
+                    forecast_pv_w = excluded.forecast_pv_w,
+                    weather_cloud = excluded.weather_cloud,
+                    weather_temp = excluded.weather_temp,
+                    plane_forecasts = excluded.plane_forecasts,
+                    unused_plane_forecasts = excluded.unused_plane_forecasts
+                WHERE planned_action IS NULL
+                """,
+                {"start": start.isoformat(), **outlook},
+            )
+            self._db.commit()
+
     def store_ahead(
         self, start: datetime, soc_wh: float, batteries: dict[str, float], pv_w: float | None = None, load_w: float | None = None
     ) -> None:

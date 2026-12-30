@@ -234,6 +234,8 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
 - **PV-Prognose**: Sunflow vergleicht Prognose und Messung je Stunde und Bewölkung und lernt
   einen Korrekturfaktor, je Dachfläche, wenn ihr Strings zugeordnet sind. Neuere Tage zählen
   mehr (Halbwertszeit 30 Tage). „Neu lernen ab heute“ verwirft alte Werte einer Fläche.
+  Das geht auch ohne Batterie: Sunflow erstellt dann keinen Plan, zeichnet aber Prognose, Wetter
+  und Strompreis je Viertelstunde neben den Messwerten auf.
 - **Schnee auf den Modulen**: Schnee ist keine Verschmutzung: Er kommt mit einem Schneefall und ist
   nach Stunden wieder weg. Sunflow verfolgt ihn je Fläche Stunde für Stunde, rückblickend
   (36 Stunden) und über die Wetterprognose voraus:

@@ -1,0 +1,1 @@
+Without a battery Sunflow now also records PV forecast, weather and electricity price per quarter hour beside the measurements, so it learns the PV forecast there too; charging sessions get their price.
