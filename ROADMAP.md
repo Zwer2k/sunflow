@@ -269,7 +269,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     Regenschutz zuerst, nur mit Freigabe des Nutzers).
     *Umgesetzt: Balkon (auskragend oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, Brüstung)
     und Markise (an der Wand, Ausfall, Neigung, wie weit ausgefahren, gestreift), beide mit
-    Schatten; die Stellung einer Markise aus ihrer `cover`-Entität. Offen: Steuerung.*
+    Schatten; die Stellung einer Markise aus ihrer `cover`-Entität; Steuerung nach Sonne, Wind und Regen
+    (aus, Probelauf, an), Wind und Regen zuerst, ein Handgriff hat einige Stunden Vorrang.*
 11. **Schönere Bäume**: mehr Äste, einstellbar (Zahl, Ansatzhöhe, Spreizung), und eine
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung

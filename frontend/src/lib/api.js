@@ -157,6 +157,7 @@ export const api = {
   useOptimizers: (entryId, used) => request("PUT", `/config/optimizers/entries/${encodeURIComponent(entryId)}`, { used }),
   setDisplay: (body) => request("PUT", "/config/display", body),
   setScene: (body) => request("PUT", "/config/display/scene", body),
+  siteAwnings: () => request("GET", "/scene/awnings"),
   siteScene: (id = null) => request("GET", `/scene${id ? `?${new URLSearchParams({ id })}` : ""}`),
   setSiteScene: (body) => request("PUT", "/scene", body),
   checkSiteScene: (body) => request("POST", "/scene/check", body),
