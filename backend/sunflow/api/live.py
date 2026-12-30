@@ -357,6 +357,14 @@ async def get_scene_usage(request: Request) -> dict[str, Any]:
     return result
 
 
+@router.get("/scene/awnings")
+async def get_scene_awnings(request: Request) -> list[dict[str, Any]]:
+    """What Sunflow decided last for each awning it moves or watches (dry run): position, target, reason, wind and rain."""
+    runner = getattr(request.app.state, "runner", None)
+    awnings = getattr(runner, "awnings", None)
+    return awnings.status() if awnings is not None else []
+
+
 @router.get("/scene/entities")
 async def get_scene_entities(request: Request, ids: str | None = None) -> list[dict[str, Any]]:
     """Home Assistant's entities to bind to objects of a scene: with ids (comma separated) their state, else all of them to choose from."""

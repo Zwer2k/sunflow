@@ -106,7 +106,20 @@ outdoor unit; bound to its device it shows the power.
 A **balcony** sits with its back edge on the wall: the height of its floor, its depth, cantilever
 or on posts, a railing of bars, glass, perforated sheet, a low wall or none. An **awning** hangs
 without posts on a wall or balcony: height, projection, tilt and how far it is out. Both cast
-shade. An awning bound to its `cover` entity follows its position; moving it from Sunflow is planned for later.
+shade. An awning bound to its `cover` entity follows its position.
+
+Under **"Control by Sunflow"** Sunflow moves a bound awning itself, off by default:
+- **dry run**: Sunflow decides and only tells what it would do (in the editor and the App's log),
+  without moving it. So the control can be watched first.
+- **on**: Sunflow moves it through the `cover` entity, but only while Sunflow controls at all.
+
+Wind and rain come first: from the set wind speed (wind or gusts) or with rain it rolls in and stays
+in a while after wind. The values come from the weather entity (without one of its own, planning's)
+or from an own wind and rain sensor. By the sun it goes out when the sun stands high enough in front
+of it (the awning's front shows its direction) and the weather is sunny or partly cloudy, if wanted
+only from a temperature on; once the sun is gone it rolls in. Both only after a few minutes, so
+passing clouds move nothing. Moved by hand, Sunflow leaves it alone for a few hours – wind and rain
+still roll it in. The settings apply once the property is saved.
 
 A deciduous tree has a **crown shape** (oval over the crown's whole height, round, cone or column),
 the **crown base** where its **branches** begin, their number and **spread**. Ever finer branches
