@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
@@ -119,6 +119,8 @@ SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     15: ["ALTER TABLE heat_pump_samples ADD COLUMN electric_w REAL"],
     # Strings and consumers without any value in the slot (JSON list of keys); their power is stored as 0 W
     16: ["ALTER TABLE slots ADD COLUMN missing_values TEXT"],
+    # How many of the chosen persons were at home (mean), to know when nobody was
+    17: ["ALTER TABLE slots ADD COLUMN actual_persons REAL"],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -187,6 +189,8 @@ class Sample:
     load_calculated: bool = False
     # Strings and consumers without a value, counted as 0 W above
     missing: set[str] = field(default_factory=set)
+    # Persons at home, None unless the user chose persons
+    persons: int | None = None
 
 
 @dataclass(kw_only=True)
@@ -248,6 +252,7 @@ class SlotRecorder:
                 }
             ),
             "samples": len(self.samples),
+            "actual_persons": mean("persons"),
         }
         result["actual_action"] = actual_action(result["actual_grid_w"], result["actual_battery_w"])
         return result

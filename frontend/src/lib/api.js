@@ -224,6 +224,8 @@ export const api = {
   },
   learningSources: () => request("GET", "/config/learning-sources"),
   setLearningSources: (sources) => request("PUT", "/config/learning-sources", sources),
+  dayContext: () => request("GET", "/config/day-context"),
+  setDayContext: (settings) => request("PUT", "/config/day-context", settings),
   learningSourceQuality: () => request("GET", "/config/learning-sources/quality"),
   restartPlaneLearning: (key) => request("POST", `/pv-learning/planes/${encodeURIComponent(key)}/restart`),
   weatherEntities: () => request("GET", "/weather/entities"),
