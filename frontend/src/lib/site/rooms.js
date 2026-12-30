@@ -188,6 +188,63 @@ export function facadeAt(object, floor, p) {
   return best;
 }
 
+const CORNERS = { back_left: [-1, -1], back_right: [1, -1], front_right: [1, 1], front_left: [-1, 1] };
+
+/** Where a corner of the building or of one of its wings is, by a name like "house:back_left" or "wing-0:front_right"; inner: between its outer walls. Null for one that is not there on a floor. */
+export function cornerPlace(object, floor, key, inner = false) {
+  const [part, corner] = key.split(":");
+  const wing = part === "house" ? null : Number(part.slice(5));
+  const found = partsAt(object, floor).find((entry) => entry.wing === wing);
+  if (!found || !CORNERS[corner]) return null;
+  const by = inner ? object.outer_wall ?? OUTER_WALL : 0;
+  const [x, z] = CORNERS[corner];
+  return placeOf(object, wing)([x * (found.owner.width / 2 - by), z * (found.owner.depth / 2 - by)]);
+}
+
+/**
+ * Four corners of a floor's outside to find again in a picture of its plan, in order round the house from the
+ * upper left: the building's own where all of them show, else those of it and its wings that lie furthest apart.
+ */
+export function planCorners(object, floor, inner = false) {
+  const outline = planOutline(object, floor);
+  // Only corners that stick out can be told in a picture
+  const shows = (p) => outline.some((corner, index) => {
+    const [before, after] = [outline[(index + outline.length - 1) % outline.length], outline[(index + 1) % outline.length]];
+    return same(corner, p) && cross(minus(corner, before), minus(after, corner)) > 0;
+  });
+  const all = partsAt(object, floor).flatMap(({ wing }) => Object.keys(CORNERS).map((corner) => {
+    const key = `${wing === null ? "house" : `wing-${wing}`}:${corner}`;
+    return { key, outside: cornerPlace(object, floor, key), at: cornerPlace(object, floor, key, inner) };
+  })).filter(({ outside }) => shows(outside));
+  const house = all.filter(({ key }) => key.startsWith("house:"));
+  const [xs, zs] = [outline.map(([x]) => x), outline.map(([, z]) => z)];
+  const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+  const turn = ({ outside: [x, z] }) => Math.atan2(z - centre[1], x - centre[0]);
+  // In order round the middle, beginning at the back on the left
+  const ordered = (list) => {
+    const sorted = [...list].sort((a, b) => turn(a) - turn(b));
+    const first = sorted.reduce((best, entry, index) => (entry.outside[0] + entry.outside[1] < sorted[best].outside[0] + sorted[best].outside[1] ? index : best), 0);
+    return [...sorted.slice(first), ...sorted.slice(0, first)];
+  };
+  let best = house.length === 4 ? ordered(house) : null;
+  if (!best) {
+    const round = ordered(all);
+    let most = 0;
+    for (let a = 0; a < round.length; a++) {
+      for (let b = a + 1; b < round.length; b++) {
+        for (let c = b + 1; c < round.length; c++) {
+          for (let d = c + 1; d < round.length; d++) {
+            const four = [round[a], round[b], round[c], round[d]];
+            const size = area(four.map(({ outside }) => outside));
+            if (size > most + 0.01) [best, most] = [four, size];
+          }
+        }
+      }
+    }
+  }
+  return (best ?? []).map(({ key, at, outside }) => ({ key, at, side: [outside[1] < centre[1] ? "back" : "front", outside[0] < centre[0] ? "left" : "right"] }));
+}
+
 /** The plan of a floor as kept with the building, or a new one: the whole floor as one room. */
 export function planOf(object, floor) {
   const kept = (object.plans ?? []).find((plan) => plan.floor === floor && plan.rooms.length);

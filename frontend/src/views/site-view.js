@@ -1395,7 +1395,7 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .object=${plan} .floor=${this._plan.floor} .north=${this._site.north ?? 0} .steps=${this._steps}
+          ? html`<sf-floor-plan .site=${this._site.id} .object=${plan} .floor=${this._plan.floor} .north=${this._site.north ?? 0} .steps=${this._steps}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
               @undo=${() => this._undo()} @redo=${() => this._redo()} @inside=${(event) => { this._plan = null; this._lookIn(plan.id, event.detail.floor); }}
               @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}

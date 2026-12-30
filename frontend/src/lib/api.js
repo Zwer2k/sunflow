@@ -27,15 +27,17 @@ export async function renewIngressSession() {
 }
 
 async function send(method, path, body) {
+  // A picture goes as it is
+  const raw = body instanceof Blob;
   return fetch(`${BASE}${path}`, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { "content-type": raw ? body.type : "application/json" },
+    body: body === undefined || raw ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, blob = false) {
   let response;
   try {
     response = await send(method, path, body);
@@ -48,6 +50,7 @@ async function request(method, path, body) {
   if (response.status === 401) {
     throw new Error(t("Sitzung bei Home Assistant abgelaufen – bitte die Seite neu laden"));
   }
+  if (blob && response.ok) return response.blob();
   // Server errors may come as plain text ("Internal Server Error")
   const text = response.status === 204 ? "" : await response.text();
   let data = null;
@@ -159,6 +162,12 @@ export const api = {
   useOptimizers: (entryId, used) => request("PUT", `/config/optimizers/entries/${encodeURIComponent(entryId)}`, { used }),
   setDisplay: (body) => request("PUT", "/config/display", body),
   setScene: (body) => request("PUT", "/config/display/scene", body),
+  // Pictures of building plans under the floor plans; place: {site, building, floor}
+  sitePictures: (site) => request("GET", `/site-pictures?${new URLSearchParams({ site })}`),
+  sitePicture: (place) => request("GET", `/site-picture?${new URLSearchParams(place)}`, undefined, true),
+  putSitePicture: (place, picture) => request("PUT", `/site-picture?${new URLSearchParams(place)}`, picture),
+  fitSitePicture: (place, fit) => request("PUT", `/site-picture/fit?${new URLSearchParams(place)}`, fit),
+  deleteSitePicture: (place) => request("DELETE", `/site-picture?${new URLSearchParams(place)}`),
   siteAwnings: () => request("GET", "/scene/awnings"),
   siteScene: (id = null) => request("GET", `/scene${id ? `?${new URLSearchParams({ id })}` : ""}`),
   setSiteScene: (body) => request("PUT", "/scene", body),

@@ -71,6 +71,8 @@ const ICONS = {
   pointer: `<path ${F} d="M6 4l12 7-5.2 1.4L10 17.5z"/><path d="M6 4l12 7-5.2 1.4L10 17.5zM12.8 12.4l4 5.6"/>`,
   wallTool: `<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16" stroke-width="3.4"/>`,
   doorTool: `<path d="M3 17h4M17 17h4" stroke-width="3"/><path d="M7 17V7"/><path d="M7 7a10 10 0 0 1 10 10" stroke-dasharray="2.5 2.5"/>`,
+  picture: `<rect ${F} x="3.5" y="5" width="17" height="14" rx="1.5"/><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"/>`,
+  mirror: `<path d="M12 4v16" stroke-dasharray="2.5 2.5"/><path ${F} d="M9 7v10H3.5z"/><path d="M9 7v10H3.5zM15 7v10h5.5z"/>`,
   splitX: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14" stroke-width="2.8"/>`,
   splitY: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h16" stroke-width="2.8"/>`,
   // Sections of the inspector

@@ -15,6 +15,7 @@ from . import (
     live,
     optimizers,
     plan,
+    plan_pictures,
     setup,
     sources,
     system,
@@ -24,7 +25,8 @@ from .app import create_app
 from .common import router
 
 for _area in (
-    system, integration, direct, devices, device_test, setup, sources, plan, vehicles, control, analysis, consumer_stats, live,
+    system, integration, direct, devices, device_test, setup, sources, plan, vehicles, control, analysis, consumer_stats,
+    live, plan_pictures,
     optimizers,
     battery_modules,
     house,

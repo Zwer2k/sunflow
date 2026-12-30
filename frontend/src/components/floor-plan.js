@@ -1,9 +1,11 @@
 import { LitElement, html, svg, css, keyed, nothing } from "../../vendor/lit-all.min.js";
+import { PlanPictures, pictureIn } from "./plan-picture.js";
+import { homography, matrix3d } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { autoOpenings, floorBase, openingBottom, openingSize, storeys, wingOwner } from "../lib/site/openings.js";
 import {
-  INNER_WALL, OUTER_WALL, along, area, clearOutline, divide, doorWall, facadeAt, heading, innerWalls, inside, isPlanned, join, labelPlace, middle, moveWall,
-  nearest, planOf, planOpenings, planOutline, reach, roomHue, wholeWall,
+  INNER_WALL, OUTER_WALL, along, area, clearOutline, cornerPlace, divide, doorWall, facadeAt, heading, innerWalls, inside, isPlanned, join, labelPlace, middle, moveWall,
+  nearest, planCorners, planOf, planOpenings, planOutline, reach, roomHue, wholeWall,
 } from "../lib/site/rooms.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
@@ -41,6 +43,8 @@ export const floorName = (floor) => (floor === 0 ? t("Erdgeschoss") : t("{number
  */
 class SunflowFloorPlan extends LitElement {
   static properties = {
+    // Id of the property, the building and the floor of it shown
+    site: {},
     object: { attribute: false },
     floor: { type: Number },
     // Compass direction the plot's back faces
@@ -53,6 +57,9 @@ class SunflowFloorPlan extends LitElement {
     _draft: { state: true },
     _view: { state: true },
     _size: { state: true },
+    // The corners of the house are being marked in the picture of the plan
+    _fitting: { state: true },
+    _over: { state: true },
   };
 
   static styles = [uiSheet, css`
@@ -64,6 +71,18 @@ class SunflowFloorPlan extends LitElement {
     header .title { font-weight: 600; font-size: 14px; }
     header .grow { flex: 1; }
     header .done { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; }
+    .picture { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+    /* Over a picture of the plan everything lets it through */
+    svg.plan.traced .room:not(.chosen) { fill-opacity: 0.35; }
+    svg.plan.traced .outer { fill-opacity: 0.4; }
+    svg.plan.traced .inner { stroke-opacity: 0.8; }
+    svg.plan.traced .gap { fill-opacity: 0.6; }
+    .drop { position: absolute; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--sf-primary); border-radius: 12px; background: color-mix(in srgb, var(--sf-primary-bg) 85%, transparent); color: var(--sf-primary-text); font-weight: 600; pointer-events: none; }
+    .section { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--sf-border); }
+    .section h4 { margin: 0; font-size: 13px; }
+    .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+    .slide { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--sf-muted); }
+    .slide input { flex: 1; min-width: 0; }
     .board { position: relative; min-width: 0; min-height: 0; background: var(--sf-bg); overflow: hidden; }
     svg.plan { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
     svg.plan.wall, svg.plan.door, svg.plan.window { cursor: crosshair; }
@@ -117,6 +136,7 @@ class SunflowFloorPlan extends LitElement {
     .chips button:hover { background: var(--sf-subtle); }
     .chips button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
     .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; width: 100%; }
+    label.file { cursor: pointer; box-sizing: border-box; border-radius: var(--sf-radius-sm); }
     .danger { color: var(--sf-error-text); }
     /* The page's own ones are hidden only behind the plan on a phone */
     header .square { width: 36px; height: 36px; padding: 0; display: none; place-items: center; }
@@ -146,13 +166,23 @@ class SunflowFloorPlan extends LitElement {
     this._size = null;
     this._drag = null;
     this._fingers = new Map();
+    this._fitting = false;
+    this._over = false;
+    this._pictures = new PlanPictures(this);
     this._keys = (event) => this._key(event);
+    this._pasted = (event) => {
+      const file = pictureIn(event.clipboardData);
+      if (!file || this._fitting) return;
+      event.preventDefault();
+      this._underlay(file);
+    };
   }
 
   connectedCallback() {
     super.connectedCallback();
     // Before the page's own keys: while the plan is open they are the plan's
     window.addEventListener("keydown", this._keys, true);
+    window.addEventListener("paste", this._pasted);
     this._watch = new ResizeObserver(() => this._measure());
     this._watch.observe(this);
   }
@@ -160,6 +190,7 @@ class SunflowFloorPlan extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._keys, true);
+    window.removeEventListener("paste", this._pasted);
     this._watch.disconnect();
   }
 
@@ -176,7 +207,9 @@ class SunflowFloorPlan extends LitElement {
       this._view = null;
       // A floor without rooms starts with what makes them
       this._tool = isPlanned(this.object, this.floor) ? "pick" : "wall";
+      this._fitting = false;
     }
+    this._pictures.show(this.site, this.object.id, this.floor);
     if (changed.has("object") && !this._drag) this._draft = null;
     const object = this.object;
     this._outer = object.outer_wall ?? OUTER_WALL;
@@ -223,6 +256,60 @@ class SunflowFloorPlan extends LitElement {
   _floorLines() {
     return this.floor > 0 && isPlanned(this.object, this.floor - 1)
       ? innerWalls(planOf(this.object, this.floor - 1), planOutline(this.object, this.floor - 1)) : [];
+  }
+
+  // The picture of the building's plan under it
+
+  async _underlay(file) {
+    if (await this._pictures.put(file)) this._fitting = true;
+  }
+
+  /** How the picture lies on the board as it is shown; null while its corners are not marked, or those of a wing that is gone. */
+  _pictureMatrix({ x, z, pixel }) {
+    const { width, height, fit } = this._pictures.shown ?? {};
+    const places = fit?.corners.map((key) => cornerPlace(this.object, this.floor, key, fit.inner));
+    if (!places || places.some((place) => !place)) return null;
+    return homography(fit.points.map(([u, v]) => [u * width, v * height]), places.map(([px, pz]) => [(px - x) / pixel, (pz - z) / pixel]));
+  }
+
+  _renderPicture() {
+    const picture = this._pictures.shown;
+    const matrix = picture && !this._pictures.hidden ? this._pictureMatrix(this._shown()) : null;
+    return matrix ? html`<img class="picture" src=${picture.src} alt="" draggable="false"
+      style="width: ${picture.width}px; height: ${picture.height}px; opacity: ${this._pictures.opacity}; transform: ${matrix3d(matrix)}" />` : nothing;
+  }
+
+  _renderFit() {
+    const picture = this._pictures.shown;
+    if (!this._fitting || !picture) return nothing;
+    const words = { back: t("hinten"), front: t("vorn"), left: t("links"), right: t("rechts") };
+    const corners = planCorners(this.object, this.floor).map(({ key, at, side }) => ({ key, at, name: side.map((word) => words[word]).join(" ") }));
+    // Marked before for the same corners, here or on another floor of the same sheet: from there on
+    const before = picture.fit ?? picture.start;
+    const points = before && corners.every(({ key }) => before.corners.includes(key)) ? corners.map(({ key }) => before.points[before.corners.indexOf(key)]) : null;
+    return html`<sf-plan-fit .src=${picture.src} .width=${picture.width} .height=${picture.height} .outline=${this._outline} .corners=${corners} .points=${points}
+      ?busy=${this._pictures.working} @cancel=${() => { this._fitting = false; }}
+      @fit=${async (event) => { if (await this._pictures.fit(event.detail)) this._fitting = false; }}></sf-plan-fit>`;
+  }
+
+  /** The picture in the panel: take one, or how the one there is looked at. */
+  _renderPicturePanel() {
+    const pictures = this._pictures;
+    const picture = pictures.shown;
+    const choose = (label, looks) => html`<label class="${looks} wide file" role="button" tabindex="0" @keydown=${(event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); event.currentTarget.querySelector("input").click(); } }}>${icon("picture", 18)}${label}
+      <input type="file" accept="image/*,application/pdf" hidden ?disabled=${pictures.working} @change=${(event) => { const [file] = event.target.files; event.target.value = ""; if (file) this._underlay(file); }} /></label>`;
+    return html`<div class="section"><h4>${t("Bauplan als Vorlage")}</h4>
+      ${pictures.error ? html`<p class="warn-text" role="alert">${pictures.error}</p>` : nothing}
+      ${pictures.working ? html`<p role="status">${t("Einen Moment …")}</p>` : nothing}
+      ${!picture
+        ? html`<p>${t("Leg ein Foto deines Bauplans unter den Grundriss und zeichne die Wände einfach nach.")}</p>
+            ${choose(t("Foto oder Bild wählen"), "secondary")}
+            ${pictures.others.map((floor) => html`<button class="secondary wide" ?disabled=${pictures.working} @click=${async () => { if (await pictures.copy(floor)) this._fitting = true; }}>${icon("duplicate", 16)}${t("Bild von „{floor}“ nehmen", { floor: floorName(floor) })}</button>`)}`
+        : html`<label class="check"><input type="checkbox" .checked=${!pictures.hidden} @change=${(event) => pictures.look({ hidden: !event.target.checked })} /> ${t("Bauplan zeigen")}</label>
+            ${pictures.hidden ? nothing : html`<label class="slide">${t("Stärke")}<input type="range" min="0.15" max="1" step="0.05" .value=${String(pictures.opacity)} @input=${(event) => pictures.look({ opacity: Number(event.target.value) })} /></label>`}
+            <button class="secondary wide" ?disabled=${pictures.working} @click=${() => { this._fitting = true; }}>${icon("fit", 16)}${this._pictureMatrix(this._shown()) ? t("Neu ausrichten") : t("Ausrichten")}</button>
+            ${choose(t("Anderes Bild"), "secondary")}
+            <button class="secondary wide danger" ?disabled=${pictures.working} @click=${() => pictures.remove()}>${icon("trash", 16)}${t("Bild entfernen")}</button>`}</div>`;
   }
 
   // The view: metres shown, and how many of them a pixel is
@@ -673,6 +760,13 @@ class SunflowFloorPlan extends LitElement {
     const command = event.ctrlKey || event.metaKey;
     // Taking back and saving stay the page's
     if (command) return;
+    if (this._fitting) {
+      if (event.key !== "Escape") return;
+      this._fitting = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape") {
       if (this._drag) this._cancel();
       else if (this._chosen) this._chosen = null;
@@ -816,7 +910,8 @@ class SunflowFloorPlan extends LitElement {
     const line = this._chosen?.type === "wall" ? wholeWall(this._walls, this._chosenWall()) : null;
     const zs = this._outline.map(([, at]) => at);
     const xs = this._outline.map(([at]) => at);
-    return html`<svg class="plan ${this._tool} ${this._drag?.type === "pan" && this._drag.moved ? "panning" : ""}" viewBox="${x} ${z} ${width} ${height}" tabindex="0" role="group"
+    const traced = this._pictures.shown && !this._pictures.hidden && this._pictures.shown.fit;
+    return html`<svg class="plan ${this._tool} ${traced ? "traced" : ""} ${this._drag?.type === "pan" && this._drag.moved ? "panning" : ""}" viewBox="${x} ${z} ${width} ${height}" tabindex="0" role="group"
         aria-label=${t("Grundriss: {floor}", { floor: floorName(this.floor) })}
         @pointerdown=${this._down} @pointermove=${this._move} @pointerup=${this._up} @pointercancel=${this._up}
         @pointerleave=${() => { if (!this._drag) this._ghost = null; }}
@@ -957,6 +1052,7 @@ class SunflowFloorPlan extends LitElement {
         ${this._number(t("Außenwand"), this._outer * 100, (value) => thick("outer_wall", value), { digits: 0, unit: "cm", step: "1" })}
         ${this._number(t("Innenwand"), this._inner * 100, (value) => thick("inner_wall", value), { digits: 0, unit: "cm", step: "1" })}
       </div>
+      ${this._renderPicturePanel()}
       ${planned ? html`<button class="secondary wide danger" @click=${() => { this._chosen = null; this._tool = "wall"; this._emit("edit", { mutate: (object) => { object.plans = object.plans.filter((entry) => entry.floor !== this.floor); } }); }}>${icon("trash", 16)}${t("Räume dieser Etage löschen")}</button>` : nothing}`;
   }
 
@@ -975,8 +1071,11 @@ class SunflowFloorPlan extends LitElement {
         ${isPlanned(this.object, this.floor) ? html`<button class="secondary done" title=${t("Etage räumlich ansehen")} aria-label=${t("Etage räumlich ansehen")} @click=${() => this._emit("inside", { floor: this.floor })}>${icon("cube", 18)}<span>3D</span></button>` : nothing}
         <button class="primary done" aria-label=${t("Zurück zum Haus")} @click=${() => this._emit("close")}>${icon("check", 18)}<span>${t("Zurück zum Haus")}</span></button>
       </header>
-      <div class="board">
-        ${this._size ? this._renderDrawing() : nothing}
+      <div class="board" @dragover=${(event) => { if ([...(event.dataTransfer?.types ?? [])].includes("Files")) { event.preventDefault(); this._over = true; } }}
+        @dragleave=${(event) => { if (!event.currentTarget.contains(event.relatedTarget)) this._over = false; }}
+        @drop=${(event) => { this._over = false; const file = pictureIn(event.dataTransfer); if (file) { event.preventDefault(); this._underlay(file); } }}>
+        ${this._size ? html`${this._renderPicture()}${this._renderDrawing()}` : nothing}
+        ${this._over ? html`<div class="drop">${t("Bauplan hier ablegen")}</div>` : nothing}
         ${hint ? html`<div class="hint" role="status">${hint}</div>` : nothing}
         <div class="tools" role="toolbar" aria-label=${t("Werkzeuge")}>
           ${tool("pick", "pointer", t("Auswählen"))}${tool("wall", "wallTool", t("Wand"))}${tool("door", "doorTool", t("Tür"))}${tool("window", "window", t("Fenster"))}</div>
@@ -988,7 +1087,8 @@ class SunflowFloorPlan extends LitElement {
         : chosen?.type === "wall" ? this._renderWall()
         : chosen?.type === "door" ? keyed(chosen.index, this._renderDoor())
         : chosen?.type === "window" ? keyed(`${chosen.wing}/${chosen.side}/${chosen.index}`, this._renderWindow())
-        : this._renderFloor()}</aside>`;
+        : this._renderFloor()}</aside>
+      ${this._renderFit()}`;
   }
 }
 
