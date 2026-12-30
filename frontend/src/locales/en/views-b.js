@@ -237,6 +237,7 @@ export default {
   "Ecken in der Szene ziehen": "Drag corners in the scene",
   "Ecken ziehen · Plus fügt eine Ecke ein · Doppelklick entfernt sie": "Drag corners · plus adds a corner · double click removes it",
   "egal": "any",
+  "Eigene Ausrichtung neben den übrigen Feldern dieser Fläche: Verschattung und Ertrag hier rechnen mit der Ausrichtung im Modell, die Prognose mit ihrer. Für eine genauere Prognose eine eigene Fläche dafür anlegen.": "A direction of its own beside the plane's other arrays: shading and yield here use the direction in the model, the forecast uses its own. For a closer forecast, add a plane of its own for it.",
   "Eigene Farbe": "Custom colour",
   "eigene Maße": "own sizes",
   "Eigener Standort": "Own location",

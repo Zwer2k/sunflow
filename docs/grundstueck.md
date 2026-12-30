@@ -205,7 +205,9 @@ Vordach wie jedes Feld.
 - **Prognosefläche** verbindet das Feld mit einer Fläche deiner PV-Prognose. Davon hängen die
   Live-Werte ab und der Vergleich mit dem Gelernten. Sunflow zeigt Richtung und Neigung „im Modell“
   neben denen „laut Prognose“; weichen sie ab, stimmt die Nordrichtung, die Drehung oder die
-  Dachneigung nicht, oder die Angabe bei der Prognose.
+  Dachneigung nicht, oder die Angabe bei der Prognose. Liegt ein anderes Feld derselben Fläche wie die
+  Prognose, gilt das abweichende als Feld mit eigener Ausrichtung (etwa ein Vordach an den Optimierern
+  eines Dach-Strings): dann kommt statt der Warnung nur ein Hinweis.
 - **Module**: Typ aus der Liste (z. B. 54 Zellen, 425 Wp) oder eigene Maße und Leistung, hochkant
   oder quer, Anzahl, Reihen und Module je Reihe. „Anzahl und Strings aus der Konfiguration“
   übernimmt, was Sunflow von der Anlage schon weiß. Die **Farbe der Zellen** ändert nur das Aussehen;

@@ -837,7 +837,10 @@ export class SfSiteInspector extends LitElement {
     const entry = this.orientations.find((o) => o.object === object.id && (o.wing ?? null) === wing && o.index === index);
     if (!entry) return nothing;
     const plane = this.planes.find((p) => p.key === entry.plane);
-    const off = entry.deviation && (entry.deviation.azimuth > 15 || entry.deviation.tilt > 5);
+    const differs = (other) => other.deviation && (other.deviation.azimuth > 15 || other.deviation.tilt > 5);
+    // Another array of the plane lies as the forecast says: this one hangs on the same strings at an angle of its own
+    const second = differs(entry) && this.orientations.some((other) => other !== entry && other.plane === entry.plane && other.deviation && !differs(other));
+    const off = differs(entry) && !second;
     const model = entry.azimuth === null
       ? t("flach, Neigung {tilt}°", { tilt: entry.tilt })
       : t("{azimuth}°, Neigung {tilt}°", { azimuth: Math.round(entry.azimuth), tilt: entry.tilt });
@@ -846,6 +849,7 @@ export class SfSiteInspector extends LitElement {
       ${plane?.azimuth !== undefined
         ? html`<br />${t("Laut Prognose: {azimuth}°, Neigung {tilt}°", { azimuth: Math.round(plane.azimuth), tilt: plane.tilt ?? "–" })}${off
           ? html`<br />${t("Weicht ab: Nordrichtung, Drehung oder Dachneigung prüfen – oder die Angaben bei der Prognose.")}`
+          : second ? html`<br />${t("Eigene Ausrichtung neben den übrigen Feldern dieser Fläche: Verschattung und Ertrag hier rechnen mit der Ausrichtung im Modell, die Prognose mit ihrer. Für eine genauere Prognose eine eigene Fläche dafür anlegen.")}`
           : nothing}`
         : nothing}
     </div>`;
