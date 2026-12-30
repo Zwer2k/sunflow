@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.84.14
+
+### New
+
+Without a battery Sunflow now also records PV forecast, weather and electricity price per quarter hour beside the measurements, so it learns the PV forecast there too; charging sessions get their price.
+
+Live view: the energy flow can show the property's 3D scene ("Property") with its live values; it is drawn only while chosen and in sight.
+
+Property scene: the rear side of bifacial modules standing free (fence, racks, canopy) is shaded by the scene too: the sun from behind and its half of the sky, per module; the table shows it as "rear side … % shaded".
+
+### Fixed
+
+Property scene: the sun path is drawn lower and "show all" frames it, so the high summer path stays in the picture; the yield per month says "Selection" when only a part of a string is left out.
+
+### Documentation
+
+Correction to 0.84.13: that version records PV, grid, house consumption, strings and consumers per quarter hour without a battery, but does not learn the PV forecast there yet. The review still needs a battery that Sunflow plans; the energy balance and costs come from Home Assistant's statistics and always worked without one.
+
 ## 0.84.13
 
 ### Fixed
