@@ -135,6 +135,19 @@ export function facadeLength(owner, side) {
   return side === "left" || side === "right" ? owner.depth : owner.width;
 }
 
+/** The stretches of a facade a building's wings stand against on a floor: [from, to] along it. */
+export function covered(owner, side, floor) {
+  return (owner.wings ?? []).map((wing) => ({ wing, own: wingOwner(owner, wing) }))
+    .filter(({ wing, own }) => (wing.side ?? "right") === side && storeys(own).length > floor)
+    .map(({ wing, own }) => [(wing.offset ?? 0) - own.width / 2, (wing.offset ?? 0) + own.width / 2]);
+}
+
+/** Whether an opening lies behind a wing, in whole or in part. */
+function isCovered(owner, opening) {
+  const [x, half] = [opening.offset ?? 0, openingSize(opening).width / 2];
+  return covered(owner, opening.facade ?? "front", opening.floor ?? 0).some(([from, to]) => x + half > from + 0.01 && x - half < to - 0.01);
+}
+
 /** The wall of a facade up to the roof, gable or slanted top included: its corners from the lower left. */
 export function facadeOutline(owner, side) {
   const half = facadeLength(owner, side) / 2;
@@ -180,11 +193,12 @@ export function sticksOut(owner, opening) {
   return openingOutline(opening).some(([x, y]) => !inside(wall, x + (opening.offset ?? 0), Math.max(bottom + y - 0.005, 0.005)));
 }
 
-/** The facades that get windows and a door on their own: without PV and without openings set by hand. */
+/** The facades that get windows and a door on their own: without PV lying on them and without openings set by hand. */
 export function autoFacades(owner, attached = false) {
   const taken = new Set([
     ...(owner.blank ?? []),
-    ...(owner.pv ?? []).map((array) => array.surface.replace("facade_", "")), ...(owner.openings ?? []).map((opening) => opening.facade ?? "front"),
+    // Modules standing out from a wall are a canopy over its windows
+    ...(owner.pv ?? []).filter((array) => !(array.tilt > 0)).map((array) => array.surface.replace("facade_", "")), ...(owner.openings ?? []).map((opening) => opening.facade ?? "front"),
   ]);
   return ["front", "back", "left", "right"].filter((side) => !taken.has(side) && !(attached && side === "back"));
 }
@@ -196,7 +210,8 @@ export function autoOpenings(owner, side, attached = false) {
   const door = side === "front" && !attached;
   const count = Math.max(1, Math.floor(length / AUTO_EVERY));
   const list = door ? [{ facade: side, type: "door", floor: 0, offset: 0, width: 1.1, height: 2.15 }] : [];
-  if ((owner.windows ?? "auto") !== "auto") return list;
+  const seen = () => list.filter((opening) => !isCovered(owner, opening));
+  if ((owner.windows ?? "auto") !== "auto") return seen();
   for (let floor = 0; floor < storeys(owner).length; floor++) {
     for (let index = 0; index < count; index++) {
       const offset = Math.round((-length / 2 + (length / count) * (index + 0.5)) * 100) / 100;
@@ -204,7 +219,7 @@ export function autoOpenings(owner, side, attached = false) {
       list.push({ facade: side, type: "window", floor, offset, width: 1.1, height: 1.3, sill: 0.9 });
     }
   }
-  return list;
+  return seen();
 }
 
 /** Whether two openings of one facade overlap (by their width and height). */
@@ -218,9 +233,9 @@ function overlap(owner, a, b) {
   return p[0] < q[2] - 0.01 && q[0] < p[2] - 0.01 && p[1] < q[3] - 0.01 && q[1] < p[3] - 0.01;
 }
 
-/** Whether an opening finds room: inside its wall and clear of the others there. */
+/** Whether an opening finds room: inside its wall, not behind a wing and clear of the others there. */
 export function hasRoom(owner, opening) {
-  return !sticksOut(owner, opening) && !(owner.openings ?? []).some((other) => (other.facade ?? "front") === opening.facade && overlap(owner, other, opening));
+  return !sticksOut(owner, opening) && !isCovered(owner, opening) && !(owner.openings ?? []).some((other) => (other.facade ?? "front") === opening.facade && overlap(owner, other, opening));
 }
 
 /** The free place nearest to where an opening should go on its floor; where it should go when there is none. */
