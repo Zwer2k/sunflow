@@ -7,6 +7,7 @@ import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
 
 from sunflow import energy_charts
 from sunflow.analysis.plausibility import (
@@ -215,8 +216,10 @@ async def set_tariff(request: Request, tariff: TariffConfig) -> dict[str, Any]:
     """Store the import price source."""
     store: ConfigStore = request.app.state.store
     config = store.load()
-    # Asking Energy-Charts is the user's own decision, made only by its own endpoint
-    config.tariff = tariff.model_copy(update={"energy_charts_zone": config.tariff.energy_charts_zone})
+    # Asking a service on the internet is the user's own decision, made only by its own endpoint
+    config.tariff = tariff.model_copy(update={
+        "energy_charts_zone": config.tariff.energy_charts_zone, "price_weather": config.tariff.price_weather,
+    })  # fmt: skip
     store.save(config)
     _replan(request)
     return config.tariff.model_dump()
@@ -235,6 +238,24 @@ async def set_energy_charts(request: Request, body: dict[str, str | None]) -> di
     _LOGGER.info(
         "Fetching exchange prices from Energy-Charts is %s", f"allowed for {zone}" if zone else "no longer allowed"
     )
+    _replan(request)
+    return config.tariff.model_dump()
+
+
+class PriceWeather(BaseModel):
+    """The user's permission to ask Open-Meteo."""
+
+    allowed: bool
+
+
+@router.put("/config/tariff/price-weather")
+async def set_price_weather(request: Request, body: PriceWeather) -> dict[str, Any]:
+    """Allow asking Open-Meteo for wind and sun, to estimate the prices not published yet."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    config.tariff.price_weather = body.allowed
+    store.save(config)
+    _LOGGER.info("Asking Open-Meteo for wind and sun is %s", "allowed" if body.allowed else "no longer allowed")
     _replan(request)
     return config.tariff.model_dump()
 

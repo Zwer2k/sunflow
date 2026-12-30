@@ -794,7 +794,22 @@ class SunflowPlan extends LitElement {
         now: nowDate,
         series,
       })}
+      ${this._renderPriceEstimate(plan.price_estimate)}
     `;
+  }
+
+  /** How the prices not published yet were estimated, where the wind and sun forecast is allowed. */
+  _renderPriceEstimate(estimate) {
+    if (!estimate) return nothing;
+    if (estimate.error_weather === null) {
+      return html`<p class="small muted">${t("Geschätzte Preise nach dem üblichen Verlauf; die Wind- und Sonnenprognose liegt noch nicht vor oder die Preise der letzten zwei Wochen fehlen.")}</p>`;
+    }
+    const ct = (value) => `${decimal((value * 100).toFixed(1))} ct/kWh`;
+    const errors = { weather: ct(estimate.error_weather), usual: ct(estimate.error_usual) };
+    return html`<p class="small muted">${estimate.by_weather
+      ? html`${t("Geschätzte Preise nach Wind- und Sonnenprognose: an den letzten 5 Tagen {weather} Abweichung statt {usual} nach dem üblichen Verlauf.", errors)}
+          ${t("Daten: {source}", { source: `${estimate.attribution.source}, ${estimate.attribution.licence}` })} · <a href=${estimate.attribution.link} target="_blank" rel="noopener">open-meteo.com</a>`
+      : t("Geschätzte Preise nach dem üblichen Verlauf: an den letzten 5 Tagen {usual} Abweichung, mit Wind- und Sonnenprognose {weather}.", errors)}</p>`;
   }
 
   _renderFlex(plan) {

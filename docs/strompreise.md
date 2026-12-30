@@ -84,6 +84,23 @@ im Abschnitt „Börsenpreis“ unter Tarif & Prognose eine Quelle, z. B. den Se
 EPEX Spot. Ohne Börsenpreis erkennt Sunflow negative Preise nur an einem negativen Bezugspreis,
 und Direktvermarktung rechnet mit dem Aufschlag als fester Vergütung.
 
+### Preisschätzung nach Wind und Sonne
+
+Viel Wind und Sonne machen Strom billig. Unter Einstellungen → Tarif & Prognose → Börsenpreis erlaubst
+du Sunflow mit „Wind- und Sonnenprognose für Deutschland von Open-Meteo nutzen“, die noch nicht
+veröffentlichten Preise danach zu schätzen statt nach dem üblichen Preis jeder Stunde. Das gilt für
+dynamische Bezugspreise mit Preisvorschau und für den Börsenpreis.
+
+- Das ist eine Anfrage ins Internet, anfangs aus. Sunflow fragt etwa alle 3 Stunden
+  [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, kostenlos für private Nutzung) nach elf festen Orten
+  in Deutschland. Der Dienst erfährt die Internetadresse deines Anschlusses, nicht deinen Standort.
+- Sunflow lernt aus den Preisen der letzten zwei Wochen, wie sie Wind und Sonne folgen, und prüft das an
+  den letzten fünf Tagen. War der übliche Verlauf dort besser, bleibt es bei ihm. Beide Abweichungen
+  stehen in der Planung unter „Kosten & Preise“.
+- Im Rückblick auf 2026 (DE-LU, mit den damals gemachten Prognosen) lag die Schätzung am ersten Tag im
+  Mittel um 2,6 statt 3,5 ct/kWh daneben, am dritten um 3,4 statt 4,9 ct/kWh. In Österreich, der Schweiz und den
+  Niederlanden ist der Gewinn kleiner, in Frankreich am kleinsten.
+
 ### Börsenpreis von Energy-Charts
 
 Ohne Börsenpreis in Home Assistant kann Sunflow ihn selbst bei
