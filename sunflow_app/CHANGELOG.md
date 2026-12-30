@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.84.9
+
+### New
+
+Planning uses the battery's measured usable capacity instead of the value the device reports, once at least three of the last six measured months agree. A capacity you entered yourself still comes first; Sunflow recommends the measured one when they differ by 5 % or more.
+
+Property scene: a string with present and planned modules gets a second chip in the yield per month, which leaves out only its planned modules.
+
+### Fixed
+
+Property scene: modules hung from a roof's edge can be moved sideways as far as that edge, past the facade's corners.
+
+Property scene: in the yield per month, a PV array without a forecast plane and string is named after its array (e.g. "Gartenhaus · roof front (no string)") instead of "without a string (1)".
+
 ## 0.84.8
 
 ### New
