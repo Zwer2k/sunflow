@@ -101,6 +101,25 @@ def test_sensor_that_never_reported() -> None:
     assert [(gap.kind, gap.share, gap.days) for gap in gaps] == [("vehicle_soc", 1.0, DAYS)]
 
 
+@pytest.mark.parametrize(
+    "moved",
+    [
+        # Taken over with a battery, moved to the profile without one: the rows since have none
+        pytest.param(timedelta(days=1), id="a-day-ago"),
+        pytest.param(timedelta(minutes=15), id="in-the-last-quarter-hour"),
+    ],
+)
+def test_no_hint_for_a_battery_no_longer_recorded(moved: timedelta) -> None:
+    """A battery whose state of charge never came is no hint once it is no longer recorded."""
+    rows = _changed(_without_soc, hours=range(24))
+    since = datetime.fromisoformat(rows[-1]["start"]) + timedelta(minutes=15) - moved
+    for row in rows:
+        if datetime.fromisoformat(row["start"]) >= since:
+            row["actual_batteries"] = {}
+
+    assert find_gaps(_config(), rows, UTC) == []
+
+
 def test_recommendation_names_the_sensor_and_its_page() -> None:
     """The hint names the car, the share and leads to the vehicles."""
     found = build(_config(), None, {}, _changed(_without_car), DAYS, None, [])

@@ -64,11 +64,13 @@ def find_gaps(config: SunflowConfig, rows: list[Row], tz: tzinfo) -> list[Gap]:
         return []
     names = {device.id: device.name for device in config.devices}
     found: list[Gap | None] = []
-    batteries = {key for row in recorded for key in row.get("actual_batteries") or {} if key in names}
+    # A battery counts in the quarter hours it was recorded in, and only while it still is: a device moved to a
+    # profile without a battery (or removed) stops being recorded as one
+    batteries = {key for key in recorded[-1].get("actual_batteries") or {} if key in names}
     found += [
         _gap(
-            "battery_soc", key, names[key], recorded,
-            lambda row, key=key: ((row.get("actual_batteries") or {}).get(key) or {}).get("soc_wh") is not None, tz,
+            "battery_soc", key, names[key], [row for row in recorded if key in (row.get("actual_batteries") or {})],
+            lambda row, key=key: (row["actual_batteries"][key] or {}).get("soc_wh") is not None, tz,
         )
         for key in sorted(batteries)
     ]
