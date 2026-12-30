@@ -148,6 +148,8 @@ An object's settings are in folding sections:
   house, country house, exposed concrete).
 - **Roof**: shape, ridge direction, pitches and roofing.
 - **PV arrays**: see below.
+- **Rooms**: "Draw the floor plan" opens the [floor plan](#rooms-in-the-floor-plan) (also "Rooms" at the
+  top of the scene).
 - **Windows and doors**: a facade seen from outside, its side chosen above. At first Sunflow spreads
   windows by itself; a click on one makes all of that side editable, "Wall without windows" leaves it
   empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
@@ -164,6 +166,28 @@ An object's settings are in folding sections:
   windows and chimneys.
 - **Label**: whether the object has a label and on which side it stands.
 - **Advanced (all settings)**: everything as JSON, checked by the backend.
+
+### Rooms in the floor plan
+
+The plan shows a floor from above with the front (the street) at the bottom. A floor starts as a single
+room, walls divide it. The facades' windows and front doors are drawn already, wings belong to it.
+
+- **Wall**: a click in a room puts a wall straight across it, from the wall nearest to the pointer. The
+  preview shows both rooms' measures first. **Dragging** from a wall into the room cuts off a corner, for
+  a guest toilet say. Name the new room right away at the side, a click on a suggestion will do.
+- **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like. "Open the
+  other way" turns it round.
+- **Window**: a click on an outer wall puts a window there. Its shape and height are set in the facade.
+- **Select**: click a room, wall, door or window and change it at the side.
+
+Walls, doors and windows can be dragged with every tool. Walls move in steps of 5 cm and catch at other
+walls (Alt: to the centimetre); the arrow keys move what is chosen, Delete removes it. A chosen wall shows
+the clear distance on both sides, a room its width and depth: **type a number from your building plan**
+and the wall moves there. Removing a wall joins the rooms, which also makes L-shaped ones.
+
+With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
+From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the
+house changes its size the rooms follow. Attic and basement cannot be divided yet.
 
 ### Lines
 

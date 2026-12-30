@@ -39,6 +39,8 @@ _LOOKS = frozenset({
     "plant_cost_eur",
     # Windows and doors lie flush in the walls: the modules' shade does not change with them
     "openings", "windows", "blank",
+    # Nor with what is inside a building
+    "plans", "outer_wall", "inner_wall",
     # Whether Sunflow moves an awning changes nothing it shades by itself
     "control",
 })
