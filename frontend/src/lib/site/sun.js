@@ -91,3 +91,30 @@ export function season(moment, latitude) {
   const month = (moment.getMonth() + (latitude < 0 ? 6 : 0)) % 12;
   return ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"][month];
 }
+
+/**
+ * Where the moon stands and how much of it is lit, to a degree or two: elevation, azimuth (° from north,
+ * clockwise), lit share 0..1 and whether it waxes. From the moon's mean orbit with its largest terms.
+ */
+export function moonPosition(moment, latitude, longitude) {
+  const d = moment.getTime() / 86_400_000 - 10_957.5;
+  const ecliptic = 23.4397 * RAD;
+  const lon = (218.316 + 13.176396 * d) * RAD + 6.289 * RAD * Math.sin((134.963 + 13.064993 * d) * RAD);
+  const lat = 5.128 * RAD * Math.sin((93.272 + 13.22935 * d) * RAD);
+  const rightAscension = Math.atan2(Math.sin(lon) * Math.cos(ecliptic) - Math.tan(lat) * Math.sin(ecliptic), Math.cos(lon));
+  const declination = Math.asin(Math.sin(lat) * Math.cos(ecliptic) + Math.cos(lat) * Math.sin(ecliptic) * Math.sin(lon));
+  const hourAngle = (280.16 + 360.9856235 * d + longitude) * RAD - rightAscension;
+  const phi = latitude * RAD;
+  const elevation = Math.asin(Math.sin(phi) * Math.sin(declination) + Math.cos(phi) * Math.cos(declination) * Math.cos(hourAngle));
+  const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(phi) - Math.tan(declination) * Math.cos(phi));
+  // The sun's ecliptic longitude gives the moon's distance from it, and so its phase
+  const anomaly = (357.5291 + 0.98560028 * d) * RAD;
+  const sun = anomaly + (1.9148 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly)) * RAD + (102.9372 + 180) * RAD;
+  const elongation = lon - sun;
+  return {
+    elevation: elevation / RAD,
+    azimuth: (azimuth / RAD + 180 + 360) % 360,
+    lit: (1 - Math.cos(elongation)) / 2,
+    waxing: Math.sin(elongation) > 0,
+  };
+}

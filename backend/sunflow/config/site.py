@@ -807,7 +807,8 @@ class Terrain(Strict):
 class Effects(Strict):
     """What the scene shows besides the objects."""
 
-    stars: bool = setting(True, description="Stars and moon at night.")
+    stars: bool = setting(True, description="Stars at night and the moon where it stands.")
+    sun_path: bool = setting(True, description="The sun's path of the day over the plot, with a dot each full hour.")
     seasons: bool = setting(True, description="Trees and lawn change with the seasons.")
     snow: bool = setting(True, description="Snow on roofs and ground when Sunflow finds snow on the modules.")
     flow: Literal["smooth", "calm", "off"] = setting(

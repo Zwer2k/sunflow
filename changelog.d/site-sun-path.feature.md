@@ -1,0 +1,1 @@
+Property scene: the sun's path of the day is drawn as an arc over the plot with a dot each full hour and the sun on it; the moon stands where it really is, with its phase (it used to be a fixed decoration in the corner).
