@@ -84,6 +84,16 @@ class ChargerWatch:
         # Set when readiness changed: the plan has to follow
         self.changed = False
 
+    def take_over(self, path: Path) -> int:
+        """The charges another installation measured on the same loads; whether they are ready is found anew."""
+        count = 0
+        for device_id, state in load_json(path, {}).items():
+            if charges := state.get("charges"):
+                self._state(device_id).charges = [float(energy) for energy in charges]
+                count += 1
+        self._save()
+        return count
+
     def _save(self) -> None:
         self._path.write_text(json.dumps({k: asdict(s) for k, s in self._states.items()}))
 

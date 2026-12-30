@@ -1227,7 +1227,7 @@ class SunflowAnalysis extends LitElement {
     // Moving to another App (e.g. Sunflow Edge) takes the configuration along; cancelling keeps it
     const withConfig = await confirmDialog({
       title: t("Konfiguration übernehmen?"),
-      text: t("Die Aufzeichnung wird immer zusammengeführt. Beim Umzug in eine andere Sunflow-App kann auch die Konfiguration übernommen werden: Sie ersetzt die jetzige, die Steuerung bleibt danach aus, bis du sie einschaltest."),
+      text: t("Die Aufzeichnung wird immer zusammengeführt. Beim Umzug in eine andere Sunflow-App kann auch die Konfiguration übernommen werden: Sie ersetzt die jetzige, samt dem, was Sunflow über Autos und Akkus gelernt hat. Die Steuerung bleibt danach aus, bis du sie einschaltest."),
       confirm: t("Mit Konfiguration"),
       cancel: t("Nur Aufzeichnung"),
     });
@@ -1243,7 +1243,7 @@ class SunflowAnalysis extends LitElement {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail ?? response.statusText);
       this._importResult = data.config
-        ? t("{count} Zeitabschnitte und die Konfiguration importiert. Die Seite lädt neu.", { count: data.imported_slots })
+        ? t("{count} Zeitabschnitte, die Konfiguration und das Gelernte importiert. Die Seite lädt neu.", { count: data.imported_slots })
         : t("{count} Zeitabschnitte importiert.", { count: data.imported_slots });
       if (data.config) setTimeout(() => window.location.reload(), 1500);
       this._shadow = await api.shadow();

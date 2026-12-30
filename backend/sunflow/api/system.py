@@ -20,6 +20,7 @@ from sunflow import API_VERSION, __version__
 from sunflow.config.changes import SETTINGS_LOG_FILE
 from sunflow.config.models import McpSettings
 from sunflow.config.store import ConfigStore
+from sunflow.control.charger import STATE_FILE as CHARGER_FILE
 from sunflow.control.journal import JOURNAL_FILE
 from sunflow.devices.catalog import catalog
 from sunflow.devices.discovery import discover
@@ -32,6 +33,8 @@ from sunflow.heat_pump.diagnosis import diagnosis
 from sunflow.i18n import t
 from sunflow.integration_link import app_host, host_port
 from sunflow.mcp_key import McpKey
+from sunflow.planning.vehicle_soc import FILE as VEHICLE_FILE, estimator
+from sunflow.shadow.counters import FILE as COUNTER_FILE
 from sunflow.shadow.runner import ShadowRunner
 from sunflow.shadow.store import (
     FORECAST_QUALITY_DAYS,
@@ -41,6 +44,8 @@ from sunflow.shadow.store import evaluate as evaluate_shadow
 
 from .common import _library, _snapshot
 
+# Learned values that are not in the recording and that Home Assistant's history cannot give again
+LEARNED_FILES = (VEHICLE_FILE, CHARGER_FILE, COUNTER_FILE)
 # Unpacked size an import may have (years of slots stay far below)
 IMPORT_MAX_BYTES = 2_000_000_000
 
@@ -202,7 +207,7 @@ async def export_data(request: Request) -> Response:
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.write(copy, "shadow.db")
                 # heat_pump_state.json: for analysis only, not imported (discardable, design/heat_pump.md 15)
-                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, SETTINGS_LOG_FILE, "heat_pump_state.json"):
+                for name in ("config.json", "eeprom_writes.json", JOURNAL_FILE, SETTINGS_LOG_FILE, "heat_pump_state.json", *LEARNED_FILES):
                     if (data_dir / name).exists():
                         archive.write(data_dir / name, name)
                 # Heat pumps of every make: devices, entities, history, binding (heat_pump_device.md 4); not imported
@@ -232,11 +237,35 @@ async def export_data(request: Request) -> Response:
     )
 
 
+def _take_over_learned(request: Request, source: Path) -> dict[str, int]:
+    """What was learned outside the recording, for the devices and cars of the imported configuration.
+
+    A file that is missing or broken only means learning that part anew.
+    """
+    controller = getattr(request.app.state, "controller", None)
+    counters = getattr(request.app.state.runner, "counters", None)
+    owners = {
+        VEHICLE_FILE: estimator,
+        CHARGER_FILE: controller.chargers if controller is not None else None,
+        COUNTER_FILE: counters,
+    }
+    taken = {}
+    for name, owner in owners.items():
+        if owner is None or not (source / name).exists():
+            continue
+        try:
+            taken[name.removesuffix(".json")] = owner.take_over(source / name)
+        except (OSError, ValueError, TypeError, AttributeError) as err:
+            _LOGGER.warning("%s of the export not taken over, learned anew: %s", name, err)
+    return taken
+
+
 @router.post("/import")
 async def import_data(request: Request, file: UploadFile, config: bool = False) -> dict[str, Any]:
     """Merge the shadow mode data of an export; with config also take over its configuration (moving)."""
     runner: ShadowRunner = request.app.state.runner
     content = await file.read()
+    learned: dict[str, int] = {}
     with tempfile.TemporaryDirectory() as tmp:
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -245,7 +274,7 @@ async def import_data(request: Request, file: UploadFile, config: bool = False) 
                     raise HTTPException(status_code=422, detail=t("Export enthält keine shadow.db"))
                 if config and "config.json" not in names:
                     raise HTTPException(status_code=422, detail=t("Export enthält keine Konfiguration"))
-                wanted = [n for n in ("shadow.db", "config.json", "eeprom_writes.json") if n in names]
+                wanted = [n for n in ("shadow.db", "config.json", "eeprom_writes.json", *LEARNED_FILES) if n in names]
                 # A small zip can unpack to fill the disk
                 if sum(archive.getinfo(n).file_size for n in wanted) > IMPORT_MAX_BYTES:
                     raise HTTPException(status_code=422, detail=t("Keine gültige Export-Datei"))
@@ -269,9 +298,14 @@ async def import_data(request: Request, file: UploadFile, config: bool = False) 
             eeprom = Path(tmp) / "eeprom_writes.json"
             if eeprom.exists():
                 shutil.copyfile(eeprom, request.app.state.settings.data_dir / "eeprom_writes.json")
+            learned = await asyncio.to_thread(_take_over_learned, request, Path(tmp))
+        # The forecasts learn from the recording: with the merged one at once, not within the day
+        runner.relearn()
+        runner.learn_sun(force=True)
+        if config:
             runner.request_replan()
     # imported: rows per table; imported_slots stays for the UI of older versions
-    return {"imported_slots": counts.get("slots", 0), "imported": counts, "config": config}
+    return {"imported_slots": counts.get("slots", 0), "imported": counts, "config": config, "learned": learned}
 
 
 @router.get("/shadow")
