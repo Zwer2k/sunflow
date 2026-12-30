@@ -257,8 +257,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
    Szene klein in der Live-Ansicht.
    *Umgesetzt: Wärmepumpe als Außeneinheit (Verbraucher), jedes Objekt an eine Entität aus Home
    Assistant gebunden, deren Zustand sein Schild zeigt; eine Markise folgt ihrer `cover`-Entität.
-   Offen: die Szene klein in der Live-Ansicht (rechnet ständig mit, darum erst mit einer Abwägung
-   der Last).*
+   Die Szene als Ansicht „Grundstück“ im Energiefluss der Live-Ansicht, gezeichnet nur, solange sie
+   gewählt und zu sehen ist.*
 10. **Balkone und Markisen**: Balkon als Bauteil an der Fassade (statt behelfsweise als Carport),
     auf Stützen oder auskragend, mit Geländer in verschiedenen Arten (Stäbe, Glas, Lochblech,
     Mauerbrüstung) und eigener Höhe. Eine Markise daran oder an der Wand, ohne Stützen: frei

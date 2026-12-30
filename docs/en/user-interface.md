@@ -119,6 +119,9 @@ as they take at most 60 % of the screen:
   E-bike (in the back north corner), heat pump, hot water tank, washing machine, dryer and stove only appear when set up as
   loads with a power measurement (recognized by name); the appliances in the house show through
   the big window.
+- **Property**: the property's 3D scene (page "Property") with its live values, in your saved view.
+  It is the heaviest of the views, but only while it is chosen and in sight; "Motion of the energy:
+  calm" for the property eases weak devices.
 
 - **House** shows consumption without the controllable loads; "total" below includes them.
 - **Battery** shows power, direction and state of charge; the ring is the state of charge. If the

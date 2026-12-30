@@ -667,6 +667,7 @@ export default {
   "niedrig (schwache Geräte)": "low (weak devices)",
   "NO": "NE",
   "Noch kein Gerät, das Sunflow steuern kann.": "No device yet that Sunflow can control.",
+  "Noch kein Grundstück angelegt: unter „Grundstück“ entsteht es aus einem Vorschlag.": "No property yet: under \"Property\" it starts from a proposal.",
   "Noch keine abgeschlossenen Zeitabschnitte – der erste erscheint nach dem nächsten Viertelstundenwechsel.": "No completed time slots yet – the first one appears after the next quarter-hour change.",
   "noch keine Daten": "no data yet",
   "Noch keine Tagesdaten – der Schattenbetrieb sammelt ab jetzt.": "No daily data yet – shadow mode is collecting from now on.",

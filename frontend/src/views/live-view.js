@@ -8,6 +8,7 @@ import "../components/battery-modules-view.js";
 import "../components/quick-controls.js";
 import "../components/house-scene.js";
 import "../components/iso-scene.js";
+import "../components/live-site.js";
 import { recall, remember } from "../lib/view-cache.js";
 import { MOTION, animate } from "../lib/motion.js";
 import { decimal, locale, t, tc } from "../lib/i18n.js";
@@ -97,7 +98,7 @@ const FLOW_VIEW_KEY = "sunflow.live.flowView";
 // Graphic and quick controls side by side from here on
 const WIDE = "(min-width: 701px)";
 // The view's graphic, sized to the room left by heading and dock
-const GRAPHICS = "svg.flow, sf-house-scene, sf-iso-scene";
+const GRAPHICS = "svg.flow, sf-house-scene, sf-iso-scene, sf-live-site";
 // On a phone the dock stays at the bottom while scrolling as long as it takes at most this share of the screen
 const DOCK_SHARE = 0.6;
 const FLOW_VIEWS = {
@@ -106,6 +107,8 @@ const FLOW_VIEWS = {
   tiles: [t("Kacheln"), "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"],
   house: [t("Haus"), "M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6"],
   iso: [t("3D"), "M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7"],
+  // The property's scene: the heaviest view, drawn only while it is chosen
+  site: [t("Grundstück"), "M2 20h20M4 20v-8l5-4 5 4v8M17 20v-4M17 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
 };
 const weekday = new Intl.DateTimeFormat(locale(), { weekday: "short" });
 
@@ -519,6 +522,7 @@ class SunflowLive extends LitElement {
         : view === "tiles" ? this._renderTiles(live, data)
         : view === "house" ? html`<sf-house-scene .live=${live} .data=${data}></sf-house-scene>`
         : view === "iso" ? html`<sf-iso-scene .live=${live} .data=${data}></sf-iso-scene>`
+        : view === "site" ? html`<sf-live-site .live=${live}></sf-live-site>`
         : this._renderDiagram(live, data)}
       ${view !== "tiles" && live.consumers.length > MAX_CONSUMERS
         ? html`<p class="small muted">${t("Weitere Verbraucher:")} ${live.consumers
