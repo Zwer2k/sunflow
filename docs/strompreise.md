@@ -93,7 +93,9 @@ wählen (Deutschland: DE-LU). Das ist eine Anfrage ins Internet; anfangs ist sie
 schaltest sie ein. Der Dienst erfährt die Gebotszone und die Internetadresse deines Anschlusses,
 sonst nichts. Sunflow fragt höchstens alle 30 Minuten nach den Day-Ahead-Preisen (Viertelstunden)
 der letzten Woche bis morgen; die Woche schätzt die Preise, die noch nicht veröffentlicht sind. Fällt
-der Dienst aus, plant Sunflow mit den zuletzt geholten Preisen weiter, solange sie reichen.
+der Dienst aus, plant Sunflow mit den zuletzt geholten Preisen weiter, solange sie reichen, auch nach
+einem Neustart. Die Planung wartet nicht auf einen langsamen Dienst: Fehlen Preise noch, plant sie nach
+5 Sekunden ohne sie und rechnet neu, sobald sie da sind.
 
 Eine Börsenpreis-Entität in Home Assistant geht vor. Die Planung nennt die Quelle mit ihrer Lizenz
 (für DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).

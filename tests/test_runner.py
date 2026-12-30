@@ -316,3 +316,28 @@ def test_plan_warnings_reach_the_log_once(caplog: pytest.LogCaptureFixture) -> N
         ("INFO", "Plan no longer: Keine PV-Prognose"),
         ("WARNING", "No plan: no battery"),
     ]
+
+
+async def test_prices_arriving_late_ask_for_a_new_plan_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plan made without the exchange price is made again when it arrives, not every minute after."""
+    requested = []
+
+    async def replan(self: ShadowRunner, start: Any) -> None:
+        return None
+
+    async def no_sample(*args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(ShadowRunner, "_replan", replan)
+    monkeypatch.setattr(ShadowRunner, "request_replan", lambda self: requested.append(True))
+    monkeypatch.setattr(runner_module, "take_sample", no_sample)
+    monkeypatch.setattr(runner_module.energy_charts.CACHE, "arrived", True)
+    shadow = ShadowStore(tmp_path)
+    runner = ShadowRunner(SimpleNamespace(connected=True), None, None, shadow)
+    try:
+        await runner._tick()
+        await runner._tick()
+    finally:
+        shadow.close()
+
+    assert requested == [True]

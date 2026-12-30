@@ -90,7 +90,8 @@ DE-LU). This is a request to the internet; it starts off, and only you switch it
 learns the bidding zone and your connection's internet address, nothing else. Sunflow asks at most
 every 30 minutes for the day-ahead prices (quarter hours) from the last week until tomorrow; the week
 estimates the prices not published yet. If the service fails, Sunflow keeps planning with the prices
-fetched last as long as they last.
+fetched last as long as they last, also after a restart. Planning does not wait for a slow service: while
+prices are still missing it goes on without them after 5 seconds and plans again once they arrive.
 
 An exchange price entity in Home Assistant takes precedence. The plan names the source with its
 licence (for DE-LU: CC BY 4.0, Bundesnetzagentur | SMARD.de).

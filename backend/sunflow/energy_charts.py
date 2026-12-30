@@ -6,20 +6,32 @@ the address the request comes from, nothing else. Prices are shown with the lice
 answer names (LICENCE_FALLBACK where it names none).
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-import time
+import json
+import logging
+from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import aiohttp
 
+from sunflow.log_state import Conditions, load_json
 from sunflow.planning.sources import PricePoint
 
+_LOGGER = logging.getLogger(__name__)
+CONDITIONS = Conditions(_LOGGER)
+
+FILE = "energy_charts.json"
 API = "https://api.energy-charts.info/price"
 LINK = "https://www.energy-charts.info"
 SOURCE = "Energy-Charts (Fraunhofer ISE)"
 LICENCE_FALLBACK = "CC BY 4.0, energy-charts.info"
-TIMEOUT_S = 20
+# The service is slow at times; it is asked in the background
+TIMEOUT_S = 60
+# Longest a plan waits for the first prices
+WAIT_S = 5
 # New prices come once a day (about 13:00 for the next day); the service allows 2 requests a minute
 REFRESH = timedelta(minutes=30)
 # After a failure: not again at once, but the last prices stay in use until they run out
@@ -89,35 +101,107 @@ async def fetch(zone: str, now: datetime, session: aiohttp.ClientSession | None 
 
 
 class PriceCache:
-    """The last prices per zone, asked again at most every REFRESH (RETRY after a failure)."""
+    """The last prices per zone, asked again in the background at most every REFRESH (RETRY after a failure).
+
+    Planning never waits for the service longer than WAIT_S, and not at all while known prices reach beyond now.
+    """
 
     def __init__(self) -> None:
         """Start without prices."""
+        self.path: Path | None = None
+        # Prices came after a caller went without them: worth planning again
+        self.arrived = False
         self._prices: dict[str, Prices] = {}
         self._tried: dict[str, float] = {}
-        self._failed: set[str] = set()
+        self._errors: dict[str, str] = {}
+        self._running: dict[str, asyncio.Task[None]] = {}
+        self._missed: set[str] = set()
 
-    async def get(self, zone: str, now: datetime, session: aiohttp.ClientSession | None = None) -> Prices:
-        """Prices of the zone; the last known ones while a new request fails, as long as they reach beyond now."""
-        known = self._prices.get(zone)
-        usable = known if known is not None and known.points and known.points[-1].end > now else None
-        last = self._tried.get(zone)
-        wait = RETRY if zone in self._failed or known is None else REFRESH
-        if last is not None and time.monotonic() - last < wait.total_seconds():
-            if usable is not None:
-                return usable
-            raise EnergyChartsError("waiting before asking again")
-        self._tried[zone] = time.monotonic()
+    def load(self, data_dir: Path) -> None:
+        """Prices from before the restart; they count until they run out."""
+        self.path = data_dir / FILE
         try:
-            prices = await fetch(zone, now, session)
-        except EnergyChartsError:
-            self._failed.add(zone)
-            if usable is not None:
-                return usable
-            raise
-        self._failed.discard(zone)
+            self._prices = {
+                zone: Prices(
+                    zone=zone,
+                    points=[
+                        PricePoint(start=datetime.fromtimestamp(start, UTC), end=datetime.fromtimestamp(end, UTC), price=price)
+                        for start, end, price in entry["points"]
+                    ],
+                    licence=entry["licence"],
+                    fetched_at=datetime.fromisoformat(entry["fetched_at"]),
+                )
+                for zone, entry in load_json(self.path, {}).items()
+            }
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Stored exchange prices not readable, asking anew: %s", err)
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        data = {
+            zone: {
+                "points": [[p.start.timestamp(), p.end.timestamp(), p.price] for p in prices.points],
+                "licence": prices.licence,
+                "fetched_at": prices.fetched_at.isoformat(),
+            }
+            for zone, prices in self._prices.items()
+        }
+        tmp = self.path.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(data))
+            tmp.replace(self.path)
+        except OSError as err:
+            CONDITIONS.failed("save", "Exchange prices not saved: %s", err)
+        else:
+            CONDITIONS.ok("save")
+
+    def _usable(self, zone: str, now: datetime) -> Prices | None:
+        known = self._prices.get(zone)
+        return known if known is not None and known.points and known.points[-1].end > now else None
+
+    async def _refresh(self, zone: str, now: datetime) -> None:
+        """Ask once; what went wrong is kept for the callers."""
+        try:
+            prices = await fetch(zone, now)
+        except Exception as err:
+            self._errors[zone] = str(err)
+            if not isinstance(err, EnergyChartsError):
+                _LOGGER.exception("Asking Energy-Charts failed")
+            if (usable := self._usable(zone, now)) is not None:
+                CONDITIONS.failed(
+                    zone, "Energy-Charts gives no new prices of %s, the known ones last until %s: %s",
+                    zone, usable.points[-1].end.isoformat(timespec="minutes"), err,
+                )
+            return
+        self._errors.pop(zone, None)
+        CONDITIONS.ok(zone)
         self._prices[zone] = prices
-        return prices
+        self._save()
+        if zone in self._missed:
+            self._missed.discard(zone)
+            self.arrived = True
+
+    async def get(self, zone: str, now: datetime) -> Prices:
+        """Prices of the zone: the known ones at once as long as they reach beyond now, else what comes within WAIT_S."""
+        usable = self._usable(zone, now)
+        task = self._running.get(zone)
+        if task is None or task.done():
+            last = self._tried.get(zone)
+            pause = RETRY if zone in self._errors or usable is None else REFRESH
+            if last is None or monotonic() - last >= pause.total_seconds():
+                self._tried[zone] = monotonic()
+                task = self._running[zone] = asyncio.create_task(self._refresh(zone, now))
+        if usable is not None:
+            return usable
+        if task is not None and not task.done():
+            # Several callers in a row share one wait
+            left = WAIT_S - (monotonic() - self._tried[zone])
+            await asyncio.wait({task}, timeout=max(left, 0))
+            if (usable := self._usable(zone, now)) is not None:
+                return usable
+        self._missed.add(zone)
+        raise EnergyChartsError(self._errors.get(zone) or "no answer yet")
 
 
 CACHE = PriceCache()
