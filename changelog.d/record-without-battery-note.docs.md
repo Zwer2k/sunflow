@@ -1,0 +1,1 @@
+Correction to 0.84.13: without a battery Sunflow now records PV, grid, house consumption, strings and consumers per quarter hour. Learning the PV forecast and the review still need a battery that Sunflow plans; the energy balance and costs come from Home Assistant's statistics and always worked without one.
