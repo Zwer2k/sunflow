@@ -13,6 +13,7 @@ from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot, discover
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.devices.resolver import preview
+from sunflow.shadow.runner import take_sample
 
 WITH, WITHOUT = "solax_modbus/sofar", "solax_modbus/sofar_without_battery"
 VALUES = {
@@ -65,6 +66,34 @@ def test_reads_pv_and_grid_without_a_battery(library: ProfileLibrary) -> None:
 
     assert (values["pv_power"], values["grid_power"], values["load_power"]) == (4200, -3100, 1100)
     assert not [role for role in values if role.startswith("battery")]
+
+
+@pytest.mark.parametrize(
+    ("soc", "profile", "battery"),
+    [
+        pytest.param("0", WITHOUT, (None, None), id="without-battery"),
+        pytest.param("50", WITH, (None, 0.0), id="with-battery-capacity-unknown"),
+    ],
+)
+async def test_recorded_without_a_battery(
+    tmp_path: Path, library: ProfileLibrary, soc: str, profile: str, battery: tuple[float | None, float | None]
+) -> None:
+    """Without a battery the quarter hours are still recorded: PV, grid and load, no battery."""
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(SunflowConfig(devices=[DeviceConfig(id="sofar", ha_device_id="inv", profile=profile, profile_version=1, name="Keller")]))
+    snapshots = SimpleNamespace(get=lambda: _async(_snapshot(soc)))
+
+    sample = await take_sample(SimpleNamespace(), store, library, snapshots)
+
+    assert sample is not None
+    # The plugin counts the export positive: 3.1 kW to the grid
+    assert (sample.pv_w, sample.grid_w, sample.load_w) == (4200, -3100, 1100)
+    assert (sample.soc_wh, sample.battery_w) == battery
+    assert bool(sample.battery_powers) is (profile == WITH)
+
+
+async def _async(value: Any) -> Any:
+    return value
 
 
 def _client(tmp_path: Path, library: ProfileLibrary, soc: str, profile: str) -> TestClient:
