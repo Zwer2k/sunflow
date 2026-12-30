@@ -836,10 +836,14 @@ class SunflowPlan extends LitElement {
                   ${f.kind === "load" ? nothing : html`${fmt(f.current, f.unit)} → ${fmt(f.target, f.unit)}`}
                   ${f.need_wh > 0 ? html` · ${t("Bedarf {energy}", { energy: formatValue(f.need_wh, "Wh") })}` : nothing}
                   ${f.deadline
-                    ? html` · ${t("bis {time}", { time: dayTime.format(new Date(f.deadline)) })}${f.learned_departure ? ` ${t("(übliche Abfahrt, gelernt)")}` : ""}`
+                    ? html` · ${t("bis {time}", { time: dayTime.format(new Date(f.deadline)) })}${f.learned_departure ? ` ${t("(an 4 von 5 Tagen fährt es später, gelernt)")}` : ""}`
                     : nothing}
                   ${f.daily_wh > 0 ? html` · ${t("danach täglich {energy}", { energy: formatValue(f.daily_wh, "Wh") })}` : nothing}
                 </div>
+                ${f.trip
+                  ? html`<div class="small muted">${t("Fahrt aus dem Kalender: Abfahrt {time}", { time: dayTime.format(new Date(f.trip.departure)) })}${f.trip.km
+                      ? html` · ${decimal(Math.round(f.trip.km))} km` : nothing}${f.trip.soc_pct ? html` · ${t("nötig {soc}", { soc: fmt(f.trip.soc_pct, "%") })}` : nothing}</div>`
+                  : nothing}
                 ${f.min_soc_charge
                   ? html`<div class="small">${f.soc_assumed
                       ? t("Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand")

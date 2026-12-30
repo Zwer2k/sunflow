@@ -179,7 +179,12 @@ has a mode:
 **Priority** (Control → Priority) decides who gets scarce surplus first. **Limits** make a load
 wait until storages ranked higher reach a level.
 
-**Cars**: Sunflow learns consumption, arrival and departure. If the only car of a wallbox is
+**Cars**: Sunflow learns consumption, arrival and departure. As departures scatter, it does not plan
+with the mean time but so that on four of five days the car leaves only after it is charged; on days
+off (see "Special days") the departure of the weekend applies. An event from the car's calendar
+(Settings → Vehicles → "Trips from the calendar") brings the departure forward and raises the target
+when the distance needs it: distance × consumption + 15 % reserve. It counts for the last charge
+before it. If the only car of a wallbox is
 away, Sunflow already plans it with learned consumption and arrival, but only with PV surplus or
 cheap power and without obligation. If the car is at home but not plugged in and would get energy
 soon, the hint "… plugging in at "*wallbox*" pays off" appears (in Home Assistant as the event

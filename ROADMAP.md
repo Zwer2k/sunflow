@@ -98,7 +98,11 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 
 1. **Wahrscheinlichkeiten statt Einzelwerte**: „Fährt mit 70 % vor 8 Uhr weg“. Die Planung lädt
    dann so, dass es mit hoher Wahrscheinlichkeit reicht, ohne immer vom frühesten Fall auszugehen.
+   *Umgesetzt: Geplant wird mit der Zeit, vor der das Auto höchstens an einem von fünf Tagen wegfährt.*
+   Offen: ob es an diesem Tag überhaupt fährt.
 2. **Fahrten aus dem Kalender**: Ein Termin mit Ort ergibt Abfahrt und nötigen Ladestand.
+   *Umgesetzt mit Strecke oder Ladestand im Termin oder einer Zone aus Home Assistant als Ort.*
+   Offen: beliebige Adressen (braucht einen Kartendienst, nur mit Einwilligung).
 3. **Ladekurve lernen**: Wie stark das Auto kurz vor voll die Leistung drosselt, und der
    Wirkungsgrad je Strom und Phasenzahl.
 4. **Ladestand ohne Sensor schätzen**: Aus geladener Energie und gelerntem Verbrauch, für Autos

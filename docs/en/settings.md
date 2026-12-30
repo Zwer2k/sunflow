@@ -49,6 +49,12 @@ What the car is, independent of the wallbox:
 - **Protect 12 V battery**: with the car's voltage sensor the wallbox
   charges briefly at minimum current when the auxiliary battery drops below the limit (default
   12.2 V, charge for 5 min, then at least 60 min pause). Details in [Supported devices](devices.md).
+- **Trips from the calendar**: a calendar of Home Assistant, if you like only events with a text in
+  their title. Sunflow charges in time for the event: 30 minutes ahead, with a known distance the
+  driving time at 60 km/h; a whole-day event starts at 8:00. How much is needed is written in the event
+  ("120 km" there and back, or "80 %") or follows from its location when that contains the name of a
+  Home Assistant zone (as the crow flies × 1.3, there and back). Sunflow asks no map service for it.
+  The **consumption on the road** turns the distance into charge.
 
 From the state-of-charge history of the last four weeks Sunflow learns how much the car uses per
 hour (weekdays and weekends separately, from 14 days of data).

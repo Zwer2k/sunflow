@@ -19,6 +19,7 @@ const EMPTY = {
   name: "", capacity_kwh: "", efficiency: "", max_1p_kw: "", max_3p_kw: "", soc_entity: "", estimate_soc: true, plugged_entity: "",
   ha_device_id: "", profile: "", entities: {}, aux: auxForm({}),
   min_soc: "", phases: "", min_current: "", restart: "2", overhead: "300", fast_wear: "0.5", charge_limit_entity: "", commands: false, sync_charge_limit: false, wake: true, refresh_on_plug: false,
+  trip_calendar: "", trip_text: "", consumption: "20",
 };
 // Further values of a car from an integration, shown as tiles (soc, plugged and 12 V have their own)
 const EXTRA_VALUES = [
@@ -49,6 +50,7 @@ class SunflowVehicles extends LitElement {
   static properties = {
     _data: { state: true },
     _candidates: { state: true },
+    _calendars: { state: true },
     _form: { state: true },
     _editId: { state: true },
     _error: { state: true },
@@ -272,6 +274,7 @@ class SunflowVehicles extends LitElement {
           </div>
         </div>
         ${this._renderCharging(form)}
+        ${this._renderTrips(form)}
         ${this._renderAux(form, options)}
         <div class="actions">
           <button class="primary" ?disabled=${this._busy} @click=${() => this._save()}>${t("Speichern")}</button>
@@ -337,6 +340,38 @@ class SunflowVehicles extends LitElement {
                 <p class="small muted help">${t("Empfohlen ist, die Grenze im Auto auf 100 % zu lassen: Sunflow beendet das Laden am Ziel über die Wallbox. Nur wenn das Auto selbst aufhören soll, schreibt Sunflow das Ziel als Grenze ins Auto.")}</p>`
               : nothing}`
         : nothing}
+    </fieldset>`;
+  }
+
+  /** A calendar with the car's trips: departure and the charge they need. */
+  _renderTrips(form) {
+    const set = (field, value) => (this._form = { ...this._form, [field]: value });
+    const calendars = this._calendars ?? [];
+    const known = !form.trip_calendar || calendars.some((c) => c.entity_id === form.trip_calendar);
+    if (!calendars.length && !form.trip_calendar) return nothing;
+    return html`<fieldset class="group">
+      <legend>${t("Fahrten aus dem Kalender")}</legend>
+      <div class="fields">
+        <div class="field">
+          <span class="field-label">${t("Kalender (optional)")}</span>
+          <sf-picker label=${t("Kalender")} empty-label=${t("keiner")} .value=${form.trip_calendar}
+            .options=${[...calendars, ...(known ? [] : [{ entity_id: form.trip_calendar, name: form.trip_calendar }])].map((c) => ({ value: c.entity_id, label: c.name }))}
+            @change=${(e) => set("trip_calendar", e.detail.value)}></sf-picker>
+        </div>
+        ${form.trip_calendar
+          ? html`<label class="field">
+                <span class="field-label">${t("Nur Termine mit diesem Text im Titel")}</span>
+                <span class="input-unit"><input maxlength="100" placeholder=${t("leer: alle Termine")} .value=${form.trip_text}
+                  @input=${(e) => set("trip_text", e.target.value)}></span>
+              </label>
+              <label class="field">
+                <span class="field-label">${t("Verbrauch auf der Straße")}</span>
+                <span class="input-unit"><input inputmode="decimal" placeholder="20" .value=${form.consumption}
+                  @input=${(e) => set("consumption", e.target.value)}><span class="muted">kWh/100 km</span></span>
+              </label>`
+          : nothing}
+      </div>
+      <p class="small muted help">${t("Sunflow lädt rechtzeitig vor dem Termin. Wie viel nötig ist, sagt der Termin selbst: „120 km“ (hin und zurück) oder „80 %“ im Titel oder in der Beschreibung, oder als Ort der Name einer Zone aus Home Assistant. Sonst gilt das übliche Ziel; weniger lädt Sunflow nie.")}</p>
     </fieldset>`;
   }
 
@@ -442,6 +477,10 @@ class SunflowVehicles extends LitElement {
         this._error = t("Entitäten konnten nicht geladen werden: {error}", { error: err.message });
       }
     }
+    if (!this._calendars) {
+      // Only for the trips; the form works without it
+      api.dayContext().then((data) => (this._calendars = data.calendars)).catch(() => {});
+    }
     this._editId = vehicle?.id ?? null;
     this._form = vehicle
       ? {
@@ -468,6 +507,9 @@ class SunflowVehicles extends LitElement {
           sync_charge_limit: vehicle.sync_charge_limit ?? false,
           wake: vehicle.wake ?? true,
           refresh_on_plug: vehicle.refresh_on_plug ?? false,
+          trip_calendar: vehicle.trip_calendar ?? "",
+          trip_text: vehicle.trip_text ?? "",
+          consumption: toDisplay(vehicle.consumption_kwh_100km ?? 20, "kWh"),
         }
       : { ...EMPTY };
   }
@@ -508,6 +550,11 @@ class SunflowVehicles extends LitElement {
       this._error = t("Grundverbrauch beim Laden 0–2000 W, Mehrverschleiß 0–10 ct/kWh.");
       return;
     }
+    const consumption = form.consumption === "" ? 20 : fromDisplay(form.consumption, "kWh");
+    if (!(consumption >= 5 && consumption <= 60)) {
+      this._error = t("Verbrauch auf der Straße: 5–60 kWh/100 km.");
+      return;
+    }
     const aux = this._auxFromForm(form.aux);
     if (aux === null) {
       this._error = t("12-V-Batterie: Grenze 10–14 V, Ladezeit 1–120 min, Pause 5–1440 min, Strom 6–32 A.");
@@ -541,6 +588,9 @@ class SunflowVehicles extends LitElement {
       sync_charge_limit: Boolean(form.profile) && form.commands && form.sync_charge_limit,
       wake: form.wake,
       refresh_on_plug: form.refresh_on_plug,
+      trip_calendar: form.trip_calendar || null,
+      trip_text: form.trip_text.trim() || null,
+      consumption_kwh_100km: consumption,
     };
     const vehicles = previous
       ? this._data.vehicles.map((v) => (v.id === previous.id ? vehicle : v))

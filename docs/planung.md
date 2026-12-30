@@ -184,7 +184,12 @@ Speicher. Je Verbraucher gilt eine Betriebsart:
 Die **Priorität** (Steuerung → Priorität) regelt, wer bei knappem Überschuss zuerst bekommt.
 **Grenzen** lassen einen Verbraucher warten, bis höher stehende Speicher einen Stand erreicht haben.
 
-**Autos**: Sunflow lernt Verbrauch, Ankunft und Abfahrt. Ist das einzige Auto einer Wallbox
+**Autos**: Sunflow lernt Verbrauch, Ankunft und Abfahrt. Weil die Abfahrt schwankt, plant es nicht
+mit der mittleren Zeit, sondern so, dass das Auto an vier von fünf Tagen erst nach dem Laden wegfährt;
+an freien Tagen (siehe „Besondere Tage“) gilt die Abfahrt des Wochenendes. Ein Termin aus dem
+Kalender des Autos (Einstellungen → Fahrzeuge → „Fahrten aus dem Kalender“) zieht die Abfahrt vor
+und hebt das Ziel, wenn die Strecke es braucht: Strecke × Verbrauch + 15 % Reserve. Er zählt für die
+letzte Ladung davor. Ist das einzige Auto einer Wallbox
 unterwegs, plant es mit gelerntem Verbrauch und Ankunft schon ein, aber nur mit PV-Überschuss
 oder günstigem Strom und ohne Pflicht. Ist das Auto zu Hause, aber nicht angesteckt, und bekommt
 es bald Energie, erscheint der Hinweis „Einstecken lohnt sich“ (in Home Assistant als Ereignis
