@@ -245,11 +245,18 @@ const base = (prop) => prop.anyOf?.find((p) => p.type !== "null") ?? prop;
  *
  * Events: "edit" {mutate(site)}, "slide" {mutate(site)} and "slide-end" (while a slider moves),
  * "select" {id}, "duplicate" {id}, "remove" {id}, "plot-edit" {on}, "terrain-edit" {on}, "sun" (open the sun's day and time),
- * "json" {id|null, value}, "propose", "delete-scene", "climate-fetch" (ask PVGIS, after the owner made sure the user allows it),
+ * "json" {id|null, value, taken(), refused(text)}, "propose", "delete-scene", "climate-fetch" (ask PVGIS, after the owner made sure the user allows it),
  * "climate-consent" {allowed}, "export" (the scene as a file), "import" {text} (a scene from a file).
  *
  * home and zones: Home Assistant's own place and its zones, to take a property's location from.
  */
+/** What the check found wrong and where, in words. */
+export function errorText(site, { loc, message }) {
+  const object = loc[0] === "objects" && typeof loc[1] === "number" ? site?.objects[loc[1]] : null;
+  const where = object ? [object.name ?? KINDS[object.kind] ?? loc[1], ...loc.slice(3)] : loc;
+  return `${where.join(" › ") || t("Szene")}: ${message}`;
+}
+
 /** Length of a line through points [x, z], in metres. */
 function lineLength(points) {
   return points.slice(1).reduce((sum, [x, z], index) => sum + Math.hypot(x - points[index][0], z - points[index][1]), 0);
@@ -388,7 +395,7 @@ export class SfSiteInspector extends LitElement {
       .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 12px; }
       p { margin: 0; font-size: 12px; color: var(--sf-muted); }
       h4 { margin: 2px 0 0; font-size: 12px; color: var(--sf-muted); font-weight: 600; }
-      .errors { font-size: 12px; margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--sf-error-bg); color: var(--sf-error-text); }
+      .errors { position: sticky; top: 0; z-index: 2; font-size: 12px; margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--sf-error-bg); color: var(--sf-error-text); }
       .objects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
       .objects button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: none;
         color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
@@ -487,21 +494,13 @@ export class SfSiteInspector extends LitElement {
     const object = this.site.objects.find((entry) => entry.id === this.selected);
     return html`
       ${this.errors?.length
-        ? html`<ul class="errors" role="alert">${this.errors.map((error) => html`<li>${this._where(error.loc)}: ${error.message}</li>`)}</ul>`
+        ? html`<ul class="errors" role="alert">${this.errors.map((error) => html`<li>${errorText(this.site, error)}</li>`)}</ul>`
         : nothing}
       ${object ? keyed(object.id, this._renderObject(object)) : this._renderPlot()}
     `;
   }
 
   /** Where an error is: the object's name instead of its index. */
-  _where(loc) {
-    if (loc[0] === "objects" && typeof loc[1] === "number") {
-      const object = this.site?.objects[loc[1]];
-      return [object?.name ?? KINDS[object?.kind] ?? loc[1], ...loc.slice(3)].join(" › ");
-    }
-    return loc.join(" › ") || t("Szene");
-  }
-
   /** A folding section with its symbol; it stays as the user left it, also for the next object. */
   _section(key, symbol, title, content, { badge, open = false, force = false } = {}) {
     return html`<details class="section" ?open=${force || (this._open[key] ?? open)} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
@@ -1417,7 +1416,7 @@ export class SfSiteInspector extends LitElement {
     const text = this._json ?? JSON.stringify(object ?? this._withoutObjects(), null, 2);
     return html`
       <textarea spellcheck="false" aria-label=${t("Erweitert (alle Einstellungen)")} .value=${text} @input=${(event) => { this._json = event.target.value; }}></textarea>
-      ${this._jsonError ? html`<div class="orientation warn">${this._jsonError}</div>` : nothing}
+      ${this._jsonError ? html`<div class="orientation warn" role="alert" style="white-space: pre-line">${this._jsonError}</div>` : nothing}
       <button class="primary wide" ?disabled=${this._json === null} @click=${() => this._applyJson(object)}>${icon("check", 16)}${t("Übernehmen")}</button>
       <p>${t("Alle Einstellungen mit ihren Werten; was jede bedeutet, steht in der Beschreibung des Schemas (auch für einen Assistenten). Fehler zeigt Sunflow mit ihrer Stelle.")}</p>`;
   }
@@ -1435,8 +1434,8 @@ export class SfSiteInspector extends LitElement {
       return;
     }
     this._jsonError = null;
-    this._json = null;
-    this._emit("json", { id: object?.id ?? null, value });
+    // What was typed stays to be corrected until it is taken
+    this._emit("json", { id: object?.id ?? null, value, taken: () => { this._json = null; }, refused: (error) => { this._jsonError = error; } });
   }
 }
 
