@@ -1,1 +1,0 @@
-Property scene: Sunflow can move an awning bound to its cover entity by sun, wind and rain: off by default, a dry run that only tells what it would do, or on (only while Sunflow controls). Wind and rain roll it in first; moved by hand, it is left alone for a few hours.
