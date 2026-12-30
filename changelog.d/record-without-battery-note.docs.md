@@ -1,1 +1,0 @@
-Correction to 0.84.13: that version records PV, grid, house consumption, strings and consumers per quarter hour without a battery, but does not learn the PV forecast there yet. The review still needs a battery that Sunflow plans; the energy balance and costs come from Home Assistant's statistics and always worked without one.
