@@ -1,10 +1,12 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
+import { openingThumb } from "./facade-editor.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
-import { STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
+import { RISING, autoOpenings, freePlace, hasRoom, openingBottom, openingOutline, openingSize, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
+import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { arrayFor } from "../lib/site/propose.js";
 import { usualYield } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
@@ -188,6 +190,11 @@ const DRAWN = {
   orientation: { portrait: "portrait", landscape: "landscape" },
   form: { steps: "stairs", ramp: "ramp" },
 };
+// The outlines of windows and doors, drawn as an example of each
+const OPENING_SHAPES = {
+  rectangle: t("Rechteck"), arch: t("Bogen"), round: t("rund"), gable: t("Spitz oder Dreieck"), slant_left: t("Schräge links"), slant_right: t("Schräge rechts"), polygon: t("Eigene Form"),
+};
+const OWN_OUTLINE = OPENINGS.find((entry) => entry.key === "own").opening.points;
 const DRAWN_TYPES = { deciduous: "tree", conifer: "conifer" };
 // Where an object's own settings are shown; everything else is its look
 const PLACE = new Set(["x", "z", "rotation", "width", "depth", "height", "mount", "floors", "floor_height", "wall_height", "doors", "crown_diameter", "pitch", "rise"]);
@@ -200,7 +207,7 @@ const PLANNED_OPTIMIZER = "geplant-";
 const ROOF_EDGES = { ridge: t("First"), eave: t("Traufe"), left: t("Ortgang links"), right: t("Ortgang rechts") };
 const WINDS = [t("N"), t("NO"), t("O"), t("SO"), t("S"), t("SW"), t("W"), t("NW")];
 const clock = (moment) => moment.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings"]);
+const SKIP = new Set(["id", "kind", "version", "name", "pv", "objects", "wings", "roof_parts", "openings", "blank"]);
 // Parts of a building edited as lists: the definition of an item, its symbol and title, and a new one
 const PARTS = {
   wings: { def: "Wing", icon: "wing", title: t("Anbauten"), item: t("Anbau {number}"), add: t("Anbau hinzufügen"), create: () => ({ side: "right" }) },
@@ -208,7 +215,6 @@ const PARTS = {
     def: "RoofPart", icon: "dormer", title: t("Gauben, Dachfenster, Schornsteine"), item: t("Dachaufbau {number}"), add: t("Dachaufbau hinzufügen"),
     create: (object) => ({ type: "dormer", surface: slopesOf(object.roof).at(-1) }),
   },
-  openings: { def: "Opening", icon: "window", title: t("Fenster und Türen"), item: t("Öffnung {number}"), add: t("Öffnung hinzufügen"), create: () => ({ facade: "front", type: "window" }) },
 };
 // Common module sizes to start from: short side, long side (m), power (Wp)
 const MODULES = [
@@ -282,6 +288,8 @@ export class SfSiteInspector extends LitElement {
     horizonNote: { attribute: false },
     _geoError: { state: true },
     _open: { state: true },
+    // Per building (and wing) the facade shown and the opening chosen in it
+    _facade: { state: true },
     _json: { state: true },
     _jsonError: { state: true },
   };
@@ -348,6 +356,13 @@ export class SfSiteInspector extends LitElement {
         background: var(--sf-surface); color: var(--sf-text); font-size: 12px; cursor: pointer; }
       .chip:hover { background: var(--sf-subtle); }
       .chip i { width: 18px; height: 18px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+      .thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
+      .thumbs button { width: 42px; height: 42px; padding: 3px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--sf-border); background: var(--sf-surface); cursor: pointer; }
+      .thumbs button:hover { background: var(--sf-subtle); }
+      .thumbs button[aria-pressed="true"] { border-color: var(--sf-primary); box-shadow: 0 0 0 1px var(--sf-primary); }
+      .thumb path { fill: #9cc3e6; stroke: var(--sf-text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+      .thumb.door path { fill: #8a6a4e; }
+      .thumb line { stroke: var(--sf-text); stroke-width: 1; vector-effect: non-scaling-stroke; }
       .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; background: var(--sf-subtle); }
       .card > * { grid-column: 1 / -1; min-width: 0; }
       .card > .half { grid-column: auto; }
@@ -403,6 +418,7 @@ export class SfSiteInspector extends LitElement {
     this.fetching = false;
     this._geoError = null;
     this._open = {};
+    this._facade = {};
     this._json = null;
     this._jsonError = null;
   }
@@ -661,6 +677,7 @@ export class SfSiteInspector extends LitElement {
       ${props.control ? this._section("control", "bolt", t("Steuerung durch Sunflow"), this._renderAwningControl(object, props.control),
         { open: (object.control?.mode ?? "off") !== "off" }) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
+      ${props.openings ? this._section("openings", "window", t("Fenster und Türen"), this._renderOpenings(object), { badge: (object.openings ?? []).length || undefined }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
       ${this._section("json", "code", t("Erweitert (alle Einstellungen)"), this._renderJson(object))}
@@ -679,12 +696,111 @@ export class SfSiteInspector extends LitElement {
             @click=${() => this._edit((site) => this._target(site)[key].splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._fields(definition, item, `${key}.${index}.`)}
         ${key === "wings" ? html`<h4>${t("Dach")}</h4>${this._fields(resolve(this.schema, definition.properties.roof), item.roof ?? {}, `${key}.${index}.roof.`)}
+          <h4>${t("Fenster und Türen")}</h4>${this._renderOpenings(object, index)}
           <h4>${t("PV-Felder")}</h4>${this._renderArrays(object, index)}` : nothing}
       </div>`)}
       <button class="secondary wide" @click=${() => this._edit((site) => {
         const target = this._target(site);
         target[key] = [...(target[key] ?? []), part.create(target)];
       })}>${icon("plus", 16)}${part.add}</button>`, { badge: items.length });
+  }
+
+  /**
+   * Windows and doors of a building or one of its wings: a facade seen from outside to drag them in,
+   * ready ones to add, and the settings of the chosen one.
+   */
+  _renderOpenings(object, wing = null) {
+    const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
+    const key = `${object.id}/${wing ?? ""}`;
+    const sides = SIDES.filter(([side]) => wing === null || side !== "back");
+    const { side = "front", chosen: at = null } = this._facade[key] ?? {};
+    const list = owner.openings ?? [];
+    const chosen = (list[at]?.facade ?? "front") === side ? list[at] : undefined;
+    const show = (values) => { this._facade = { ...this._facade, [key]: { side, chosen: at, ...values } }; };
+    const change = (mutate) => this._edit((site) => {
+      const target = wing === null ? this._target(site) : this._target(site).wings[wing];
+      target.openings ??= [];
+      mutate(target);
+    });
+    const auto = autoOpenings(owner, side, wing !== null);
+    const blank = (owner.blank ?? []).includes(side);
+    // The windows Sunflow placed by itself become the user's own before the first change, so none disappears
+    const adopted = [...list, ...auto];
+    const add = (opening) => {
+      const floor = chosen?.floor ?? 0;
+      const placed = freePlace({ ...owner, openings: adopted }, { ...structuredClone(opening), facade: side, floor });
+      change((target) => {
+        target.openings = [...structuredClone(adopted), placed];
+        target.blank = (target.blank ?? []).filter((entry) => entry !== side);
+      });
+      show({ chosen: adopted.length });
+    };
+    const remove = (index) => {
+      change((target) => {
+        target.openings.splice(index, 1);
+        // The last one gone: the wall stays empty instead of getting windows by itself again
+        if (!target.openings.some((entry) => (entry.facade ?? "front") === side)) target.blank = [...new Set([...(target.blank ?? []), side])];
+      });
+      show({ chosen: null });
+    };
+    const adopt = ({ near: [x, y] }) => {
+      change((target) => { target.openings = structuredClone(adopted); });
+      const index = adopted.findIndex((entry, place) => place >= list.length && Math.abs(entry.offset - x) < 0.01 && Math.abs(openingBottom(owner, entry) - y) < 0.01);
+      show({ chosen: index < 0 ? null : index });
+    };
+    return html`
+      <div class="seg text">${sides.map(([value, label]) => html`<button aria-pressed=${value === side} @click=${() => show({ side: value, chosen: null })}>${label}</button>`)}</div>
+      <sf-facade-editor .owner=${owner} .side=${side} .chosen=${chosen ? at : null} ?attached=${wing !== null}
+        @choose=${(event) => show({ chosen: event.detail.index })} @adopt=${(event) => adopt(event.detail)} @remove=${(event) => remove(event.detail.index)}
+        @change=${(event) => change((target) => Object.assign(target.openings[event.detail.index], event.detail.values))}></sf-facade-editor>
+      ${auto.length
+        ? html`<p>${t("Diese Fenster hat Sunflow verteilt. Ein Klick darauf macht sie bearbeitbar.")}</p>
+            <button class="secondary wide" @click=${() => change((target) => { target.blank = [...new Set([...(target.blank ?? []), side])]; })}>${t("Wand ohne Fenster")}</button>`
+        : blank && !list.some((entry) => (entry.facade ?? "front") === side)
+          ? html`<p>${t("Diese Wand bleibt ohne Fenster.")}</p>
+              <button class="secondary wide" @click=${() => change((target) => { target.blank = target.blank.filter((entry) => entry !== side); })}>${t("Fenster von Sunflow verteilen lassen")}</button>`
+          : nothing}
+      <div class="field"><span>${t("Hinzufügen")}</span><div class="thumbs">
+        ${OPENINGS.map((entry) => html`<button title=${entry.label} aria-label=${entry.label} ?disabled=${adopted.length >= 300} @click=${() => add(entry.opening)}>${openingThumb(entry.opening)}</button>`)}</div></div>
+      ${chosen ? this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, remove, show) : nothing}`;
+  }
+
+  /** The settings of one window or door, and what copies or removes it. */
+  _renderOpening(owner, opening, index, path, change, remove, show) {
+    const definition = this.schema?.$defs?.Opening;
+    const shape = opening.shape ?? "rectangle";
+    const example = { type: "window", width: 1, height: 1.2, points: OWN_OUTLINE };
+    // The same window on the other floors, where there is room for it
+    const others = storeys(owner).map((_, floor) => ({ ...structuredClone(opening), floor })).filter((copy) => copy.floor !== (opening.floor ?? 0) && hasRoom(owner, copy));
+    const pick = (value) => change((target) => {
+      const own = target.openings[index];
+      // An own form starts from the outline it had, unless it was one before
+      if (value === "polygon" && !(own.points ?? []).length) {
+        const { width, height } = openingSize(own);
+        const outline = openingOutline(own);
+        own.points = outline.length <= 8 ? outline.map(([x, y]) => [Math.round((x / width + 0.5) * 1000) / 1000, Math.round((y / height) * 1000) / 1000]) : structuredClone(OWN_OUTLINE);
+      }
+      own.shape = value;
+    });
+    return html`<div class="card">
+      <div class="card-head">${icon("window", 16)}<span class="grow">${OPTIONS.type[opening.type ?? "window"]}</span>
+        <button class="icon-button small" title=${t("Daneben noch eins")} aria-label=${t("Daneben noch eins")} ?disabled=${(owner.openings ?? []).length >= 300} @click=${() => {
+          const { width } = openingSize(opening);
+          const copy = freePlace(owner, { ...structuredClone(opening), facade: opening.facade ?? "front", offset: Math.round(((opening.offset ?? 0) + width + 0.4) * 100) / 100 });
+          change((target) => target.openings.push(copy));
+          show({ chosen: owner.openings.length });
+        }}>${icon("duplicate", 15)}</button>
+        <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")} @click=${() => remove(index)}>${icon("trash", 15)}</button></div>
+      ${sticksOut(owner, opening) ? html`<div class="orientation warn">${t("Ragt über die Wand hinaus.")}</div>` : nothing}
+      <div class="field"><span>${t("Form")}</span><div class="thumbs">
+        ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${() => pick(value)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
+      ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
+        { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
+      ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
+      ${others.length
+        ? html`<button class="secondary wide" @click=${() => change((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`
+        : nothing}
+    </div>`;
   }
 
   /** The object's (or one of its wings') PV arrays: surface, plane, number of modules, strings, and their direction against the forecast's. */

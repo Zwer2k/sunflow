@@ -274,6 +274,23 @@ class RoofPart(Strict):
     color: str | None = setting(None, description="Colour; none: walls and roof of the building.", ui="color", pattern=COLOR)
 
 
+OpeningShape = Literal["rectangle", "arch", "gable", "slant_left", "slant_right", "round", "polygon"]
+
+
+def _crosses_itself(points: list[tuple[float, float]]) -> bool:
+    """Whether two edges of a closed outline that share no corner meet."""
+
+    def side(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    edges = list(zip(points, [*points[1:], points[0]], strict=True))
+    return any(
+        side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+        for index, (a, b) in enumerate(edges)
+        for c, d in edges[index + 2 :]
+    )
+
+
 class Opening(Strict):
     """A window or door set by hand on a facade."""
 
@@ -282,8 +299,34 @@ class Opening(Strict):
     floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
     offset: float = setting(0.0, description="Position of its centre along the facade (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
     width: float | None = setting(None, description="Width in metres; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
-    height: float | None = setting(None, description="Height in metres; none: by type (window 1.3, doors 2.1, garage door 2.2).", gt=0.2, le=10)
-    sill: float | None = setting(None, description="Height of its lower edge over the floor in metres; none: 0.9 for windows, 0 for doors.", ge=0, le=5)
+    height: float | None = setting(None, description="Height in metres; none: by type (window 1.3, doors 2.1, garage door 2.2).", level="basic", gt=0.2, le=10)
+    sill: float | None = setting(None, description="Height of its lower edge over the floor in metres; none: 0.9 for windows, 0 for doors.", level="basic", ge=0, le=8)
+    shape: OpeningShape = setting(
+        "rectangle",
+        description="Outline within its width and height: rectangle; arch (rounded top); gable (pointed top, a triangle when rise is the full height); slant_left or slant_right (top falling to that side seen from outside, for roof slopes); round (circle or oval); polygon (the corners in points).",
+        level="basic",
+    )
+    rise: float | None = setting(
+        None, description="Arch, gable and slants: how much of the height the shaped top takes, in metres; none: half the width for an arch (at most the height), else a third of the height.",
+        level="basic", gt=0, le=10,
+    )
+    points: list[tuple[float, float]] = setting(
+        default_factory=list,
+        description="Polygon: its corners in order as [across, up], shares from 0 to 1 of width and height, seen from outside from the lower left; so it keeps its form when sized.",
+        max_length=16,
+    )
+    columns: int = setting(1, description="Panes side by side, divided by the frame.", level="basic", ge=1, le=12)
+    rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
+
+    @model_validator(mode="after")
+    def _outline(self) -> Opening:
+        if self.shape == "polygon" and len(self.points) < 3:
+            raise ValueError("points: a polygon needs at least three corners")
+        if any(not 0 <= value <= 1 for point in self.points for value in point):
+            raise ValueError("points: shares of width and height between 0 and 1")
+        if self.shape == "polygon" and _crosses_itself(self.points):
+            raise ValueError("points: the outline crosses itself")
+        return self
 
 
 class Wing(Strict):
@@ -301,9 +344,16 @@ class Wing(Strict):
         description="Its roof; a ridge along its depth meets the building's roof at right angles (L or T shape).",
     )
     pv: list[PvArray] = setting(default_factory=list, description="PV arrays on its surfaces (its back facade is built onto the building).", level="basic")
+    openings: list[Opening] = setting(
+        default_factory=list, description="Windows and doors placed by hand on its facades (not the back, which is built onto the building).", level="basic", max_length=300
+    )
+    blank: list[Side] = setting(default_factory=list, description="Its facades that stay without windows.", max_length=4)
 
     @model_validator(mode="after")
     def _surfaces_exist(self) -> Wing:
+        for index, opening in enumerate(self.openings):
+            if opening.facade == "back":
+                raise ValueError(f"openings[{index}]: a wing's back is built onto the building")
         allowed = _pv_surfaces(self.roof.shape, self.roof.ridge) - {"facade_back"}
         for index, array in enumerate(self.pv):
             if array.surface not in allowed:
@@ -380,12 +430,13 @@ class Building(WithPv):
     windows: Literal["auto", "none"] = setting(
         "auto", description="Windows spread over the facades that have neither PV nor openings set by hand, or none."
     )
+    blank: list[Side] = setting(default_factory=list, description="Facades that stay without windows and door, whatever windows says (e.g. the wall to a neighbour).", max_length=4)
     chimney: bool = setting(True, description="A chimney in a standard place; for one placed by hand use roof_parts.")
     hub: bool = setting(False, description="Energy lines meet here (the house connection).", level="basic")
     roof_parts: list[RoofPart] = setting(
         default_factory=list, description="Dormers, roof windows and chimneys placed on the roof slopes; no modules lie where they are.", level="basic", max_length=30
     )
-    openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=80)
+    openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=300)
     wings: list[Wing] = setting(
         default_factory=list, description="Wings built onto a side (L- or T-shaped houses, annexes), moving with the building.", level="basic", max_length=8
     )

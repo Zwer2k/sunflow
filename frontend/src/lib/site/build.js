@@ -6,6 +6,9 @@
  * z along its depth (+z its front), y up; the scene places and turns the group.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
+import { autoFacades, autoOpenings, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+
+export { storeys };
 
 const RAD = Math.PI / 180;
 
@@ -652,7 +655,8 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     group.add(polygons([a, b], roofMat));
     const wallTop = (z) => eave + (z >= ridgeZ ? (D - z) * ta : (z + D) * tb);
     for (const x of [-w / 2, w / 2]) {
-      group.add(polygons([[v3(x, h, d / 2), v3(x, wallTop(d / 2), d / 2), v3(x, top - o * 0.05, ridgeZ), v3(x, wallTop(-d / 2), -d / 2), v3(x, h, -d / 2)]], wallMat));
+      const end = [v3(x, h, d / 2), v3(x, wallTop(d / 2), d / 2), v3(x, top - o * 0.05, ridgeZ), v3(x, wallTop(-d / 2), -d / 2), v3(x, h, -d / 2)];
+      group.add(polygons([x > 0 ? end.reverse() : end], wallMat));
     }
     slopes.a = surface(a[0], a[1], a[3]);
     slopes.b = surface(b[0], b[1], b[3]);
@@ -682,7 +686,8 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     group.add(polygons([a], roofMat));
     const wallAt = (z) => eave + (D - z) * tp;
     for (const x of [-w / 2, w / 2]) {
-      group.add(polygons([[v3(x, h, d / 2), v3(x, wallAt(d / 2), d / 2), v3(x, wallAt(-d / 2), -d / 2), v3(x, h, -d / 2)]], wallMat));
+      const end = [v3(x, h, d / 2), v3(x, wallAt(d / 2), d / 2), v3(x, wallAt(-d / 2), -d / 2), v3(x, h, -d / 2)];
+      group.add(polygons([x > 0 ? end.reverse() : end], wallMat));
     }
     group.add(polygons([[v3(w / 2, h, -d / 2), v3(-w / 2, h, -d / 2), v3(-w / 2, wallAt(-d / 2), -d / 2), v3(w / 2, wallAt(-d / 2), -d / 2)]], wallMat));
     slopes.a = surface(a[0], a[1], a[3]);
@@ -731,32 +736,6 @@ function facades(w, d, y0, y1, back = y1) {
   };
 }
 
-/** Windows on the facades without PV or openings set by hand, per floor; glowing by night through the shared glass material. */
-function windows(group, w, d, heights, plinth, glass, skip, door) {
-  const floors = heights.length;
-  const base = (floor) => heights.slice(0, floor).reduce((sum, height) => sum + height, 0);
-  const sides = [
-    ["facade_front", w, (pane, along, y) => pane.position.set(along, y, d / 2 + 0.03)],
-    ["facade_back", w, (pane, along, y) => pane.position.set(along, y, -d / 2 - 0.03)],
-    ["facade_left", d, (pane, along, y) => { pane.position.set(-w / 2 - 0.03, y, along); pane.rotation.y = Math.PI / 2; }],
-    ["facade_right", d, (pane, along, y) => { pane.position.set(w / 2 + 0.03, y, along); pane.rotation.y = Math.PI / 2; }],
-  ];
-  for (const [name, length, place] of sides) {
-    if (skip.has(name)) continue;
-    const count = Math.max(1, Math.floor(length / 2.6));
-    for (let floor = 0; floor < floors; floor++) {
-      for (let i = 0; i < count; i++) {
-        const along = -length / 2 + (length / count) * (i + 0.5);
-        // The door's place on the ground floor at the front
-        if (door && name === "facade_front" && floor === 0 && Math.abs(along) < 1.2) continue;
-        const pane = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.06), glass);
-        place(pane, along, plinth + base(floor) + 1.55);
-        group.add(pane);
-      }
-    }
-  }
-}
-
 // A facade's frame: outward, to the right seen from outside, and half the depth it stands off the centre
 const FACADES = {
   front: { out: v3(0, 0, 1), along: v3(1, 0, 0), half: (w, d) => d / 2 },
@@ -764,28 +743,65 @@ const FACADES = {
   left: { out: v3(-1, 0, 0), along: v3(0, 0, 1), half: (w) => w / 2 },
   right: { out: v3(1, 0, 0), along: v3(0, 0, -1), half: (w) => w / 2 },
 };
-const OPENING_SIZE = { window: [1.2, 1.3, 0.9], door: [1.0, 2.1, 0], french_door: [1.8, 2.1, 0], garage_door: [2.5, 2.2, 0] };
+// How far the frame shows round a window, how wide the bars between its panes are, and what doors are made of
+const FRAME = 0.06;
+const BAR = 0.05;
+const LEAF = { door: "#4a3426", garage_door: "#3d434b" };
 
-/** Windows and doors set by hand: a frame and its pane or leaf, on the facade's outside. */
-function openings(group, list, w, d, plinth, heights, look) {
-  const base = (floor) => heights.slice(0, Math.min(floor, heights.length)).reduce((sum, height) => sum + height, 0) + Math.max(0, floor - heights.length) * heights.at(-1);
+/** An outline moved outwards by a distance, its corners kept sharp. */
+function widened(outline, by) {
+  const unit = ([ax, ay], [bx, by_]) => {
+    const long = Math.hypot(bx - ax, by_ - ay) || 1;
+    return [(bx - ax) / long, (by_ - ay) / long];
+  };
+  const area = outline.reduce((sum, [x, y], index) => {
+    const [nx, ny] = outline[(index + 1) % outline.length];
+    return sum + x * ny - nx * y;
+  }, 0);
+  const turn = area >= 0 ? 1 : -1;
+  return outline.map((corner, index) => {
+    const before = unit(outline[(index + outline.length - 1) % outline.length], corner);
+    const after = unit(corner, outline[(index + 1) % outline.length]);
+    const [nx, ny] = [turn * (before[1] + after[1]), -turn * (before[0] + after[0])];
+    const long = nx * nx + ny * ny;
+    // A very sharp corner would shoot far out
+    const reach = long > 0.01 ? Math.min((2 * by) / long, (3 * by) / Math.sqrt(long)) : 0;
+    return [corner[0] + nx * reach, corner[1] + ny * reach];
+  });
+}
+
+/** A flat piece with an outline, standing out by a depth. */
+function slab(outline, depth) {
+  return new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: false });
+}
+
+/** Windows and doors on the facades: each pane or leaf a mesh of its own (panes glow one by one), all frames and bars in one. */
+function openings(group, owner, list, look, framed = true) {
+  const frames = [];
   for (const opening of list) {
     const facade = FACADES[opening.facade ?? "front"];
-    const [dw, dh, dsill] = OPENING_SIZE[opening.type ?? "window"] ?? OPENING_SIZE.window;
-    const width = opening.width ?? dw;
-    const height = opening.height ?? dh;
-    const y = plinth + base(opening.floor ?? 0) + (opening.sill ?? dsill);
-    const at = facade.out.clone().multiplyScalar(facade.half(w, d)).addScaledVector(facade.along, opening.offset ?? 0);
     const turn = Math.atan2(facade.out.x, facade.out.z);
-    const frame = box(width + 0.12, height + 0.12, 0.06, material("#e8e6e1"), 0, -0.06, 0, { cast: false });
-    const leafMat = { window: look.glass, french_door: look.glass, door: material("#4a3426"), garage_door: material("#3d434b") }[opening.type ?? "window"] ?? look.glass;
-    const leaf = box(width, height, 0.08, leafMat, 0, 0, 0.02, { cast: false });
-    const part = new THREE.Group();
-    part.add(frame, leaf);
-    part.position.set(at.x, y, at.z).addScaledVector(facade.out, 0.03);
-    part.rotation.y = turn;
-    group.add(part);
+    const at = facade.out.clone().multiplyScalar(facade.half(owner.width, owner.depth)).addScaledVector(facade.along, opening.offset ?? 0);
+    const outline = openingOutline(opening);
+    const leaf = mesh(slab(outline, 0.08), LEAF[opening.type] ? material(LEAF[opening.type]) : look.glass, { cast: false });
+    leaf.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
+    leaf.rotation.y = turn;
+    group.add(leaf);
+    if (!framed) continue;
+    const bars = openingBars(opening).map(([x0, y0, x1, y1]) => {
+      const bar = new THREE.BoxGeometry(Math.max(x1 - x0, BAR), Math.max(y1 - y0, BAR), 0.03);
+      return bar.translate((x0 + x1) / 2, (y0 + y1) / 2, 0.075);
+    });
+    leaf.updateMatrix();
+    for (const part of [slab(widened(outline, FRAME), FRAME), ...bars]) frames.push(part.applyMatrix4(leaf.matrix));
   }
+  if (!frames.length) return;
+  const positions = frames.flatMap((part) => Array.from((part.index ? part.toNonIndexed() : part).getAttribute("position").array));
+  for (const part of frames) part.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  group.add(mesh(geometry, material("#e8e6e1"), { cast: false }));
 }
 
 /**
@@ -883,14 +899,6 @@ function result(group, anchorY, extra = {}) {
 // A wing faces away from the side it is built onto
 const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
 
-/** Height of each floor of a building from the bottom, as Building.storeys in config/site.py. */
-export function storeys(object) {
-  const floors = Math.max(1, object.floors ?? 2);
-  if ((object.floor_heights ?? []).length === floors) return [...object.floor_heights];
-  if (object.wall_height) return Array(floors).fill((object.wall_height - (object.plinth ?? 0.3)) / floors);
-  return Array(floors).fill(object.floor_height ?? 2.8);
-}
-
 /** How high a building reaches: its eaves (the walls' top) and its ridge (the roof's top, a flat roof's parapet). */
 export function buildingHeights(object) {
   const eave = (object.plinth ?? 0.3) + storeys(object).reduce((sum, height) => sum + height, 0);
@@ -914,8 +922,6 @@ function building(object, look) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
   const heights = storeys(object);
-  const floors = heights.length;
-  const floorHeight = heights[0];
   const plinth = object.plinth ?? 0.3;
   const h = plinth + heights.reduce((sum, height) => sum + height, 0);
   const wallKind = object.wall_material ?? "plaster";
@@ -927,13 +933,8 @@ function building(object, look) {
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
   roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
-  const placed = object.openings ?? [];
-  const busy = new Set([...(object.pv ?? []).map((a) => a.surface), ...placed.map((o) => `facade_${o.facade ?? "front"}`)]);
-  if (object.attached) busy.add("facade_back");
-  const door = !object.attached && !busy.has("facade_front");
-  if ((object.windows ?? "auto") === "auto") windows(group, w, d, heights, plinth, look.glass, busy, door);
-  if (door) group.add(box(1.1, 2.15, 0.1, material("#4a3426"), 0, plinth, d / 2 + 0.03));
-  openings(group, placed, w, d, plinth, heights, look);
+  for (const side of autoFacades(object, object.attached)) openings(group, object, autoOpenings(object, side, object.attached), look, false);
+  openings(group, object, object.openings ?? [], look);
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
   // Under a shed roof the back wall reaches up to the roof's high side (as roofOf builds it)
   const backTop = roof.shape === "shed" ? shedBackWall(roof, d, h) : h;
@@ -945,11 +946,7 @@ function building(object, look) {
     const facade = FACADES[side];
     const wd = wing.depth ?? 4;
     const part = building({
-      width: wing.width ?? 5, depth: wd, floors: wing.floors ?? floors, floor_height: floorHeight, plinth,
-      // A wing as high as the main house keeps its floors' heights
-      floor_heights: (wing.floors ?? floors) === floors ? heights : [],
-      wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, roof: wing.roof ?? { ridge: "depth" },
-      pv: wing.pv ?? [], windows: object.windows, chimney: false, attached: true,
+      ...wingOwner(object, wing), wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, chimney: false, attached: true,
     }, look);
     // Slightly into the main wall, so no gap shows
     const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);

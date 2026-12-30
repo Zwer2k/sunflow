@@ -153,7 +153,17 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Schwedenhaus, Landhaus, Sichtbeton).
 - **Dach**: Form, Firstrichtung, Neigungen und Dachdeckung.
 - **PV-Felder**: siehe unten.
-- **Anbauten**, **Gauben, Dachfenster, Schornsteine**, **Fenster und Türen**: Gebäudeteile mit
+- **Fenster und Türen**: eine Fassade von außen gesehen, oben wählst du die Seite. Zuerst verteilt
+  Sunflow Fenster von selbst; ein Klick auf eines macht alle dieser Seite bearbeitbar, „Wand ohne
+  Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
+  Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür, Tor) setzt
+  ein Fenster an die nächste freie Stelle. Ziehen verschiebt es und rastet an den Kanten der anderen ein
+  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Die **Form**
+  ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
+  Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
+  Flügel und Felder teilen das Glas. Ein Fenster lässt sich daneben kopieren oder auf die anderen
+  Etagen übernehmen. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster.
+- **Anbauten**, **Gauben, Dachfenster, Schornsteine**: Gebäudeteile mit
   eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
   Schornsteine bleiben die Module frei.
 - **Schild**: ob das Objekt ein Schild hat und auf welcher Seite es steht.

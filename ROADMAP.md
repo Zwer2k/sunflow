@@ -280,3 +280,20 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     rechnet weiter mit der Krone als Körper und ihrer Lichtdurchlässigkeit.
     *Umgesetzt: Kronenform (oval, rund, kegel-, säulenförmig), Zahl und Spreizung der Äste mit
     Zweigen, runde Krone mit Laubbüscheln; die Verschattung nimmt die Krone als Körper ihrer Form.*
+12. **Haus von innen: Fenster, Räume, Licht**: sehen, wie hell es im Haus ist und was die Module den
+    Fenstern nehmen (etwa ein Vordach aus PV-Modulen über den Fenstern darunter). In Stufen, nach der
+    zweiten und der vierten wird an einem echten Haus geprüft:
+    1. **Fenster frei gestalten**: jede Form (Rechteck, Bogen, rund, spitz, Schräge, eigener Umriss),
+       in einer Fassadenansicht gezogen, Vorlagen, Flügel und Sprossen, auch an Anbauten.
+       *Umgesetzt. Offen: Fenster direkt in der 3D-Szene ziehen.*
+    2. **Licht je Fenster**: Sonnenstunden und Himmelslicht je Monat, mit und ohne geplante Module,
+       mit ein- und ausgefahrener Markise; dafür Lichtdurchlass des Glases, Tiefe der Laibung, Rollladen.
+    3. **Räume**: eine Etage beginnt als ein Raum und wird mit Wänden geteilt; Innentüren, Durchgänge,
+       Treppenöffnungen. Ansicht einer Etage: Dach und obere Etagen ausgeblendet, ihr Schatten bleibt.
+    4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
+       Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
+    5. **Später**: Räume mit Bereichen aus Home Assistant verbinden (Temperatur, Licht, Rollläden,
+       Fensterkontakte), zuletzt Möbel.
+
+    Nur Häuser mit Räumen werden hohl gebaut, Nachbarhäuser bleiben Quader; an der Verschattung der
+    Module ändert sich nichts. Der Grundriss ist privat: abschaltbar für Export und MCP.
