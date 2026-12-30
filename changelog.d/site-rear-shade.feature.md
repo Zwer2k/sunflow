@@ -1,0 +1,1 @@
+Property scene: the rear side of bifacial modules standing free (fence, racks, canopy) is shaded by the scene too: the sun from behind and its half of the sky, per module; the table shows it as "rear side … % shaded".

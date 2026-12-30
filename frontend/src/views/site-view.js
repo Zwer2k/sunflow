@@ -1516,7 +1516,9 @@ class SunflowSite extends LitElement {
                 <th title=${t("Licht vom Himmel (diffus), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel")}>${t("Himmel")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
                 <td><button class="link" aria-pressed=${array === chosen}>${names[index]}</button><br />
-                  <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}</span></td>
+                  <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}${array.rear_lost
+                    ? html` · <span title=${t("Licht der Rückseite (Sonne von hinten und Himmel), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel")}>${t("Rückseite {pct} % verschattet", { pct: Math.round(array.rear_lost.reduce((sum, lost) => sum + lost, 0) / array.modules) })}</span>`
+                    : nothing}</span></td>
                 <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
                 <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td>
                 <td>${array.sky_lost ? `${Math.round(array.sky_lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %` : "–"}</td></tr>`)}</tbody>

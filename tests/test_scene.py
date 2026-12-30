@@ -765,6 +765,8 @@ def test_shading_summary_and_light_of_a_plane(tmp_path: Path) -> None:
         pytest.param({"leaf_off": [[80, 100, 100], [60, 100, 140]]}, id="more-than-all-light"),
         pytest.param({"sky_lost": [10]}, id="sky-light-of-one-module-missing"),
         pytest.param({"sky_lost": [10, 120]}, id="more-than-all-sky-light"),
+        pytest.param({"rear_lost": [10]}, id="rear-light-of-one-module-missing"),
+        pytest.param({"rear_lost": [-1, 10]}, id="less-than-no-rear-light"),
     ],
 )
 def test_shading_must_fit_together(tmp_path: Path, change: dict[str, object]) -> None:
@@ -791,6 +793,25 @@ def test_shading_summary_tells_the_sky_light_lost(tmp_path: Path, given: dict[st
     array = client.get("/api/v1/scene/shading").json()["arrays"][0]
 
     assert (array["sky_lost_pct"], array["mean_sky_lost_pct"]) == (given.get("sky_lost"), mean)
+
+
+@pytest.mark.parametrize(
+    ("given", "mean"),
+    [
+        # One-sided modules, or computed before Sunflow reckoned the rear side
+        pytest.param({}, None, id="none"),
+        pytest.param({"rear_lost": [20, 35]}, 27.5, id="per-module"),
+    ],
+)
+def test_shading_summary_tells_the_rear_light_lost(tmp_path: Path, given: dict[str, list[int]], mean: float | None) -> None:
+    """What the scene keeps from the rear side of bifacial modules is kept and summed up per array."""
+    client = _site_client(tmp_path)
+    client.put("/api/v1/scene", json=SITE)
+    client.put("/api/v1/scene/shading", json=SHADING | {"arrays": [SHADING["arrays"][0] | given, *SHADING["arrays"][1:]]})
+
+    array = client.get("/api/v1/scene/shading").json()["arrays"][0]
+
+    assert (array["rear_lost_pct"], array["mean_rear_lost_pct"]) == (given.get("rear_lost"), mean)
 
 
 GARDEN = {"id": "garden", "name": "Garten", "width": 20.0, "depth": 20.0, "objects": [
