@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
@@ -117,6 +117,8 @@ SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     14: [lambda db: _mark_returned_rooms(db)],
     # Electric power of the heat pump per row (mean W), for the heating statistics
     15: ["ALTER TABLE heat_pump_samples ADD COLUMN electric_w REAL"],
+    # Strings and consumers without any value in the slot (JSON list of keys); their power is stored as 0 W
+    16: ["ALTER TABLE slots ADD COLUMN missing_values TEXT"],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -139,6 +141,10 @@ HEAT_PUMP_JSON = ("rooms", "events", "flags", "pv")
 # Heat pump samples are kept this long; older ones are deleted in blocks of this many rows
 HEAT_PUMP_KEEP = timedelta(days=365)
 PRUNE_BLOCK = 5000
+# A string or consumer silent for longer was off, not only unreachable
+GAP_MAX = timedelta(hours=3)
+# Power (W) next to a gap from which a consumer counts as running
+GAP_RUNNING_W = 50.0
 # Stored as JSON objects (key -> W)
 JSON_COLUMNS = (
     "plane_forecasts", "actual_strings", "actual_consumers", "actual_levels", "planned_batteries", "actual_batteries",
@@ -179,6 +185,8 @@ class Sample:
     battery_powers: dict[str, float] = field(default_factory=dict)
     # load_w from the balance, not measured
     load_calculated: bool = False
+    # Strings and consumers without a value, counted as 0 W above
+    missing: set[str] = field(default_factory=set)
 
 
 @dataclass(kw_only=True)
@@ -195,26 +203,34 @@ class SlotRecorder:
             values = [getattr(s, attribute) for s in self.samples if getattr(s, attribute) is not None]
             return fmean(values) if values else None
 
+        def means(attribute: str) -> dict[str, float]:
+            """Per key the mean of the samples that had a value; 0 W without any."""
+            result = {}
+            for key in {k for s in self.samples for k in getattr(s, attribute)}:
+                present = [getattr(s, attribute)[key] for s in self.samples if key in getattr(s, attribute) and key not in s.missing]
+                result[key] = fmean(present) if present else 0.0
+            return result
+
         socs = [s.soc_wh for s in self.samples if s.soc_wh is not None]
+        strings, consumers = means("strings"), means("consumers")
+        silent = {
+            key
+            for key in (*strings, *consumers)
+            if all(key in s.missing or (key not in s.strings and key not in s.consumers) for s in self.samples)
+        }
         result = {
             "actual_soc_wh": socs[-1] if socs else None,
             "actual_battery_w": mean("battery_w"),
             "actual_grid_w": mean("grid_w"),
             "actual_pv_w": mean("pv_w"),
             "actual_load_w": mean("load_w"),
-            "actual_loadpoint_w": mean("loadpoint_w"),
-            "actual_strings": json.dumps(
-                {
-                    key: fmean(s.strings[key] for s in self.samples if key in s.strings)
-                    for key in {k for s in self.samples for k in s.strings}
-                }
-            ),
-            "actual_consumers": json.dumps(
-                {
-                    key: fmean(s.consumers[key] for s in self.samples if key in s.consumers)
-                    for key in {k for s in self.samples for k in s.consumers}
-                }
-            ),
+            # A short dropout must not dilute the power
+            "actual_loadpoint_w": sum(consumers.values())
+            if any(s.missing & consumers.keys() for s in self.samples)
+            else mean("loadpoint_w"),
+            "missing_values": json.dumps(sorted(silent)) if silent else None,
+            "actual_strings": json.dumps(strings),
+            "actual_consumers": json.dumps(consumers),
             "actual_levels": json.dumps(
                 {
                     key: fmean(s.levels[key] for s in self.samples if key in s.levels)
@@ -756,11 +772,43 @@ class ShadowStore:
             for row in rows:
                 for column in JSON_COLUMNS:
                     row[column] = json.loads(row[column]) if row.get(column) else {}
+                row["missing_values"] = json.loads(row["missing_values"]) if row.get("missing_values") else []
+            drop_gaps(rows)
             # Classify from the stored values so older rows follow the current rules
             for row in rows:
                 if row["actual_grid_w"] is not None and row["actual_battery_w"] is not None:
                     row["actual_action"] = actual_action(row["actual_grid_w"], row["actual_battery_w"])
             return rows
+
+
+def drop_gaps(rows: list[dict[str, Any]]) -> None:
+    """Take out powers stored as 0 W only because the value was missing for a while.
+
+    Without a value a device is usually off (an inverter at night or under snow), so 0 W stays. Between
+    two measured powers and for at most GAP_MAX it was only silent: a string then has no value, and what
+    the consumers took is unknown if this one ran before or after.
+    """
+    for key in {key for row in rows for key in row["missing_values"]}:
+        index = 0
+        while index < len(rows):
+            if key not in rows[index]["missing_values"]:
+                index += 1
+                continue
+            first = index
+            while index < len(rows) and key in rows[index]["missing_values"]:
+                index += 1
+            if first == 0 or index == len(rows):
+                continue
+            before, after = rows[first - 1], rows[index]
+            if datetime.fromisoformat(after["start"]) - datetime.fromisoformat(before["start"]) > GAP_MAX + SLOT:
+                continue
+            around = [side[column].get(key) for side in (before, after) for column in ("actual_strings", "actual_consumers")]
+            powers = [power for power in around if power is not None]
+            for row in rows[first:index]:
+                if key in row["actual_strings"] and len(powers) == 2 and min(powers) > 0:
+                    del row["actual_strings"][key]
+                elif key in row["actual_consumers"] and powers and max(powers) > GAP_RUNNING_W:
+                    row["actual_loadpoint_w"] = None
 
 
 def comparable(planned: str) -> str:

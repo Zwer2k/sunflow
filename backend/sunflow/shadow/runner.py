@@ -295,7 +295,8 @@ async def take_sample(
             )
         }
 
-    consumers = consumer_powers(config, profiles, values)
+    missing: set[str] = set()
+    consumers = consumer_powers(config, profiles, values, missing)
     # Also without a battery: the cars' SoC between their reports
     estimator.observe(config.vehicles, snapshot.states, vehicle_charging(config, profiles, snapshot, consumers), datetime.now(UTC))
     if device is None:
@@ -327,7 +328,8 @@ async def take_sample(
         loadpoint_w=sum(consumers.values()) if consumers else None,
         consumers=consumers,
         levels=consumer_levels(config, profiles, snapshot),
-        strings=string_powers(config, profiles, snapshot),
+        strings=string_powers(config, profiles, snapshot, missing),
+        missing=missing,
         battery_socs=socs,
         battery_powers=powers,
     )
@@ -371,8 +373,10 @@ def consumer_levels(config: SunflowConfig, profiles: dict[str, Any], snapshot: A
     return levels
 
 
-def consumer_powers(config: SunflowConfig, profiles: dict[str, Any], values: Any) -> dict[str, float]:
-    """Power of every controllable consumer by device id."""
+def consumer_powers(
+    config: SunflowConfig, profiles: dict[str, Any], values: Any, missing: set[str] | None = None
+) -> dict[str, float]:
+    """Power of every controllable consumer by device id; missing collects those without a value (0 W)."""
     powers = {}
     for device in config.devices:
         capabilities = profiles[device.profile]["capabilities"]
@@ -380,6 +384,8 @@ def consumer_powers(config: SunflowConfig, profiles: dict[str, Any], values: Any
             readings = values(device)
             power = readings.get("charge_power") if "loadpoint" in capabilities else readings.get("power")
             powers[device.id] = max(power or 0.0, 0.0)
+            if missing is not None and power is None:
+                missing.add(device.id)
     return powers
 
 
@@ -526,7 +532,7 @@ class ShadowRunner:
                 self.last_sample = sample
                 self.last_sample_at = datetime.now(UTC)
                 if self.counters is not None and sample.strings:
-                    self.counters.add(sample.strings, self.last_sample_at)
+                    self.counters.add({k: w for k, w in sample.strings.items() if k not in sample.missing}, self.last_sample_at)
         except Exception as err:
             _LOGGER.warning("Sample failed: %s", err, exc_info=not isinstance(err, (HAError, KeyError, ValueError)))
         if (why := self._deviation()) is not None and now >= self._replan_retry_at:

@@ -150,7 +150,7 @@ def recorded_hours(
             pairs = [
                 (sum(_strings(r).get(key, 0.0) for key in keys), _planes(r).get(plane))
                 for r in slots
-                if r.get("actual_strings") and any(key in _strings(r) for key in keys)
+                if r.get("actual_strings") and all(key in _strings(r) for key in keys)
             ]
             pairs = [(actual, forecast) for actual, forecast in pairs if forecast is not None]
             if pairs:
