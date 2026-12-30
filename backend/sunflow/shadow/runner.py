@@ -523,6 +523,9 @@ class ShadowRunner:
                 await asyncio.sleep(SAMPLE_SECONDS - datetime.now(UTC).second % SAMPLE_SECONDS)
         finally:
             self.status.running = False
+            # Under way still, it would hold up giving the devices back
+            if self._control_task is not None:
+                self._control_task.cancel()
 
     async def _tick(self) -> None:
         now = datetime.now(UTC)

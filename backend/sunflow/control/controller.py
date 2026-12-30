@@ -1504,6 +1504,7 @@ class PlanController:
         )
         if "minimum" in profile["charge_control"]:
             # The device charges with its minimum itself (evcc "Min+PV")
+            self._sun.decided(device.id, None)
             await apply(access, status, "minimum", None, now, {}, reason=reason)
             status.doing("minimum", None, reason, now)
             return

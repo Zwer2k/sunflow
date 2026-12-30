@@ -134,3 +134,31 @@ async def test_a_switch_during_a_control_step_is_carried_out_as_well(tmp_path: P
     await runner._control_task
 
     assert (during, seen, runner.pending) == (True, ["on", "off"], False)
+
+
+async def test_a_control_step_under_way_does_not_hold_up_the_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Giving the devices back waits for the running step, e.g. one for a device that does not answer."""
+    started = asyncio.Event()
+
+    async def tick(*args: Any) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    async def answer(*args: Any) -> str:
+        return "now"
+
+    monkeypatch.setattr(runner_module, "take_sample", answer)
+    runner = ShadowRunner(
+        SimpleNamespace(connected=True), SimpleNamespace(load=lambda: "on"), None, ShadowStore(tmp_path), SimpleNamespace(get=answer)
+    )
+    monkeypatch.setattr(runner, "_tick", answer)
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False))
+    app = asyncio.create_task(runner.run())
+    await asyncio.sleep(0)
+    runner.request_control()
+    await started.wait()
+
+    app.cancel()
+    ended = await asyncio.gather(app, runner._control_task, return_exceptions=True)
+
+    assert [type(e) for e in ended] == [asyncio.CancelledError, asyncio.CancelledError]
