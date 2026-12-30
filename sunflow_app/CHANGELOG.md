@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.84.16
+
+### New
+
+**Charging a car as it really charges**: Sunflow now plans with the charging losses it learned from the car's reports (a share and a constant draw) instead of the set values, and learns where the car takes less power near full, so the charge still ends in time. The state of charge of a car without any sensor can be followed: switch on "Follow without a sensor" under Settings → Vehicles.
+
+**Cars leave with enough charge more often**: Sunflow now plans with the time before which the car has left on at most one day in five, no longer with the mean departure. A calendar can be chosen per car (Settings → Vehicles → "Trips from the calendar"): an event with a distance ("120 km"), a charge ("80 %") or a Home Assistant zone as its place sets the departure and raises the target when needed.
+
+**Moving keeps what Sunflow learned**: an export now also contains the charging losses and state of charge of cars, the energy per charge of batteries on switched sockets and the PV string counters; "Import export" with the configuration takes them over. After every import the forecasts learn from the merged recording at once.
+
+**Prices not published yet can follow the forecast of wind and sun.** Allow it under Settings → Tariff & forecast → Exchange price ("Use the wind and sun forecast for Germany from Open-Meteo"). It is off until you switch it on; Open-Meteo learns only your internet address, not your location. In a look back on 2026 the estimated prices were about 30 % closer to the real ones. Sunflow uses it only while it did better on the last days than the usual price of each hour, and shows both deviations in the planning under "Costs & prices".
+
+Property scene: windows and doors of any shape (rectangle, arch, round, pointed or triangle, slanted, own outline), with casements and panes, dragged in a view of the facade or placed from ready ones; also on wings, and facades can stay without windows.
+
+**Special days in the consumption forecast**: choose calendars of Home Assistant under Settings → Planning → "Special days" and what their events mean: day off, home office or nobody at home. Sunflow learns from past events right away and plans the coming days accordingly. With persons chosen, it also notices when nobody has been at home for a whole day and plans with the consumption of the empty house.
+
+### Fixed
+
+Property scene: the gable wall on the right side of a building was invisible from outside.
+
 ## 0.84.15
 
 ### New

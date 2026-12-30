@@ -1,1 +1,0 @@
-Property scene: windows and doors of any shape (rectangle, arch, round, pointed or triangle, slanted, own outline), with casements and panes, dragged in a view of the facade or placed from ready ones; also on wings, and facades can stay without windows.
