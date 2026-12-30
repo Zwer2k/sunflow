@@ -1,0 +1,1 @@
+Property scene: an array whose direction differs from its forecast plane while another array of that plane matches (e.g. a canopy on the optimizers of a roof string) gets a note instead of the warning to check north, rotation and pitch.

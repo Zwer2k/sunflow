@@ -195,7 +195,9 @@ roof's overhang, balconies and everything else in the scene shade the canopy lik
 - **Forecast plane** ties the array to a plane of your PV forecast. The live values depend on it,
   and so does the comparison with what Sunflow learned. Sunflow shows direction and tilt "in the
   model" beside those "by the forecast"; if they differ, the north direction, the rotation or the
-  roof pitch is wrong, or the forecast's own data is.
+  roof pitch is wrong, or the forecast's own data is. When another array of the same plane lies as the
+  forecast says, the differing one counts as an array with a direction of its own (a canopy on the
+  optimizers of a roof string, say): then a note shows instead of the warning.
 - **Modules**: a type from the list (e.g. 54 cells, 425 Wp) or own sizes and power, portrait or
   landscape, the number, rows and modules per row. "Number and strings from the configuration"
   takes over what Sunflow already knows of the plant. The **cell colour** only changes the look; a
