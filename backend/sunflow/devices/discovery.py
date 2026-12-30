@@ -199,6 +199,15 @@ class SnapshotCache:
         snapshot = replace(registries, states={state["entity_id"]: state for state in states})
         return self._direct.contribute(snapshot) if self._direct else snapshot
 
+    async def current_direct(self) -> Snapshot:
+        """Like current(), for a directly connected device: while Home Assistant is away only those devices."""
+        try:
+            return await self.current()
+        except HAError:
+            if self._direct is None:
+                raise
+            return self._direct.contribute(Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None))
+
     async def _current_registries(self, now: datetime, fresh: bool = False) -> Snapshot:
         # After a reconnect (e.g. Home Assistant restarted) everything may have changed
         reconnected = getattr(self._client, "generation", 0) != self._generation

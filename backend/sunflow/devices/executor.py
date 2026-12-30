@@ -411,6 +411,9 @@ class DirectWriter(Protocol):
     async def write(self, spec: dict[str, Any], value: Any) -> None:
         """Run a write step of the profile."""
 
+    def remember(self, target: str, value: Any, flash: bool) -> None:
+        """What a write target was set to."""
+
 
 async def execute(
     client: HAClient,
@@ -460,7 +463,7 @@ async def execute(
                 if direct is None:
                     raise ExecutorError(f"{call.service} step for a device without a direct connection")
                 await direct.write(call.data["spec"], call.data["value"])
-                direct.values_written[call.entity_id] = call.data["value"]
+                direct.remember(call.entity_id, call.data["value"], call.storage == "eeprom")
             else:
                 target = {"entity_id": call.entity_id} if call.entity_id else None
                 try:

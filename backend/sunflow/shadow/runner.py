@@ -28,7 +28,7 @@ from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.site import Places, plane_places
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
-from sunflow.control.controller import PlanController
+from sunflow.control.controller import MAX_PLAN_AGE, PlanController
 from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
 from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
@@ -432,6 +432,8 @@ class ShadowRunner:
         self.snapshots = snapshots
         # Set by the app; carries out the plan where the user switched control on
         self.controller: PlanController | None = None
+        # Last control step, or when the directly connected devices were given back without one
+        self._controlled_at = datetime.now(UTC)
         self.status = RunnerStatus()
         self.latest: PlanResult | None = None
         # Latest live reading, to show what the battery really does next to the plan
@@ -515,9 +517,10 @@ class ShadowRunner:
             self.status.running = False
 
     async def _tick(self) -> None:
-        if not self._client.connected:
-            return
         now = datetime.now(UTC)
+        if not self._client.connected:
+            await self._without_ha(now)
+            return
         start = slot_start(now)
         if self._recorder is None or self._recorder.start != start:
             try:
@@ -591,6 +594,8 @@ class ShadowRunner:
                 if self.controller is not None:
                     # Old live values (samples failing) would steer by what was, not what is
                     fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
+                    self._controlled_at = now
+                    CONDITIONS.ok("ha_away")
                     await self.controller.tick(
                         self._store.load(), self.latest, self.status.last_plan, snapshot, now, self.last_sample if fresh else None
                     )
@@ -600,6 +605,14 @@ class ShadowRunner:
                         self.request_replan()
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    async def _without_ha(self, now: datetime) -> None:
+        """Directly connected devices would go on with the last command: they get back to their own logic, as with an old plan."""
+        if self.controller is None or now - self._controlled_at < MAX_PLAN_AGE:
+            return
+        self._controlled_at = now
+        if await self.controller.release_direct(self._store.load()):
+            CONDITIONS.failed("ha_away", "Home Assistant stays away, directly connected devices are given back to their own control")
 
     async def _home_place(self) -> tuple[float, float] | None:
         """Where Home Assistant is, asked once."""

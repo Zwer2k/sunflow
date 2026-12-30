@@ -132,6 +132,7 @@ FOLLOW_REASONS = {
 }
 HAND_BACK = N_("an das Gerät zurückgegeben")
 SHUTDOWN = N_("Sunflow beendet")
+HA_AWAY = N_("Home Assistant ist nicht erreichbar")
 # Reason of an action taken from the current plan slot
 ON_PLAN = N_("nach Plan")
 # On shutdown a device that does not answer is given up after this long
@@ -490,7 +491,8 @@ async def apply(
     With refresh everything is written again once that long has passed since the last
     write, for devices that fall back to their own logic without new commands.
     Action calls (no entity to read back) are sent when the action or their data
-    change, again after calls_every and with calls_now at once.
+    change, again after calls_every and with calls_now at once, as are the values
+    of a direct device (not read back either).
 
     False when the daily write limit of a flash value kept it from being written.
     """
@@ -502,7 +504,7 @@ async def apply(
     known = status.last_action == action and status.last_calls == sent
     # Never written since the start: the entities may show what a device has already dropped on its own
     due = refresh is not None and (status.last_write is None or now - status.last_write >= refresh)
-    force = due or status.incomplete
+    force = due or status.incomplete or (calls_now and any(c.domain == DIRECT for c in calls))
     lately = status.last_calls_at is not None and (calls_every is None or now - status.last_calls_at < calls_every)
     if known and lately and not force and not calls_now:
         calls = [c for c in calls if c.entity_id is not None]
@@ -672,16 +674,24 @@ def device_access(
     # The action the calls of the next run belong to: a direct device is kept alive until handed back
     planned: list[str] = []
 
+    def changes_hands() -> bool:
+        """The calls begin or end the control of a direct device: what it was set to before no longer counts."""
+        return (target := direct()) is not None and target.held == bool(HANDED_BACK.intersection(planned))
+
     async def run(calls: list[PlannedCall], states: dict[str, dict[str, Any]], force: bool = False) -> None:
         action = planned[-1] if planned else "auto"
         reserve = -EXTRA_WRITES if action in GOING_BACK else 0 if action == "auto" else RESERVED_WRITES
-        await execute(client, calls, states, guard, dry_run=False, direct=direct(), force=force, reserve=reserve)
+        target = direct()
+        if target is not None and changes_hands():
+            # While it was not controlled, somebody else may have changed flash values as well
+            target.forget(flash=not target.held)
+        await execute(client, calls, states, guard, dry_run=False, direct=target, force=force, reserve=reserve)
         # Switching phases happens while charging: it neither starts nor ends the control
-        if (target := direct()) is not None and planned and not action.startswith(PHASES_PREFIX):
+        if target is not None and planned and not action.startswith(PHASES_PREFIX):
             target.held = action not in HANDED_BACK
 
     def matches(call: PlannedCall, states: dict[str, dict[str, Any]]) -> bool:
-        return current_matches(call, states, direct())
+        return not changes_hands() and current_matches(call, states, direct())
 
     if charging:
         release = "release" if "release" in charging else "stop" if off_is_safe(profile) else None
@@ -1554,22 +1564,31 @@ class PlanController:
         """App shutdown: batteries to self-consumption (mode kept), the rest as before Sunflow; all at once."""
         async with self._lock:
             taken = self._marker.get()
-            await asyncio.gather(*(self._release(d) for d in [*config.devices, *config.disabled_devices] if d.id in taken))
+            await asyncio.gather(*(self._release(d, t(SHUTDOWN)) for d in [*config.devices, *config.disabled_devices] if d.id in taken))
 
-    async def _release(self, device: DeviceConfig) -> None:
+    async def release_direct(self, config: SunflowConfig) -> bool:
+        """Without Home Assistant there is no control: give the directly connected devices back; True if there are any."""
+        async with self._lock:
+            taken = self._marker.get()
+            devices = [d for d in config.devices if d.id in taken and d.connection is not None]
+            await asyncio.gather(*(self._release(d, t(HA_AWAY)) for d in devices))
+            return bool(devices)
+
+    async def _release(self, device: DeviceConfig, reason: str) -> None:
         if (profile := self._profiles().get(device.profile)) is None:
             _LOGGER.warning("%s not handed back: its profile %s is not loaded", device.name, device.profile)
             return
+
+        async def give_back(device: DeviceConfig, status: DeviceControl) -> None:
+            await self._give_back(device, status, reason)
+
         # Without Sunflow nobody would start or stop charging, nor lift a PV limit
-        step = self._hand_back if "charge_control" in profile else self._release_on_shutdown
+        step = self._hand_back if "charge_control" in profile else give_back
         try:
             async with asyncio.timeout(RELEASE_TIMEOUT.total_seconds()):
                 await self._safely(device.id, device, step)
         except TimeoutError:
             _LOGGER.error("%s not handed back: it did not answer in time", device.name)
-
-    async def _release_on_shutdown(self, device: DeviceConfig, status: DeviceControl) -> None:
-        await self._give_back(device, status, t(SHUTDOWN))
 
     def _status(self, device: DeviceConfig) -> DeviceControl:
         status = self.statuses.setdefault(device.id, DeviceControl(device_id=device.id, name=device.name))

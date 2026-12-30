@@ -66,7 +66,8 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
         profile = app.state.profiles.profiles[device.profile]
         limit = profile.get("eeprom_guard", {}).get("max_writes_per_day", DEFAULT_MAX_EEPROM_WRITES)
         guard = EepromGuard(settings.data_dir, limit)
-        access = device_access(app.state.ha, profile, device, guard, app.state.direct, app.state.snapshots.current)
+        read = app.state.snapshots.current if device.connection is None else app.state.snapshots.current_direct
+        access = device_access(app.state.ha, profile, device, guard, app.state.direct, read)
         return replace(access, journal=journal)
 
     vehicles = VehicleCommander(
