@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.84.12
+
+### New
+
+Property scene: a string with present and planned modules has two equal chips in the yield per month, "· present" and "· planned", so either part can be shown alone.
+
+Property scene: the sun's path of the day is drawn as an arc over the plot with a dot each full hour and the sun on it; the moon stands where it really is, with its phase (it used to be a fixed decoration in the corner).
+
+### Fixed
+
+After an inverter is moved to its profile without a battery, the recommendation "No state of charge of the battery" goes away at once instead of staying for two weeks.
+
+A slow or failing Energy-Charts no longer holds up every plan by 20 seconds: its prices are fetched in the background, planning waits at most 5 seconds for the first ones and starts again once they arrive. The prices fetched last are kept over a restart, and the log says when Sunflow makes do with them.
+
+Short dropouts of an inverter or a wallbox are no longer learned as 0 W: minutes without a value do not lower the quarter hour, and up to three hours without any value between two measured yields count as a gap. An inverter that is off at night or under snow still counts as 0 W. Applies to values recorded from now on.
+
 ## 0.84.11
 
 ### Fixed
