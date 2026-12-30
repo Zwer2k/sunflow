@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.84.21
+
+### New
+
+What you change in the control takes effect right away: as soon as the new plan is there (a few seconds) the devices follow it,
+instead of with the next full minute. The same goes for a car that is plugged in.
+
+The control page says on the battery and every consumer what Sunflow does with it right now, why and since when, with errors
+and warnings beside it. A device Sunflow only plans says so, with a link to the switch or to what is missing. A PV limit in
+force is shown at the top. Live marks a pinned consumer with a problem or without control and shows until when it runs.
+Heating rods and sockets are called on and off instead of charging, and the log shows the current and power a device was
+really set to.
+
+### Fixed
+
+Easee, KEBA and other chargers controlled by action calls start again right after a stop, get each command once instead
+of every minute and no longer fill the log. A charger or load that still draws power five minutes after a stop is
+stopped again, with a warning on its card.
+
+Phase switching also works for chargers that do not tell how many phases they use (e.g. Easee, cFos, Vestel): Sunflow
+remembers what it switched, sets the right current for it, keeps the pause and the daily limit across a restart and
+restores the phases when it hands the charger back. A failed switch no longer stops the charging control: the charger
+goes on with the phases it has, and Sunflow tries again later.
+
+Commands to a device that Home Assistant shows as unavailable no longer count as carried out: Sunflow says so and
+repeats them until they arrive. Giving something back (a battery to self-consumption, a lifted PV limit, a charger's
+phases) also works when the day's writes to the device's flash memory are used up. A device that keeps failing is noted
+once in the App log instead of every minute.
+
+Two consumers of the same name no longer follow one plan: the second one gets a number in its name. While evcc controls the
+home battery, Sunflow no longer shows an action of its own for it and afterwards sets everything anew. The discharge limit of
+a partly planned quarter hour no longer changes back and forth between two steps every minute. A command to a car whose
+entity is unavailable is tried again the next minute instead of after the command interval.
+
+Handing devices back is complete now, whichever way it happens. The integration's watchdog, which acts when the App
+stops answering, also restores a charger's phases, its previous current or evcc mode and a battery's operating mode, and
+knows a device from the first minute it is controlled. Own loads (heating rod, socket) are switched off when their
+control ends, the App stops or there is no current plan; before, they stayed on. On shutdown all devices are handed back
+at once, and the App gets 40 seconds for it instead of being killed after 10, so an unreachable device or an open browser
+window no longer keeps the others from it. A device test can always restore the battery, also when the day's writes to
+its flash memory are used up.
+
+Devices connected directly (Modbus, HTTP) no longer depend on each other: one that does not answer holds up neither the values
+of the others nor the heartbeat a wallbox needs every few seconds. Sunflow writes its values anew when the control of such a
+device begins again, after the device was without power, and when a stopped wallbox goes on charging. The heartbeat always ends
+when the device is given back, and after half an hour without Home Assistant directly connected devices go back to their own
+control instead of going on with the last command.
+
+Limiting the PV no longer touches a limit the inverter had of its own, e.g. the grid operator's 70 %: it is not exceeded
+while Sunflow limits and is set again afterwards, and nothing is written as long as the plan does not curtail. Limits
+kept in the inverter's flash memory (Huawei, Kostal) are changed only when the need lasts, instead of using up the day's
+writes within half an hour. Two inverters share a correction instead of both making the whole of it.
+
+Charging with the sun no longer swings: when the house takes more than planned, the charging power settles at once instead of
+going up and down every minute, and a passing cloud no longer switches the car off. Several consumers share the sun by their
+priorities: missing or extra sun counts once instead of for each of them, and with too little sun the battery gives way to the
+consumers ranked above it before they are switched off. A car planned with full power from the sun follows it as well instead
+of buying the difference.
+
 ## 0.84.20
 
 ### New
