@@ -1,1 +1,0 @@
-**Moving keeps what Sunflow learned**: an export now also contains the charging losses and state of charge of cars, the energy per charge of batteries on switched sockets and the PV string counters; "Import export" with the configuration takes them over. After every import the forecasts learn from the merged recording at once.
