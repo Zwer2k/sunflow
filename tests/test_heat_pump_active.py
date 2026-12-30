@@ -121,11 +121,13 @@ class FakeHA:
         self.timeout = False
         # Setting the block arrives, but the answer does not
         self.block_on_unanswered = False
+        self.unavailable: set[str] = set()
         self.attempts = 0
         self.now = NOW
 
     async def get_state(self, entity_id: str) -> dict[str, Any] | None:
-        return None
+        shown = {SETPOINT_ENTITY: str(self.hpsu.max_setpoint), BLOCK_ENTITY: "on" if self.hpsu.blocked else "off"}
+        return {"entity_id": entity_id, "state": "unavailable" if entity_id in self.unavailable else shown[entity_id]}
 
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None,
                            target: dict[str, Any] | None = None, return_response: bool = False) -> None:
@@ -399,7 +401,7 @@ async def test_eeprom_limit_refuses_the_write(tmp_path: Path) -> None:
 
     # The daily counter of EepromGuard is per date: the old writes are of today's file date
     assert plant.ha.calls == []
-    assert any("Max T-Vorlauf nicht geschrieben (EEPROM write limit reached)" in n for n in plant.notes)
+    assert any("Max T-Vorlauf nicht geschrieben" in n and "Schreiblimit für heute erreicht" in n for n in plant.notes)
 
 
 async def test_not_taken_over_the_guard_follows_the_value_shown(tmp_path: Path) -> None:

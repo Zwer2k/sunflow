@@ -446,6 +446,7 @@
   "{reason}: 1 Phase": "{reason}: 1 phase",
   "{vehicle} lädt nicht, obwohl die Wallbox freigibt": "{vehicle} does not charge although the wallbox lets it",
   "{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg": "{vehicle} does not charge although the wallbox allows it – waking failed",
+  "{what} geschrieben ({value}), die Wärmepumpe zeigt aber {actual}: nicht übernommen. Sunflow geht vom angezeigten Wert aus und versucht es noch höchstens {n}-mal.": "{what} written ({value}), but the heat pump shows {actual}: not taken over. Sunflow goes on from the value shown and tries again at most {n} times.",
   "{what} nicht geschrieben ({error}); Sunflow versucht es wieder, wenn die Regeln es verlangen.": "{what} not written ({error}); Sunflow tries again when the rules ask for it.",
   "{what} von außen geändert: {before} → {value}, nicht von Sunflow (Automation, Skript, Dashboard der Integration oder von Hand). Sunflow geht ab jetzt von diesem Wert aus; weitere Änderungen zählt es, meldet sie aber nicht einzeln.": "{what} changed from outside: {before} → {value}, not by Sunflow (automation, script, the integration's dashboard or by hand). Sunflow goes on from this value; it counts further changes but does not report them one by one.",
   "Über die MAC {mac} neu zugeordnet (Home-Assistant-Gerät {old} → {new})": "Assigned again by the MAC {mac} (Home Assistant device {old} → {new})",

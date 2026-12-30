@@ -95,6 +95,7 @@ const HELD = () => ({
   not_active: t("Regeln nicht eingeschaltet (nur Lernen)"),
   nothing_pending: t("kein ausstehender Wert"),
   inactive: t("kein gültiger Zustand zum Schreiben"),
+  failed: t("Schreiben fehlgeschlagen (siehe Journal)"),
 });
 // Which limit of the budget holds a value back (12)
 const BUDGET_LIMITS = () => ({
@@ -111,6 +112,7 @@ const BLOCK_REASONS = () => ({
 const LIMITS = () => ({
   limit_max: t("Stellwert an der Obergrenze"),
   limit_min: t("Stellwert an der Untergrenze"),
+  curve_end: t("Heizkurve der Wärmepumpe am Ende ihres Bereichs"),
   protect: t("Abschaltgrenze hält den Stellwert über dem Vorlauf-Ziel"),
   self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
 });

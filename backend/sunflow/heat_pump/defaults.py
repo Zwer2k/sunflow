@@ -254,6 +254,9 @@ GUARD_RECENT_MAX = 20
 # wrote itself counts as its own within OWN_WRITE_CONFIRM_S of that write (from part 4.7).
 FOREIGN_EPISODE_S = 24 * 3600
 OWN_WRITE_CONFIRM_S = 10 * 60
+# A value beside the set value (room setpoint and upper limit of the heat pump's own curve) that never shows at the heat
+# pump is written this often in a row (12)
+WRITE_TRIES = 3
 # A real write that did not go through is tried again after the minimum spacing, doubled with every further failure,
 # at most this long (12)
 RETRY_MAX_S = 60 * 60

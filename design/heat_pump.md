@@ -153,12 +153,12 @@ gleich dem Raumsoll; begrenzt durch Min. und Max. T-Vorlauf der WP.
 
 **Regeln:**
 - **Raumsoll der Kurve** = Raum-Soll (6), auf die Schrittweite der Entity gerundet. Geschrieben bei der Übernahme
-  (4) und wenn sich der Raum-Soll ändert, sonst nie.
+  (4), wenn sich der Raum-Soll ändert und wenn der Wert nicht ankam (12), sonst nie.
 - **Steilheit** = (Stellwert − Raumsoll) ÷ (Faktor · (Raumsoll − Außen)^Exponent), auf ihre Schrittweite
   gerundet, in ihrem Bereich; 0, wenn der Stellwert nicht über dem Raumsoll liegt oder Außen nicht darunter.
   Geschrieben wird sie, wo bei „Fest“ Max T-Vorlauf geschrieben würde (11, 12).
-- **Max T-Vorlauf** steht auf der Obergrenze des Stellwerts (10): geschrieben bei der Übernahme und wenn sich die
-  Obergrenze ändert. Er bleibt die Grenze für den Estrich.
+- **Max T-Vorlauf** steht auf der Obergrenze des Stellwerts (10): geschrieben bei der Übernahme, wenn sich die
+  Obergrenze ändert und wenn der Wert nicht ankam (12). Er bleibt die Grenze für den Estrich.
 - **Stellwert in der WP** ist der Vorlauf-Soll, den ihre Kurve mit Steilheit, Raumsoll und ihrer Außentemperatur
   ergibt (zeigt sie weniger, begrenzt sie selbst). Er wandert mit ihrer Außentemperatur; schreibt Sunflow für
   echt, folgt es ihm ohne Meldung, sobald die WP den letzten Schreibvorgang übernommen haben kann (Profil
@@ -335,6 +335,11 @@ Beginn 25–40 °C). Der Bereich ist je Wärmepumpe einstellbar.
 - Stellwert in [min, max]: Einstellung je WP, sonst Start je Heizflächentyp (Fußboden 25–40 °C, gemischt
   25–50, Heizkörper 30–55), immer im Bereich der Entity (min/max laut Home Assistant). Max ist zugleich der höchste
   Vorlauf für die Heizflächen (Estrich) und darf die WP-eigene Grenze nicht überschreiten.
+- Bei „Witterungsgeführt“ endet der Bereich auch dort, wo die Kurve der WP endet: beim Vorlauf-Soll ihrer kleinsten
+  und größten Steilheit bei der jetzigen Außentemperatur (nahe dem Raumsoll der Kurve gibt auch die steilste kaum
+  mehr als diesen).
+- Liegt der Stellwert außerhalb des Bereichs (z. B. nach dem Senken der Obergrenze), holt Sunflow ihn auch dann
+  zurück, wenn weniger als die Totzone (12) fehlt.
 - Rundung auf die Schrittweite der Entity; Schutzwerte aufwärts.
 - An einer Grenze (Vorlauf-Ziel am Rand des Bereichs oder nicht unter dem Soll, auf den die WP selbst begrenzt, 4)
   läuft der langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der WP ist keine Grenze: Was sie leisten kann, hängt von Außen- und
@@ -463,8 +468,11 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
 - **Fehlschlag:** Geht ein Schreibvorgang nicht durch, wird er zurückgenommen und einmal ins Journal
   geschrieben; der nächste Versuch für dieselbe Entity folgt nach dem Mindestabstand, mit jedem weiteren
   Fehlschlag doppelt so spät (höchstens 1 h). Kommt keine Antwort in der Zeit (der Wert kann gespeichert
-  sein), zählt der Versuch im EEPROM-Zähler.
-- „Jetzt schreiben“ (UI) überspringt den Mindestabstand, nicht das Budget.
+  sein), zählt der Versuch im EEPROM-Zähler. Zeigt die WP den Wert danach doch, war es Sunflows Schreibvorgang mit
+  seiner Zeit und seinem Grund, kein fremder.
+- Unmittelbar vor dem Schreiben fragt Sunflow die Entity ab: Ist sie nicht verfügbar, ist das ein Fehlschlag (Home
+  Assistant nähme den Befehl ohne Fehler an); hat sie den Wert schon, wird nichts geschrieben.
+- „Jetzt schreiben“ (UI) überspringt den Mindestabstand, auch den nach einem Fehlschlag, nicht das Budget.
 - Nicht geschrieben bei Programm ≠ Heizen (bei „Witterungsgeführt“ Betriebsart ≠ „Heizen“, 5.1), einer
   HK-Funktion, die nicht geregelt werden kann, Störung, unbekannten Werten, Gerät nicht nutzbar.
 - **Fremde Schreiber:** Ändert sich der geschriebene Wert (Max T-Vorlauf; bei „Witterungsgeführt“ Steilheit
@@ -473,7 +481,9 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   fremd geänderten Max T-Vorlauf und schreibt ihn erst wieder, wenn sich die Obergrenze ändert.
 - Nach dem Schreiben prüft Sunflow, ob die WP den Wert übernommen hat (Warnung sonst): den geschriebenen
   Parameter und, im Heizbetrieb, ob ihr Vorlauf-Soll nicht unter dem geschriebenen Wert bzw. dem Wert ihrer
-  Kurve bleibt.
+  Kurve bleibt. Raumsoll der Kurve und Max T-Vorlauf als Obergrenze (5.1) sind nicht angekommen, wenn die WP sie nach
+  der Bestätigungszeit (10 min) nicht zeigt: Sunflow rechnet mit dem, was sie zeigt, und schreibt denselben Wert
+  höchstens dreimal.
 - Ende der Steuerung oder Ausfall: nichts wird zurückgestellt, außer einem eigenen Aus (Rückgabe, 11).
 
 ## 13. Lernen – Übersicht

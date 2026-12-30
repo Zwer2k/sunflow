@@ -9,7 +9,8 @@ setpoint of that curve, one watch each. A change it did not write itself
   the status, not noted one by one; the episode ends FOREIGN_EPISODE_S after the last change (journal);
 - while an episode runs, the setup summary names it.
 Its own writes Sunflow recognizes only once it writes for real: a change to the value
-it wrote within OWN_WRITE_CONFIRM_S of that write. In the shadow every real change is foreign.
+it wrote within OWN_WRITE_CONFIRM_S of that write; without such a change by then the write did not arrive (lost).
+In the shadow every real change is foreign.
 A change smaller than half a step of the entity is no change; an unknown value is skipped (the last
 known one stays). The last value seen is kept in heat_pump_state.json, so a change while Sunflow was not
 running counts as well.
@@ -21,7 +22,7 @@ from typing import Any
 
 from sunflow.i18n import N_, number, t
 
-from .defaults import FOREIGN_EPISODE_S, GUARD_RECENT_MAX, OWN_WRITE_CONFIRM_S
+from .defaults import FOREIGN_EPISODE_S, GUARD_RECENT_MAX, OWN_WRITE_CONFIRM_S, WRITE_TRIES
 
 FOREIGN_EVENT = "foreign_write"
 EPISODE = timedelta(seconds=FOREIGN_EPISODE_S)
@@ -79,6 +80,8 @@ class ForeignStep:
     change: dict[str, Any] | None = None
     # A change to the value Sunflow wrote (confirmed, from part 4.7)
     own: bool = False
+    # What Sunflow wrote never showed
+    lost: bool = False
     notes: list[tuple[str, bool]] = field(default_factory=list)
 
 
@@ -101,6 +104,9 @@ class ForeignWatch:
         self.expect_at = _time(state.get("expect_at"))
         self.episode = Episode.from_dict(state.get("episode"))
         self.recent: list[dict[str, Any]] = [c for c in state.get("recent") or [] if isinstance(c, dict)][-GUARD_RECENT_MAX:]
+        # In memory only: the value written last and how often in a row it has not shown
+        self.tried_c: float | None = None
+        self.tries = 0
 
     def as_dict(self) -> dict[str, Any]:
         """For heat_pump_state.json."""
@@ -112,9 +118,17 @@ class ForeignWatch:
             "recent": self.recent[-GUARD_RECENT_MAX:],
         }
 
-    def expect(self, value: float, now: datetime) -> None:
-        """Sunflow wrote value to the heat pump for real: the change to it is its own."""
+    def expect(self, value: float, now: datetime, accepted: bool = True) -> None:
+        """Sunflow wrote value to the heat pump for real: the change to it is its own. Not accepted (no answer, an
+        error), it may have arrived all the same, but says nothing about the heat pump refusing it."""
         self.expect_c, self.expect_at = value, now
+        if accepted:
+            self.tries = self.tries + 1 if value == self.tried_c else 1
+            self.tried_c = value
+
+    def refused(self, value: float) -> bool:
+        """The heat pump never took this value over although Sunflow wrote it WRITE_TRIES times."""
+        return value == self.tried_c and self.tries >= WRITE_TRIES and self.expect_at is None
 
     def step(self, now: datetime, actual: float | None, step: float, written_c: float | None) -> ForeignStep:
         """Follow the real set value for one minute."""
@@ -125,8 +139,6 @@ class ForeignWatch:
                 "Seit {hours} h keine Änderung von {what} von außen mehr (zuvor {n}× geändert).", what=self.label(), hours=hours, n=self.episode.count,
             ), False))
             self.episode = None
-        if self.expect_at is not None and now - self.expect_at > CONFIRM:
-            self.expect_c = self.expect_at = None
         if actual is None:
             return result
         if self.seen_c is None:
@@ -134,14 +146,18 @@ class ForeignWatch:
             self.seen_c = actual
             return result
         tolerance = max(step, 0.0) / 2
+        expected = self.expect_c is not None and abs(actual - self.expect_c) <= tolerance + _EPS
+        over = self.expect_at is not None and now - self.expect_at > CONFIRM
         if abs(actual - self.seen_c) <= tolerance + _EPS:
+            if over:
+                result.lost = not expected
+                self.settled(expected)
             return result
         before, self.seen_c = self.seen_c, actual
-        if self.expect_c is not None and abs(actual - self.expect_c) <= tolerance + _EPS:
-            self.expect_c = self.expect_at = None
+        self.settled()
+        if expected and not over:
             result.own = True
             return result
-        self.expect_c = self.expect_at = None
         change = {"at": _iso(now), "kind": FOREIGN_EVENT, "from_c": before, "value_c": actual, "written_c": written_c}
         if self.what != MAX_FLOW:
             change["what"] = self.what
@@ -158,6 +174,19 @@ class ForeignWatch:
         else:
             self.episode.last_at, self.episode.count, self.episode.value_c = now, self.episode.count + 1, actual
         return result
+
+    def settled(self, arrived: bool = True) -> None:
+        """Nothing more to wait for: the write shows (or someone else changed the value), or it was lost."""
+        self.expect_c = self.expect_at = None
+        if arrived:
+            self.tried_c, self.tries = None, 0
+
+    def lost_text(self, actual: float) -> str:
+        """The journal entry for a write that never showed."""
+        return t(
+            "{what} geschrieben ({value}), die Wärmepumpe zeigt aber {actual}: nicht übernommen. Sunflow geht vom angezeigten Wert aus und versucht es noch höchstens {n}-mal.",
+            what=self.label(), value=self._value(self.tried_c) if self.tried_c is not None else "–", actual=self._value(actual), n=WRITE_TRIES - 1,
+        )
 
     def label(self) -> str:
         """What the watch follows, translated."""
