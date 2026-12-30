@@ -101,7 +101,7 @@ class PhaseCharger:
         from types import SimpleNamespace
 
         entity = {"entity_id": "select.psm", "unique_id": "123456-select-psm-psm", "device_id": "d"}
-        return SimpleNamespace(devices=[], entities=[entity], states={"select.psm": {"state": self.option}})
+        return SimpleNamespace(devices=[], entities=[entity], states={"select.psm": {"state": self.option, "attributes": {}}})
 
     def access(self) -> Any:
         """Calls as the controller gets them."""
@@ -141,7 +141,8 @@ async def test_charger_drops_to_one_phase_and_gets_its_mode_back(tmp_path: Path)
         flex_w={"Wallbox": 2500}, pv_w=4000,
     )
     plan = SimpleNamespace(plan=SimpleNamespace(slots=[slot]))
-    live = SimpleNamespace(pv_w=4000, grid_w=0)
+    # The planned 2.5 kW are exported while the car waits
+    live = SimpleNamespace(pv_w=4000, grid_w=-2500, battery_w=0)
 
     for minute in range(3):
         await controller.tick(config, plan, NOW, charger.snapshot(), NOW + timedelta(minutes=minute), live)

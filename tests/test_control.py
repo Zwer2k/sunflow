@@ -414,29 +414,6 @@ async def test_unknown_vehicle_leaves_the_wallbox_to_itself(tmp_path: Path) -> N
     assert controller.statuses["wb"].reason.startswith("Fahrzeug nicht erkannt")
 
 
-PARAMS = {"phases": 3, "min_current_a": 6, "max_current_a": 16}
-
-
-@pytest.mark.parametrize(
-    ("planned", "pv", "grid", "charging", "expected"),
-    [
-        pytest.param(5000, 7000, 0, True, 7000, id="more-pv-than-forecast"),
-        pytest.param(5000, 5500, 900, True, 4900, id="grid-import-taken-from-car"),
-        pytest.param(5000, 3000, 0, False, None, id="too-little-stops"),
-        # Already charging: keeps the minimum current down to half of it
-        pytest.param(5000, 3000, 0, True, 6 * 230 * 3, id="hysteresis"),
-        pytest.param(5000, 500, 0, True, None, id="far-too-little"),
-    ],
-)
-def test_follow_surplus(planned: float, pv: float, grid: float, charging: bool, expected: float | None) -> None:
-    """The planned power corrected by the PV actually there (planned PV 5 kW)."""
-    from sunflow.control.controller import follow_surplus
-
-    live = SimpleNamespace(pv_w=pv, grid_w=grid)
-
-    assert follow_surplus(planned, 6000 - 1000, live, charging, PARAMS) == expected
-
-
 def test_goe_current_is_the_requested_current() -> None:
     """Firmware 56.x ignores the temporary amx: the current is the requested current (amp), like evcc does for API v2."""
     from pathlib import Path
@@ -998,7 +975,8 @@ async def test_unplanned_surplus_charges_after_it_lasts(tmp_path: Path) -> None:
     assert charger.option == "dont_charge"
     await controller.tick(config, _surplus_plan(), NOW, SNAPSHOT, NOW + timedelta(minutes=2), _sample(-5000))
 
-    assert (charger.option, charger.current) == ("charge", 8)
+    # 5 kW are 7.2 A: rounded down, nothing is bought for sun that was not planned
+    assert (charger.option, charger.current) == ("charge", 7)
     assert controller.statuses["wb"].reason == "nutzt PV-Überschuss, den der Plan nicht erwartet hat"
 
 
