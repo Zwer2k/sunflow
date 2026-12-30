@@ -614,7 +614,7 @@ async def learn_planes(
     plane key the property scene's shading per sun cell, compared with the learning in shadow mode.
     """
     # Imported here: pv_scene builds on this module
-    from .pv_scene import compare as compare_scene  # noqa: PLC0415
+    from .pv_scene import compare as compare_scene, young as young_scene  # noqa: PLC0415
 
     ha_config = await client.command("get_config")
     # A plane on a property of its own place sees the sun from there
@@ -667,6 +667,9 @@ async def learn_planes(
         result.sun_shift = sun_shift(samples)
         if (model := (scene or {}).get(plane.key)) is not None:
             result.scene = await asyncio.to_thread(compare_scene, samples, model, latitude)
+            # As if the plane were new: its first 60 days with the scene and without
+            if (first_days := await asyncio.to_thread(young_scene, samples, model, latitude, tz)) is not None:
+                result.scene = (result.scene or {}) | {"young": first_days}
         ratios[plane.key] = dict(await asyncio.to_thread(daily_ratios, recent, result.correction, tz))
     learned = {p.key: p.correction for p in planes if p.correction is not None and p.correction.days >= MIN_DAYS_TO_PLAN}
     return planes, await _episodes(client, config, history, ratios, now, tz, learned)
