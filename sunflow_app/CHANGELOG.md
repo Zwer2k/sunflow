@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.19
+
+### New
+
+Property scene: floor plans: divide a building's floors into rooms with a click, cut off corners by dragging, place doors, passages and windows, and type exact measures from a building plan; on a phone too.
+
 ## 0.84.18
 
 ### Fixed
