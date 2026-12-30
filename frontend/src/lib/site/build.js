@@ -941,7 +941,10 @@ function building(object, look) {
   const wallKind = object.wall_material ?? "plaster";
   const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
   group.add(box(w, plinth, d, material("#6b6560")));
-  group.add(box(w, h - plinth, d, wallMat, 0, plinth));
+  // Taken away to look inside; everything else then only casts its shadow
+  const body = box(w, h - plinth, d, wallMat, 0, plinth);
+  body.userData.body = true;
+  group.add(body);
   const roof = object.roof ?? {};
   const roofMat = look.snow ? material(SNOW, { side: THREE.DoubleSide }) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "tiles"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);

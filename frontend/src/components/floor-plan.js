@@ -3,7 +3,7 @@ import { icon } from "../lib/site/icons.js";
 import { autoOpenings, floorBase, openingBottom, openingSize, storeys, wingOwner } from "../lib/site/openings.js";
 import {
   INNER_WALL, OUTER_WALL, along, area, clearOutline, divide, doorWall, facadeAt, heading, innerWalls, inside, isPlanned, join, labelPlace, middle, moveWall,
-  nearest, planOf, planOpenings, planOutline, reach, wholeWall,
+  nearest, planOf, planOpenings, planOutline, reach, roomHue, wholeWall,
 } from "../lib/site/rooms.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
@@ -19,7 +19,6 @@ const SLOP = 5;
 const CORNER = 24;
 const DOOR = 0.9;
 const NAMES = [t("Wohnzimmer"), t("Küche"), t("Bad"), t("WC"), t("Flur"), t("Schlafzimmer"), t("Kinderzimmer"), t("Arbeitszimmer"), t("Abstellraum"), t("Technik")];
-const HUES = ["#4a90d9", "#e0a100", "#3aa675", "#c56bb0", "#e07b4a", "#7a7ad6", "#4fb3bf", "#a3a33c"];
 const DOOR_TYPES = { door: t("Tür"), glass: t("Glastür"), open: t("Durchgang") };
 const SIDES = { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") };
 const metres = (value, digits = 2) => value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -38,7 +37,7 @@ export const floorName = (floor) => (floor === 0 ? t("Erdgeschoss") : t("{number
  * the pointer; dragging from a wall into the room cuts off a corner. Walls, doors and windows are
  * dragged with every tool. The panel beside it names rooms and takes exact measures.
  *
- * Events: "edit" {mutate(object)}, "floor" {floor}, "close", "undo", "redo", "facade" {wing, side, index} to shape a window.
+ * Events: "edit" {mutate(object)}, "floor" {floor}, "close", "undo", "redo", "inside" {floor} to look at it in 3D, "facade" {wing, side, index} to shape a window.
  */
 class SunflowFloorPlan extends LitElement {
   static properties = {
@@ -219,11 +218,6 @@ class SunflowFloorPlan extends LitElement {
 
   _name(index) {
     return this._plan.rooms[index]?.name || t("Raum {number}", { number: index + 1 });
-  }
-
-  _hue(room) {
-    const number = Number(room.id.split("-").at(-1));
-    return HUES[(Number.isFinite(number) ? number - 1 : room.id.length) % HUES.length];
   }
 
   _floorLines() {
@@ -827,7 +821,7 @@ class SunflowFloorPlan extends LitElement {
         @pointerdown=${this._down} @pointermove=${this._move} @pointerup=${this._up} @pointercancel=${this._up}
         @pointerleave=${() => { if (!this._drag) this._ghost = null; }}
         @wheel=${(event) => { event.preventDefault(); this._zoom(Math.exp(-event.deltaY * 0.0012), this._at(event)); }}>
-      ${plan.rooms.map((room) => svg`<path class="room" fill="color-mix(in srgb, ${this._hue(room)} ${room.id === chosenRoom ? 34 : 17}%, var(--sf-surface))" d=${drawn(room.points)}></path>`)}
+      ${plan.rooms.map((room) => svg`<path class="room" fill="color-mix(in srgb, ${roomHue(room)} ${room.id === chosenRoom ? 34 : 17}%, var(--sf-surface))" d=${drawn(room.points)}></path>`)}
       ${this._floorLines().map(({ a, b }) => svg`<line class="below" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
       <clipPath id="outside"><path d=${drawn(this._outline)}></path></clipPath>
       <g clip-path="url(#outside)">${this._walls.map((wall) => svg`<line class="inner ${line?.pieces.includes(wall) ? "warm" : ""}" stroke-width=${this._inner} x1=${wall.a[0]} y1=${wall.a[1]} x2=${wall.b[0]} y2=${wall.b[1]}></line>`)}</g>
@@ -949,7 +943,7 @@ class SunflowFloorPlan extends LitElement {
     const thick = (key, value) => { this._emit("edit", { mutate: (object) => { object[key] = round(value / 100); } }); };
     return html`<h3><span>${floorName(this.floor)}</span><span class="num" style="flex: none">${metres(this._clear.reduce((sum, clear) => sum + area(clear), 0), 1)} m²</span></h3>
       <ul class="list">${plan.rooms.map((room, index) => html`<li><button @click=${() => { this._choose({ type: "room", index }); }}>
-        <span class="dot" style="background: ${this._hue(room)}"></span><span class="name">${this._name(index)}${plan.rooms.length > 1 && !reachable(index) ? html`<small>${t("noch ohne Tür")}</small>` : nothing}</span>
+        <span class="dot" style="background: ${roomHue(room)}"></span><span class="name">${this._name(index)}${plan.rooms.length > 1 && !reachable(index) ? html`<small>${t("noch ohne Tür")}</small>` : nothing}</span>
         <span class="num">${metres(area(this._clear[index]), 1)} m²</span></button></li>`)}</ul>
       ${plan.rooms.length === 1
         ? sources.filter(sameShape).map((floor) => html`<button class="secondary wide" @click=${() => {
@@ -978,6 +972,7 @@ class SunflowFloorPlan extends LitElement {
         <span class="grow"></span>
         <button class="secondary square" ?disabled=${!this.steps?.undo} title=${t("Rückgängig (Strg+Z)")} aria-label=${t("Rückgängig (Strg+Z)")} @click=${() => this._emit("undo")}>${icon("undo", 18)}</button>
         <button class="secondary square" ?disabled=${!this.steps?.redo} title=${t("Wiederholen (Strg+Y)")} aria-label=${t("Wiederholen (Strg+Y)")} @click=${() => this._emit("redo")}>${icon("redo", 18)}</button>
+        ${isPlanned(this.object, this.floor) ? html`<button class="secondary done" title=${t("Etage räumlich ansehen")} aria-label=${t("Etage räumlich ansehen")} @click=${() => this._emit("inside", { floor: this.floor })}>${icon("cube", 18)}<span>3D</span></button>` : nothing}
         <button class="primary done" aria-label=${t("Zurück zum Haus")} @click=${() => this._emit("close")}>${icon("check", 18)}<span>${t("Zurück zum Haus")}</span></button>
       </header>
       <div class="board">
