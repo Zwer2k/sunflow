@@ -118,6 +118,9 @@ function configuredDevices(config) {
   ]);
 }
 
+/** Ids of the wallboxes vehicles are assigned to. */
+const carWallboxes = (config) => new Set((config.charging ?? []).map((c) => c.wallbox_id));
+
 /** A few live values for the compact card. */
 function summaryValues(preview) {
   return preview.roles
@@ -334,6 +337,7 @@ class SunflowApp extends LitElement {
     _selected: { state: true },
     _previews: { state: true },
     _configDevices: { state: true },
+    _carWallboxes: { state: true },
     _editing: { state: true },
     _categories: { state: true },
     _overrides: { state: true },
@@ -436,6 +440,8 @@ class SunflowApp extends LitElement {
     this._hiddenAreas = {};
     // Areas without use here, such as the room heating without a heat pump
     this._lacking = {};
+    // Wallboxes with vehicles assigned under "Laden"
+    this._carWallboxes = new Set();
     this._devicesTogether = false;
     this._deviceColumns = 3;
     this._display = null;
@@ -646,6 +652,7 @@ class SunflowApp extends LitElement {
       this._haConfigured = health.ha_configured !== false;
       this._lacking = lackingAreas(heatPumps);
       this._configDevices = configuredDevices(config);
+      this._carWallboxes = carWallboxes(config);
       this._loadCategories();
       this._overrides = Object.fromEntries(Object.values(this._configDevices).map((d) => [d.ha_device_id, d.role_overrides ?? {}]));
       // Completed setups open on Live, new ones in the wizard
@@ -826,6 +833,8 @@ class SunflowApp extends LitElement {
     if (area === "devices") {
       this._startPreview();
       this._loadParameters();
+      // The assignment may just have changed under "Laden"
+      api.config().then((c) => (this._carWallboxes = carWallboxes(c))).catch(() => {});
       api.integrationReloads().then((r) => (this._reloads = r.devices)).catch(() => (this._reloads = {}));
       api.chargers().then((r) => (this._chargers = r.devices)).catch(() => (this._chargers = {}));
     }
@@ -3303,6 +3312,10 @@ class SunflowApp extends LitElement {
     const chosen = this._overrides[device.device_id]?.vehicle_soc?.entity_id ?? "";
     // evcc knows the vehicle; only chargers without an own SoC entity get the choice
     if (!role || (role.entity_id && !role.missing && !chosen)) return nothing;
+    const stored = this._configDevices[device.device_id];
+    const withCars = this._carWallboxes.has(stored?.id);
+    // Each assigned vehicle has its own sensor; a choice still stored stays visible so it can be removed
+    if (withCars && !chosen && !stored?.role_overrides?.vehicle_soc?.entity_id) return nothing;
     if (this._candidates === null && !this._loadingCandidates) {
       this._loadingCandidates = true;
       this._loadCandidates().finally(() => (this._loadingCandidates = false));
@@ -3314,7 +3327,10 @@ class SunflowApp extends LitElement {
           .value=${chosen}
           .options=${(this._candidates?.percent ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: `${c.state ?? "–"} %` }))}
           @change=${(e) => this._setOverride(device.device_id, "vehicle_soc", "entity_id", e.detail.value)}></sf-picker>
-        <span class="small muted">${t("Die Wallbox kennt den Ladestand nicht. Ohne ihn plant Sunflow das Laden nicht ein; danach „Anpassungen speichern“.")}</span>
+        <span class="small muted">${withCars
+          ? t("Dieser Wallbox sind Fahrzeuge zugeordnet. Deren Ladestand steht unter „Fahrzeuge“, für jedes Auto einzeln. Hier „keiner“ wählen, danach „Anpassungen speichern“.")
+          : t("Die Wallbox kennt den Ladestand nicht. Der Sensor hier gilt für jedes Auto, das an ihr lädt; danach „Anpassungen speichern“. Besser, und bei mehreren Autos nötig: jedes unter „Fahrzeuge“ mit seinem Ladestand anlegen und unter „Laden“ der Wallbox zuordnen.")}</span>
+        <div><button class="link" @click=${() => this._goTo("vehicles")}>${t("zu „{area}“", { area: t("Fahrzeuge") })}</button></div>
       </div>
     `;
   }
