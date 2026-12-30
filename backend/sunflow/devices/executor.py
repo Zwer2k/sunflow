@@ -8,18 +8,24 @@ from pathlib import Path
 import re
 from typing import Any, Protocol
 
-from sunflow.ha import HAClient
-from sunflow.log_state import load_json
+from sunflow.ha import HAClient, HATimeout
+from sunflow.i18n import t
+from sunflow.log_state import Conditions, load_json
 
 from .discovery import entity_has_key
 
 _LOGGER = logging.getLogger(__name__)
+CONDITIONS = Conditions(_LOGGER)
 
 PLACEHOLDER = re.compile(r"\{\{\s*(-?)([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 # Calls for a directly connected device (sunflow.direct) instead of Home Assistant
 DIRECT = "direct"
 DIRECT_STEPS = {"modbus", "http"}
 STEP_DOMAINS = {"number": "number", "select": "select", "press": "button", "switch": "switch"}
+# Flash writes of a day that control leaves for going back to normal: a battery must not stay on hold, nor the PV
+# limited, because the day's writes are used up. Handing a device back may even exceed the day's limit by EXTRA_WRITES
+RESERVED_WRITES = 2
+EXTRA_WRITES = 10
 
 
 class ExecutorError(Exception):
@@ -96,6 +102,11 @@ def find_entity(
     return matches[0]["entity_id"] if matches else None
 
 
+def no_entity(domain: str, key: str) -> str:
+    """The device has no entity a step needs, for the UI."""
+    return t("Entität „{key}“ ({domain}) fehlt am Gerät oder ist in Home Assistant deaktiviert", key=key, domain=domain)
+
+
 def plan_steps(
     steps: list[dict[str, Any]],
     variables: dict[str, Any],
@@ -161,7 +172,7 @@ def plan_steps(
             domain = STEP_DOMAINS[kind]
             entity_id = find_entity(entities, domain, spec["key"])
             if entity_id is None:
-                raise ExecutorError(f"No {domain} entity for key {spec['key']}")
+                raise ExecutorError(no_entity(domain, spec["key"]))
         match kind:
             case "number":
                 value = render(spec["value"], variables)
@@ -308,9 +319,9 @@ class EepromGuard:
             return {}
         return {k: [t for t in v if isinstance(t, str)] for k, v in times.items() if isinstance(v, list)}
 
-    def allowed(self, entity_id: str) -> bool:
-        """Return True if another write is allowed today."""
-        return self._load().get(entity_id, 0) < self._max
+    def allowed(self, entity_id: str, reserve: int = 0) -> bool:
+        """Return True if another write is allowed today; reserve: writes left to others (negative: beyond the limit)."""
+        return self._load().get(entity_id, 0) < max(self._max - reserve, min(self._max, 1))
 
     def times(self, entity_id: str) -> list[datetime]:
         """Times of the recorded writes of the entity (last EEPROM_TIMES_KEEP), oldest first."""
@@ -372,6 +383,26 @@ def current_matches(
     return False
 
 
+def unreachable(call: PlannedCall, states: dict[str, dict[str, Any]]) -> bool:
+    """The call would reach nobody: Home Assistant leaves out an entity that is unavailable, disabled or gone, and
+    still answers with success."""
+    return (
+        call.domain != DIRECT
+        and call.entity_id is not None
+        and states.get(call.entity_id, {}).get("state") in (None, "unavailable")
+    )
+
+
+def failure(call: PlannedCall) -> str:
+    """Why a call did not go through, for the UI and the log."""
+    match call.status:
+        case "unavailable":
+            return t("{entity} ist in Home Assistant nicht verfügbar", entity=call.entity_id)
+        case "blocked":
+            return t("{entity_id}: Schreiblimit für heute erreicht, bleibt beim letzten Wert", entity_id=call.entity_id)
+    return f"{call.entity_id}: {call.status} ({call.reason})"
+
+
 class DirectWriter(Protocol):
     """A directly connected device (sunflow.direct.hub.DirectDevice)."""
 
@@ -379,6 +410,9 @@ class DirectWriter(Protocol):
 
     async def write(self, spec: dict[str, Any], value: Any) -> None:
         """Run a write step of the profile."""
+
+    def remember(self, target: str, value: Any, flash: bool) -> None:
+        """What a write target was set to."""
 
 
 async def execute(
@@ -390,6 +424,7 @@ async def execute(
     direct: DirectWriter | None = None,
     force: bool = False,
     at: datetime | None = None,
+    reserve: int = 0,
 ) -> None:
     """Run planned calls in order, honoring if_differs and the EEPROM guard.
 
@@ -397,7 +432,9 @@ async def execute(
     when none of them was written. Register writes go to the direct device;
     if_differs compares them with the value last written there. force writes
     if_differs values regardless (refreshing devices that need repeated commands).
-    at is the time recorded for an EEPROM write (default: now).
+    at is the time recorded for an EEPROM write (default: now), reserve the flash writes
+    of the day this action leaves to others (see EepromGuard.allowed). An unavailable
+    entity is left out, the other calls still run; without states none counts as such.
     """
     wrote_since_press = False
     for call in calls:
@@ -410,9 +447,14 @@ async def execute(
             elif current_matches(call, states, direct):
                 call.status, call.reason = "skipped", "already set"
                 continue
-        if call.storage == "eeprom" and call.entity_id and not guard.allowed(call.entity_id):
-            call.status, call.reason = "blocked", "EEPROM write limit reached"
-            _LOGGER.warning("EEPROM write limit reached for %s", call.entity_id)
+        if call.storage == "eeprom" and call.entity_id:
+            if not guard.allowed(call.entity_id, reserve):
+                call.status, call.reason = "blocked", "EEPROM write limit reached"
+                CONDITIONS.failed(f"eeprom:{call.entity_id}", "EEPROM write limit reached for %s", call.entity_id)
+                continue
+            CONDITIONS.ok(f"eeprom:{call.entity_id}")
+        if states and not dry_run and unreachable(call, states):
+            call.status, call.reason = "unavailable", "not available in Home Assistant"
             continue
         if dry_run:
             call.status = "dry_run"
@@ -421,10 +463,16 @@ async def execute(
                 if direct is None:
                     raise ExecutorError(f"{call.service} step for a device without a direct connection")
                 await direct.write(call.data["spec"], call.data["value"])
-                direct.values_written[call.entity_id] = call.data["value"]
+                direct.remember(call.entity_id, call.data["value"], call.storage == "eeprom")
             else:
                 target = {"entity_id": call.entity_id} if call.entity_id else None
-                await client.call_service(call.domain, call.service, call.data, target)
+                try:
+                    await client.call_service(call.domain, call.service, call.data, target)
+                except HATimeout:
+                    # No answer in time: the value may have been stored all the same
+                    if call.storage == "eeprom" and call.entity_id:
+                        guard.record(call.entity_id, at)
+                    raise
             call.status = "done"
             if call.storage == "eeprom" and call.entity_id:
                 guard.record(call.entity_id, at)

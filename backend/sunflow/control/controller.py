@@ -16,13 +16,12 @@ kept in a file, so it survives a restart of the app.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-import json
 import logging
 import math
-from pathlib import Path
 import re
 from typing import Any
 
@@ -36,6 +35,33 @@ from sunflow.config.models import (
 from sunflow.control.aux_battery import AuxCharge, aux_charge_due, aux_voltage
 from sunflow.control.charger import ChargerWatch
 from sunflow.control.journal import ControlJournal
+from sunflow.control.marker import TakeoverMarker
+from sunflow.control.phases import (
+    PHASES_ONE,
+    PHASES_PREFIX,
+    PHASES_RESTORE,
+    PHASES_THREE,
+    PhaseSettings,
+    PhaseStore,
+    choose_phases,
+    current_phases,
+    phase_option,
+    phase_steps,
+    phases_switchable,
+)
+from sunflow.control.pv_limit import (
+    MIN_CURTAIL_W,
+    PV_LIMIT_PREFIX,
+    PV_RELEASE,
+    PV_SET,
+    PvLimit,
+    PvLimits,
+    in_flash,
+    limit_calls,
+    pv_limit_w,
+    shares,
+)
+from sunflow.control.sun_shares import Consumer, SunShares
 from sunflow.control.vehicle_commands import VehicleCommander, limit_value
 from sunflow.control.wake import (
     CAR,
@@ -49,25 +75,30 @@ from sunflow.control.wake import (
 )
 from sunflow.devices.discovery import Snapshot, fetch_snapshot, part_ids
 from sunflow.devices.executor import (
+    DIRECT,
+    EXTRA_WRITES,
     RELEASE_RUNTIME,
+    RESERVED_WRITES,
     EepromGuard,
     ExecutorError,
     PlannedCall,
     current_matches,
     execute,
+    failure,
     find_entity,
+    no_entity,
     plan_battery,
     plan_charge,
-    plan_pv_limit,
     plan_steps,
 )
 from sunflow.devices.profiles import battery_refresh, controls_battery, supported_action, volatile_action
-from sunflow.devices.resolver import UNAVAILABLE_STATES, device_entities, preview
+from sunflow.devices.resolver import UNAVAILABLE_STATES, RoleValue, device_entities, preview
 from sunflow.devices.site import device_parameters
 from sunflow.direct.hub import DirectDevice, DirectHub, parse_duration
-from sunflow.ha import HAClient
+from sunflow.direct.transports import TransportError
+from sunflow.ha import HAClient, HAError
 from sunflow.i18n import N_, number, t
-from sunflow.log_state import load_json
+from sunflow.log_state import Conditions
 from sunflow.planning.optimizer import ON_OFF_MIN_SHARE
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import (
@@ -75,6 +106,7 @@ from sunflow.planning.vehicles import (
     syncs_limit,
     vehicle_at,
     vehicle_current_limits,
+    vehicle_max_power,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,21 +115,12 @@ _LOGGER = logging.getLogger(__name__)
 MAX_PLAN_AGE = timedelta(minutes=30)
 # Planned consumer power from which a loadpoint is switched on
 MIN_CHARGE_W = 100.0
-# Share of the maximum power below which a loadpoint follows the surplus (evcc itself, a
-# charger with current setpoint every minute)
+# Share of the maximum power below which evcc is told to follow the surplus itself
 FOLLOW_BELOW = 0.9
 # A power step this much above the planned power still counts as fitting
 STEP_TOLERANCE_W = 50.0
 # An on/off consumer runs when at least this share of its power is planned (as the plan does it)
 SWITCH_ON_SHARE = ON_OFF_MIN_SHARE
-# Grid import tolerated while following the surplus (regulation lag)
-GRID_MARGIN_W = 300.0
-# Already charging, it keeps the minimum current down to this share of it
-KEEP_CHARGING_SHARE = 0.5
-# Surplus the plan did not foresee (forecast too low): used once it lasts this long, and
-# kept at the minimum through a shortfall this long, so it does not toggle every minute
-SURPLUS_START = timedelta(minutes=2)
-SURPLUS_STOP = timedelta(minutes=3)
 UNPLANNED = N_("nutzt PV-Überschuss, den der Plan nicht erwartet hat")
 PLAN_STOP = N_("nach Plan: jetzt nicht")
 # The battery level of a limit counts as reached this close below (the plan releases in the slot reaching it)
@@ -107,37 +130,33 @@ FOLLOW_REASONS = {
     False: (N_("zu wenig PV-Überschuss für die kleinste Leistung"), N_("folgt dem PV-Überschuss")),
     True: (PLAN_STOP, UNPLANNED),
 }
-# Actions of the PV limit, besides the battery and charge actions of a device
-PV_LIMIT_PREFIX = "pv_"
 HAND_BACK = N_("an das Gerät zurückgegeben")
 SHUTDOWN = N_("Sunflow beendet")
+HA_AWAY = N_("Home Assistant ist nicht erreichbar")
 # Reason of an action taken from the current plan slot
 ON_PLAN = N_("nach Plan")
-PV_SET, PV_RELEASE = f"{PV_LIMIT_PREFIX}set", f"{PV_LIMIT_PREFIX}release"
-# Planned curtailment from which the output is limited
-MIN_CURTAIL_W = 100.0
-# Limits are written in these steps, so the minutely correction does not write every time
-LIMIT_STEP_W = 100.0
-# How often the hand-back calls for the integration's watchdog are planned again
-FALLBACK_REFRESH = timedelta(minutes=10)
+# On shutdown a device that does not answer is given up after this long
+RELEASE_TIMEOUT = timedelta(seconds=12)
 # A planned partial discharge is energy for the slot: written every minute, the limit spreads what is
 # left evenly over the rest of the slot, so the grid draw stays steady (only where the limit is not
 # stored in flash)
 BUDGET_STEP_W = 100.0
+BUDGET_KEEP_W = 75.0
 BUDGET_MIN_WH = 5.0
 BUDGET_MAX_STEP = timedelta(minutes=5)
-# Phase switching of chargers: actions besides the charge actions
-PHASES_PREFIX = "phases_"
 # Actions that give a device back to its own logic: a direct device's keepalive stops
 HANDED_BACK = {"release"}
-PHASES_ONE, PHASES_THREE, PHASES_RESTORE = f"{PHASES_PREFIX}one", f"{PHASES_PREFIX}three", f"{PHASES_PREFIX}restore"
-MIN_PHASE_DELAY_MIN = 1.0
-MIN_PHASE_INTERVAL_MIN = 5.0
-PHASE_OPTIONS = {"one_phase": 1, "1": 1, "three_phases": 3, "3": 3}
+# Actions that take back what Sunflow set: they may exceed the daily limit of flash writes
+GOING_BACK = {*HANDED_BACK, PV_RELEASE, PHASES_RESTORE}
 # A temporary current (amx) is sent again after this time even when unchanged
 CURRENT_REFRESH = timedelta(minutes=5)
+# Action calls of a charger cannot be read back: repeated after this time, in case one got lost. A release is not:
+# from then on the charger belongs to its own app
+CALLS_AGAIN = {"charge": CURRENT_REFRESH, "stop": timedelta(minutes=15)}
 # The charger shows the current set after this long, else it did not arrive
 CURRENT_ARRIVES = timedelta(minutes=2)
+# A stopped consumer takes no power any more after this long
+STOP_ARRIVES = timedelta(minutes=5)
 VOLTS = 230.0
 ACTION_NAMES = {
     "hold": N_("Halten"),
@@ -172,14 +191,31 @@ class DeviceControl:
     # Chargers switching phases: the phases Sunflow charges with
     phases: int | None = None
     last_current_write: datetime | None = None
-    # Action last written to the device, with the values it was written with
+    # Action last written to the device, with its action calls (they cannot be read back) and when those were sent
     last_action: str | None = None
-    last_runtime: dict[str, float] | None = None
+    last_calls: list[dict[str, Any]] = field(default_factory=list)
+    last_calls_at: datetime | None = None
     # The last write failed part way (e.g. the committing press): written again whatever the entities show
     incomplete: bool = False
     # Something the device does not do as told (e.g. the current set does not arrive)
     warning: str | None = None
     calls: list[dict[str, Any]] = field(default_factory=list)
+    # The action runs since then
+    since: datetime | None = None
+
+    def doing(self, action: str, power_w: float | None, reason: str, now: datetime) -> None:
+        """What the device does from now on."""
+        if action != self.action:
+            self.since = now
+        self.active, self.action, self.power_w, self.reason = True, action, power_w, reason
+
+    def idle(self, reason: str) -> None:
+        """Sunflow leaves the device alone."""
+        self.active, self.action, self.power_w, self.since, self.warning, self.reason = False, None, None, None, None, reason
+
+
+# One step of the control of a device
+Step = Callable[[DeviceConfig, DeviceControl], Awaitable[None]]
 
 
 @dataclass(kw_only=True)
@@ -191,6 +227,7 @@ class DischargeBudget:
     energy_wh: float
     last: datetime
     used_wh: float = 0.0
+    limit_w: float | None = None
 
 
 def desired_action(
@@ -223,11 +260,17 @@ def current_slot(plan: Any, now: datetime) -> Any:
     )
 
 
+def off_is_safe(profile: dict[str, Any]) -> bool:
+    """An own consumer (switch, steps, setpoint) has no logic of its own to go back to: without Sunflow it is off."""
+    control = profile.get("charge_control")
+    return control is not None and "release" not in control and "remember" not in control
+
+
 def desired_charge(
-    plan: Any, plan_at: datetime | None, now: datetime, name: str
+    plan: Any, plan_at: datetime | None, now: datetime, name: str, fallback: str = N_("Gerät regelt selbst")
 ) -> tuple[str, float | None, str]:
     """Charge (with power), stop, or release when there is no current plan."""
-    _, _, reason = desired_action(plan, plan_at, now, N_("Gerät regelt selbst"))
+    _, _, reason = desired_action(plan, plan_at, now, fallback)
     if reason != t(ON_PLAN):
         return "release", None, reason
     slot = next(s for s in plan.plan.slots if datetime.fromisoformat(str(s.start)) <= now < datetime.fromisoformat(str(s.end)))
@@ -235,6 +278,22 @@ def desired_charge(
     if power >= MIN_CHARGE_W:
         return "charge", power, t(ON_PLAN)
     return "stop", None, t(PLAN_STOP)
+
+
+def followed_slot(plan: Any, plan_at: datetime | None, now: datetime) -> Any:
+    """The slot running now, None without a current plan."""
+    return current_slot(plan, now) if desired_action(plan, plan_at, now)[2] == t(ON_PLAN) else None
+
+
+def vehicle_of(config: SunflowConfig, info: Any) -> Vehicle | None:
+    """The configured vehicle the plan assumes at a wallbox."""
+    return next((v for v in config.vehicles if info is not None and v.id == info.vehicle_id), None)
+
+
+def on_or_off(profile: dict[str, Any], device: DeviceConfig) -> bool:
+    """A switch without power steps or a current: the consumer has nothing in between."""
+    roles = profile.get("roles", {})
+    return not device.power_steps and "switch" in roles and "current" not in roles
 
 
 def planned_from_grid(slot: Any) -> bool:
@@ -260,157 +319,12 @@ def grid_buffer(buffer: float, slot: Any, planned: bool) -> float:
     return 0.0
 
 
-def pv_limit_w(output: Any, slot: Any, live: Any) -> float:
-    """Output limit for a curtailed slot: what the plant gives now minus the export above the plan.
-
-    Below the plan (also while already limited) the limit rises again by the difference.
-    Without live values the planned curtailment is taken off the output, without the
-    output off the planned PV. Rounded to steps so small fluctuations cause no writes.
-    """
-    if not isinstance(output, int | float):
-        limit = (getattr(slot, "pv_w", 0.0) or 0.0) - slot.curtail_w
-    elif live is not None and live.grid_w is not None:
-        limit = output - (-live.grid_w - (getattr(slot, "export_w", 0.0) or 0.0))
-    else:
-        limit = output - slot.curtail_w
-    return max(round(limit / LIMIT_STEP_W) * LIMIT_STEP_W, 0.0)
-
-
-@dataclass(frozen=True, kw_only=True)
-class PhaseSettings:
-    """When a charger switches between 1 and 3 phases (its parameters)."""
-
-    mode: int = 0
-    up_w: float = 4500.0
-    down_w: float = 4000.0
-    up_delay: timedelta = timedelta(minutes=5)
-    down_delay: timedelta = timedelta(minutes=2)
-    min_interval: timedelta = timedelta(minutes=15)
-    max_per_day: int = 12
-
-    @classmethod
-    def of(cls, params: dict[str, Any]) -> PhaseSettings:
-        """Settings from the device parameters (defaults where missing)."""
-        defaults = cls()
-
-        def get(name: str, default: float, low: float = 0.0) -> float:
-            value = params.get(name)
-            return max(default if value is None else float(value), low)
-
-        return cls(
-            mode=int(get("phase_mode", defaults.mode)),
-            up_w=get("phase_up_w", defaults.up_w),
-            down_w=min(get("phase_down_w", defaults.down_w), get("phase_up_w", defaults.up_w)),
-            # Lower bounds as in the profile, also for values stored before them
-            up_delay=timedelta(minutes=get("phase_up_delay_min", 5, MIN_PHASE_DELAY_MIN)),
-            down_delay=timedelta(minutes=get("phase_down_delay_min", 2, MIN_PHASE_DELAY_MIN)),
-            min_interval=timedelta(minutes=get("phase_min_interval_min", 15, MIN_PHASE_INTERVAL_MIN)),
-            max_per_day=int(get("phase_max_switches_day", defaults.max_per_day, 1)),
-        )
-
-
-@dataclass
-class PhaseState:
-    """Recent power a charger could take, and its switches."""
-
-    samples: list[tuple[datetime, float]] = field(default_factory=list)
-    last_switch: datetime | None = None
-    day: Any = None
-    switches: int = 0
-
-    def add(self, now: datetime, power: float) -> None:
-        """Remember the power for the averages; an hour is more than any delay."""
-        self.samples = [(t, p) for t, p in self.samples if now - t <= timedelta(hours=1)] + [(now, power)]
-
-    def mean(self, now: datetime, window: timedelta) -> float | None:
-        """Mean over the window, None until the samples cover it (first minutes, after a gap)."""
-        values = [p for t, p in self.samples if now - t <= window]
-        oldest = min((t for t, _ in self.samples if now - t <= window + timedelta(minutes=1)), default=now)
-        if not values or now - oldest < window:
-            return None
-        return sum(values) / len(values)
-
-    def switches_on(self, now: datetime) -> int:
-        """Switches made today."""
-        return self.switches if self.day == now.date() else 0
-
-    def switched(self, now: datetime) -> None:
-        """Count a switch."""
-        self.switches = self.switches_on(now) + 1
-        self.day, self.last_switch = now.date(), now
-
-
-def choose_phases(
-    current: int, now: datetime, wanted_w: float, state: PhaseState, settings: PhaseSettings, steady: bool,
-    ahead_w: float | None,
-) -> int:
-    """1 or 3 phases for the power the car may take.
-
-    A fixed mode wins. A steady planned power (e.g. from the grid) picks the phases at
-    once; following the PV surplus goes by the mean over the delay, and up only when the
-    plan expects enough in the next slot as well, so passing clouds do not switch. A
-    hysteresis (up above down), a minimum interval and a daily limit keep it calm.
-    """
-    if settings.mode in (1, 3):
-        return settings.mode
-    if steady:
-        desired = 3 if wanted_w >= settings.up_w else 1 if wanted_w < settings.down_w else current
-    elif current == 1:
-        mean = state.mean(now, settings.up_delay) if settings.up_delay else wanted_w
-        enough_ahead = ahead_w is None or ahead_w >= settings.down_w
-        desired = 3 if mean is not None and mean >= settings.up_w and enough_ahead else 1
-    else:
-        mean = state.mean(now, settings.down_delay) if settings.down_delay else wanted_w
-        desired = 1 if mean is not None and mean < settings.down_w else 3
-    if desired == current:
-        return current
-    if state.last_switch is not None and now - state.last_switch < settings.min_interval:
-        return current
-    if state.switches_on(now) >= settings.max_per_day:
-        return current
-    return desired
-
-
-def current_phases(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot | None, params: dict[str, Any]) -> int:
-    """Phases the charger is set to (its phase mode), else the configured phases."""
-    if snapshot is not None:
-        option = phase_option(profile.get("phase_switch", {}).get("remember", {}).get("key"), device, snapshot)
-        if (phases := phase_options(profile).get(option or "")) is not None:
-            return phases
-    return int(params.get("phases") or 3)
-
-
-def phase_options(profile: dict[str, Any]) -> dict[str, int]:
-    """Phases by option of the charger's phase mode: those the profile switches with, named by each integration."""
-    switch = profile.get("phase_switch", {})
-    return PHASE_OPTIONS | {
-        step["select"]["option"]: phases
-        for name, phases in (("one", 1), ("three", 3)) for step in switch.get(name, []) if "select" in step
-    }
-
-
-def phase_option(key: str | None, device: DeviceConfig, snapshot: Snapshot | None) -> str | None:
-    """Current option of the charger's phase mode select."""
-    if key is None or snapshot is None:
-        return None
-    entity_id = find_entity(device_entities(snapshot, device.ha_device_id), "select", key)
-    return snapshot.states.get(entity_id or "", {}).get("state")
-
-
 def wrong_mode(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot | None) -> str | None:
     """The operating mode the device shows when it is not the one control needs (e.g. changed in its app)."""
     if (control := profile.get("control_mode")) is None:
         return None
     mode = phase_option(control["key"], device, snapshot)
     return mode if mode not in (None, control["option"], "unknown", "unavailable") else None
-
-
-def phase_steps(profile: dict[str, Any], action: str) -> list[dict[str, Any]]:
-    """Steps of a phase action; restoring selects the remembered option again."""
-    switch = profile["phase_switch"]
-    if action == PHASES_RESTORE:
-        return [{"select": {"key": switch["remember"]["key"], "option": "{{ phase_option }}", "storage": "eeprom", "write": "if_differs"}}]
-    return switch["one" if action == PHASES_ONE else "three"]
 
 
 def next_slot(plan: Any, now: datetime) -> Any:
@@ -421,45 +335,13 @@ def next_slot(plan: Any, now: datetime) -> Any:
     return next((s for s in slots if datetime.fromisoformat(str(s.start)) > now), None)
 
 
-def charge_current(power: float, params: dict[str, float]) -> int:
-    """Whole amperes for a power on the configured phases, within the allowed range."""
-    phases = params.get("phases") or 3
-    amps = math.ceil(power / (VOLTS * phases))
+def charge_current(power: float, params: dict[str, float], room: float | None = None) -> int:
+    """Whole amperes for a power on the configured phases, within the allowed range; rounded down where there is no room."""
+    per_ampere = VOLTS * (params.get("phases") or 3)
+    amps = math.ceil(power / per_ampere)
+    if room is not None and amps * per_ampere > room:
+        amps = math.floor(room / per_ampere)
     return int(min(max(amps, params.get("min_current_a") or 6), params.get("max_current_a") or 16))
-
-
-def follow_surplus(
-    planned: float, planned_pv: float, live: Any, charging: bool, params: dict[str, float], minimum: float | None = None
-) -> float | None:
-    """Power for a slot charged (partly) from PV: the plan corrected by the PV actually there.
-
-    More PV than forecast goes to the car, less is taken from it; grid import above a
-    small margin is taken from it as well. Below the minimum current it stops (None),
-    with a hysteresis so it does not toggle every minute.
-    """
-    if live is None or live.pv_w is None:
-        return planned
-    power = planned + live.pv_w - planned_pv
-    if (live.grid_w or 0) > GRID_MARGIN_W:
-        power -= live.grid_w - GRID_MARGIN_W
-    if minimum is None:
-        minimum = (params.get("min_current_a") or 6) * VOLTS * (params.get("phases") or 3)
-    if power >= minimum:
-        return power
-    return minimum if charging and power >= minimum * KEEP_CHARGING_SHARE else None
-
-
-def spare_surplus(own_w: float, live: Any, battery_charge: bool) -> float | None:
-    """Power a consumer can have without grid or battery.
-
-    Its own power, what goes to the grid and, when it comes before the battery, what the
-    battery is charging with.
-    """
-    if live is None or live.grid_w is None:
-        return None
-    battery = live.battery_w or 0.0
-    spare = own_w - live.grid_w - max(-battery, 0.0)
-    return spare + max(battery, 0.0) if battery_charge else spare
 
 
 def before_battery(config: SunflowConfig, device_id: str, live: Any, capacity_wh: float | None) -> bool:
@@ -552,6 +434,12 @@ def off_step(steps: dict[str, float]) -> str | None:
     return next((option for option, watts in steps.items() if watts <= 0), None)
 
 
+def off_values(steps: dict[str, float]) -> dict[str, Any]:
+    """What switches a stepped consumer off, for the steps of its profile."""
+    option = off_step(steps) or ""
+    return {"off_option": option, "off_value": level_value(option)} if steps else {}
+
+
 def evcc_controls_battery(snapshot: Snapshot) -> bool:
     """True while evcc holds or charges the home battery itself (two controllers would fight)."""
     for entity_id, state in snapshot.states.items():
@@ -562,41 +450,6 @@ def evcc_controls_battery(snapshot: Snapshot) -> bool:
         if entity_id.startswith("binary_sensor.evcc") and entity_id.endswith("battery_grid_charge_active") and value == "on":
             return True
     return False
-
-
-class TakeoverMarker:
-    """Devices under Sunflow's control and the mode each had before, in the data directory."""
-
-    def __init__(self, data_dir: Path, name: str = "control_active.json") -> None:
-        """Initialize; name: file in the data directory."""
-        self._path = data_dir / name
-
-    @property
-    def data_dir(self) -> Path:
-        """Directory the marker lives in."""
-        return self._path.parent
-
-    def get(self) -> dict[str, str | None]:
-        """Device id -> previous mode option (None: the mode was already right)."""
-        return load_json(self._path, {})
-
-    def set(self, device_id: str, previous_mode: str | None) -> None:
-        """Remember a device Sunflow took over."""
-        data = self.get()
-        data[device_id] = previous_mode
-        self._write(data)
-
-    def clear(self, device_id: str) -> None:
-        """Forget a device after it was handed back."""
-        data = self.get()
-        data.pop(device_id, None)
-        self._write(data)
-
-    def _write(self, data: dict[str, str | None]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(self._path)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -610,6 +463,8 @@ class DeviceAccess:
     # Switch into the control mode; returns the previous option to restore later
     ensure_mode: Callable[[], Awaitable[str | None]] | None = None
     set_mode: Callable[[str], Awaitable[None]] | None = None
+    # Calls that restore the remembered option, without writing
+    plan_mode: Callable[[str], Awaitable[list[PlannedCall]]] | None = None
     # Written when handing back ("auto" for batteries); None: only the mode is restored
     release: str | None = "auto"
     # Whether the device already holds what a call would write
@@ -628,41 +483,42 @@ async def apply(
     power: float | None,
     now: datetime,
     runtime: dict[str, float] | None = None,
-    skip_services: bool = False,
     refresh: timedelta | None = None,
-    services_on_change: bool = False,
+    calls_every: timedelta | None = None,
+    calls_now: bool = False,
     reason: str | None = None,
-) -> None:
+) -> bool:
     """Write the action if the device shows other values; status is updated in place.
 
     With refresh everything is written again once that long has passed since the last
     write, for devices that fall back to their own logic without new commands.
-    services_on_change: action calls (not readable back) only when the action changes
-    or a refresh is due, not every minute.
+    Action calls (no entity to read back) are sent when the action or their data
+    change, again after calls_every and with calls_now at once, as are the values
+    of a direct device (not read back either).
+
+    False when the daily write limit of a flash value kept it from being written.
     """
     if runtime is None:
         runtime = {"P": abs(power)} if power is not None else {}
     calls, states = await access.plan(action, runtime)
-    if skip_services:
-        # Action calls (e.g. a temporary current over MQTT) cannot be read back: sent when they change
-        calls = [c for c in calls if c.entity_id is not None]
     status.last_check = now
+    sent = [{"action": f"{c.domain}.{c.service}", "data": c.data} for c in calls if c.entity_id is None]
+    known = status.last_action == action and status.last_calls == sent
     # Never written since the start: the entities may show what a device has already dropped on its own
     due = refresh is not None and (status.last_write is None or now - status.last_write >= refresh)
-    force = due or status.incomplete
-    if services_on_change and not force and status.last_action == action and status.last_runtime == runtime:
+    force = due or status.incomplete or (calls_now and any(c.domain == DIRECT for c in calls))
+    lately = status.last_calls_at is not None and (calls_every is None or now - status.last_calls_at < calls_every)
+    if known and lately and not force and not calls_now:
         calls = [c for c in calls if c.entity_id is not None]
     # Numbers and selects that already hold the value need no write; a press commits them
-    shown = all(access.matches(c, states) for c in calls if c.service != "press")
-    if not force and shown:
+    different = [c for c in calls if c.service != "press" and not access.matches(c, states)]
+    if not force and not different:
+        status.note = None
         if access.journal is not None:
             access.journal.settled(status.device_id)
-        return
-    # Only renewing what the device shows (action calls cannot be read back): kept out of the journal and the log, else they fill up every minute
-    readable_shown = all(access.matches(c, states) for c in calls if c.service != "press" and c.entity_id is not None)
-    routine = due and readable_shown and not status.incomplete and status.last_action == action and status.last_runtime == runtime
+        return True
     # Until it went through: numbers written before a failed press would look settled next minute
-    status.incomplete = True
+    unfinished, status.incomplete = status.incomplete, True
     try:
         await access.run(calls, states, force)
     except Exception as err:
@@ -673,21 +529,25 @@ async def apply(
     status.calls = [{"entity_id": c.entity_id, "service": c.service, "data": c.data, "status": c.status} for c in calls]
     # The daily write limit of a flash value keeps the last value; the rest still applies
     failed = [c for c in calls if c.status not in ("done", "skipped", "blocked")]
+    blocked = [c for c in calls if c.status == "blocked"]
+    # Only renewed what was sent before, or refused again: kept out of the journal and the log, else they fill up every minute
+    news = [c for c in different if c.status == "done" and c.entity_id is not None]
+    routine = known and not unfinished and not failed and not news
     if access.journal is not None:
-        error = f"{failed[0].entity_id}: {failed[0].status} ({failed[0].reason})" if failed else None
-        access.journal.wrote(status.device_id, status.name, action, power, reason, calls, now, error, quiet=routine and error is None)
+        error = failure(failed[0]) if failed else None
+        access.journal.wrote(status.device_id, status.name, action, power, reason, calls, now, error, quiet=routine)
+    if any(c.status == "done" for c in calls):
+        status.last_write = now
+    if any(c.entity_id is None for c in calls):
+        status.last_calls_at = now
+    status.last_action, status.last_calls = action, sent
+    # A commit that did not go through: the values before it look settled next minute
+    status.incomplete = bool(failed) and (unfinished or any(c.service == "press" for c in failed))
+    status.note = failure(blocked[0]) if blocked else None
     if failed:
-        raise RuntimeError(f"{failed[0].entity_id}: {failed[0].status} ({failed[0].reason})")
-    status.note = (
-        t("{entity_id}: Schreiblimit für heute erreicht, bleibt beim letzten Wert", entity_id=blocked[0].entity_id)
-        if (blocked := [c for c in calls if c.status == "blocked"])
-        else None
-    )
-    status.last_write = now
-    status.last_action = action
-    status.last_runtime = dict(runtime)
-    status.incomplete = False
+        raise ExecutorError(failure(failed[0]))
     _LOGGER.log(logging.DEBUG if routine else logging.INFO, "%s: %s %s", status.name, action, f"{power:.0f} W" if power is not None else "")
+    return not blocked
 
 
 async def take_over(access: DeviceAccess, marker: TakeoverMarker, device: DeviceConfig) -> None:
@@ -707,25 +567,32 @@ async def take_over(access: DeviceAccess, marker: TakeoverMarker, device: Device
         access.journal.note(device.id, device.name, "take_over", text, datetime.now(UTC))
 
 
-async def hand_back(access: DeviceAccess, marker: TakeoverMarker, device_id: str, status: DeviceControl) -> None:
-    """Self-consumption and the previous mode again; the marker is cleared only on success."""
-    taken = marker.get()
-    if device_id not in taken:
-        return
-    if access.release is not None:
-        await apply(access, status, access.release, None, datetime.now(UTC), dict(RELEASE_RUNTIME), reason=t(HAND_BACK))
-    if access.pv_limit:
-        await apply(access, DeviceControl(device_id=device_id, name=status.name), PV_RELEASE, None, datetime.now(UTC), reason=t(HAND_BACK))
-        status.limit_w = None
-    # A mode remembered while the device did not answer (older versions) is never written back
-    if (previous := taken[device_id]) and previous not in UNAVAILABLE_STATES and access.set_mode:
-        await access.set_mode(previous)
-        if access.journal is not None:
-            access.journal.note(device_id, status.name, "mode", t("{hand_back}: Modus wieder „{previous}“", hand_back=t(HAND_BACK), previous=previous), datetime.now(UTC))
-    marker.clear(device_id)
-    status.active = False
-    status.action = None
-    status.reason = t("An das Gerät zurückgegeben")
+async def take_back(
+    access: DeviceAccess, status: DeviceControl, action: str, reason: str, runtime: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Take something back on the device; not even a flash value over its daily limit may stay behind unnoticed."""
+    if not await apply(access, status, action, None, now or datetime.now(UTC), runtime, reason=reason):
+        raise ExecutorError(status.note)
+
+
+def device_roles(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot) -> dict[str, RoleValue]:
+    """The device's values by role, as they are now."""
+    overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
+    return {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
+
+
+def consumer_power(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot | None) -> float | None:
+    """Power a consumer takes now, None if it is not measured."""
+    roles = device_roles(profile, device, snapshot) if snapshot is not None else {}
+    return next((roles[r].value for r in ("charge_power", "power") if r in roles and roles[r].value is not None), None)
+
+
+def plant_output(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot) -> float | None:
+    """Power a PV plant gives now, None if unknown."""
+    roles = device_roles(profile, device, snapshot)
+    values = [roles[r].value for r in ("ac_power", "pv_power") if r in roles]
+    return next((v for v in values if isinstance(v, int | float)), None)
 
 
 def device_variables(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot) -> dict[str, Any]:
@@ -766,31 +633,40 @@ def percent_variables(action: str, variables: dict[str, Any]) -> dict[str, Any]:
 
 
 def device_access(
-    client: HAClient, profile: dict[str, Any], device: DeviceConfig, guard: EepromGuard, hub: DirectHub | None = None
+    client: HAClient, profile: dict[str, Any], device: DeviceConfig, guard: EepromGuard, hub: DirectHub | None = None,
+    read: Callable[[], Awaitable[Snapshot]] | None = None,
 ) -> DeviceAccess:
     """Home Assistant calls for one device; every write passes the executor and its EEPROM guard.
 
     A directly connected device is read through the hub and written to without Home Assistant.
+    read: the states as they are now, without bridged gaps (default: fetched from Home Assistant).
     """
 
     charging = profile.get("charge_control")
+    if read is None:
 
-    async def plan(action: str, runtime: dict[str, float]) -> tuple[list[PlannedCall], dict[str, dict[str, Any]]]:
+        async def read() -> Snapshot:
+            return await fetch_snapshot(client, hub)
+
+    async def plan(action: str, runtime: dict[str, Any]) -> tuple[list[PlannedCall], dict[str, dict[str, Any]]]:
         planned[:] = [action]
-        snapshot = await fetch_snapshot(client, hub)
+        snapshot = await read()
         entities = device_entities(snapshot, device.ha_device_id)
         if action.startswith(PHASES_PREFIX):
-            return plan_steps(phase_steps(profile, action), runtime, entities, "eeprom"), snapshot.states
+            variables = device_variables(profile, device, snapshot) | runtime
+            return plan_steps(phase_steps(profile, action, runtime), variables, entities, "eeprom"), snapshot.states
         if action.startswith(PV_LIMIT_PREFIX):
             variables = percent_variables(action, device_variables(profile, device, snapshot) | runtime)
-            return plan_pv_limit(
-                profile, action.removeprefix(PV_LIMIT_PREFIX), device.parameters, variables, entities
-            ), snapshot.states
+            limit = runtime.get("pv_limit") or PvLimit()
+            return limit_calls(profile, action, device.parameters, variables, entities, limit), snapshot.states
         if charging:
             # Own consumers have no HA device: their steps address the entities chosen per role
             bound = {k: o.entity_id for k, o in device.role_overrides.items() if o.entity_id}
-            variables = device_variables(profile, device, snapshot) | runtime
+            variables = device_variables(profile, device, snapshot) | off_values(device.power_steps or {}) | runtime
             return plan_charge(profile, action, device.parameters, variables, entities, bound), snapshot.states
+        if action in HANDED_BACK and wrong_mode(profile, device, snapshot) is not None:
+            # Out of its control mode the device no longer follows Sunflow (SolarEdge even hides the entities)
+            return [], snapshot.states
         variables = percent_variables(action, device_variables(profile, device, snapshot) | runtime)
         return plan_battery(profile, action, device.parameters, variables, entities), snapshot.states
 
@@ -800,24 +676,34 @@ def device_access(
     # The action the calls of the next run belong to: a direct device is kept alive until handed back
     planned: list[str] = []
 
+    def changes_hands() -> bool:
+        """The calls begin or end the control of a direct device: what it was set to before no longer counts."""
+        return (target := direct()) is not None and target.held == bool(HANDED_BACK.intersection(planned))
+
     async def run(calls: list[PlannedCall], states: dict[str, dict[str, Any]], force: bool = False) -> None:
-        await execute(client, calls, states, guard, dry_run=False, direct=direct(), force=force)
+        action = planned[-1] if planned else "auto"
+        reserve = -EXTRA_WRITES if action in GOING_BACK else 0 if action == "auto" else RESERVED_WRITES
+        target = direct()
+        if target is not None and changes_hands():
+            # While it was not controlled, somebody else may have changed flash values as well
+            target.forget(flash=not target.held)
+        await execute(client, calls, states, guard, dry_run=False, direct=target, force=force, reserve=reserve)
         # Switching phases happens while charging: it neither starts nor ends the control
-        if (target := direct()) is not None and planned and not planned[-1].startswith(PHASES_PREFIX):
-            target.held = planned[-1] not in HANDED_BACK
+        if target is not None and planned and not action.startswith(PHASES_PREFIX):
+            target.held = action not in HANDED_BACK
 
     def matches(call: PlannedCall, states: dict[str, dict[str, Any]]) -> bool:
-        return current_matches(call, states, direct())
+        return not changes_hands() and current_matches(call, states, direct())
 
     if charging:
-        release = "release" if "release" in charging else None
+        release = "release" if "release" in charging else "stop" if off_is_safe(profile) else None
         if not (remember := charging.get("remember")):
             return DeviceAccess(plan=plan, run=run, release=release, matches=matches)
 
         domain = remember.get("domain", "select")
 
         async def remembered_entity() -> tuple[str | None, dict[str, dict[str, Any]]]:
-            snapshot = await fetch_snapshot(client, hub)
+            snapshot = await read()
             return find_entity(device_entities(snapshot, device.ha_device_id), domain, remember["key"]), snapshot.states
 
         async def current_option() -> str | None:
@@ -828,23 +714,26 @@ def device_access(
                 raise ExecutorError(t("Wert von {entity} nicht lesbar – Übernahme wartet, bis das Gerät antwortet", entity=entity_id))
             return current
 
-        async def restore(option: str) -> None:
+        async def restoring(option: str) -> tuple[PlannedCall, dict[str, dict[str, Any]]]:
             entity_id, states = await remembered_entity()
-            if domain == "number":
-                call = PlannedCall(
-                    domain="number", service="set_value", data={"value": float(option)}, entity_id=entity_id,
-                    storage="volatile", write="if_differs",
-                )
-            else:
-                call = PlannedCall(
-                    domain="select", service="select_option", data={"option": option}, entity_id=entity_id,
-                    storage="volatile", write="if_differs",
-                )
-            await execute(client, [call], states, guard, dry_run=False)
+            service, data = ("set_value", {"value": float(option)}) if domain == "number" else ("select_option", {"option": option})
+            call = PlannedCall(
+                domain=domain, service=service, data=data, entity_id=entity_id, storage="volatile", write="if_differs"
+            )
+            return call, states
+
+        async def restore(option: str) -> None:
+            call, states = await restoring(option)
+            await execute(client, [call], states, guard, dry_run=False, reserve=-EXTRA_WRITES)
+            if call.status not in ("done", "skipped"):
+                raise ExecutorError(failure(call))
+
+        async def plan_restore(option: str) -> list[PlannedCall]:
+            return [(await restoring(option))[0]]
 
         return DeviceAccess(
-            plan=plan, run=run, ensure_mode=current_option, set_mode=restore, release=release, matches=matches,
-            remember_value=domain == "number",
+            plan=plan, run=run, ensure_mode=current_option, set_mode=restore, plan_mode=plan_restore, release=release,
+            matches=matches, remember_value=domain == "number",
         )
 
     limits = "pv_limit" in profile
@@ -853,33 +742,41 @@ def device_access(
     if not (control_mode := profile.get("control_mode")):
         return DeviceAccess(plan=plan, run=run, release=release, matches=matches, pv_limit=limits)
 
-    async def select(option: str) -> str | None:
-        snapshot = await fetch_snapshot(client, hub)
+    def selecting(option: str, snapshot: Snapshot) -> PlannedCall:
         entity_id = find_entity(device_entities(snapshot, device.ha_device_id), "select", control_mode["key"])
         if entity_id is None:
-            raise ExecutorError(f"No select entity for key {control_mode['key']}")
-        current = snapshot.states.get(entity_id, {}).get("state")
+            raise ExecutorError(no_entity("select", control_mode["key"]))
+        return PlannedCall(
+            domain="select", service="select_option", data={"option": option}, entity_id=entity_id, storage="eeprom", write="always"
+        )
+
+    async def select(option: str, reserve: int) -> str | None:
+        snapshot = await read()
+        call = selecting(option, snapshot)
+        entity_id = call.entity_id
+        current = snapshot.states.get(entity_id or "", {}).get("state")
         if current == option:
             return None
         # Without the current mode there is nothing to restore later: wait until the device answers
         if current is None or current in UNAVAILABLE_STATES:
             raise ExecutorError(t("Modus von {entity} nicht lesbar – Übernahme wartet, bis das Gerät antwortet", entity=entity_id))
-        call = PlannedCall(
-            domain="select", service="select_option", data={"option": option}, entity_id=entity_id, storage="eeprom", write="always"
-        )
-        await execute(client, [call], snapshot.states, guard, dry_run=False)
+        await execute(client, [call], snapshot.states, guard, dry_run=False, reserve=reserve)
         if call.status != "done":
-            raise ExecutorError(f"Mode switch {call.status}: {call.reason}")
+            raise ExecutorError(failure(call))
         return current
 
     async def ensure_mode() -> str | None:
-        return await select(control_mode["option"])
+        return await select(control_mode["option"], RESERVED_WRITES)
 
     async def set_mode(option: str) -> None:
-        await select(option)
+        await select(option, -EXTRA_WRITES)
+
+    async def plan_mode(option: str) -> list[PlannedCall]:
+        return [selecting(option, await read())]
 
     return DeviceAccess(
-        plan=plan, run=run, ensure_mode=ensure_mode, set_mode=set_mode, release=release, matches=matches, pv_limit=limits
+        plan=plan, run=run, ensure_mode=ensure_mode, set_mode=set_mode, plan_mode=plan_mode, release=release, matches=matches,
+        pv_limit=limits,
     )
 
 
@@ -902,9 +799,8 @@ class PlanController:
         # Wallboxes whose car was woken for fresh values since it was plugged in
         self._refreshed: set[str] = set()
         self.journal = journal
-        # Phase switch mode of chargers before Sunflow switched them, restored on hand back
-        self._phase_marker = TakeoverMarker(marker.data_dir, "phase_modes.json")
-        self._phases: dict[str, PhaseState] = {}
+        # What Sunflow switched on the chargers' phases, and what they had before
+        self._phases = PhaseStore(marker.data_dir)
         # Top-ups of the 12 V battery per wallbox
         self._aux: dict[str, AuxCharge] = {}
         self._access_for = access_for
@@ -920,15 +816,19 @@ class PlanController:
         self._config = SunflowConfig()
         # Writes of the PV limits, apart from the battery writes of the same device (refresh)
         self._limit_writes: dict[str, DeviceControl] = {}
+        # The limits, what the plants had before, and each plant's present output and share of the correction
+        self._limits = PvLimits(marker.data_dir)
+        self._outputs: dict[str, float | None] = {}
+        self._shares: dict[str, float] = {}
         # Home Assistant calls that hand the taken-over devices back, for the integration's
-        # watchdog when the App stops answering; refreshed now and then
+        # watchdog when the App stops answering
         self.fallback: list[dict[str, Any]] = []
-        self._fallback_at = datetime.min.replace(tzinfo=UTC)
-        # Unplanned surplus per consumer: since when there is enough, since when too little
-        self._surplus_since: dict[str, datetime] = {}
-        self._surplus_short: dict[str, datetime] = {}
-        # Surplus handed out in this tick (the live values do not show it yet)
-        self._surplus_used = 0.0
+        # What every consumer may take of the sun
+        self._sun = SunShares()
+        # Kind of the warning noted last per device
+        self._warned: dict[str, str | None] = {}
+        # Devices whose control fails, logged when it starts and when it works again
+        self._conditions = Conditions(_LOGGER)
         self._lock = asyncio.Lock()
 
     def controllable(self, device: DeviceConfig) -> bool:
@@ -976,56 +876,109 @@ class PlanController:
         self.paused = self.blocked or (
             t("evcc steuert gerade den Hausspeicher – Sunflow wartet") if evcc_controls_battery(snapshot) else None
         )
-        self._surplus_used = 0.0
+        limited = [d for d in config.devices if "pv_limit" in self._profiles().get(d.profile, {}) and self.wanted(config, d)]
+        self._outputs = {d.id: plant_output(self._profiles()[d.profile], d, snapshot) for d in limited}
+        self._shares = shares(self._outputs)
+        # Since a version that did not remember its limits: such a plant may still be limited
+        for device in limited:
+            self._limits.known(device.id, device.id in self._marker.get())
         order = config.priority_order()
-        for device in sorted(config.devices, key=lambda d: order.index(d.id)):
+        ranked = sorted(config.devices, key=lambda d: order.index(d.id))
+        slot = followed_slot(plan, plan_at, now)
+        self._sun.begin(live, slot, self._consumers(config, plan, slot, ranked, live), now)
+        for device in ranked:
             if not self.wanted(config, device):
                 continue
             profile = self._profiles()[device.profile]
-            if self.journal is not None:
-                overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
-                roles = [r.entity_id for r in preview(profile, snapshot, device.ha_device_id, overrides) if r.entity_id]
-                await self.journal.observe(device.id, device.name, roles, snapshot.states, now)
+            steps: list[Step] = [lambda d, _: self._observe(d, snapshot, now)]
             if "charge_control" in profile:
-                await self._safely(device.id, device, lambda d, s: self._charge(d, s, plan, plan_at, now, live, snapshot))
-            elif not controls_battery(profile):
-                pass
-            elif self.paused:
-                self._status(device).reason = self.paused
-            else:
-                await self._safely(device.id, device, lambda d, s: self._battery(d, s, plan, plan_at, now, snapshot, live))
+                steps.append(lambda d, s: self._charge(d, s, plan, plan_at, now, live, snapshot))
+            elif controls_battery(profile) and self.paused:
+                status = self._status(device)
+                status.idle(self.paused)
+                # evcc sets the device now: afterwards everything is written anew
+                status.incomplete = True
+            elif controls_battery(profile):
+                steps.append(lambda d, s: self._battery(d, s, plan, plan_at, now, snapshot, live))
             if "pv_limit" in profile:
-                await self._safely(device.id, device, lambda d, s: self._limit(d, s, plan, plan_at, now, snapshot, live))
-        if now - self._fallback_at >= FALLBACK_REFRESH:
-            self._fallback_at = now
-            self.fallback = await self._fallback_calls(devices)
+                steps.append(lambda d, s: self._limit(d, s, plan, plan_at, now, snapshot, live))
+            await self._safely(device.id, device, *steps)
+        self.fallback = await self._fallback_calls(devices)
+
+    def _consumers(self, config: SunflowConfig, plan: Any, slot: Any, ranked: list[DeviceConfig], live: Any) -> list[Consumer]:
+        """The consumers in the order of the priorities, with what the slot gives them."""
+        planned = getattr(slot, "flex_w", None) or {}
+        infos = {f.device_id: f for f in getattr(plan, "flex", None) or []}
+        consumers = []
+        for device in ranked:
+            profile = self._profiles().get(device.profile, {})
+            if (control := profile.get("charge_control")) is None:
+                continue
+            most = device.parameters.get("max_power") or profile.get("parameters", {}).get("max_power", {}).get("default") or 0.0
+            vehicle = vehicle_of(config, infos.get(device.id))
+            consumers.append(
+                Consumer(
+                    device_id=device.id, planned_w=planned.get(device.name) or 0.0,
+                    max_w=min(most, (vehicle_max_power(vehicle) if vehicle is not None else None) or most),
+                    # evcc regulates itself, an on/off consumer has nothing in between
+                    adjustable="follow" not in control and not on_or_off(profile, device) and self.wanted(config, device),
+                    before_battery=before_battery(config, device.id, live, _capacity(plan)),
+                )
+            )
+        return consumers
+
+    async def _observe(self, device: DeviceConfig, snapshot: Snapshot, now: datetime) -> None:
+        """Note in the journal what others changed on the device."""
+        if self.journal is not None:
+            roles = device_roles(self._profiles()[device.profile], device, snapshot).values()
+            await self.journal.observe(device.id, device.name, [r.entity_id for r in roles if r.entity_id], snapshot.states, now)
+
+    def _to_take_back(
+        self, device: DeviceConfig, access: DeviceAccess
+    ) -> list[tuple[str, dict[str, Any], Callable[[str], None] | None]]:
+        """What gives a device back to itself, in this order: action, runtime and what to forget once it went through."""
+        steps: list[tuple[str, dict[str, Any], Callable[[str], None] | None]] = []
+        if (phases := self._phases.of(device.id).restore()) is not None:
+            steps.append((PHASES_RESTORE, phases, self._phases.handed_back))
+        if access.release is not None:
+            steps.append((access.release, dict(RELEASE_RUNTIME), None))
+        if (limit := self._limits.of(device.id)).limited:
+            steps.append((PV_RELEASE, {"pv_limit": limit}, self._limits.lifted))
+        return steps
 
     async def _fallback_calls(self, devices: dict[str, DeviceConfig]) -> list[dict[str, Any]]:
-        """Calls that hand every taken-over device back (without Sunflow running)."""
-        calls: list[dict[str, Any]] = []
-        for device_id in self._marker.get():
-            if (device := devices.get(device_id)) is None:
+        """Calls that hand every taken-over device back (without Sunflow running), as _hand_back does."""
+        calls: list[PlannedCall] = []
+        for device_id, previous in self._marker.get().items():
+            device = devices.get(device_id)
+            if device is None or device.profile not in self._profiles():
                 continue
             access = self._access_for(device)
-            actions = [a for a in (access.release, PV_RELEASE if access.pv_limit else None) if a]
-            for action in actions:
-                try:
-                    planned, _ = await access.plan(action, dict(RELEASE_RUNTIME))
-                except Exception as err:  # noqa: BLE001 - the fallback is best effort
-                    _LOGGER.debug("No fallback for %s: %s", device.name, err)
-                    continue
-                calls += [
-                    {
-                        "domain": c.domain,
-                        "service": c.service,
-                        "data": c.data,
-                        "target": {"entity_id": c.entity_id} if c.entity_id else None,
-                    }
-                    for c in planned
-                    # Directly connected devices are written by the App only
-                    if c.domain != "direct"
-                ]
-        return calls
+            for action, runtime, _ in self._to_take_back(device, access):
+                with self._best_effort(device):
+                    calls += (await access.plan(action, runtime))[0]
+            if previous and previous not in UNAVAILABLE_STATES and access.plan_mode is not None:
+                with self._best_effort(device):
+                    calls += await access.plan_mode(previous)
+        return [
+            {
+                "domain": c.domain,
+                "service": c.service,
+                "data": c.data,
+                "target": {"entity_id": c.entity_id} if c.entity_id else None,
+            }
+            for c in calls
+            # Directly connected devices are written by the App only
+            if c.domain != DIRECT
+        ]
+
+    @staticmethod
+    @contextmanager
+    def _best_effort(device: DeviceConfig) -> Iterator[None]:
+        try:
+            yield
+        except Exception as err:  # noqa: BLE001 - what can be handed back is
+            _LOGGER.debug("No fallback for %s: %s", device.name, err)
 
     async def _limit(
         self, device: DeviceConfig, status: DeviceControl, plan: Any, plan_at: datetime | None, now: datetime,
@@ -1036,30 +989,34 @@ class PlanController:
         await take_over(access, self._marker, device)
         profile = self._profiles()[device.profile]
         bookkeeping = self._limit_writes.setdefault(device.id, DeviceControl(device_id=device.id, name=device.name))
-        _, _, reason = desired_action(plan, plan_at, now)
+        # A hybrid inverter shows what its battery does; the limit is shown besides
+        shown = DeviceControl(device_id=device.id, name=device.name) if controls_battery(profile) else status
+        mine = self._limits.of(device.id)
+        _, _, reason = desired_action(plan, plan_at, now, N_("keine Begrenzung"))
         slot = current_slot(plan, now) if reason == t(ON_PLAN) else None
-        curtail = getattr(slot, "curtail_w", 0.0) or 0.0
-        if curtail < MIN_CURTAIL_W:
-            if status.limit_w is not None or bookkeeping.last_write is None:
-                await apply(access, bookkeeping, PV_RELEASE, None, now, reason=t("keine Begrenzung ({reason})", reason=reason))
-            status.limit_w = None
-            status.active = True
+        if (getattr(slot, "curtail_w", 0.0) or 0.0) < MIN_CURTAIL_W:
+            shown.reason = t("keine Begrenzung ({reason})", reason=reason) if slot is not None else reason
+            if mine.limited:
+                await take_back(access, bookkeeping, PV_RELEASE, shown.reason, {"pv_limit": mine}, now)
+                self._limits.lifted(device.id)
+            status.active, status.limit_w = True, None
             return
-        roles = {
-            r.role: r.value
-            for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
-        }
-        output = roles.get("ac_power") if isinstance(roles.get("ac_power"), int | float) else roles.get("pv_power")
-        limit = pv_limit_w(output, slot, live)
+        output = self._outputs.get(device.id)
+        limit = pv_limit_w(output, slot, live, self._shares.get(device.id, 1.0))
+        if not mine.limited:
+            calls, states = await access.plan(PV_SET, {"limit_w": output or 0.0})
+            self._limits.limiting(device.id, calls, states, output)
+        if in_flash(profile):
+            limit = mine.rare(now, limit)
+        limit = min(limit, device_variables(profile, device, snapshot).get("max_ac_power") or limit)
         refresh = profile["pv_limit"].get("refresh")
-        status.reason = t("PV auf {limit} kW begrenzt ({reason})", limit=number(limit / 1000), reason=reason)
+        shown.reason = t("PV auf {limit} kW begrenzt ({reason})", limit=number(limit / 1000), reason=reason)
         # Before the write: one that fails half way may have reached the device and is lifted later all the same
-        status.limit_w = limit
-        await apply(
-            access, bookkeeping, PV_SET, None, now, {"limit_w": limit},
-            refresh=parse_duration(refresh, timedelta()) if refresh else None, services_on_change=True, reason=status.reason,
-        )
         status.active, status.limit_w = True, limit
+        await apply(
+            access, bookkeeping, PV_SET, None, now, {"limit_w": limit, "pv_limit": mine},
+            refresh=parse_duration(refresh, timedelta()) if refresh else None, reason=shown.reason,
+        )
 
     async def _restore_control_mode(self, device: DeviceConfig, access: DeviceAccess, mode: str, now: datetime) -> None:
         """Switch back into the control mode; a mode remembered while unreadable becomes the real one."""
@@ -1099,7 +1056,7 @@ class PlanController:
         if (buffer := (defaults | device.parameters).get("grid_offset")) is not None:
             runtime["grid_offset"] = grid_buffer(buffer, current_slot(plan, now) if plan else None, planned)
         try:
-            await apply(access, status, action, power, now, runtime, refresh=refresh, services_on_change=True, reason=reason)
+            await apply(access, status, action, power, now, runtime, refresh=refresh, reason=reason)
         except Exception as err:
             if (mode := wrong_mode(profile, device, snapshot)) is not None:
                 raise RuntimeError(
@@ -1109,7 +1066,7 @@ class PlanController:
                     )
                 ) from err
             raise
-        status.active, status.action, status.power_w, status.reason = True, action, power, reason
+        status.doing(action, power, reason, now)
         status.grid_target_w = runtime.get("grid_offset")
 
     def _discharge_budget(
@@ -1138,15 +1095,21 @@ class PlanController:
         if remaining_wh < BUDGET_MIN_WH:
             return "hold", None
         # Less used so far (lower load) raises the limit for the rest; the last minute counts as a whole one
-        hours_left = max((end - now).total_seconds(), 60.0) / 3600
-        limit = max(math.floor(remaining_wh / hours_left / BUDGET_STEP_W + 0.5), 1) * BUDGET_STEP_W
-        return "limit_discharge", min(limit, max_discharge) if max_discharge else limit
+        wanted = remaining_wh / (max((end - now).total_seconds(), 60.0) / 3600)
+        # Between two steps the limit stays, instead of changing every minute
+        if budget.limit_w is None or abs(wanted - budget.limit_w) > BUDGET_KEEP_W:
+            budget.limit_w = max(math.floor(wanted / BUDGET_STEP_W + 0.5), 1) * BUDGET_STEP_W
+        return "limit_discharge", min(budget.limit_w, max_discharge) if max_discharge else budget.limit_w
 
     async def _charge(
         self, device: DeviceConfig, status: DeviceControl, plan: Any, plan_at: datetime | None, now: datetime, live: Any,
         snapshot: Snapshot | None = None,
     ) -> None:
-        action, power, reason = desired_charge(plan, plan_at, now, device.name)
+        if off_is_safe(self._profiles()[device.profile]):
+            action, power, reason = desired_charge(plan, plan_at, now, device.name, N_("ausgeschaltet"))
+            action = "stop" if action == "release" else action
+        else:
+            action, power, reason = desired_charge(plan, plan_at, now, device.name)
         info = next((f for f in getattr(plan, "flex", None) or [] if f.device_id == device.id), None)
         if info is not None and info.unknown_vehicle:
             action, power, reason = "release", None, info.reason
@@ -1180,6 +1143,7 @@ class PlanController:
             await self._aux_top_up(device, status, access, aux, now, snapshot)
             return
         if action == "release" and access.release is None:
+            self._sun.decided(device.id, None)
             # Nothing of its own to fall back to (evcc): its previous mode until a plan is there again
             if (previous := self._marker.get().get(device.id)) and previous not in UNAVAILABLE_STATES and access.set_mode:
                 await access.set_mode(previous)
@@ -1187,27 +1151,32 @@ class PlanController:
             profile = self._profiles()[device.profile]
             defaults = {n: spec["default"] for n, spec in profile.get("parameters", {}).items() if "default" in spec}
             params = defaults | device.parameters
-            vehicle = next((v for v in self._config.vehicles if info is not None and v.id == info.vehicle_id), None)
+            vehicle = vehicle_of(self._config, info)
             if vehicle is not None:
                 params = vehicle_current_limits(params, vehicle)
             steps = device.power_steps or {}
-            # A switch without power steps or a current setpoint: the consumer is either on or off
             roles = profile.get("roles", {})
-            binary = not steps and "switch" in roles and "current" not in roles
+            binary = on_or_off(profile, device)
             max_power = params.get("max_power") or 0
-            # Planned from the grid (e.g. cheap night hours) the power is held, not taken from the PV surplus
-            from_grid = planned_from_grid(current_slot(plan, now) if action == "charge" else None)
-            partial = unplanned or (action == "charge" and power < FOLLOW_BELOW * max_power and not from_grid)
+            room = None
+            if "follow" in profile["charge_control"]:
+                # evcc follows the surplus itself; planned from the grid (e.g. cheap night hours) it charges
+                slot = current_slot(plan, now) if action == "charge" else None
+                partial = unplanned or (action == "charge" and power < FOLLOW_BELOW * max_power and not planned_from_grid(slot))
+            else:
+                partial = unplanned or (action == "charge" and self._sun.follows(device.id))
+            if not partial:
+                self._sun.closed(device.id)
             if binary:
                 if action == "charge" and power < SWITCH_ON_SHARE * max_power:
                     action, reason = "stop", t("nach Plan: zu wenig für die volle Leistung")
             elif partial and "follow" in profile["charge_control"]:
-                # Without a current setpoint (evcc) the device follows the surplus itself
                 action = "follow"
             elif partial:
                 smallest = min((w for w in steps.values() if w > 0), default=None) if steps else params.get("min_power")
-                follow = self._unplanned_power if unplanned else self._planned_power
-                params, followed = await follow(device, status, profile, params, power, smallest, plan, now, live, snapshot)
+                params, followed, room = await self._sun_power(
+                    device, status, profile, params, smallest, unplanned, plan, now, snapshot
+                )
                 if followed is None and aux is not None:
                     await self._aux_top_up(device, status, access, aux, now, snapshot)
                     return
@@ -1222,75 +1191,79 @@ class PlanController:
             if vehicle is not None:
                 # Again after a phase switch: the car's phases and limits apply to the new ones too
                 params = vehicle_current_limits(params, vehicle)
-            runtime: dict[str, Any] = {"current_a": charge_current(power, params)} if action == "charge" else {}
+            runtime: dict[str, Any] = {"current_a": charge_current(power, params, room)} if action == "charge" else {}
             if (
                 action == "charge"
                 and (interval := params.get("current_interval_min"))
+                # Charging starts anew with the current that fits now
+                and status.action == "charge"
                 and status.current_a is not None
                 and status.last_current_write is not None
                 and now - status.last_current_write < timedelta(minutes=interval)
             ):
                 # A current the charger keeps: not rewritten every minute
                 runtime["current_a"] = status.current_a
-            if action == "charge" and "phases" in params:
-                # What the current on these phases gives (e.g. one phase: at most 3.7 kW at 16 A)
-                power = min(power, (params.get("max_current_a") or 16) * VOLTS * params["phases"])
             if action == "charge":
                 # For chargers set by power instead of current (e.g. in 100 W steps)
                 runtime["power_w"] = runtime["current_a"] * VOLTS * int(params.get("phases") or 3)
                 if "setpoint" in roles:
                     runtime["setpoint"] = setpoint_value(power, params)
-            if steps:
-                runtime["off_option"] = off_step(steps) or ""
-                runtime["off_value"] = level_value(runtime["off_option"])
-                if action == "charge":
-                    if (option := choose_step(steps, power)) is None:
-                        action, reason = "stop", t("geplante Leistung unter der kleinsten Stufe")
-                    else:
-                        runtime["step_option"] = option
-                        runtime["step_value"] = level_value(option)
-                        if profile.get("relays"):
-                            bound = [p for p in RELAY_PHASES if f"switch_{p}" in device.role_overrides]
-                            runtime |= relay_states(int(option), bound, now.toordinal())
-            # Steps and setpoints follow the power, not the current: always written (if it differs)
-            unchanged = (
-                action == "charge"
-                and not steps
-                and "setpoint" not in runtime
-                and runtime["current_a"] == status.current_a
-                and status.last_current_write is not None
-                and now - status.last_current_write < CURRENT_REFRESH
-            )
-            # Release calls cannot be read back: sent again only on a change, not every minute
+            if steps and action == "charge":
+                if (option := choose_step(steps, power)) is None:
+                    action, reason = "stop", t("geplante Leistung unter der kleinsten Stufe")
+                else:
+                    runtime |= {"step_option": option, "step_value": level_value(option)}
+                    if profile.get("relays"):
+                        bound = [p for p in RELAY_PHASES if f"switch_{p}" in device.role_overrides]
+                        runtime |= relay_states(int(option), bound, now.toordinal())
+            if action == "charge":
+                # What the device is set to: on is full power, as is evcc's mode "now"
+                full = binary or "follow" in profile["charge_control"]
+                power = steps[option] if steps else (max_power or power) if full else power if "setpoint" in roles else runtime["power_w"]
+                self._sun.decided(device.id, power, follows=partial)
+            else:
+                self._sun.decided(device.id, 0.0 if action == "stop" else None)
+                power = None if action == "stop" else power
             await apply(
-                access, status, action, power, now, runtime, skip_services=unchanged, reason=reason,
-                services_on_change=action == "release",
+                access, status, action, power, now, runtime, calls_every=CALLS_AGAIN.get(action), reason=reason,
+                # Charging although stopped: the call got lost, or somebody started it at the charger
+                calls_now=action == "stop" and (consumer_power(profile, device, snapshot) or 0.0) >= CHARGING_W,
             )
-            if action == "charge" and not unchanged:
+            if action == "charge" and (runtime["current_a"] != status.current_a or status.action != "charge"):
                 status.current_a, status.last_current_write = runtime["current_a"], now
             if action == "release" and access.remember_value and access.set_mode:
                 # The charger regulates itself with the user's current again
                 if (previous := self._marker.get().get(device.id)) and previous not in UNAVAILABLE_STATES:
                     await access.set_mode(previous)
                 status.current_a = None
-            self._check_current(device, status, profile, action, now, snapshot)
-            await self._vehicle_steps(device, status, profile, access, action, info, vehicle, now, snapshot)
-        status.active, status.action, status.power_w, status.reason = True, action, power, reason
+            problems = {
+                "current": self._current_problem(device, status, profile, action, now, snapshot),
+                "stop": self._stop_problem(device, status, profile, action, now, snapshot),
+                "phases": self._phases.of(device.id).problem,
+                "wake": await self._vehicle_steps(device, status, profile, access, action, info, vehicle, now, snapshot),
+            }
+            self._warn(device, status, problems, now)
+        status.doing(action, power, reason, now)
 
     async def _vehicle_steps(
         self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], access: DeviceAccess, action: str,
         info: Any, vehicle: Vehicle | None, now: datetime, snapshot: Snapshot | None,
-    ) -> None:
-        """For the recognized car plugged in here: its charge limit (if Sunflow sets it) and waking it."""
+    ) -> str | None:
+        """For the recognized car plugged in here: its charge limit (if Sunflow sets it) and waking it.
+
+        Returns the problem when waking did not help.
+        """
         if vehicle is None or snapshot is None or info is None:
             self._wake.pop(device.id, None)
-            return
-        overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
-        roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id, overrides)}
-        if "connected" not in roles or roles["connected"].raw_state != "on":
-            self._wake.pop(device.id, None)
-            self._refreshed.discard(device.id)
-            return
+            return None
+        roles = device_roles(profile, device, snapshot)
+        connected = roles["connected"].raw_state if "connected" in roles else "off"
+        if connected != "on":
+            # Unplugged; a wallbox that does not answer for a moment says nothing about the car
+            if connected == "off":
+                self._wake.pop(device.id, None)
+                self._refreshed.discard(device.id)
+            return None
         commander = self.vehicles
         if vehicle.refresh_on_plug and commander is not None and commander.can(vehicle, "wake", snapshot):
             plugged = snapshot.states.get(roles["connected"].entity_id or "", {}).get("last_changed")
@@ -1310,7 +1283,7 @@ class PlanController:
             setting = f"{status.current_a} A/{status.phases or '-'}" if action == "charge" and status.current_a else None
             estimator.offered(vehicle, snapshot.states, setting, power, now)
         if not vehicle.wake:
-            return
+            return None
         limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
         car_can = commander is not None and (commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot))
         state = self._wake.setdefault(device.id, WakeState())
@@ -1320,17 +1293,24 @@ class PlanController:
         )
         if step == WALLBOX:
             _LOGGER.info("%s: %s does not start charging, waking it through the wallbox (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
-            await apply(access, DeviceControl(device_id=device.id, name=device.name), "wake", None, now, {}, reason=t("Auto wecken"))
+            await apply(access, DeviceControl(device_id=device.id, name=device.name), "wake", None, now, {}, reason=t("{vehicle} lädt nicht, obwohl die Wallbox freigibt", vehicle=vehicle.name))
         elif step == CAR and commander is not None:
             _LOGGER.info("%s: %s does not start charging, waking the car (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
             await commander.send(vehicle, "wake", snapshot, now)
             await commander.send(vehicle, "start_charging", snapshot, now)
         elif step == GIVE_UP:
             _LOGGER.warning("%s: %s does not start charging although woken %d times", device.name, vehicle.name, WAKE_ATTEMPTS)
-        if state.given_up and status.warning is None:
-            status.warning = t("{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg", vehicle=vehicle.name)
-            if self.journal is not None:
-                self.journal.note(device.id, device.name, "warning", status.warning, now)
+        if state.given_up:
+            return t("{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg", vehicle=vehicle.name)
+        return None
+
+    def _warn(self, device: DeviceConfig, status: DeviceControl, problems: dict[str, str | None], now: datetime) -> None:
+        """Show what the device does not do as told; the log gets it when it comes up, not every minute."""
+        kind, text = next(((k, p) for k, p in problems.items() if p is not None), (None, None))
+        if text is not None and kind != self._warned.get(device.id) and self.journal is not None:
+            self.journal.note(device.id, device.name, "warning", text, now)
+        self._warned[device.id] = kind
+        status.warning = text
 
     def _unplanned_start(
         self, action: str, power: float | None, reason: str, device: DeviceConfig, info: Any, plan: Any, live: Any,
@@ -1370,61 +1350,50 @@ class PlanController:
         capacity = _capacity(plan)
         if unmet_limit(self._config, device.id, live, capacity, getattr(plan, "flex", None) or []):
             return False
-        before = before_battery(self._config, device.id, live, capacity)
-        return (spare_surplus(0.0, live, before) or 0.0) > 0 or self._status(device).reason == t(UNPLANNED)
+        return self._sun.spare(device.id) > 0 or self._status(device).reason == t(UNPLANNED)
 
-    async def _planned_power(
+    async def _sun_power(
         self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], params: dict[str, Any],
-        power: float, smallest: float | None, plan: Any, now: datetime, live: Any, snapshot: Snapshot | None,
-    ) -> tuple[dict[str, Any], float | None]:
-        """Phases and power of a planned part charge, corrected by the PV actually there."""
-        slot = current_slot(plan, now)
+        smallest: float | None, unplanned: bool, plan: Any, now: datetime, snapshot: Snapshot | None,
+    ) -> tuple[dict[str, Any], float | None, float | None]:
+        """Phases and power of a consumer that follows the sun (None: off), and the most there is for it."""
+        room: float | None
+        if unplanned:
+            power = room = self._sun.spare(device.id)
+        else:
+            power, room = self._sun.planned(device.id)
+            power = min(power, room) if room is not None else power
         if "phase_switch" in profile:
-            # The surplus there is decides the phases; their minimum current whether it charges
-            available = follow_surplus(power, getattr(slot, "pv_w", 0.0), live, True, params, 0.0) or 0.0
-            phases = await self._switch_phases(device, status, profile, params, available, False, plan, now, snapshot)
+            # The sun there is decides the phases; their smallest current whether it charges
+            phases = await self._switch_phases(device, status, profile, params, max(power, 0.0), False, plan, now, snapshot)
             params = params | {"phases": phases}
-        return params, follow_surplus(power, getattr(slot, "pv_w", 0.0), live, status.action == "charge", params, smallest)
-
-    async def _unplanned_power(
-        self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], params: dict[str, Any],
-        power: float, smallest: float | None, plan: Any, now: datetime, live: Any, snapshot: Snapshot | None,
-    ) -> tuple[dict[str, Any], float | None]:
-        """Phases and power from the surplus the plan did not foresee; what it takes is no longer free."""
-        own = (live.consumers or {}).get(device.id, 0.0)
-        before = before_battery(self._config, device.id, live, _capacity(plan))
-        spare = (spare_surplus(own, live, before) or 0.0) - self._surplus_used
-        if "phase_switch" in profile:
-            phases = await self._switch_phases(device, status, profile, params, spare, False, plan, now, snapshot)
-            params = params | {"phases": phases}
-        power = self._surplus_gate(device.id, status, spare, params, smallest, now)
-        if power is not None:
-            self._surplus_used += max(power - own, 0.0)
-        return params, power
-
-    def _surplus_gate(
-        self, device_id: str, status: DeviceControl, spare: float, params: dict[str, Any], smallest: float | None,
-        now: datetime,
-    ) -> float | None:
-        """Power from unplanned surplus: starts once it lasts, keeps the minimum through a short dip."""
         minimum = smallest if smallest is not None else (params.get("min_current_a") or 6) * VOLTS * (params.get("phases") or 3)
-        running = status.action == "charge" and status.reason == t(UNPLANNED)
-        if spare >= minimum:
-            self._surplus_short.pop(device_id, None)
-            since = self._surplus_since.setdefault(device_id, now)
-            return spare if running or now - since >= SURPLUS_START else None
-        self._surplus_since.pop(device_id, None)
-        if running and now - self._surplus_short.setdefault(device_id, now) < SURPLUS_STOP:
-            return minimum
-        self._surplus_short.pop(device_id, None)
-        return None
+        running = status.action == "charge"
+        followed = self._sun.gate(
+            device.id, power, room, minimum, now, running,
+            planned=not unplanned, on_spare=running and status.reason == t(UNPLANNED),
+        )
+        return params, followed, room
 
-    def _check_current(
+    def _stop_problem(
         self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], action: str, now: datetime,
         snapshot: Snapshot | None,
-    ) -> None:
-        """Warn when the charger does not take the current Sunflow sets (it reports what it allows)."""
-        warning = None
+    ) -> str | None:
+        """The consumer goes on although Sunflow stopped it a while ago."""
+        if action != "stop" or status.action != "stop" or status.since is None or now - status.since < STOP_ARRIVES:
+            return None
+        if (power := consumer_power(profile, device, snapshot) or 0.0) < CHARGING_W:
+            return None
+        return t(
+            "Nimmt weiter {power} kW auf, obwohl Sunflow angehalten hat – der Befehl kommt nicht an oder das Gerät wird anderswo eingeschaltet",
+            power=number(power / 1000),
+        )
+
+    def _current_problem(
+        self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], action: str, now: datetime,
+        snapshot: Snapshot | None,
+    ) -> str | None:
+        """The charger does not take the current Sunflow sets (it reports what it allows)."""
         if (
             action == "charge"
             and snapshot is not None
@@ -1433,52 +1402,68 @@ class PlanController:
             and status.last_current_write is not None
             and now - status.last_current_write >= CURRENT_ARRIVES
         ):
-            overrides = {k: o.model_dump() for k, o in device.role_overrides.items()}
-            values = preview(profile, snapshot, device.ha_device_id, overrides)
-            allowed = next((r.value for r in values if r.role == "allowed_current"), None)
+            roles = device_roles(profile, device, snapshot)
+            allowed = roles["allowed_current"].value if "allowed_current" in roles else None
             # Without a car some chargers report 0 A, which says nothing about the current
-            waiting = allowed == 0 and any(r.role == "connected" and r.raw_state == "off" for r in values)
+            waiting = allowed == 0 and "connected" in roles and roles["connected"].raw_state == "off"
             if isinstance(allowed, int | float) and not waiting and allowed < status.current_a - 1:
-                warning = t(
+                return t(
                     "Wallbox erlaubt nur {allowed} A statt der vorgegebenen {current} A – der Ladestrom kommt nicht an (z. B. Logikmodus oder Lastmanagement der Wallbox)",
                     allowed=f"{allowed:.0f}", current=status.current_a,
                 )
-        if warning is not None and status.warning is None and self.journal is not None:
-            self.journal.note(device.id, device.name, "warning", warning, now)
-        status.warning = warning
+        return None
 
     async def _switch_phases(
         self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], params: dict[str, Any],
         wanted_w: float, steady: bool, plan: Any, now: datetime, snapshot: Snapshot | None,
     ) -> int:
         """Phases to charge with now; switches the charger when the rules say so."""
-        current = current_phases(profile, device, snapshot, params)
-        state = self._phases.setdefault(device.id, PhaseState())
+        state = self._phases.of(device.id)
+        current = current_phases(profile, device, snapshot, params, state)
         state.add(now, wanted_w)
+        if not phases_switchable(profile, device, snapshot):
+            status.phases = current
+            return current
         slot = next_slot(plan, now)
         ahead = (getattr(slot, "flex_w", None) or {}).get(device.name) if slot is not None else None
         target = choose_phases(current, now, wanted_w, state, PhaseSettings.of(params), steady, ahead)
-        status.phases = target
-        if target == current:
-            return current
-        await self._set_phases(device, profile, current, target, now, snapshot, t("Phasenumschaltung {current} → {target}", current=current, target=target))
-        return target
+        reason = t("Phasenumschaltung {current} → {target}", current=current, target=target)
+        if target != current and await self._set_phases(device, profile, current, target, now, snapshot, reason):
+            current = target
+        status.phases = current
+        return current
 
     async def _set_phases(
         self, device: DeviceConfig, profile: dict[str, Any], current: int, target: int, now: datetime,
         snapshot: Snapshot | None, reason: str,
-    ) -> None:
-        if device.id not in self._phase_marker.get() and (remember := profile["phase_switch"].get("remember")):
-            self._phase_marker.set(device.id, phase_option(remember["key"], device, snapshot))
+    ) -> bool:
+        """Switch the charger; if that fails it charges on with the phases it has, and the switch is tried again later."""
+        state = self._phases.of(device.id)
+        if state.retry_at is not None and now < state.retry_at:
+            return False
+        if state.restore() is None:
+            # Saved before the write: one without an answer may have reached the charger
+            state.mode = phase_option(profile["phase_switch"].get("remember", {}).get("key"), device, snapshot)
+            state.before = current
+            self._phases.save(device.id)
         bookkeeping = DeviceControl(device_id=device.id, name=device.name)
-        await apply(
-            self._access_for(device), bookkeeping, PHASES_ONE if target == 1 else PHASES_THREE, None, now, reason=reason
-        )
-        self._phases.setdefault(device.id, PhaseState()).switched(now)
+        try:
+            written = await apply(self._access_for(device), bookkeeping, PHASES_ONE if target == 1 else PHASES_THREE, None, now, reason=reason)
+            problem = None if written else bookkeeping.note
+        except (ExecutorError, HAError, TransportError) as err:
+            problem = str(err)
+        if problem is not None:
+            _LOGGER.warning("%s: not switched to %d phases: %s", device.name, target, problem)
+            state.failed(now, t("Phasen nicht umgeschaltet: {error}", error=problem))
+            return False
+        state.phases = target
+        state.switched(now)
+        self._phases.save(device.id)
         # Some cars hang after a phase switch: they get their time again before being woken
         if (wake := self._wake.get(device.id)) is not None:
             wake.restart(now)
         _LOGGER.info("%s: %d -> %d phases", device.name, current, target)
+        return True
 
     def aux_charging_until(self, device_id: str, now: datetime) -> datetime | None:
         """End of the running 12 V top-up at a wallbox, None without one."""
@@ -1519,41 +1504,63 @@ class PlanController:
         )
         if "minimum" in profile["charge_control"]:
             # The device charges with its minimum itself (evcc "Min+PV")
+            self._sun.decided(device.id, None)
             await apply(access, status, "minimum", None, now, {}, reason=reason)
-            status.active, status.action, status.power_w, status.reason = True, "minimum", None, reason
+            status.doing("minimum", None, reason, now)
             return
-        phases = current_phases(profile, device, snapshot, params)
-        phase_state = self._phases.setdefault(device.id, PhaseState())
+        phase_state = self._phases.of(device.id)
+        phases = current_phases(profile, device, snapshot, params, phase_state)
         if (
             guard.one_phase
             and "phase_switch" in profile
+            and phases_switchable(profile, device, snapshot)
             and phases != 1
             and phase_state.switches_on(now) < PhaseSettings.of(params).max_per_day
         ):
-            await self._set_phases(device, profile, phases, 1, now, snapshot, t("{reason}: 1 Phase", reason=reason))
-            phases = 1
+            if await self._set_phases(device, profile, phases, 1, now, snapshot, t("{reason}: 1 Phase", reason=reason)):
+                phases = 1
         status.phases = phases
-        low, high = int(params.get("min_current_a") or 6), int(params.get("max_current_a") or 16)
+        # Some cars need more than the 6 A of the wallbox to charge at all
+        params = vehicle_current_limits(params | {"phases": phases}, vehicle)
+        low, high = math.ceil(params["min_current_a"]), int(params["max_current_a"])
         current = min(max(guard.current_a or low, low), high)
-        power = current * VOLTS * phases
-        unchanged = (
-            current == status.current_a
-            and status.last_current_write is not None
-            and now - status.last_current_write < CURRENT_REFRESH
-        )
-        await apply(access, status, "charge", power, now, {"current_a": current}, skip_services=unchanged, reason=reason)
-        if not unchanged:
+        power = current * VOLTS * params["phases"]
+        runtime = {"current_a": current, "power_w": power}
+        await apply(access, status, "charge", power, now, runtime, calls_every=CURRENT_REFRESH, reason=reason)
+        if current != status.current_a or status.action != "charge":
             status.current_a, status.last_current_write = current, now
-        status.active, status.action, status.power_w, status.reason = True, "charge", power, reason
+        self._sun.decided(device.id, power)
+        status.doing("charge", power, reason, now)
+
+    async def _give_back(self, device: DeviceConfig, status: DeviceControl, reason: str) -> DeviceAccess:
+        """Take back what Sunflow set on the device; its own control mode stays."""
+        self._sun.decided(device.id, None)
+        access = self._access_for(device)
+        for action, runtime, done in self._to_take_back(device, access):
+            # Only the release is what the device does from now on
+            target = status if action == access.release else DeviceControl(device_id=device.id, name=device.name)
+            await take_back(access, target, action, reason, runtime)
+            if done is not None:
+                done(device.id)
+        status.limit_w = None
+        return access
 
     async def _hand_back(self, device: DeviceConfig, status: DeviceControl) -> None:
-        """The charger's phase mode as before Sunflow, then the device itself."""
-        if previous := self._phase_marker.get().get(device.id):
-            await apply(self._access_for(device), DeviceControl(device_id=device.id, name=device.name),
-                        PHASES_RESTORE, None, datetime.now(UTC), {"phase_option": previous}, reason=t(HAND_BACK))
-        self._phase_marker.clear(device.id)
-        self._phases.pop(device.id, None)
-        await hand_back(self._access_for(device), self._marker, device.id, status)
+        """The device as it was before Sunflow; it counts as handed back only when everything went through."""
+        access = await self._give_back(device, status, t(HAND_BACK))
+        previous = self._marker.get().get(device.id)
+        # A mode remembered while the device did not answer (older versions) is never written back
+        if previous and previous not in UNAVAILABLE_STATES and access.set_mode:
+            await access.set_mode(previous)
+            if access.journal is not None:
+                text = t("{hand_back}: Modus wieder „{previous}“", hand_back=t(HAND_BACK), previous=previous)
+                access.journal.note(device.id, device.name, "mode", text, datetime.now(UTC))
+        self._marker.clear(device.id)
+        self._phases.handed_back(device.id)
+        self._limits.handed_back(device.id)
+        status.idle(t("An das Gerät zurückgegeben"))
+        # Taken over again, everything is written anew
+        status.last_action = None
 
     async def hand_back_device(self, device: DeviceConfig) -> None:
         """Hand one device back now (it is switched off or removed in the setup)."""
@@ -1562,44 +1569,60 @@ class PlanController:
                 await self._safely(device.id, device, self._hand_back)
 
     async def release_all(self, config: SunflowConfig) -> None:
-        """App shutdown: batteries to self-consumption (mode kept), loadpoints back to their own logic."""
-        for device in config.devices:
-            if device.id not in self._marker.get():
-                continue
-            if "charge_control" in self._profiles()[device.profile]:
-                # Without Sunflow nobody would start or stop charging
-                await self._safely(device.id, device, self._hand_back)
-            else:
-                await self._safely(device.id, device, self._release_on_shutdown)
+        """App shutdown: batteries to self-consumption (mode kept), the rest as before Sunflow; all at once."""
+        async with self._lock:
+            taken = self._marker.get()
+            await asyncio.gather(*(self._release(d, t(SHUTDOWN)) for d in [*config.devices, *config.disabled_devices] if d.id in taken))
 
-    async def _release_on_shutdown(self, device: DeviceConfig, status: DeviceControl) -> None:
-        access = self._access_for(device)
-        if access.release is not None:
-            await apply(access, status, "auto", None, datetime.now(UTC), dict(RELEASE_RUNTIME), reason=t(SHUTDOWN))
-        # Without Sunflow nobody would lift the limit again
-        if access.pv_limit:
-            await apply(access, DeviceControl(device_id=device.id, name=device.name), PV_RELEASE, None, datetime.now(UTC), reason=t(SHUTDOWN))
-            status.limit_w = None
+    async def release_direct(self, config: SunflowConfig) -> bool:
+        """Without Home Assistant there is no control: give the directly connected devices back; True if there are any."""
+        async with self._lock:
+            taken = self._marker.get()
+            devices = [d for d in config.devices if d.id in taken and d.connection is not None]
+            await asyncio.gather(*(self._release(d, t(HA_AWAY)) for d in devices))
+            return bool(devices)
+
+    async def _release(self, device: DeviceConfig, reason: str) -> None:
+        if (profile := self._profiles().get(device.profile)) is None:
+            _LOGGER.warning("%s not handed back: its profile %s is not loaded", device.name, device.profile)
+            return
+
+        async def give_back(device: DeviceConfig, status: DeviceControl) -> None:
+            await self._give_back(device, status, reason)
+
+        # Without Sunflow nobody would start or stop charging, nor lift a PV limit
+        step = self._hand_back if "charge_control" in profile else give_back
+        try:
+            async with asyncio.timeout(RELEASE_TIMEOUT.total_seconds()):
+                await self._safely(device.id, device, step)
+        except TimeoutError:
+            _LOGGER.error("%s not handed back: it did not answer in time", device.name)
 
     def _status(self, device: DeviceConfig) -> DeviceControl:
         status = self.statuses.setdefault(device.id, DeviceControl(device_id=device.id, name=device.name))
         status.name = device.name
         return status
 
-    async def _safely(
-        self,
-        device_id: str,
-        device: DeviceConfig | None,
-        step: Callable[[DeviceConfig, DeviceControl], Awaitable[None]],
-    ) -> None:
+    async def _safely(self, device_id: str, device: DeviceConfig | None, *steps: Step) -> None:
+        """Run the steps of one device; a failing one stops neither the others nor the other devices."""
         if device is None:
             # Removed from the configuration: nothing left to write to
             self._marker.clear(device_id)
             return
         status = self._status(device)
-        try:
-            await step(device, status)
-            status.error = None
-        except Exception as err:  # noqa: BLE001 - reported in the UI, retried next minute
-            _LOGGER.warning("Control of %s failed: %s", device.name, err)
-            status.error = str(err)
+        errors: list[str] = []
+        unexpected: Exception | None = None
+        for step in steps:
+            try:
+                await step(device, status)
+            except (ExecutorError, HAError, TransportError) as err:
+                errors.append(str(err))
+            except Exception as err:  # noqa: BLE001 - reported in the UI, retried next minute
+                errors.append(str(err) or type(err).__name__)
+                unexpected = err
+        # Two steps may fail for the same reason (e.g. Home Assistant is away)
+        status.error = "; ".join(dict.fromkeys(errors)) or None
+        if errors:
+            self._conditions.failed(device_id, "Control of %s failed: %s", device.name, status.error, exc_info=unexpected)
+        else:
+            self._conditions.ok(device_id)

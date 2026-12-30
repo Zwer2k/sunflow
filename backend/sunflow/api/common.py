@@ -119,6 +119,12 @@ def _slot_start() -> datetime:
     return now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
 
 
+def _carry_out(request: Request) -> None:
+    """Switched on or off, a device follows right away instead of with the next minute."""
+    if (runner := getattr(request.app.state, "runner", None)) is not None:
+        runner.request_control()
+
+
 def _replan(request: Request) -> None:
     # Every change that affects planning shows up in Plan and Steuerung right away
     if (runner := getattr(request.app.state, "runner", None)) is not None:

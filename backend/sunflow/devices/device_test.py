@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from sunflow.i18n import t
 
-from .executor import RELEASE_RUNTIME, ExecutorError, PlannedCall
+from .executor import RELEASE_RUNTIME, ExecutorError, PlannedCall, failure
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -211,7 +211,10 @@ async def run_device_test(
             state.previous_mode = await mode.ensure()
             remember()
         state.message = t("Testbefehl aktiv: {expectation}", expectation=expectation)
-        state.calls += await run_action(action, {"P": power})
+        calls = await run_action(action, {"P": power})
+        state.calls += calls
+        if (failed := next((c for c in calls if c.status not in ("done", "skipped")), None)) is not None:
+            raise ExecutorError(failure(failed))
         await sample_for("command", timings.settle)
         settled = await sample_for("command", timings.hold - timings.settle)
         state.control_works, state.sign_correct = evaluate(action, power, settled, median(baseline))

@@ -11,7 +11,7 @@ from typing import Any
 from sunflow.devices.discovery import DIRECT_DOMAIN, Snapshot
 from sunflow.i18n import N_, t
 
-from .transports import HttpTransport, Transport, TransportError, make_transport
+from .transports import HttpTransport, Transport, TransportError, Unreachable, make_transport
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +19,8 @@ DOMAIN = DIRECT_DOMAIN
 ENTRY = {"entry_id": DIRECT_DOMAIN, "domain": DIRECT_DOMAIN, "title": N_("Direkt angebunden"), "state": "loaded"}
 DEVICE_PREFIX = "direct_"
 DEFAULT_POLL = timedelta(seconds=10)
+# Reads without any answer in a row after which the rest of a poll is left out
+GIVE_UP_AFTER = 2
 
 
 def direct_device_id(device_id: str) -> str:
@@ -48,8 +50,12 @@ class DirectDevice:
     values: dict[str, float | str | None] = field(default_factory=dict)
     # Last value per write target, for write=if_differs (targets are not read back)
     values_written: dict[str, Any] = field(default_factory=dict)
+    # Write targets in flash memory: a restarted device still has them
+    in_flash: set[str] = field(default_factory=set)
     read_at: datetime | None = None
     error: str | None = None
+    # Not a single answer in the last poll
+    silent: bool = False
     # Sunflow controls the device: its keepalive runs (a charger falls back to its own safe mode without)
     held: bool = False
     keepalive_at: datetime | None = None
@@ -71,12 +77,24 @@ class DirectDevice:
         if isinstance(self.transport, HttpTransport):
             self.transport.new_poll()
         errors = []
+        unanswered, answered = 0, not self.points
         for key, point in self.points.items():
+            if unanswered >= GIVE_UP_AFTER:
+                self.values[key] = None
+                continue
             try:
                 self.values[key] = await self.transport.read(point)
             except TransportError as err:
                 self.values[key] = None
                 errors.append(f"{key}: {err}")
+                if isinstance(err, Unreachable):
+                    unanswered += 1
+                    continue
+            unanswered, answered = 0, True
+        if answered and self.silent:
+            # It may have restarted: what it does not keep in flash is written again
+            self.forget(flash=False)
+        self.silent = not answered
         self.read_at = datetime.now(UTC)
         error = "; ".join(errors) or None
         # Once when reading starts to fail and when it works again, not every poll
@@ -92,6 +110,16 @@ class DirectDevice:
         if "address" in spec:
             self.last_writes[spec["address"]] = (spec, value)
 
+    def remember(self, target: str, value: Any, flash: bool) -> None:
+        """What a write target was set to."""
+        self.values_written[target] = value
+        if flash:
+            self.in_flash.add(target)
+
+    def forget(self, flash: bool) -> None:
+        """What it was set to no longer counts and is written anew; flash: the values it keeps in flash as well."""
+        self.values_written = {} if flash else {k: v for k, v in self.values_written.items() if k in self.in_flash}
+
     async def keep_alive(self, now: datetime) -> None:
         """While Sunflow controls the device: its heartbeat writes and the last setpoints again.
 
@@ -99,7 +127,7 @@ class DirectDevice:
         what should happen when Sunflow stops, so nothing is written once it hands back.
         """
         keepalive = self.profile["connection"].get("keepalive")
-        if not keepalive or not self.held:
+        if not keepalive or not self.held or self.silent:
             return
         if self.keepalive_at is not None and now - self.keepalive_at < parse_duration(keepalive["every"], DEFAULT_POLL):
             return
@@ -161,6 +189,8 @@ class DirectHub:
         # Per gateway kind of a profile (connection.remote), the token its API needs
         self.tokens: dict[str, str] = {}
         self._task: asyncio.Task[None] | None = None
+        # The poll running for each device
+        self._polls: dict[str, asyncio.Task[None]] = {}
 
     async def configure(self, devices: list[tuple[Any, dict[str, Any]]]) -> None:
         """Set the devices: (device config with connection, profile); others are closed."""
@@ -182,7 +212,7 @@ class DirectHub:
             )
         for device_id, device in self.devices.items():
             if wanted.get(device_id) is not device:
-                await device.transport.close()
+                await self._close(device)
         self.devices = wanted
 
     async def sync(self, config: Any, library: Any) -> None:
@@ -205,10 +235,27 @@ class DirectHub:
 
     async def poll(self) -> None:
         """Read all devices once, and keep the controlled ones alive."""
-        now = datetime.now(UTC)
-        for device in list(self.devices.values()):
+        await asyncio.gather(*(self._poll(d) for d in self.devices.values()))
+
+    async def _poll(self, device: DirectDevice) -> None:
+        try:
             await device.poll()
-            await device.keep_alive(now)
+            await device.keep_alive(datetime.now(UTC))
+        except Exception:
+            _LOGGER.exception("Polling %s failed", device.name)
+
+    def _start_polls(self) -> None:
+        """Every device on its own: one that does not answer holds up neither the others' values nor their keepalive."""
+        for device in self.devices.values():
+            if (running := self._polls.get(device.id)) is None or running.done():
+                self._polls[device.id] = asyncio.create_task(self._poll(device))
+
+    async def _close(self, device: DirectDevice) -> None:
+        if (running := self._polls.pop(device.id, None)) is not None:
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await running
+        await device.transport.close()
 
     def start(self, source: Callable[[], tuple[Any, Any]]) -> None:
         """Poll in the background; source returns (config, profile library), followed each cycle."""
@@ -223,13 +270,13 @@ class DirectHub:
                 await self._task
             self._task = None
         for device in self.devices.values():
-            await device.transport.close()
+            await self._close(device)
 
     async def _run(self, source: Callable[[], tuple[Any, Any]]) -> None:
         while True:
             try:
                 await self.sync(*source())
-                await self.poll()
+                self._start_polls()
             except Exception:
                 _LOGGER.exception("Polling direct devices failed")
             interval = min(

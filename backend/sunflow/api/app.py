@@ -52,6 +52,8 @@ from . import mcp
 from .analysis import keep_energy_today
 from .common import _LOGGER, DEFAULT_MAX_EEPROM_WRITES, router
 
+# On shutdown: longest time for giving all devices back
+HAND_BACK_TIMEOUT_S = 15
 RECONNECT_DELAYS = (1, 2, 5, 10, 30)
 PEER_CHECK_SECONDS = 60
 RELOAD_CHECK_SECONDS = 60
@@ -63,7 +65,9 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
     def access_for(device: DeviceConfig) -> DeviceAccess:
         profile = app.state.profiles.profiles[device.profile]
         limit = profile.get("eeprom_guard", {}).get("max_writes_per_day", DEFAULT_MAX_EEPROM_WRITES)
-        access = device_access(app.state.ha, profile, device, EepromGuard(settings.data_dir, limit), app.state.direct)
+        guard = EepromGuard(settings.data_dir, limit)
+        read = app.state.snapshots.current if device.connection is None else app.state.snapshots.current_direct
+        access = device_access(app.state.ha, profile, device, guard, app.state.direct, read)
         return replace(access, journal=journal)
 
     vehicles = VehicleCommander(
@@ -78,6 +82,28 @@ def _place(config: SunflowConfig) -> dict[str, float] | None:
         ({"latitude": s.latitude, "longitude": s.longitude} for s in config.display.sites if s.latitude is not None and s.longitude is not None),
         None,
     )
+
+
+async def _hand_back_all(app: FastAPI) -> None:
+    """Without Sunflow running no plan is followed: the devices go back to their own logic, all at once.
+
+    The Supervisor kills the App after a while (timeout in its config.yaml), so nothing may wait for long.
+    """
+
+    async def devices() -> None:
+        await app.state.controller.release_all(app.state.store.load())
+
+    async def heat_pump() -> None:
+        # One Sunflow switched off gets back to heating (design/heat_pump.md 11)
+        flow = getattr(app.state.runner.heat_pump, "flow", None)
+        if flow is not None and not app.state.controller.blocked:
+            await flow.hand_back_all(datetime.now(UTC))
+
+    results = await asyncio.gather(
+        *(asyncio.wait_for(job(), HAND_BACK_TIMEOUT_S) for job in (devices, heat_pump)), return_exceptions=True
+    )
+    for err in (r for r in results if isinstance(r, Exception)):
+        _LOGGER.error("Handing back on shutdown failed: %s", str(err) or type(err).__name__, exc_info=err)
 
 
 async def _keep_connected(client: HAClient) -> None:
@@ -221,14 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner_task.cancel()
             with suppress(asyncio.CancelledError):
                 await runner_task
-            # Without Sunflow running no plan is followed: leave the batteries in self-consumption
-            with suppress(Exception):
-                await asyncio.wait_for(app.state.controller.release_all(app.state.store.load()), 15)
-            # A heat pump Sunflow switched off gets back to heating (design/heat_pump.md 11)
-            with suppress(Exception):
-                flow = getattr(app.state.runner.heat_pump, "flow", None)
-                if flow is not None and not app.state.controller.blocked:
-                    await asyncio.wait_for(flow.hand_back_all(datetime.now(UTC)), 15)
+            await _hand_back_all(app)
             shadow.close()
             # A running device test restores self-consumption when cancelled
             for _, task in app.state.device_tests.values():

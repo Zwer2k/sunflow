@@ -287,6 +287,47 @@ async def test_plan_request_does_not_wait_for_the_replan_after_a_change(
     assert (await runner.ensure_plan(), runner.replanning) == ("new", False)
 
 
+@pytest.mark.parametrize(
+    ("running", "steps"),
+    [
+        pytest.param(True, [("new", "snapshot", "live")], id="running"),
+        # The App stops: the devices are given back, no step may take them over again
+        pytest.param(False, [], id="stopping"),
+    ],
+)
+async def test_a_requested_plan_is_carried_out_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: bool, steps: list[tuple[str, str, str]]
+) -> None:
+    """The user switched something on: it starts with its plan, not up to a minute later."""
+    done: list[tuple[Any, Any, Any]] = []
+
+    async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
+        self.latest = "new"
+
+    async def tick(config: Any, plan: Any, plan_at: Any, snapshot: Any, now: Any, live: Any) -> None:
+        done.append((plan, snapshot, live))
+
+    async def sample(*args: Any) -> str:
+        return "live"
+
+    async def snapshot() -> str:
+        return "snapshot"
+
+    monkeypatch.setattr(ShadowRunner, "_replan", replan)
+    monkeypatch.setattr(runner_module, "take_sample", sample)
+    runner = ShadowRunner(
+        SimpleNamespace(connected=True), SimpleNamespace(load=lambda: None), None, ShadowStore(tmp_path), SimpleNamespace(get=snapshot)
+    )
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False))
+    runner.status.running = running
+
+    runner.request_replan()
+    await runner._replan_task
+    await runner._control_task
+
+    assert done == steps
+
+
 async def test_first_plan_request_waits_for_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without any plan yet the view waits for the first one."""
 

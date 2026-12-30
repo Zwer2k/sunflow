@@ -69,7 +69,10 @@ Hinweise:
 
 - **Flash-Werte:** Huawei, GoodWe, Kostal, Victron und der Betriebsmodus des Sofar speichern ihre
   Einstellungen dauerhaft im Flash. Sunflow schreibt sie nur, wenn sie sich ändern, und
-  höchstens so oft am Tag, wie das Profil erlaubt.
+  höchstens so oft am Tag, wie das Profil erlaubt. Zurückgeben (Speicher auf Eigenverbrauch,
+  Abregelung aufheben) geht immer, auch wenn das aufgebraucht ist.
+- **Direkt angebundene Geräte (Modbus TCP, HTTP):** Antwortet eines nicht, laufen die anderen normal weiter.
+  Ist Home Assistant 30 Minuten nicht erreichbar, bekommen sie ihre eigene Regelung zurück.
 - **SolarEdge:** Der Wechselrichter verwirft den Befehl der Speicher-Fernsteuerung manchmal von
   sich aus: nach einer Modbus-Unterbrechung von etwa 25 s oder mehr (er kommt mit seinen
   Standardwerten zurück) und beim Wechsel des Status auf MPPT während des Netzladens. Das
@@ -92,7 +95,9 @@ Hinweise:
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.
 - **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Sunflow steuert“ freigegeben sind, und
-  nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
+  nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze). Eine Grenze, die der
+  Wechselrichter schon hatte (z. B. 70 % vom Netzbetreiber), überschreitet Sunflow nie und stellt sie danach
+  wieder ein. Liegt die Grenze im Flash (Huawei, Kostal), ändert Sunflow sie erst, wenn der Bedarf anhält.
 - **Hybridwechselrichter ohne Speicher:** Viele Integrationen legen die Werte des Speichers auch an, wenn keiner
   angeschlossen ist; der Ladestand steht dann auf genau 0 %. Sunflow wählt in dem Fall das Profil ohne Speicher, wo es
   eines gibt. Wurde das Gerät schon mit Speicher übernommen oder kommt später einer dazu, bietet die Seite des Geräts

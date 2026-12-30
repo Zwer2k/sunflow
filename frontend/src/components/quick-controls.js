@@ -1,40 +1,35 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
 import { api } from "../lib/api.js";
-import { poll } from "../lib/poll.js";
 import { formatPower, formatValue } from "../lib/format.js";
 import "./target-dial.js";
 import { MODES, currentMode, defaultTarget, targetRange, modeChanges, deviceOverride, untilText } from "../lib/device-modes.js";
+import { apply, subscribe } from "../lib/control-store.js";
 import { locale, t } from "../lib/i18n.js";
 import { recall, remember } from "../lib/view-cache.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 
-const REFRESH_MS = 30 * 1000;
 const KEPT_MS = 10 * 60 * 1000;
 const MENU_WIDTH = 240;
 // Room a load's name keeps beside its controls before the mode buttons become a dropdown
 const NAME_MIN_PX = 96;
 // Room a menu needs below its button, else it opens upwards (docked at the bottom of a phone)
 const MENU_HEIGHT = 220;
-// The plan is recomputed in the background after a change
-const REPLAN_DELAY_MS = 2500;
 const SHORT = { cost: "€", pv_only: t("PV"), fast: "⚡", pause: "⏸" };
 const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
 
 /** The consumers pinned in the control tab, one compact row each: mode and "plugged in". */
 class SunflowQuickControls extends LitElement {
   static properties = {
+    _state: { state: true },
     _devices: { state: true },
-    _busy: { state: true },
-    _error: { state: true },
     _menu: { state: true },
   };
 
   constructor() {
     super();
+    this._state = { data: null, takeover: null, error: null, busy: false };
     this._devices = recall("quick", KEPT_MS) ?? [];
-    this._busy = false;
-    this._error = null;
     this._menu = null;
     this._outside = (e) => {
       if (!e.composedPath().some((el) => el.classList?.contains("dropdown"))) this._closeMenu();
@@ -43,8 +38,13 @@ class SunflowQuickControls extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this._load();
-    this._stop = poll(() => this._load(), REFRESH_MS);
+    this._stop = subscribe((state) => {
+      if (state.data && state.data !== this._state.data) {
+        this._devices = state.data.devices.filter((d) => d.live);
+        remember("quick", this._devices);
+      }
+      this._state = state;
+    });
     this._resize = new ResizeObserver(() => this._fit());
     this._resize.observe(this);
   }
@@ -53,12 +53,15 @@ class SunflowQuickControls extends LitElement {
     super.disconnectedCallback();
     this._resize.disconnect();
     this._stop?.();
-    clearTimeout(this._replanTimer);
     document.removeEventListener("pointerdown", this._outside);
   }
 
   updated() {
     this._fit();
+  }
+
+  get _busy() {
+    return this._state.busy;
   }
 
   /** The full mode buttons where every load fits one line with them, else the dropdown for all. */
@@ -95,52 +98,23 @@ class SunflowQuickControls extends LitElement {
 
   _chooseVehicle(device, vehicleId) {
     this._closeMenu();
-    return this._apply(() => api.chooseVehicle(device.id, vehicleId));
+    return apply(() => api.chooseVehicle(device.id, vehicleId));
   }
 
-  async _load() {
-    try {
-      this._devices = (await api.control()).devices.filter((d) => d.live);
-      remember("quick", this._devices);
-      this._error = null;
-    } catch (err) {
-      this._error = err.message;
-    }
-  }
-
-  async _apply(action) {
-    this._busy = true;
-    try {
-      await action();
-      await this._load();
-      clearTimeout(this._replanTimer);
-      this._replanTimer = setTimeout(() => this._load(), REPLAN_DELAY_MS);
-    } catch (err) {
-      this._error = t("Änderung fehlgeschlagen: {error}", { error: err.message });
-    } finally {
-      this._busy = false;
-    }
-  }
-
-  _setTarget(device, target) {
-    const next = deviceOverride(device, { target });
-    return this._apply(() =>
-      next === null ? api.clearDeviceOverride(device.id) : api.setDeviceOverride(device.id, next),
-    );
+  _set(device, changes) {
+    const next = deviceOverride(device, changes);
+    return apply(() => (next === null ? api.clearDeviceOverride(device.id) : api.setDeviceOverride(device.id, next)));
   }
 
   _setMode(device, mode) {
     this._closeMenu();
-    const next = deviceOverride(device, modeChanges(device, mode));
-    return this._apply(() =>
-      next === null ? api.clearDeviceOverride(device.id) : api.setDeviceOverride(device.id, next),
-    );
+    return this._set(device, modeChanges(device, mode));
   }
 
   render() {
     if (!this._devices.length) return nothing;
     return html`<section aria-label=${t("Schnellsteuerung")}>
-      ${this._error ? html`<p class="small error" role="alert">${this._error}</p>` : nothing}
+      ${this._state.error ? html`<p class="small error" role="alert">${this._state.error}</p>` : nothing}
       ${this._devices.map((d) => this._renderDevice(d))}
     </section>`;
   }
@@ -149,11 +123,17 @@ class SunflowQuickControls extends LitElement {
     const mode = currentMode(device);
     const unit = device.kind === "heater" ? "°C" : "%";
     const next = device.windows?.[0];
+    const running = next && new Date(next.start) <= new Date();
+    const at = (iso) => ({ time: time.format(new Date(iso)) });
+    const takeover = this._state.takeover;
+    const control = takeover?.devices.find((d) => d.device_id === device.id);
+    const problem = control?.status?.error ?? control?.status?.warning;
     const status = [
       formatPower(device.power_w, device.power_display),
       device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
       device.kind === "vehicle" && device.connected === false ? t("abgesteckt") : null,
-      device.reason ? null : next ? t("ab {time}", { time: time.format(new Date(next.start)) }) : null,
+      control && !(takeover.enabled && control.enabled) ? t("nur geplant") : null,
+      device.reason || !next ? null : running ? t("bis {time}", at(next.end)) : t("ab {time}", at(next.start)),
     ].filter(Boolean);
     const plan = device.reason
       ? t("Nicht eingeplant: {reason}", { reason: device.reason })
@@ -167,7 +147,7 @@ class SunflowQuickControls extends LitElement {
         <span class="small muted status">${device.override
           ? html`<span class="changed" role="img" title=${`${t("angepasst")} ${untilText(device.override.until, device.override.until_done)}`}
               aria-label=${`${t("angepasst")} ${untilText(device.override.until, device.override.until_done)}`}><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span> `
-          : nothing}${status.join(" · ")}</span>
+          : nothing}${problem ? html`<span class="problem" role="img" title=${problem} aria-label=${problem}>⚠</span> ` : nothing}${status.join(" · ")}</span>
       </div>
       <div class="controls">
         ${device.vehicles?.length && device.manual_choice ? this._renderVehicle(device) : nothing}
@@ -176,7 +156,7 @@ class SunflowQuickControls extends LitElement {
           ? html`<button class="plug ${charger.ready ? "on" : ""}" aria-pressed=${charger.ready} ?disabled=${this._busy}
               title=${charger.ready ? t("Nicht mehr eingesteckt") : t("Jetzt eingesteckt")}
               aria-label=${t("{name} eingesteckt", { name: device.name })}
-              @click=${() => this._apply(() => api.setPlugged(device.id, !charger.ready))}><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></button>`
+              @click=${() => apply(() => api.setPlugged(device.id, !charger.ready))}><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></button>`
           : nothing}
         ${this._renderModeMenu(device, mode)}
         <div class="segmented" role="group" aria-label=${t("Modus {name}", { name: device.name })}>
@@ -248,7 +228,7 @@ class SunflowQuickControls extends LitElement {
     return html`<sf-target-dial .value=${own} .defaultValue=${defaultTarget(device)} .min=${targets.min} .max=${targets.max}
       unit=${targets.unit} ?active=${own !== null} ?disabled=${this._busy}
       marked text=${target !== null && target !== undefined ? `${Math.round(target)} ${targets.unit}` : " "}
-      label=${t("Ziel {name}", { name: device.name })} @change=${(e) => this._setTarget(device, e.detail.value)}></sf-target-dial>`;
+      label=${t("Ziel {name}", { name: device.name })} @change=${(e) => this._set(device, { target: e.detail.value })}></sf-target-dial>`;
   }
 
   static styles = [uiSheet, toggleSheet, css`
@@ -265,7 +245,8 @@ class SunflowQuickControls extends LitElement {
     .small { font-size: 12px; }
     .muted { color: var(--sf-muted); }
     .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .changed { cursor: help; }
+    .changed, .problem { cursor: help; }
+    .problem { color: var(--sf-warn-text); }
     .glyph { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .changed .glyph { width: 12px; height: 12px; vertical-align: -2px; }
     .error { color: var(--sf-error-text); margin: 6px 0 0; }

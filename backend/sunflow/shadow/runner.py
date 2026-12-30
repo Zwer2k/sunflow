@@ -28,7 +28,7 @@ from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.site import Places, plane_places
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
-from sunflow.control.controller import PlanController
+from sunflow.control.controller import MAX_PLAN_AGE, PlanController
 from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
 from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
@@ -204,6 +204,10 @@ def plugs_differ(previous: dict[str, tuple[str | None, str | None]], current: di
     return False
 
 
+def _runs(task: asyncio.Task[Any] | None) -> bool:
+    return task is not None and not task.done()
+
+
 async def current_plan(
     client: HAClient,
     store: ConfigStore,
@@ -342,6 +346,7 @@ async def take_sample(
         persons=persons_home(snapshot.states, PresenceSettings(persons=config.day_context.persons)) if config.day_context.persons else None,
         battery_socs=socs,
         battery_powers=powers,
+        at=datetime.now(UTC),
     )
 
 
@@ -432,6 +437,8 @@ class ShadowRunner:
         self.snapshots = snapshots
         # Set by the app; carries out the plan where the user switched control on
         self.controller: PlanController | None = None
+        # Last control step, or when the directly connected devices were given back without one
+        self._controlled_at = datetime.now(UTC)
         self.status = RunnerStatus()
         self.latest: PlanResult | None = None
         # Latest live reading, to show what the battery really does next to the plan
@@ -482,6 +489,9 @@ class ShadowRunner:
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
+        # The control step after a requested replan or a switch of the control
+        self._control_task: asyncio.Task[None] | None = None
+        self._control_again = False
         self.plan_timings: deque[PlanTiming] = deque(maxlen=PLAN_TIMINGS)
         self._slow_plan = False
         # Slot of the last successful plan; a failed replan is retried on the next tick
@@ -513,11 +523,15 @@ class ShadowRunner:
                 await asyncio.sleep(SAMPLE_SECONDS - datetime.now(UTC).second % SAMPLE_SECONDS)
         finally:
             self.status.running = False
+            # Under way still, it would hold up giving the devices back
+            if self._control_task is not None:
+                self._control_task.cancel()
 
     async def _tick(self) -> None:
-        if not self._client.connected:
-            return
         now = datetime.now(UTC)
+        if not self._client.connected:
+            await self._without_ha(now)
+            return
         start = slot_start(now)
         if self._recorder is None or self._recorder.start != start:
             try:
@@ -588,18 +602,48 @@ class ShadowRunner:
                     # Plugged in, unplugged or a card scanned: the car is planned now, not at the next quarter hour
                     _LOGGER.info("Replanning early: wallbox plugged, unplugged or card changed")
                     self.request_replan()
-                if self.controller is not None:
-                    # Old live values (samples failing) would steer by what was, not what is
-                    fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
-                    await self.controller.tick(
-                        self._store.load(), self.latest, self.status.last_plan, snapshot, now, self.last_sample if fresh else None
-                    )
-                    # A charger became ready (test) or full: the plan follows right away
-                    if self.controller.chargers.changed:
-                        self.controller.chargers.changed = False
-                        self.request_replan()
+                # Old live values (samples failing) would steer by what was, not what is
+                fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
+                await self._control(snapshot, now, self.last_sample if fresh else None)
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    async def _control(self, snapshot: Snapshot, now: datetime, live: Sample | None) -> None:
+        """Carry the plan out where the user switched control on."""
+        if self.controller is None:
+            return
+        self._controlled_at = now
+        CONDITIONS.ok("ha_away")
+        await self.controller.tick(self._store.load(), self.latest, self.status.last_plan, snapshot, now, live)
+        # A charger became ready (test) or full: the plan follows right away
+        if self.controller.chargers.changed:
+            self.controller.chargers.changed = False
+            self.request_replan()
+
+    async def _control_now(self) -> None:
+        """What the user changed, or a car plugged in, takes effect with its plan instead of with the next minute."""
+        while True:
+            self._control_again = False
+            if self.controller is None or self.snapshots is None or not self._client.connected:
+                return
+            try:
+                live = await take_sample(self._client, self._store, self._library, self.snapshots)
+                snapshot = await self.snapshots.get()
+                # Not while the App stops: the devices are given back
+                if self.status.running:
+                    await self._control(snapshot, datetime.now(UTC), live)
+            except Exception as err:
+                _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+            if not self._control_again:
+                return
+
+    async def _without_ha(self, now: datetime) -> None:
+        """Directly connected devices would go on with the last command: they get back to their own logic, as with an old plan."""
+        if self.controller is None or now - self._controlled_at < MAX_PLAN_AGE:
+            return
+        self._controlled_at = now
+        if await self.controller.release_direct(self._store.load()):
+            CONDITIONS.failed("ha_away", "Home Assistant stays away, directly connected devices are given back to their own control")
 
     async def _home_place(self) -> tuple[float, float] | None:
         """Where Home Assistant is, asked once."""
@@ -750,7 +794,7 @@ class ShadowRunner:
 
     def request_replan(self) -> None:
         """Replan right away (after a change in the control tab), in the background."""
-        if self._replan_task is not None and not self._replan_task.done():
+        if self.replanning:
             self._replan_again = True
             return
         self._replan_task = asyncio.create_task(self._replan_now())
@@ -776,7 +820,12 @@ class ShadowRunner:
     @property
     def replanning(self) -> bool:
         """A requested replan runs: the latest plan is from before the change."""
-        return self._replan_task is not None and not self._replan_task.done()
+        return _runs(self._replan_task)
+
+    @property
+    def pending(self) -> bool:
+        """A change is still being planned or carried out."""
+        return self.replanning or _runs(self._control_task)
 
     async def _replan_now(self) -> None:
         while True:
@@ -793,7 +842,15 @@ class ShadowRunner:
                 _LOGGER.warning("Replan failed: %s", err)
                 self.status.last_error = f"Plan: {err}"
             if not self._replan_again:
-                return
+                break
+        self.request_control()
+
+    def request_control(self) -> None:
+        """Carry the plan out right away (the control was switched), in the background."""
+        if _runs(self._control_task):
+            self._control_again = True
+            return
+        self._control_task = asyncio.create_task(self._control_now())
 
     def recent_means(self) -> tuple[float, float] | None:
         """Mean grid and battery power of the last minutes, None while too few samples.

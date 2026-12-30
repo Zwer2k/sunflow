@@ -83,7 +83,7 @@ def _controller(tmp_path: Path, device: FakeDevice) -> PlanController:
     return PlanController(TakeoverMarker(tmp_path), lambda d: device.access(), lambda: {"sofar": SOFAR})
 
 
-SNAPSHOT = SimpleNamespace(states={})
+SNAPSHOT = Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
 
 
 @pytest.mark.parametrize(
@@ -276,8 +276,8 @@ class FakeCharger:
         return DeviceAccess(plan=plan, run=run, release="release")
 
 
-GOE = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
-EVCC = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
+GOE = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
+EVCC = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
 
 
 def _charge_plan(power: float, pv: float = 6000, grid: float = 0) -> SimpleNamespace:
@@ -412,29 +412,6 @@ async def test_unknown_vehicle_leaves_the_wallbox_to_itself(tmp_path: Path) -> N
 
     assert charger.option == "neutral"
     assert controller.statuses["wb"].reason.startswith("Fahrzeug nicht erkannt")
-
-
-PARAMS = {"phases": 3, "min_current_a": 6, "max_current_a": 16}
-
-
-@pytest.mark.parametrize(
-    ("planned", "pv", "grid", "charging", "expected"),
-    [
-        pytest.param(5000, 7000, 0, True, 7000, id="more-pv-than-forecast"),
-        pytest.param(5000, 5500, 900, True, 4900, id="grid-import-taken-from-car"),
-        pytest.param(5000, 3000, 0, False, None, id="too-little-stops"),
-        # Already charging: keeps the minimum current down to half of it
-        pytest.param(5000, 3000, 0, True, 6 * 230 * 3, id="hysteresis"),
-        pytest.param(5000, 500, 0, True, None, id="far-too-little"),
-    ],
-)
-def test_follow_surplus(planned: float, pv: float, grid: float, charging: bool, expected: float | None) -> None:
-    """The planned power corrected by the PV actually there (planned PV 5 kW)."""
-    from sunflow.control.controller import follow_surplus
-
-    live = SimpleNamespace(pv_w=pv, grid_w=grid)
-
-    assert follow_surplus(planned, 6000 - 1000, live, charging, PARAMS) == expected
 
 
 def test_goe_current_is_the_requested_current() -> None:
@@ -882,15 +859,19 @@ def _window(storage: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("storage", "load_w", "expected"),
+    ("storage", "planned", "load_w", "expected"),
     [
-        pytest.param("volatile", 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
-        pytest.param("volatile", 500.0, [1000, 1100, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
-        pytest.param("eeprom", 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
+        pytest.param("volatile", 1000, 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
+        pytest.param("volatile", 1000, 500.0, [1000, 1000, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
+        # Between two steps (1050 W): not up and down every minute
+        pytest.param("volatile", 1050, 2000.0, [1100, 1100, 1100, 1100, 1000, 1000], id="ram-between-two-steps"),
+        pytest.param("eeprom", 1000, 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
     ],
 )
-async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage: str, load_w: float, expected: list) -> None:
-    """1000 W planned for the rest of the slot (10 min, ~167 Wh): the battery follows the limit up to the load."""
+async def test_partial_discharge_is_energy_for_the_slot(
+    tmp_path: Path, storage: str, planned: float, load_w: float, expected: list
+) -> None:
+    """Planned for the rest of the slot (1000 W for 10 min: ~167 Wh): the battery follows the limit up to the load."""
     written: list[tuple[str, float | None]] = []
 
     async def plan(action: str, runtime: dict) -> tuple:
@@ -905,7 +886,7 @@ async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage:
     live = SimpleNamespace(battery_w=None)
 
     for minute in range(6):
-        await controller.tick(_config(), _plan("limit_discharge", 1000), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
+        await controller.tick(_config(), _plan("limit_discharge", planned), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
         live.battery_w = -min(written[-1][1], load_w)
 
     assert written == [("limit_discharge", p) for p in expected]
@@ -968,7 +949,7 @@ def test_limit_discharge_storage_of_the_profiles(profile: str, volatile: bool) -
     assert volatile_action(library.profiles[profile], "limit_discharge") is volatile
 
 
-GOE_CURRENT = GOE | {"roles": {"current": {}}}
+GOE_CURRENT = GOE | {"roles": {"current": {"key": "amp"}}}
 
 
 def _surplus_plan() -> SimpleNamespace:
@@ -998,7 +979,8 @@ async def test_unplanned_surplus_charges_after_it_lasts(tmp_path: Path) -> None:
     assert charger.option == "dont_charge"
     await controller.tick(config, _surplus_plan(), NOW, SNAPSHOT, NOW + timedelta(minutes=2), _sample(-5000))
 
-    assert (charger.option, charger.current) == ("charge", 8)
+    # 5 kW are 7.2 A: rounded down, nothing is bought for sun that was not planned
+    assert (charger.option, charger.current) == ("charge", 7)
     assert controller.statuses["wb"].reason == "nutzt PV-Überschuss, den der Plan nicht erwartet hat"
 
 
@@ -1076,6 +1058,7 @@ CAR_SNAPSHOT = Snapshot(
         "sensor.wb_power": {"state": "0", "attributes": {"unit_of_measurement": "W"}},
         "number.m3_limit": {"state": "70", "attributes": {}},
         "switch.m3_charge": {"state": "off", "attributes": {}},
+        "button.m3_wake": {"state": "unknown", "attributes": {}},
     },
     energy_prefs=None,
 )

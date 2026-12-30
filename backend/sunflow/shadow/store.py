@@ -191,6 +191,8 @@ class Sample:
     missing: set[str] = field(default_factory=set)
     # Persons at home, None unless the user chose persons
     persons: int | None = None
+    # When it was read
+    at: datetime | None = None
 
 
 @dataclass(kw_only=True)

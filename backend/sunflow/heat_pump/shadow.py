@@ -752,10 +752,8 @@ class FlowShadow:
             except Exception as err:  # noqa: BLE001 - any failure takes the write back
                 _LOGGER.warning("%s: writing %s failed: %s", name, call.entity_id, err)
                 error = str(err) or type(err).__name__
+                # No answer: the value may have been stored all the same (execute counts it)
                 self._unclear = isinstance(err, HATimeout)
-                if self._unclear and call.storage == "eeprom" and call.entity_id:
-                    # No answer: the value may have been stored all the same
-                    guard_eeprom.record(call.entity_id, now)
             else:
                 if call.status != "done":
                     error = call.reason or call.status

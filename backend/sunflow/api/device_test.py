@@ -19,11 +19,14 @@ from sunflow.devices.device_test import (
 )
 from sunflow.devices.discovery import fetch_snapshot
 from sunflow.devices.executor import (
+    EXTRA_WRITES,
     RELEASE_RUNTIME,
     ExecutorError,
     PlannedCall,
     execute,
+    failure,
     find_entity,
+    no_entity,
     plan_battery,
 )
 from sunflow.devices.profiles import battery_actions, controls_battery
@@ -59,18 +62,20 @@ def _device_control(
         variables = percent_variables(action, device_variables(profile, device, snapshot) | runtime)
         planned = plan_battery(profile, action, device.parameters, variables, device_entities(snapshot, device.ha_device_id))
         direct = request.app.state.direct.by_ha_device(device.ha_device_id)
-        await execute(client, planned, snapshot.states, guard, dry_run=False, direct=direct)
+        # Going back after the test must not fail for the day's flash writes
+        reserve = -EXTRA_WRITES if action == "auto" else 0
+        await execute(client, planned, snapshot.states, guard, dry_run=False, direct=direct, reserve=reserve)
         return planned
 
     if not (control_mode := profile.get("control_mode")):
         return read, apply_action, None
 
-    async def set_mode(option: str) -> str | None:
+    async def set_mode(option: str, reserve: int = 0) -> str | None:
         """Select option if needed; return the previous option when switched."""
         snapshot = await fetch_snapshot(client, request.app.state.direct)
         entities = device_entities(snapshot, device.ha_device_id)
         if (entity_id := find_entity(entities, "select", control_mode["key"])) is None:
-            raise ExecutorError(f"No select entity for key {control_mode['key']}")
+            raise ExecutorError(no_entity("select", control_mode["key"]))
         current = snapshot.states.get(entity_id, {}).get("state")
         if current == option:
             return None
@@ -82,17 +87,17 @@ def _device_control(
             storage="eeprom",
             write="always",
         )
-        await execute(client, [call], snapshot.states, guard, dry_run=False)
+        await execute(client, [call], snapshot.states, guard, dry_run=False, reserve=reserve)
         calls.append(call)
         if call.status != "done":
-            raise ExecutorError(f"Mode switch {call.status}: {call.reason}")
+            raise ExecutorError(failure(call))
         return current
 
     async def ensure_mode() -> str | None:
         return await set_mode(control_mode["option"])
 
     async def restore_mode(option: str) -> None:
-        await set_mode(option)
+        await set_mode(option, -EXTRA_WRITES)
 
     return read, apply_action, ModeControl(ensure=ensure_mode, set=restore_mode)
 
