@@ -620,6 +620,9 @@ class TariffConfig(BaseModel):
     # Bidding zone whose exchange price Sunflow may fetch from Energy-Charts when no entity gives
     # one; None: not allowed. Only the user sets it (PUT /config/tariff/energy-charts)
     energy_charts_zone: str | None = None
+    # Sunflow may ask Open-Meteo for wind and sun over Germany to estimate prices not published yet.
+    # Only the user sets it (PUT /config/tariff/price-weather)
+    price_weather: bool = False
     # Time-variable grid fees on top of the import price; None: the price holds all of the grid fee
     grid_fees: GridFees | None = None
 

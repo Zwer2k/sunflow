@@ -10,7 +10,7 @@ import logging
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sunflow import energy_charts, i18n
+from sunflow import energy_charts, i18n, price_weather
 from sunflow.analysis.capacity import capacity_history
 from sunflow.analysis.efficiency import estimate_from_counters
 from sunflow.analysis.energy import battery_counters
@@ -557,6 +557,9 @@ class ShadowRunner:
         if energy_charts.CACHE.arrived:
             energy_charts.CACHE.arrived = False
             _LOGGER.info("Replanning early: exchange prices arrived")
+            self.request_replan()
+        if price_weather.CACHE.arrived:
+            price_weather.CACHE.arrived = False
             self.request_replan()
         if self.snapshots is not None and self.heat_pump is not None:
             try:

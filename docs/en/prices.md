@@ -81,6 +81,23 @@ source in the section "Exchange price" under Tariff & forecast, e.g. the "Market
 Spot. Without an exchange price Sunflow only sees negative prices in a negative import price, and
 direct marketing uses the premium as a fixed rate.
 
+### Estimating prices from wind and sun
+
+Plenty of wind and sun make electricity cheap. Under Settings → Tariff & forecast → Exchange price, "Use
+the wind and sun forecast for Germany from Open-Meteo" lets Sunflow estimate the prices not published
+yet from them instead of from the usual price of each hour. This applies to dynamic import prices with
+a price preview and to the exchange price.
+
+- This is a request to the internet and starts off. About every 3 hours Sunflow asks
+  [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for private use) for eleven fixed places in
+  Germany. The service learns your connection's internet address, not your location.
+- From the prices of the last two weeks Sunflow learns how they follow wind and sun, and checks it on
+  the last five days. If the usual course did better there, it stays in use. Both deviations are shown
+  in the planning under "Costs & prices".
+- Looking back on 2026 (DE-LU, with the forecasts made at the time) the estimate was off by 2.6 instead
+  of 3.5 ct/kWh on average on the first day, and by 3.4 instead of 4.9 ct/kWh on the third. In Austria,
+  Switzerland and the Netherlands the gain is smaller, in France smallest.
+
 ### Exchange price from Energy-Charts
 
 Without an exchange price in Home Assistant Sunflow can fetch it itself from

@@ -94,6 +94,7 @@ export const api = {
   abortTest: (configDeviceId) => request("POST", `/config/devices/${encodeURIComponent(configDeviceId)}/test/abort`),
   completeSetup: () => request("POST", "/setup/complete"),
   setTariff: (tariff) => request("PUT", "/config/tariff", tariff),
+  setPriceWeather: (allowed) => request("PUT", "/config/tariff/price-weather", { allowed }),
   setEnergyCharts: (zone) => request("PUT", "/config/tariff/energy-charts", { zone }),
   tariffExchange: () => request("GET", "/tariff/exchange"),
   setForecast: (planes) => request("PUT", "/config/forecast", planes),

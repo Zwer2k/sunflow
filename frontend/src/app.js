@@ -3876,6 +3876,17 @@ class SunflowApp extends LitElement {
                 : html`${t("Daten: {source}", { source: "Energy-Charts (Fraunhofer ISE)" })} · <a href="https://www.energy-charts.info" target="_blank" rel="noopener">energy-charts.info</a>`}</span>`
             : nothing}
         </div>
+        <div class="field wide">
+          <span class="field-label">${t("Preise schätzen, die noch nicht veröffentlicht sind")}</span>
+          <span class="inline">
+            <input type="checkbox" .checked=${Boolean(tariff.price_weather)} @change=${(e) => this._setPriceWeather(e.target.checked)}>
+            ${t("Wind- und Sonnenprognose für Deutschland von Open-Meteo nutzen")}
+          </span>
+          <span class="small muted help">${t("Viel Wind und Sonne machen Strom billig. Ohne diese Prognose nimmt Sunflow den üblichen Preis jeder Stunde. Sunflow fragt dann etwa alle 3 Stunden api.open-meteo.com nach dem Wetter an festen Orten in Deutschland; der Dienst (kostenlos für private Nutzung) erfährt nur die Internetadresse deines Anschlusses, nicht deinen Standort. Genutzt wird die Prognose nur, solange sie an den letzten Tagen besser traf. Gilt für dynamische Bezugspreise und den Börsenpreis; abschalten jederzeit hier.")}</span>
+          ${tariff.price_weather
+            ? html`<span class="small muted">${t("Daten: {source}", { source: "Open-Meteo, CC BY 4.0" })} · <a href="https://open-meteo.com/" target="_blank" rel="noopener">open-meteo.com</a></span>`
+            : nothing}
+        </div>
         ${this._exchangeSeries?.points?.length
           ? html`<figure>
               <figcaption class="small muted">${this._exchangeCaption(this._exchangeSeries.points)}</figcaption>
@@ -3887,6 +3898,16 @@ class SunflowApp extends LitElement {
           : nothing}
       </section>
     `;
+  }
+
+  async _setPriceWeather(allowed) {
+    try {
+      const tariff = await api.setPriceWeather(allowed);
+      this._sources = { ...this._sources, tariff };
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+      this.requestUpdate();
+    }
   }
 
   async _setEnergyCharts(zone) {

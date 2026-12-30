@@ -138,6 +138,10 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 3. **Preisprognose verbessern**: Statt Mittel der letzten zwei Wochen ein Modell aus Wochentag,
    Uhrzeit sowie Wind- und PV-Prognose (Energy-Charts), für die Stunden nach den veröffentlichten
    Preisen.
+   *Umgesetzt mit der Wind- und Sonnenprognose von Open-Meteo (nur mit Freigabe): Im Rückblick auf 2026
+   rund 30 % weniger Fehler als mit dem üblichen Verlauf. Der Wochentag allein brachte nichts. In AT,
+   CH und NL waren es 13 bis 25 % weniger, in FR 8 bis 14 %; andere Gebotszonen sind nicht geprüft, dort
+   entscheidet der Vergleich der letzten Tage.*
 
 ## 6. Messen, was es bringt
 

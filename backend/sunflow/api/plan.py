@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from sunflow import price_weather
 from sunflow.analysis.history import (
     FIVE_MINUTE_LIMIT,
     fetch_history,
@@ -117,6 +118,14 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
         # Snow on the modules now or ahead: the plan expects little PV from the covered planes meanwhile
         "snow": result.snow,
         "exchange_attribution": result.exchange_attribution,
+        "price_estimate": {
+            "by_weather": result.price_estimate.by_weather,
+            "error_weather": result.price_estimate.error_weather,
+            "error_usual": result.price_estimate.error_usual,
+            "attribution": price_weather.ATTRIBUTION if result.price_estimate.by_weather else None,
+        }
+        if result.price_estimate is not None and config.tariff.price_weather
+        else None,
         "day_context": result.day_context,
         # Within the plan's slots
         "exchange": [

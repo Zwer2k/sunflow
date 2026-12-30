@@ -33,7 +33,7 @@ from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_kind, device_parameters
 from sunflow.devices.site_values import site_values
 from sunflow.devices.vehicle_values import means_plugged
-from sunflow import energy_charts
+from sunflow import energy_charts, price_weather
 from sunflow.ha import HAClient, HACommandError, HAError
 from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
@@ -69,7 +69,7 @@ from .optimizer import (
     SlotInput,
     optimize,
 )
-from .price_estimate import extend_prices, from_history
+from .price_estimate import Estimate, RegionWeather, estimate, from_history
 from .pv_learning import PvCorrection, cloud_class
 from .pv_spread import PvSpread
 from .pv_sun import SunCorrection
@@ -755,6 +755,8 @@ class PlanResult:
     day_context: dict[str, Any] | None = None
     # Exchange price from a service on the internet: its source and licence, to be named with it
     exchange_attribution: dict[str, str] | None = None
+    # How the prices not published yet were estimated (usual course or wind and sun), None without any
+    price_estimate: Estimate | None = None
     # The net exchange price the plan used (feed-in, grid signal), published and estimated
     exchange: list[PricePoint] = field(default_factory=list)
     plane_forecasts_now: dict[str, float] = field(default_factory=dict)
@@ -1676,6 +1678,13 @@ class Exchange:
 
     points: list[PricePoint]
     attribution: dict[str, str] | None = None
+    # How the prices beyond the published ones were estimated
+    estimate: Estimate | None = None
+
+
+def price_weather_of(config: SunflowConfig) -> RegionWeather | None:
+    """Wind and sun over the region for the price estimate, where the user allowed asking for them."""
+    return price_weather.CACHE.get() if config.tariff.price_weather else None
 
 
 def exchange_entity(snapshot: Snapshot, config: SunflowConfig) -> str | None:
@@ -1733,7 +1742,7 @@ async def exchange_prices(
     tariff = config.tariff
     entity_id = exchange_entity(snapshot, config)
     if entity_id is None and tariff.energy_charts_zone:
-        return await energy_charts_prices(tariff.energy_charts_zone, start, tz)
+        return await energy_charts_prices(tariff.energy_charts_zone, start, tz, price_weather_of(config))
     if entity_id is None or (state := snapshot.states.get(entity_id)) is None:
         return None
     entry = next((e for e in snapshot.entities if e["entity_id"] == entity_id), None)
@@ -1745,6 +1754,7 @@ async def exchange_prices(
         return None
     CONDITIONS.ok("exchange")
     horizon_end = start + timedelta(hours=HORIZON_HOURS)
+    estimated = None
     if points and max(p.end for p in points) < horizon_end:
         try:
             history = await cached(
@@ -1755,11 +1765,15 @@ async def exchange_prices(
             _LOGGER.debug("History of the exchange price unavailable: %s", err)
             history = []
         factor = price_factor(state.get("attributes", {}).get("unit_of_measurement")) or 1.0
-        points = extend_prices(points, [(moment, price * factor) for moment, price in history], horizon_end, tz)
-    return Exchange(points=points) if points else None
+        history = [(moment, price * factor) for moment, price in history]
+        estimated = estimate(points, history, horizon_end, tz, price_weather_of(config))
+        points = estimated.points
+    return Exchange(points=points, estimate=estimated) if points else None
 
 
-async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchange | None:
+async def energy_charts_prices(
+    zone: str, start: datetime, tz: tzinfo, weather: RegionWeather | None = None
+) -> Exchange | None:
     """The exchange price of a bidding zone from Energy-Charts; beyond the published ones the usual ones of each hour."""
     try:
         prices = await energy_charts.CACHE.get(zone, datetime.now(UTC))
@@ -1770,11 +1784,12 @@ async def energy_charts_prices(zone: str, start: datetime, tz: tzinfo) -> Exchan
     ahead = [p for p in prices.points if p.end > start]
     # The past days as the usual course of each hour, like an entity's history
     history = [(p.start, p.price) for p in prices.points if p.end <= start]
-    points = extend_prices(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz)
-    if not points:
+    estimated = estimate(ahead, history, start + timedelta(hours=HORIZON_HOURS), tz, weather)
+    if not estimated.points:
         return None
     return Exchange(
-        points=points,
+        points=estimated.points,
+        estimate=estimated,
         attribution={"source": energy_charts.SOURCE, "licence": prices.licence, "link": energy_charts.LINK, "zone": zone},
     )
 
@@ -2262,6 +2277,7 @@ async def compute_plan(
     # Prices
     price_source = "none"
     prices: list[PricePoint] = []
+    price_estimate: Estimate | None = None
     if config.tariff.import_entity_id and (state := snapshot.states.get(config.tariff.import_entity_id)):
         tariff = config.tariff
         entry = next((e for e in snapshot.entities if e["entity_id"] == tariff.import_entity_id), None)
@@ -2296,7 +2312,8 @@ async def compute_plan(
                 current = prices[0].price if prices else None
                 prices = from_history(current, history, start, horizon_end, tz)
             else:
-                prices = extend_prices(prices, history, horizon_end, tz)
+                price_estimate = estimate(prices, history, horizon_end, tz, price_weather_of(config))
+                prices = price_estimate.points
         if adapter == "octopus_unavailable":
             warnings.append(
                 t("Octopus liefert gerade keine Preise je Viertelstunde für den dynamischen Tarif – geplant wird mit dem üblichen Verlauf der letzten Wochen.")
@@ -2638,6 +2655,8 @@ async def compute_plan(
         pv_spread=pv_spread,
         snow=snow.status(datetime.now(UTC), {plane.key: plane.display_name for plane in used_planes}),
         exchange_attribution=exchange.attribution if exchange is not None else None,
+        # A fixed tariff has only the exchange price to estimate
+        price_estimate=price_estimate or (exchange.estimate if exchange is not None else None),
         day_context=context_summary(day_context, inputs, away_w, tz),
         exchange=exchange.points if exchange is not None else [],
         plane_forecasts_now={key: powers[0] for key, powers in plane_slots.items() if powers},
