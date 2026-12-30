@@ -353,7 +353,14 @@ Geräte, die Sunflow nicht von selbst erkennt, legst du in den Einstellungen unt
 
 „Nur messen“ schaltet Sunflow nie. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am
-Wochenende getrennt); zu sehen unter Analyse → Lernen. Auf die Planung wirkt es noch nicht.
+Wochenende getrennt); zu sehen unter Analyse → Lernen. In die Verbrauchsprognose gehen die Geräte
+einzeln ein, sobald 14 Tage vorliegen und die Prognose damit an den letzten fünf Tagen besser gewesen
+wäre als mit dem Haus als Ganzem.
+
+Für Geräte, die du selbst startest, gibt es **Günstigste Startzeit anzeigen**: Aus den 5-Minuten-Werten
+der letzten 10 Tage lernt Sunflow einen typischen Lauf (Energie und Dauer, ab zwei Läufen). Unter
+Planung → Steuerbare Verbraucher steht dann, wann er in den nächsten 24 Stunden am wenigsten kostet
+und was er jetzt kosten würde.
 
 Ist die Leistungsstufe keine Auswahl, sondern eine Zahl, wählst du bei „Gesteuert über“:
 

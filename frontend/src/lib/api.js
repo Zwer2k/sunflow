@@ -132,6 +132,7 @@ export const api = {
   setDeviceReload: (id, minutes) => request("PUT", `/config/devices/${encodeURIComponent(id)}/reload`, { minutes }),
   integrationReloads: () => request("GET", "/integration-reloads"),
   setDeviceCharger: (id, settings) => request("PUT", `/config/devices/${encodeURIComponent(id)}/charger`, settings),
+  setStartHint: (id, enabled) => request("PUT", `/config/devices/${encodeURIComponent(id)}/start-hint`, { enabled }),
   chargers: () => request("GET", "/chargers"),
   setVehicles: (vehicles) => request("PUT", "/config/vehicles", vehicles),
   setCharging: (profiles) => request("PUT", "/config/charging", profiles),

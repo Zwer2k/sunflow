@@ -39,10 +39,11 @@ from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
 from sunflow.log_state import Conditions
 from sunflow.planning import battery_measured, battery_overhead, battery_standby
+from sunflow.planning.appliances import hourly_powers, measured_appliances
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.load_forecast import HISTORY_DAYS
-from sunflow.planning.load_model import LoadModel, fit as fit_load_model
+from sunflow.planning.load_model import MIN_DAYS as LOAD_MODEL_DAYS, LoadModel, fit as fit_load_model
 from sunflow.planning.plan import (
     SLOT,
     SLOT_HOURS,
@@ -111,6 +112,8 @@ LEARNING_WINDOW = timedelta(days=120)
 # Live values older than this are not used for control
 SAMPLE_MAX_AGE = timedelta(minutes=3)
 CORRECTION_REFRESH = timedelta(hours=1)
+# Hourly values a measured consumer needs to be learned apart from the base load
+MIN_APPLIANCE_HOURS = LOAD_MODEL_DAYS * 24
 # The correction by sun position learns from up to two years of history: once a day
 SUN_REFRESH = timedelta(hours=24)
 # After a failed run (e.g. Home Assistant away at the start)
@@ -952,10 +955,24 @@ class ShadowRunner:
                 self.plane_states,
             )
             self.load_model = await asyncio.to_thread(
-                fit_load_model, rows, tz, self._store.load().optimizer.large_load_threshold_w
+                fit_load_model, rows, tz, config.optimizer.large_load_threshold_w, await self._appliance_hours(config)
             )
             self._correction_at = now
         return self._correction
+
+    async def _appliance_hours(self, config: SunflowConfig) -> list[dict[datetime, float]]:
+        """Hourly powers of the consumers that are only measured; empty: the house load is learned as a whole."""
+        entities = sorted(set(measured_appliances(config.devices, self._library.profiles).values()))
+        if not entities:
+            return []
+        try:
+            hours = await hourly_powers(self._client, entities)
+        except HAError as err:
+            CONDITIONS.failed("appliance_hours", "Hourly values of the measured consumers unavailable, not learned apart: %s", err)
+            return []
+        CONDITIONS.ok("appliance_hours")
+        # One added lately has too few hours to learn from; it stays in the base load until then
+        return [powers for powers in hours.values() if len(powers) >= MIN_APPLIANCE_HOURS]
 
     def _plane_expected(self) -> Expected | None:
         """The forecast per plane as its history corrects it; None until learned."""

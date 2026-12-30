@@ -138,7 +138,7 @@ TOOLS = [
     ),
     Tool(
         name="get_appliances", area="history",
-        description="Verbraucher, die nur gemessen werden (Herd, Waschmaschine …): Verbrauch je Tag, aktive Tage, übliche Stunden.",
+        description="Verbraucher, die nur gemessen werden (Herd, Waschmaschine …): Verbrauch je Tag, aktive Tage, übliche Stunden, typischer Lauf und günstigste Startzeit.",
         path="/appliances/usage",
     ),
     Tool(
