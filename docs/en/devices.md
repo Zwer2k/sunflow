@@ -344,7 +344,14 @@ loads". Power, meter and temperature are optional.
 
 Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and
-weekends separately); shown under Analysis → Learning. It does not affect planning yet.
+weekends separately); shown under Analysis → Learning. The devices enter the consumption forecast
+individually once there are 14 days of data and the forecast would have been better that way on the
+last five days than with the house as a whole.
+
+For appliances you start yourself there is **Show the cheapest start time**: from the 5-minute values
+of the last 10 days Sunflow learns a typical run (energy and duration, from two runs on). Planning →
+Controllable consumers then shows when it costs least within the next 24 hours, and what it would
+cost now.
 
 If the power level is not a select but a number, choose under "Controlled by":
 

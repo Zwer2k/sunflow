@@ -70,11 +70,13 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
 ## 2. Verbrauch mit Kontext
 
 1. **Anwesenheit**: Zahl der Personen zu Hause (`person`, `device_tracker`), optional Präsenzmelder.
+   *Umgesetzt für `person`: die Zahl wird aufgezeichnet, genutzt wird sie, um ein leeres Haus zu
+   erkennen (Punkt 4).* Offen: ein Verbrauch je Zahl der Personen, wenn genug aufgezeichnet ist.
 2. **Kalender**: Arbeit, Homeoffice, Urlaub aus einer Kalender-Entität; Ereignisse in der Zukunft
-   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“).
-3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender.
+   gehen direkt in die Prognose ein (z. B. „Urlaub ab Freitag“). *Umgesetzt, auch rückwirkend gelernt.*
+3. **Feiertage und Ferien**: Integration *Workday*, Schulferien als Kalender. *Umgesetzt.*
 4. **Urlaub automatisch erkennen**: Ist tagelang niemand zu Hause, plant Sunflow mit dem
-   Grundverbrauch statt mit dem gewohnten Alltag.
+   Grundverbrauch statt mit dem gewohnten Alltag. *Umgesetzt.*
 5. **Die nächsten Stunden genauer**: Der Verbrauch der letzten Stunden als Eingang
    (Kurzfristprognose); bringt viel für die nächsten 1–3 Stunden, wenig für den Tag danach.
 6. **Wärmepumpe**: Verbrauch aus Außentemperatur und Heizgradtagen, später ein einfaches
@@ -88,6 +90,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    läuft, und den Grundverbrauch ohne diese Geräte; die Geräte gehen als eigene Erwartung in die
    Prognose ein. Später Hinweise wie „Waschmaschine jetzt starten – die nächsten 2 h Überschuss“,
    mit Fernstart (z. B. Home Connect) als verschiebbare Last.
+   *Umgesetzt: Die Geräte gehen einzeln in die Verbrauchsprognose ein, wenn sie damit an den letzten
+   Tagen besser trifft; je Gerät einschaltbar die günstigste Startzeit eines typischen Laufs. Offen:
+   Fernstart, Hinweis in Home Assistant, Restlauf eines gerade laufenden Geräts.*
 
 ## 3. Auto und Warmwasser
 
@@ -273,7 +278,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     Regenschutz zuerst, nur mit Freigabe des Nutzers).
     *Umgesetzt: Balkon (auskragend oder auf Stützen, Geländer aus Stäben, Glas, Lochblech, Brüstung)
     und Markise (an der Wand, Ausfall, Neigung, wie weit ausgefahren, gestreift), beide mit
-    Schatten; die Stellung einer Markise aus ihrer `cover`-Entität. Offen: Steuerung.*
+    Schatten; die Stellung einer Markise aus ihrer `cover`-Entität; Steuerung nach Sonne, Wind und Regen
+    (aus, Probelauf, an), Wind und Regen zuerst, ein Handgriff hat einige Stunden Vorrang.*
 11. **Schönere Bäume**: mehr Äste, einstellbar (Zahl, Ansatzhöhe, Spreizung), und eine
     gleichmäßigere, rundere Laubkrone statt weniger grober Flächen; Kronenform wählbar (rund,
     oval, kegelförmig, säulenförmig). Im Winter bleiben die Äste sichtbar. Die Verschattung

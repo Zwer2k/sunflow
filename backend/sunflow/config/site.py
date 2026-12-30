@@ -540,6 +540,44 @@ class Balcony(ObjectBase):
     color: str = setting("#d9d6d0", description="Colour of the slab, posts and railing.", level="basic", ui="color", pattern=COLOR)
 
 
+class AwningControl(Strict):
+    """Sunflow moving the awning by the sun, wind and rain: off, as a dry run that only tells what it would do, or on."""
+
+    mode: Literal["off", "dry_run", "on"] = setting(
+        "off",
+        description="off: Sunflow leaves the awning alone. dry_run: it decides and tells what it would do, without moving it. on: it moves it through its cover entity (only while Sunflow controls at all).",
+        level="basic",
+    )
+    weather: str | None = setting(
+        None,
+        description="A Home Assistant weather entity for sunshine, rain, wind and temperature; none: the one Sunflow uses for planning.",
+        level="basic", ui="entity:weather", pattern=r"^weather\.[a-z0-9_]+$", max_length=255,
+    )
+    wind_sensor: str | None = setting(
+        None,
+        description="A sensor of the wind speed at the house (km/h, m/s or mph by its unit); none: the weather entity's wind and gusts.",
+        level="basic", ui="entity:sensor", pattern=r"^sensor\.[a-z0-9_]+$", max_length=255,
+    )
+    rain_sensor: str | None = setting(
+        None,
+        description="A rain sensor: a binary sensor (on: rain) or a sensor of the rain rate (above 0: rain); none: the weather entity's condition.",
+        level="basic", ui="entity", pattern=r"^(binary_sensor|sensor)\.[a-z0-9_]+$", max_length=255,
+    )
+    wind_max_kmh: float = setting(30.0, description="Rolled in at this wind speed or gust and above, in km/h.", level="basic", ge=5, le=120)
+    wind_calm_minutes: int = setting(20, description="Minutes without wind above the limit before it goes out again.", ge=5, le=240)
+    sun_elevation: float = setting(10.0, description="The sun at least this high (degrees) for it to go out.", ge=0, le=60)
+    sun_angle: float = setting(
+        75.0, description="The sun at most this many degrees to the side of the direction the awning faces for it to go out.", ge=10, le=90,
+    )
+    temperature_min: float | None = setting(
+        None, description="Out only from this outside temperature on (°C, the weather entity's); none: whatever the temperature.", ge=-20, le=45,
+    )
+    out_position: int = setting(100, description="How far out it goes by the sun, as the cover's position (100 fully out).", level="basic", ge=10, le=100)
+    manual_hours: float = setting(
+        4.0, description="Moved by hand: Sunflow leaves it for this many hours (wind and rain still roll it in).", ge=0.5, le=24,
+    )
+
+
 class Awning(ObjectBase):
     """An awning on a wall or a balcony: fabric on folding arms without posts, falling to the front.
 
@@ -559,6 +597,10 @@ class Awning(ObjectBase):
         None,
         description="A Home Assistant cover entity of the awning: the scene shows it out as far as the cover's position (100 fully out), its label the state.",
         level="basic", ui="entity:cover", pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$", max_length=255,
+    )
+    control: AwningControl = setting(
+        default_factory=AwningControl,
+        description="Sunflow moving the awning by sun, wind and rain through its cover entity: off by default, a dry run first.",
     )
 
 

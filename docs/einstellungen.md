@@ -473,6 +473,24 @@ plausible Anteil; unter 80 % ist er hervorgehoben. In Home Assistant ändert sic
 | Niederschlag | Erkennung von Schnee auf den Modulen. |
 | Modultemperatur je Dachfläche | Warme Module liefern weniger. Hat die Fläche Optimierer (über ihre Strings zugeordnet), nimmt Sunflow ohne eigene Wahl das Mittel ihrer Temperaturen; sonst aus Außentemperatur und Einstrahlung geschätzt. |
 
+**Besondere Tage** (optional): Kalender und Personen aus Home Assistant, die sagen, wann der
+Verbrauch anders ist. Je Kalender wählst du, was seine Termine bedeuten, und auf Wunsch einen Text,
+den der Titel enthalten muss: So kann ein Familienkalender mehrere Zeilen haben, etwa „Homeoffice“
+und „Urlaub“. Darunter steht, wie viele Tage Sunflow gefunden hat.
+
+| Bedeutung | Wirkung |
+|---|---|
+| freier Tag | Zählt wie ein Wochenende: Feiertage (Integration *Holiday*), Schulferien, Urlaub zu Hause. |
+| Arbeitstag, alle anderen frei | Für den Kalender der Integration *Workday*, der die Arbeitstage enthält. |
+| Homeoffice | Eigener gelernter Verbrauch tagsüber. |
+| niemand zu Hause | Verbrauch des leeren Hauses. Ist laut Anwesenheit noch jemand da, beginnt die Abwesenheit frühestens in 6 Stunden. |
+
+Termine mit Uhrzeit zählen für einen Tag, wenn sie mindestens 4 Stunden davon abdecken.
+
+Unter **Anwesenheit** wählst du Personen. Sind alle einen ganzen Tag weg, plant Sunflow die nächsten
+24 Stunden mit dem leeren Haus, bis jemand zurückkommt. Aufgezeichnet wird nur, wie viele der
+gewählten Personen zu Hause sind, ab dem Tag der Auswahl.
+
 ## Anzeige
 
 ![Anzeige](images/settings-display.png)

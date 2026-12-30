@@ -2906,7 +2906,13 @@ class SunflowApp extends LitElement {
                   <button class="secondary" ?disabled=${this._manualEditId === d.id} @click=${() => this._editManual(d)}>${t("Bearbeiten")}</button>
                   <button class="secondary danger" @click=${() => this._removeDevice(d)}>${t("Entfernen")}</button>
                 </span>
-                ${d.kind === "heater" || d.disabled || d.profile === "generic/meter" ? nothing : this._renderCharger(d)}</li>`,
+                ${d.profile === "generic/meter"
+                  ? html`<div class="field"><label class="inline wrap">
+                      <input type="checkbox" .checked=${Boolean(d.start_hint)} @change=${(e) => this._setStartHint(d, e.target.checked)}>
+                      ${t("Günstigste Startzeit anzeigen")}
+                    </label>
+                    <span class="small muted help">${t("Für Geräte, die du selbst startest (Waschmaschine, Trockner, Spülmaschine): Die Planung zeigt, wann ein typischer Lauf am wenigsten kostet. Sunflow schaltet das Gerät nicht.")}</span></div>`
+                  : d.kind === "heater" || d.disabled ? nothing : this._renderCharger(d)}</li>`,
             )}</ul>`
           : nothing}
         ${candidates === null
@@ -3651,6 +3657,16 @@ class SunflowApp extends LitElement {
       this._dropChargerEdit(device);
       this._configDevices = configuredDevices(await api.config());
       this._chargers = (await api.chargers()).devices;
+      this._error = null;
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+    }
+  }
+
+  async _setStartHint(device, enabled) {
+    try {
+      await api.setStartHint(device.id, enabled);
+      this._configDevices = configuredDevices(await api.config());
       this._error = null;
     } catch (err) {
       this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });

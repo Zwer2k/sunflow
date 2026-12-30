@@ -37,6 +37,8 @@ _LOOKS = frozenset({
     "view", "entity", "route", "port", "entry", "stripes",
     # What the plant costs only changes its payback
     "plant_cost_eur",
+    # Whether Sunflow moves an awning changes nothing it shades by itself
+    "control",
 })
 
 

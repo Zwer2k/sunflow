@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.84.15
+
+### New
+
+Property scene: Sunflow can move an awning bound to its cover entity by sun, wind and rain: off by default, a dry run that only tells what it would do, or on (only while Sunflow controls). Wind and rain roll it in first; moved by hand, it is left alone for a few hours.
+
+**Consumers that are only measured** (stove, washing machine, dryer …) now enter the consumption forecast individually, as soon as that predicts the last days better than the house as a whole. For appliances you start yourself, the planning page can show when a typical run costs least within the next 24 hours: switch it on per appliance under Settings → Devices → Own consumers ("Show the cheapest start time"). Sunflow never switches these appliances.
+
+PV learning: a shadow comparison tells whether the property scene would help a new plane in its first 60 days: as if each plane were new (a start every month of its history), each week is predicted from the weeks before with the raw forecast, the learning so far and the scene (get_pv_sun: scene.young).
+
 ## 0.84.14
 
 ### New

@@ -458,6 +458,24 @@ Assistant.
 | Precipitation | Detecting snow on the modules. |
 | Module temperature per roof plane | Warm modules yield less. If the plane has optimizers (assigned through its strings) and nothing is chosen, Sunflow takes the mean of their temperatures; otherwise estimated from outdoor temperature and irradiance. |
 
+**Special days** (optional): calendars and persons of Home Assistant that tell when the consumption
+is different. For each calendar you choose what its events mean and, if you like, a text their title
+must contain: a family calendar can have several rows, e.g. "Home office" and "Vacation". Below it
+you see how many days Sunflow found.
+
+| Meaning | Effect |
+|---|---|
+| day off | Counts like a weekend: public holidays (integration *Holiday*), school holidays, days off at home. |
+| working day, all others off | For the calendar of the integration *Workday*, which contains the working days. |
+| Home office | A learned daytime consumption of its own. |
+| nobody at home | Consumption of the empty house. If presence says somebody is still there, the absence starts in 6 hours at the earliest. |
+
+Events with a time count for a day when they cover at least 4 hours of it.
+
+Under **Presence** you choose persons. With all of them away for a whole day, Sunflow plans the next
+24 hours with the empty house until somebody returns. Only the number of chosen persons at home is
+recorded, from the day you choose them.
+
 ## Display
 
 ![Display](../images/en/settings-display.png)

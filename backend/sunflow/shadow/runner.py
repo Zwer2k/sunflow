@@ -3,7 +3,7 @@
 import asyncio
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 import json
 import logging
@@ -23,7 +23,7 @@ from sunflow.analysis.review import (
     review_settings,
 )
 from sunflow.config.changes import changed_by
-from sunflow.config.models import DeviceConfig, SunflowConfig
+from sunflow.config.models import DeviceConfig, PresenceSettings, SunflowConfig
 from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.site import Places, plane_places
 from sunflow.config.store import ConfigStore
@@ -37,12 +37,15 @@ from sunflow.devices.site import device_parameters, site_status, string_powers
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
+from sunflow.heat_pump.presence import persons_home
 from sunflow.log_state import Conditions
 from sunflow.planning import battery_measured, battery_overhead, battery_standby
+from sunflow.planning.appliances import hourly_powers, measured_appliances
+from sunflow.planning.day_context import NOTHING, DayContext, fetch_context, nobody_home
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.load_forecast import HISTORY_DAYS
-from sunflow.planning.load_model import LoadModel, fit as fit_load_model
+from sunflow.planning.load_model import MIN_DAYS as LOAD_MODEL_DAYS, LoadModel, fit as fit_load_model
 from sunflow.planning.plan import (
     SLOT,
     SLOT_HOURS,
@@ -111,6 +114,10 @@ LEARNING_WINDOW = timedelta(days=120)
 # Live values older than this are not used for control
 SAMPLE_MAX_AGE = timedelta(minutes=3)
 CORRECTION_REFRESH = timedelta(hours=1)
+# Calendars are read until after the longest plan
+CONTEXT_AHEAD = timedelta(days=6)
+# Hourly values a measured consumer needs to be learned apart from the base load
+MIN_APPLIANCE_HOURS = LOAD_MODEL_DAYS * 24
 # The correction by sun position learns from up to two years of history: once a day
 SUN_REFRESH = timedelta(hours=24)
 # After a failed run (e.g. Home Assistant away at the start)
@@ -215,6 +222,7 @@ async def current_plan(
     house: HouseInput | None = None,
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
+    day_context: DayContext = NOTHING,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -240,6 +248,7 @@ async def current_plan(
         house,
         pv_spread,
         snow_past,
+        day_context,
     )
 
 
@@ -329,6 +338,7 @@ async def take_sample(
         levels=consumer_levels(config, profiles, snapshot),
         strings=string_powers(config, profiles, snapshot, missing),
         missing=missing,
+        persons=persons_home(snapshot.states, PresenceSettings(persons=config.day_context.persons)) if config.day_context.persons else None,
         battery_socs=socs,
         battery_powers=powers,
     )
@@ -424,6 +434,7 @@ class ShadowRunner:
         self.last_sample_at: datetime | None = None
         self._correction: PvCorrection | None = None
         self.load_model: LoadModel | None = None
+        self.day_context: DayContext = NOTHING
         self.plane_corrections: dict[str, PvCorrection] = {}
         self.pv_spread: PvSpread | None = None
         # Planes that changed suddenly against the others (leaves, cleaning), by key
@@ -460,6 +471,9 @@ class ShadowRunner:
         self.counters: EnergyCounters | None = None
         # Records the heat pumps every minute (set by the app; HeatPumpRecorder)
         self.heat_pump: Any = None
+        # Awnings of the property scene moved by sun, wind and rain (control/awning.py)
+        self.awnings: Any = None
+        self._home: tuple[float, float] | None = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
@@ -556,6 +570,11 @@ class ShadowRunner:
                     self.learn_house()
             except Exception as err:
                 _LOGGER.warning("Recording the heat pump failed: %s", err, exc_info=not isinstance(err, HAError))
+        if self.snapshots is not None and self.awnings is not None:
+            try:
+                await self.awnings.tick(self._store.load(), (await self.snapshots.get()).states, await self._home_place(), now)
+            except Exception as err:
+                _LOGGER.warning("Awning control failed: %s", err, exc_info=not isinstance(err, HAError))
         if self.snapshots is not None:
             try:
                 snapshot = await self.snapshots.get()
@@ -576,6 +595,14 @@ class ShadowRunner:
                         self.request_replan()
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    async def _home_place(self) -> tuple[float, float] | None:
+        """Where Home Assistant is, asked once."""
+        if self._home is None:
+            location = await self._client.command("get_config")
+            if location.get("latitude") is not None and location.get("longitude") is not None:
+                self._home = (location["latitude"], location["longitude"])
+        return self._home
 
     def _log_plan(self, warnings: list[str], problem: str | None) -> None:
         """What the plan has to make do without, in the App's log: once when it comes, and when it is gone.
@@ -954,11 +981,44 @@ class ShadowRunner:
                 {plane.key: plane.learn_since for plane in config.forecast_planes if plane.learn_since},
                 self.plane_states,
             )
+            self.day_context = await self._learn_day_context(config, rows, tz, now)
             self.load_model = await asyncio.to_thread(
-                fit_load_model, rows, tz, self._store.load().optimizer.large_load_threshold_w
+                fit_load_model, rows, tz, config.optimizer.large_load_threshold_w, await self._appliance_hours(config), self.day_context
             )
             self._correction_at = now
         return self._correction
+
+    async def _learn_day_context(
+        self, config: SunflowConfig, rows: list[dict[str, Any]], tz: tzinfo, now: datetime
+    ) -> DayContext:
+        """Days off, home office and absences from the learning window until after the plan."""
+        settings = config.day_context
+        context = NOTHING
+        if settings.calendars:
+            context = await fetch_context(self._client, settings.calendars, now - LEARNING_WINDOW, now + CONTEXT_AHEAD, tz)
+            for entity_id in {rule.entity_id for rule in settings.calendars}:
+                if (reason := context.failed.get(entity_id)) is not None:
+                    CONDITIONS.failed(f"calendar:{entity_id}", "Calendar %s unavailable, its days count as usual ones: %s", entity_id, reason)
+                else:
+                    CONDITIONS.ok(f"calendar:{entity_id}")
+        if settings.persons:
+            over, absence = nobody_home(rows, now)
+            context = replace(context, away=tuple(sorted([*context.away, *over])), absence=absence)
+        return context
+
+    async def _appliance_hours(self, config: SunflowConfig) -> list[dict[datetime, float]]:
+        """Hourly powers of the consumers that are only measured; empty: the house load is learned as a whole."""
+        entities = sorted(set(measured_appliances(config.devices, self._library.profiles).values()))
+        if not entities:
+            return []
+        try:
+            hours = await hourly_powers(self._client, entities)
+        except HAError as err:
+            CONDITIONS.failed("appliance_hours", "Hourly values of the measured consumers unavailable, not learned apart: %s", err)
+            return []
+        CONDITIONS.ok("appliance_hours")
+        # One added lately has too few hours to learn from; it stays in the base load until then
+        return [powers for powers in hours.values() if len(powers) >= MIN_APPLIANCE_HOURS]
 
     def _plane_expected(self) -> Expected | None:
         """The forecast per plane as its history corrects it; None until learned."""
@@ -1295,6 +1355,7 @@ class ShadowRunner:
             house=self.house_input(),
             pv_spread=self.pv_spread,
             snow_past=snow_past,
+            day_context=self.day_context.seen_from(start, self.last_sample.persons if self.last_sample else None),
         )
         self.latest = result
         self._log_snow(result.snow)

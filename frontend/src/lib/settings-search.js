@@ -59,6 +59,7 @@ const ENTRIES = [
   ["standards", "Netzbezug möglichst unter", "bezugsgrenze import limit spitzenlast"],
   ["standards", "Unsichere PV-Prognose", "risiko vorsichtig p10 unsicher wolken"],
   ["standards", "Wetter für die Bewölkung", "wetter bewölkung weather wolken"],
+  ["standards", "Besondere Tage", "kalender feiertag ferien urlaub homeoffice anwesenheit personen abwesend"],
   ["standards", "Lernquellen", "lernen außentemperatur feuchte wetterstation helligkeit einstrahlung niederschlag ml"],
   ["standards", "Modultemperatur je Dachfläche", "modultemperatur pv temperatur optimierer"],
   ["display", "Wetter in der Live-Ansicht", "wetter live handy anzeige"],

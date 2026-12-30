@@ -1047,8 +1047,19 @@ class SunflowAnalysis extends LitElement {
           })}${usual.length ? ` · ${usual.join(" · ")}` : ""} <span class="muted">(${t("{days} Tage", { days: u.days })})</span></li>`;
         })}
       </ul>
-      <p class="small muted help">${t("Aus den Stundenwerten der letzten 8 Wochen. Sunflow schaltet diese Geräte nicht; die Planung nutzt das noch nicht.")}</p>
+      <p class="small muted help">${t("Aus den Stundenwerten der letzten 8 Wochen. Sunflow schaltet diese Geräte nicht.")}
+        ${this._renderAppliancesApart()}</p>
     `;
+  }
+
+  /** Whether the house load is learned without these appliances, and what it brought. */
+  _renderAppliancesApart() {
+    const model = this._pvLearning?.load_model;
+    if (!model || model.error_apart == null) return t("In die Verbrauchsprognose gehen sie einzeln ein, sobald 14 Tage mit Messwerten vorliegen.");
+    const errors = { apart: formatValue(model.error_apart, "W"), whole: formatValue(model.error_whole, "W") };
+    return model.appliances_apart
+      ? t("Die Verbrauchsprognose lernt sie getrennt vom übrigen Haus: Abweichung je Stunde {apart} statt {whole}.", errors)
+      : t("Getrennt gelernt wäre die Verbrauchsprognose nicht besser (Abweichung je Stunde {apart} statt {whole}); Sunflow lernt das Haus weiter als Ganzes.", errors);
   }
 
   async _restartPlane(plane) {

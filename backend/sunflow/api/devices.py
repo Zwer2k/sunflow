@@ -972,6 +972,24 @@ async def set_device_charger(request: Request, device_id: str, body: ChargerSett
     return {"device_id": device_id, "charger": body.model_dump() if body else None}
 
 
+class StartHint(BaseModel):
+    """Whether Sunflow says when to start a consumer that is only measured."""
+
+    enabled: bool
+
+
+@router.put("/config/devices/{device_id}/start-hint")
+async def set_start_hint(request: Request, device_id: str, body: StartHint) -> dict[str, Any]:
+    """Say when a run of this consumer costs least; Sunflow does not switch it."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    if (device := config.device(device_id)) is None or device.profile != MANUAL_PROFILES["meter"]:
+        raise HTTPException(status_code=404, detail="Measured consumer not configured")
+    device.start_hint = body.enabled
+    store.save(config)
+    return {"device_id": device_id, "enabled": body.enabled}
+
+
 @router.get("/chargers")
 async def get_chargers(request: Request) -> dict[str, Any]:
     """Per own load with a battery: ready, since when, last result, a test that is due, learned energy."""
