@@ -77,7 +77,7 @@ left and the settings on the right.
    itself when nothing is selected.
 5. **Save**: "Save" stores the scene, "Discard" returns to the stored one, "Done" closes the
    editor. "Earlier version" brings back the version before the one last saved; Sunflow keeps up
-   to 20.
+   to 20. When something cannot be saved as it is, the reason stands beside it.
 
 | Key | Effect |
 |---|---|
@@ -173,21 +173,26 @@ The plan shows a floor from above with the front (the street) at the bottom. A f
 room, walls divide it. The facades' windows and front doors are drawn already, wings belong to it.
 
 - **Wall**: a click in a room puts a wall straight across it, from the wall nearest to the pointer. The
-  preview shows both rooms' measures first. **Dragging** from a wall into the room cuts off a corner, for
-  a guest toilet say. Name the new room right away at the side, a click on a suggestion will do.
-- **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like. "Open the
-  other way" turns it round.
-- **Window**: a click on an outer wall puts a window there. Its shape and height are set in the facade.
-- **Select**: click a room, wall, door or window and change it at the side.
+  preview shows both rooms' measures first. Or **drag the wall** the way it is to run: straight on to the
+  next one; led round a corner it cuts off a part of the room, for a guest toilet say. The other walls stay
+  where they are. Name the new room right away at the side, a click on a suggestion will do.
+- **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like; in an outer
+  wall it becomes a front door. "Open the other way" turns it round.
+- **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
+  the side, its shape is set in the facade.
+- **Select**: click a room, wall, door or window and change it at the side, or drag walls, doors and windows
+  to their places.
 
-Walls, doors and windows can be dragged with every tool. Walls move in steps of 5 cm and catch at other
-walls (Alt: to the centimetre); the arrow keys move what is chosen, Delete removes it. A chosen wall shows
-the clear distance on both sides, a room its width and depth: **type a number from your building plan**
-and the wall moves there. Removing a wall joins the rooms, which also makes L-shaped ones.
+Walls move in steps of 5 cm and catch at other walls (Alt: to the centimetre). The arrow keys move what is
+chosen, on a touch screen the "1 cm" buttons do; Delete removes it. A chosen wall shows the clear distance on
+both sides, a room its width and depth: **type a number from your building plan** and the wall moves there.
+It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it does not fit, you are told how
+much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
 With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
-From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the
-house changes its size the rooms follow. Attic and basement cannot be divided yet.
+From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
+or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
+a size that fits it is back. Attic and basement cannot be divided yet.
 
 **Looking into the house**: "3D" in the floor plan or the rooms symbol at the bottom of the scene shows the
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
