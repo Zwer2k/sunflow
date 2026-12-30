@@ -48,6 +48,14 @@ class PlannedCall:
     tolerance: float = 0.0
 
 
+def service_call(call: PlannedCall) -> dict[str, Any]:
+    """A call as the integration runs it when the App no longer answers."""
+    return {
+        "domain": call.domain, "service": call.service, "data": call.data,
+        "target": {"entity_id": call.entity_id} if call.entity_id else None,
+    }
+
+
 @dataclass(kw_only=True)
 class ActionResult:
     """Outcome of planning or executing an action."""

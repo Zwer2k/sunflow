@@ -40,6 +40,7 @@ from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.i18n import t
 from sunflow.integration_link import announce, eebus_token, integration_token, running_peer
+from sunflow.log_state import Conditions
 from sunflow.mcp_key import McpKey
 from sunflow.planning.one_time import OneTimeLoads
 from sunflow.planning.vehicle_soc import estimator
@@ -94,9 +95,9 @@ async def _hand_back_all(app: FastAPI) -> None:
         await app.state.controller.release_all(app.state.store.load())
 
     async def heat_pump() -> None:
-        # One Sunflow switched off gets back to heating (design/heat_pump.md 11)
+        # One this App switched off gets back to heating, also while the other App runs (design/heat_pump.md 11)
         flow = getattr(app.state.runner.heat_pump, "flow", None)
-        if flow is not None and not app.state.controller.blocked:
+        if flow is not None:
             await flow.hand_back_all(datetime.now(UTC))
 
     results = await asyncio.gather(
@@ -141,13 +142,15 @@ async def _watch_integrations(app: FastAPI) -> None:
 async def _watch_peer(app: FastAPI, supervisor_token: str, port: int) -> None:
     """Stand aside while the other Sunflow App (stable or Edge) runs; announce to the integration otherwise."""
     announced = False
+    conditions = Conditions(_LOGGER)
     while True:
         try:
             peer = await running_peer(supervisor_token)
-        except Exception:  # noqa: BLE001 - the watcher must never die; without an answer nothing changes
-            _LOGGER.exception("Checking for another Sunflow App failed")
+        except Exception as err:  # noqa: BLE001 - the watcher must never die; without an answer nothing changes
+            conditions.failed("peer", "Checking for another Sunflow App failed: %s", str(err) or type(err).__name__)
             await asyncio.sleep(PEER_CHECK_SECONDS)
             continue
+        conditions.ok("peer")
         if peer:
             if not app.state.controller.blocked:
                 _LOGGER.warning("%s is running as well: not controlling and not announcing", peer)

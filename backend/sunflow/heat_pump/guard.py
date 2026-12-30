@@ -830,6 +830,7 @@ class Guard:
             "expect_slope": (self.foreign_slope.expect_c, self.foreign_slope.expect_at),
             "block": (self.block, self.block_at, self.block_reason, self.block_written_at),
             "off": (self.off_real, self.off_via, self.off_from_c),
+            "release": (self.release_at, self.release_tries),
         }
 
     def undo(self, result: GuardResult, event: dict[str, Any], before: dict[str, Any]) -> None:
@@ -837,6 +838,7 @@ class Guard:
         if event.get("reason") in (BLOCK_ON, BLOCK_OFF):
             self.block, self.block_at, self.block_reason, self.block_written_at = before["block"]
             self.off_real, self.off_via, self.off_from_c = before["off"]
+            self.release_at, self.release_tries = before["release"]
             if event.get("via") == OFF_SETPOINT:
                 self.written_c, self.written_at, self.written_reason = before["written"]
                 self.foreign.expect_c, self.foreign.expect_at = before["expect"]
@@ -853,9 +855,13 @@ class Guard:
                 result.notes.remove(note)
         result.write_notes = [(w, n) for w, n in result.write_notes if w is not event]
 
+    def switching_off(self) -> None:
+        """Sunflow switches the heat pump off: its own off from before the call on, given back whatever happens to it (11)."""
+        self.off_real, self.release_at, self.release_tries = True, None, 0
+
     def off_unclear(self, event: dict[str, Any], now: datetime) -> None:
-        """Switching off got no answer (taken back by undo): it may be in force at the heat pump all the same, so it
-        stays Sunflow's own off until the heat pump shows it is not (_follow_block) or it is given back (11)."""
+        """Switching off failed (taken back by undo): it may be in force at the heat pump all the same, so it stays
+        Sunflow's own off until the heat pump shows it is not (_follow_block) or it is given back (11)."""
         self.off_real, self.off_via = True, event.get("via") or OFF_SWITCH
         self.block_written_at = now
         if self.off_via == OFF_SETPOINT:

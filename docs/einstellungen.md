@@ -161,7 +161,8 @@ T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert
 Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
 zurück: Was zuletzt geschrieben wurde, bleibt. Nur wenn Sunflow die Wärmepumpe selbst ausgeschaltet hatte,
 gibt es sie wieder frei (Sperre aufgehoben bzw. Vorlauf-Ziel geschrieben) – ebenso bei Modus Aus, einer
-Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird.
+Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird. Antwortet die App
+nicht mehr, gibt die Sunflow-Integration sie nach zehn Minuten frei ([mehr](integration.md#watchdog)).
 
 **HK-Funktion „Witterungsgeführt“:** Die Wärmepumpe rechnet ihren Vorlauf-Soll selbst aus ihrer Heizkurve und
 ihrer Außentemperatur. Sunflow stellt diese Kurve so, dass ihr Vorlauf-Soll dem Stellwert entspricht: Raumsoll 1

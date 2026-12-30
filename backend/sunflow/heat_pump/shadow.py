@@ -22,8 +22,7 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from sunflow.config.models import DeviceConfig, SunflowConfig
-from sunflow.devices.executor import EepromGuard, PlannedCall, execute
-from sunflow.ha import HATimeout
+from sunflow.devices.executor import EepromGuard, PlannedCall, execute, service_call
 from sunflow.i18n import number, t
 
 from .active import MISSING, AdoptCheck, WriteTargets, Written
@@ -231,7 +230,7 @@ class FlowShadow:
         self.halt: Callable[[], str | None] | None = None
         # Per heat pump what giving back needs (also stored as "hand" with its state)
         self._hand: dict[str, HandBack] = {}
-        # The last real write got no answer in time: its outcome is unclear (set by _send_call)
+        # The last real write was sent and failed: it may have arrived all the same (set by _send_call)
         self._unclear = False
         # Real writes that did not go through, per (device id, entity): failures in a row and when the next try may
         # go (12: spacing growing with every failure)
@@ -752,8 +751,8 @@ class FlowShadow:
             except Exception as err:  # noqa: BLE001 - any failure takes the write back
                 _LOGGER.warning("%s: writing %s failed: %s", name, call.entity_id, err)
                 error = str(err) or type(err).__name__
-                # No answer: the value may have been stored all the same (execute counts it)
-                self._unclear = isinstance(err, HATimeout)
+                # Sent: no answer, a lost connection or an error on the way back tell nothing about the heat pump
+                self._unclear = True
             else:
                 if call.status != "done":
                     error = call.reason or call.status
@@ -867,6 +866,11 @@ class FlowShadow:
                 what = settings.label("max_flow_setpoint")
             else:
                 continue
+            if block and event.get("block"):
+                # Kept before it goes out: the App may be stopped or killed before the answer
+                guard.switching_off()
+                self._store.devices.setdefault(device_id, {})["guard"] = guard.as_dict()
+                self._store.save()
             if await self._send(device_id, device, call, what, settings, now) is not None:
                 unclear = self._unclear
                 guard.undo(result, event, before)
@@ -874,11 +878,8 @@ class FlowShadow:
                     # Switching off may have arrived: Sunflow's own all the same, until the heat pump shows otherwise
                     guard.off_unclear(event, now)
                 continue
-            if block:
-                # Sunflow's own off, given back when it stops controlling (11)
-                if event.get("block"):
-                    guard.off_real, guard.release_at, guard.release_tries = True, None, 0
-                elif by_setpoint:
+            if block and not event.get("block"):
+                if by_setpoint:
                     guard.off_real, guard.off_via, guard.off_from_c = False, None, None
                 else:
                     guard.released(now)
@@ -941,22 +942,26 @@ class FlowShadow:
                 self._hand[device_id] = hand
         return hand
 
-    async def _hand_back(self, device_id: str, now: datetime, wait: bool = True) -> None:
-        """Give Sunflow's own off back (11): release the block, or write the flow target instead of the lowest set
-        value. Tried again (with the spacing after a failure) until it goes through; wait=False when stopping."""
+    def _giving_back(self, device_id: str, now: datetime) -> tuple[Guard, HandBack, dict[str, Any], PlannedCall] | None:
+        """How Sunflow's own off goes back (11): release the block, or write the flow target instead of the lowest set
+        value; None without one, or with nowhere to write (it stays Sunflow's own until there is an entity)."""
         guard = self.guards.get(device_id) or (self.guard(device_id) if device_id in self._store.devices else None)
         if guard is None or not guard.off_real or (hand := self._hand_record(device_id)) is None:
-            return
-        event = guard.hand_back(now, hand.value_c)
-        if event is None:
-            return
+            return None
+        if (event := guard.hand_back(now, hand.value_c)) is None:
+            return None
         by_setpoint = event.get("via") == OFF_SETPOINT
-        targets = hand.targets
-        call = targets.setpoint_call(float(event["value_c"])) if by_setpoint else targets.block_call(False)
-        what = hand.setpoint_label if by_setpoint else t("Raumthermostat-Sperre")
-        if call is None:
-            # Nowhere to write: still Sunflow's own, given back once there is an entity
+        call = hand.targets.setpoint_call(float(event["value_c"])) if by_setpoint else hand.targets.block_call(False)
+        return (guard, hand, event, call) if call is not None else None
+
+    async def _hand_back(self, device_id: str, now: datetime, wait: bool = True) -> None:
+        """Give Sunflow's own off back (11). Tried again (with the spacing after a failure) until it goes through;
+        wait=False when stopping."""
+        if (giving := self._giving_back(device_id, now)) is None:
             return
+        guard, hand, event, call = giving
+        by_setpoint = event.get("via") == OFF_SETPOINT
+        what = hand.setpoint_label if by_setpoint else t("Raumthermostat-Sperre")
         if await self._send_call(device_id, hand.name, call, what, hand.min_interval_s, hand.eeprom_limit, now, wait) is not None:
             return
         again = guard.release_tries > 0
@@ -970,9 +975,17 @@ class FlowShadow:
             t("Stellwert {value} °C", value=number(float(event["value_c"]))) if by_setpoint else t("Raumthermostat-Sperre aufgehoben")
         )), True))
 
+    def _handed(self) -> list[str]:
+        """The heat pumps with what giving back needs, also those of an earlier run and removed ones."""
+        return sorted(set(self._hand) | {d for d, v in self._store.devices.items() if v.get("hand")})
+
+    def fallback_calls(self, now: datetime) -> list[dict[str, Any]]:
+        """What gives every own off back while the App does not answer (11): run by the integration's watchdog."""
+        return [service_call(giving[3]) for d in self._handed() if (giving := self._giving_back(d, now)) is not None]
+
     async def hand_back_all(self, now: datetime) -> None:
         """Sunflow stops: every own off is given back at once (11), also within the spacing after a failure."""
-        for device_id in sorted(set(self._hand) | {d for d, v in self._store.devices.items() if v.get("hand")}):
+        for device_id in self._handed():
             try:
                 await self._hand_back(device_id, now, wait=False)
             except Exception:

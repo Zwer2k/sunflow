@@ -157,7 +157,8 @@ itself (e.g. flow temperature day) – then set the upper limit of the set value
 warning in the journal). After **Off** Sunflow takes over again as when switched on. **Switching back**
 resets nothing: what was written last stays. Only if Sunflow had switched the heat pump off itself does it
 release it (block released, or the flow target written) – also in mode off, with a fault, with "Sunflow
-controls" off, when the App stops and when the heat pump is removed.
+controls" off, when the App stops and when the heat pump is removed. If the App no longer responds, the Sunflow
+integration releases it after ten minutes ([more](integration.md#watchdog)).
 
 **Heating circuit function "weather dependent":** the heat pump works out its flow setpoint itself from its
 heating curve and its outside temperature. Sunflow sets that curve so that its flow setpoint is the set value:

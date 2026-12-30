@@ -419,10 +419,11 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   bleibt also aus); sonst gar nicht. Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum – über den Stellwert
   mit dem Wert des Wiederanlaufs; jeder Zustand mindestens 20 min. Eine Sperre, die Sunflow nicht gesetzt hat,
   hebt es nie auf; es zeigt sie an und regelt erst danach wieder.
-- **Rückgabe:** Ein eigenes Aus (gemerkt, übersteht Neustarts) gibt Sunflow zurück, sobald es nicht mehr regelt:
-  Modus Aus, „Nur Lernen“, Hauptschalter aus oder pausiert, inaktiv (z. B. Störung), Herunterfahren der App,
-  WP aus der Konfiguration entfernt. Die Sperre wird gelöst, beim Aus über den Stellwert das Vorlauf-Ziel
-  geschrieben (sonst der Stellwert vor dem Aus). Ob das Aus Sunflows ist, entscheidet allein dieser Merker, nicht
+- **Rückgabe:** Ein eigenes Aus (gemerkt, bevor der Befehl hinausgeht; übersteht Neustarts) gibt Sunflow zurück,
+  sobald es nicht mehr regelt: Modus Aus, „Nur Lernen“, Hauptschalter aus oder pausiert, inaktiv (z. B. Störung),
+  Herunterfahren der App (auch neben der anderen Sunflow-App), WP aus der Konfiguration entfernt. Antwortet die App
+  nicht mehr, gibt es der Watchdog der Integration nach 10 min zurück. Die Sperre wird gelöst, beim Aus über den
+  Stellwert das Vorlauf-Ziel geschrieben (sonst der Stellwert vor dem Aus). Ob das Aus Sunflows ist, entscheidet allein dieser Merker, nicht
   der Zustand, den „Nur Lernen“ rechnet; zurückgegeben wird vor dieser Rechnung. Was die Rückgabe braucht
   (Entities, Vorlauf-Ziel), steht mit im Zustand: Sie gelingt auch nach einem Neustart und für eine entfernte WP,
   deren Zustand bis dahin bleibt. Gelingt sie nicht, versucht es Sunflow mit dem Abstand nach Fehlschlägen erneut
@@ -432,8 +433,9 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   Neustarts. Zeigt sie nach der Bestätigungszeit (10 min) noch „gesperrt“, ist die Sperre wieder Sunflows eigene und
   wird erneut aufgehoben, mit wachsendem Abstand bis 1 h; ein unbekannter Zustand entscheidet nichts. Bei einer
   entfernten WP zeigt es die Entity der Sperre. Fehlt diese Entity gerade, bleibt die zuletzt bekannte gemerkt.
-- **Aus ohne Antwort:** Kommt beim Ausschalten keine Antwort, gilt das Aus als Sunflows, bis die WP zeigt, dass
-  es nicht angekommen ist (nach der Bestätigungszeit nicht gesperrt).
+- **Aus ohne Bestätigung:** Schlägt das Ausschalten fehl (keine Antwort, Verbindung verloren, Fehler auf dem
+  Rückweg), gilt das Aus als Sunflows, bis die WP zeigt, dass es nicht angekommen ist (nach der Bestätigungszeit
+  nicht gesperrt).
 
 **Fest** (1, Verfahren) sind nur Zeiten, die Schreibvorgänge sparen: 10 min bis zum Dauerlauf, 5 min als
 längste Wartezeit und zwischen zwei Versuchen des Wiederanlaufs, 5 min für die Spitze, 2 min als „kurz
