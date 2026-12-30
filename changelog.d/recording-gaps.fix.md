@@ -1,0 +1,1 @@
+Short dropouts of an inverter or a wallbox are no longer learned as 0 W: minutes without a value do not lower the quarter hour, and up to three hours without any value between two measured yields count as a gap. An inverter that is off at night or under snow still counts as 0 W. Applies to values recorded from now on.

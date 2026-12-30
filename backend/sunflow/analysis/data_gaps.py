@@ -2,8 +2,8 @@
 
 Only quarter hours Sunflow recorded count: times it was off or Home Assistant was away are no
 fault of a sensor. PV values are expected only while the forecast sees enough light, as many
-inverters switch off at night; a string without a value is recorded as 0 W, so in that light
-0 W counts as missing.
+inverters switch off at night; a string without a value is recorded as 0 W (only a short silence
+between two yields is taken out), so in that light 0 W counts as missing.
 """
 
 from collections.abc import Callable

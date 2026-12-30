@@ -311,7 +311,7 @@ MAX_STRINGS = 4
 
 
 def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any]]:
-    """DC power per string: measured, or voltage times current; missing values count as 0 W.
+    """DC power per string: measured, or voltage times current; missing values count as 0 W (marked "missing").
 
     whole: a device without string values has its PV input as one string (marked "whole"),
     for optimizers and forecast planes to hang on.
@@ -336,16 +336,20 @@ def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any
                 "power_w": max(value or 0.0, 0.0),
                 "display": power.display if power is not None else {"unit": "W", "precision": 0},
             }
+            | ({"missing": True} if value is None else {})
         )
     if whole and not strings and (pv := roles.get("pv_power")) is not None and pv.entity_id:
         strings.append(
             {"index": 1, "name": "String 1", "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True}
+            | ({"missing": True} if pv.value is None else {})
         )
     return strings
 
 
-def string_powers(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any) -> dict[str, float]:
-    """DC power per PV string of all plants, keyed "<device id>:<string>"."""
+def string_powers(
+    config: SunflowConfig, profiles: dict[str, Any], snapshot: Any, missing: set[str] | None = None
+) -> dict[str, float]:
+    """DC power per PV string of all plants, keyed "<device id>:<string>"; missing collects those without a value (0 W)."""
     result = {}
     for device in config.devices:
         profile = profiles[device.profile]
@@ -356,5 +360,8 @@ def string_powers(config: SunflowConfig, profiles: dict[str, Any], snapshot: Any
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
         for string in pv_strings(roles, whole=True):
-            result[f"{device.id}:{string['index']}"] = string["power_w"]
+            key = f"{device.id}:{string['index']}"
+            result[key] = string["power_w"]
+            if missing is not None and string.get("missing"):
+                missing.add(key)
     return result

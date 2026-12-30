@@ -436,7 +436,7 @@ def test_pv_strings() -> None:
     kw = {"unit": "kW", "precision": 2}
     assert pv_strings(sofar) == [
         {"index": 1, "name": "String 1", "power_w": 1200.0, "display": kw},
-        {"index": 2, "name": "String 2", "power_w": 0.0, "display": kw},
+        {"index": 2, "name": "String 2", "power_w": 0.0, "display": kw, "missing": True},
     ]
     # Computed from voltage x current: whole watts
     assert pv_strings(huawei) == [{"index": 1, "name": "String 1", "power_w": 1000.0, "display": {"unit": "W", "precision": 0}}]
