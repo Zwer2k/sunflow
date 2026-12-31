@@ -94,7 +94,7 @@ second property for the garden":
    (`site`) and its `hints`. A scene with a new `id` adds a further property (12 at most). The
    previous version is kept; `undo_site_scene` brings back up to 20 versions, as does the button
    in the editor.
-4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back.
+4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back, but without the photos of its building plans.
 
 **Rooms:** the rooms of a floor fill it together, in the wings too. In the editor they move along
 when the house or a wing gets larger, smaller or is moved. An assistant that changes these sizes
