@@ -31,6 +31,7 @@ const HEADROOM = 2;
 const TREAD = [0.2, 0.37];
 const STEEP = 0.21;
 const BEFORE = 0.6;
+const BEFORE_GOOD = 0.8;
 // Flights and depths tried where a click puts stairs, from comfortable to tight (none: as it goes best with the riser)
 const TRIED = [[1, null], [0.9, 0.27], [0.8, 0.25], [0.8, 0.23], [0.8, 0.21]];
 const ROUND = 1.9;
@@ -225,9 +226,10 @@ function flightSteps({ form, bend }, across, deep, flight, risers) {
 }
 
 /**
- * Stairs worked out for a height: {risers, rise, tread, steps: [{ring, top}], walk, flights, start, end}. The rings run the
- * way those of rooms do, top is a step's height over the floor; walk is the line people go; flights are the rectangles
- * [x0, z0, x1, z1] the stairs stand on; start and end are the edges of the lowest step and of the floor above, [a, b].
+ * Stairs worked out for a height: {risers, rise, tread, steps: [{ring, top}], outline, walk, flights, start, end}. The rings
+ * run the way those of rooms do, top is a step's height over the floor; outline is what they stand on, flights the same as
+ * rectangles [x0, z0, x1, z1]; walk is the line people go, start and end the edges of the lowest step and of the floor
+ * above, [a, b].
  */
 export function stairGeometry(told, height) {
   const stairs = whole(told);
@@ -239,15 +241,15 @@ export function stairGeometry(told, height) {
   const radius = Math.min(across, deep) / 2;
   const { rings, walk, ends } = form === "spiral" ? roundSteps(radius, risers) : flightSteps(stairs, across, deep, flight, risers);
   const [x0, x1, z0, z1] = [-across / 2, across / 2, -deep / 2, deep / 2];
-  const flights = form === "spiral" ? [[-radius, -radius, radius, radius]]
-    : form === "quarter" ? [[x0, z0, x0 + flight, z1], [x0 + flight, z0, x1, z0 + flight]] : [[x0, z0, x1, z1]];
+  const [xi, zi] = [x0 + flight, z0 + flight];
+  const [flights, outline] = form === "spiral" ? [[[-radius, -radius, radius, radius]], Array.from({ length: 40 }, (_, step) => [radius * Math.cos((step * Math.PI) / 20), radius * Math.sin((step * Math.PI) / 20)])]
+    : form === "quarter" ? [[[x0, z0, xi, z1], [xi, z0, x1, zi]], [[x0, z0], [x1, z0], [x1, zi], [xi, zi], [xi, z1], [x0, z1]]]
+    : [[[x0, z0, x1, z1]], [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]];
+  // Mirrored ones run the other way round
+  const ringOf = (points) => { const ring = points.map(out); return area(ring) < 0 ? ring.reverse() : ring; };
   return {
     risers, rise: height / risers, tread: treadIn(stairs, across, deep, flight, risers),
-    steps: rings.map((ring, index) => {
-      const points = ring.map(out);
-      // Mirrored ones run the other way round
-      return { ring: area(points) < 0 ? points.reverse() : points, top: ((index + 1) * height) / risers };
-    }),
+    steps: rings.map((ring, index) => ({ ring: ringOf(ring), top: ((index + 1) * height) / risers })), outline: ringOf(outline),
     walk: walk.map(out), flights: placed(flights, out), start: ends[0].map(out), end: ends[1].map(out),
   };
 }
@@ -301,18 +303,21 @@ function kindsIn(across, deep, risers) {
 
 /**
  * Stairs drawn from a corner at the lowest step to the opposite one: of the kinds the rectangle can hold the one that is
- * walked best. `walls` tells which of its sides lie on a wall: {back, right, front, left}.
+ * walked best. `walls` tells which of its sides lie on a wall: {back, right, front, left}; `clear` is the room around a mere line.
  */
-export function drawnStairs(from, to, height, walls = {}) {
+export function drawnStairs(from, to, height, walls = {}, clear = null) {
   const size = minus(to, from).map(Math.abs);
   const ways = [to[0] < from[0] ? "left" : "right", to[1] < from[1] ? "back" : "front"];
   const longer = size[1] >= size[0] ? 1 : 0;
   const straight = { form: "straight", up: ways[longer] };
   if (Math.min(...size) < 0.4) {
-    // Only a line: stairs of usual width on it
-    const aside = longer ? [FLIGHT / 2, 0] : [0, FLIGHT / 2];
+    // Only a line: stairs of usual width on it, clear of the walls beside it
+    const aside = longer ? [1, 0] : [0, 1];
     const end = longer ? [from[0], to[1]] : [to[0], from[1]];
-    return { ...straight, corners: cornersOf(minus(from, aside), along(end, aside, 1)) };
+    const room = (clear && reach(clear, middle(from, end), aside)) ?? [FLIGHT, FLIGHT];
+    const wide = Math.max(Math.min(FLIGHT, room[0] + room[1]), LEAST_STAIRS);
+    const before = Math.max(Math.min(wide / 2, room[0]), wide - room[1]);
+    return { ...straight, corners: cornersOf(along(from, aside, -before), along(end, aside, wide - before)) };
   }
   const corners = cornersOf(from, to);
   const risers = risersOf({}, height);
@@ -348,16 +353,20 @@ function holds(ring, [low, high]) {
   return area(ring) - left > (high[0] - low[0]) * (high[1] - low[1]) - 0.01;
 }
 
+const overlap = (a, b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0.01 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0.01;
+
 /**
  * Stairs put with a click between the walls of a room: along the wall nearest to it, the lowest step where it was, up along
  * the wall's longer part, as comfortable as there is room for: {stairs, tight}; tight where none find room.
+ * `doors` are the places people need at doors, `taken` those of other stairs, all [x0, z0, x1, z1]: left free where that is possible.
  */
-export function proposeStairs(clear, place, height) {
+export function proposeStairs(clear, place, height, { doors = [], taken = [] } = {}) {
   const risers = risersOf({}, height);
   const walls = clear.map((a, index) => ({ a, b: clear[(index + 1) % clear.length] }))
     .filter(({ a, b }) => distance(a, b) > LEAST_STAIRS && Math.min(...minus(a, b).map(Math.abs)) < 0.005)
     .map(({ a, b }) => ({ a, b, long: distance(a, b), ...nearest(place, a, b) })).sort((one, other) => one.away - other.away);
-  const at = ({ a, b, long, at: share }, form, [flight, tread], squeezed = false) => {
+  const at = ({ a, b, long: whole, at: share }, form, [flight, tread], spare, squeezed = false) => {
+    const long = whole - spare;
     const way = heading(a, b);
     const into = [-way[1], way[0]];
     const back = share > 0.5;
@@ -368,22 +377,28 @@ export function proposeStairs(clear, place, height) {
     [across, deep] = [cm(across), form === "quarter" && deep === long ? long : cm(deep)];
     if (deep > long + 0.001 && !squeezed) return null;
     const free = Math.max(long - deep, 0);
-    const before = Math.min(long * (back ? 1 - share : share), free);
+    const before = Math.min(Math.max(whole * (back ? 1 - share : share) - spare, 0), free);
     // Those that turn do so in the room's corner where it is near
-    const foot = along(back ? b : a, up, form !== "straight" && free - before < BEFORE ? free : before);
+    const foot = along(back ? b : a, up, spare + (form !== "straight" && free - before < BEFORE ? free : before));
     const name = SIDES[Math.abs(up[0]) > Math.abs(up[1]) ? (up[0] > 0 ? 1 : 3) : up[1] > 0 ? 2 : 0];
     const turns = back ? "left" : "right";
-    return { form, up: name, turns, bend: "winders", flight: form === "straight" ? null : flight, corners: cornersOf(foot, along(along(foot, up, deep), into, across)) };
+    const stairs = { form, up: name, turns, bend: "winders", flight: form === "straight" ? null : flight, corners: cornersOf(foot, along(along(foot, up, deep), into, across)) };
+    return { stairs, first: cornersOf(foot, along(along(foot, up, -spare), into, flight)) };
   };
-  for (const wall of walls) {
-    for (const size of TRIED) {
-      for (const form of ["straight", "quarter", "half"]) {
-        const stairs = at(wall, form, size);
-        if (stairs && holds(clear, stairs.corners)) return { stairs, tight: false };
+  for (const [spare, avoided, beforeIt] of [[BEFORE_GOOD, [...doors, ...taken], taken], [BEFORE, taken, taken], [0, taken, []], [0, [], []]]) {
+    for (const wall of walls) {
+      for (const size of TRIED) {
+        for (const form of ["straight", "quarter", "half"]) {
+          const found = at(wall, form, size, spare);
+          if (!found || !holds(clear, found.stairs.corners) || (spare && !holds(clear, found.first))) continue;
+          if (beforeIt.some((box) => overlap(box, found.first.flat()))) continue;
+          if (avoided.length && stairGeometry(found.stairs, height).flights.some((flight) => avoided.some((box) => overlap(box, flight)))) continue;
+          return { stairs: found.stairs, tight: false };
+        }
       }
     }
   }
-  return walls.length ? { stairs: at(walls[0], "half", TRIED.at(-1), true), tight: true } : null;
+  return walls.length ? { stairs: at(walls[0], "half", TRIED.at(-1), 0, true).stairs, tight: true } : null;
 }
 
 /** Stairs with bottom and top changed for each other. */
