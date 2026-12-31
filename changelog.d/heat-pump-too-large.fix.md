@@ -1,1 +1,0 @@
-A heat pump too large for the weather is switched off through its block once the rooms are 0.5 K too warm, also while Sunflow is still learning. Before, it kept cycling and Sunflow never began to control it.
