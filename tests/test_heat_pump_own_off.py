@@ -4,6 +4,7 @@ killed in the middle, the call fails on the way back, the other Sunflow App runs
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +17,10 @@ from sunflow.ha import HACommandError, HAError
 from sunflow.heat_pump.guard import FOREIGN
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
+from sunflow.heat_pump.states import Reading
 from sunflow.settings import load_settings
 
-from tests.test_heat_pump_active import BLOCK_ENTITY, LEARNED, SETPOINT_ENTITY, Plant, _warm_until_blocked
+from tests.test_heat_pump_active import BLOCK_ENTITY, LEARNED, SETPOINT_ENTITY, Plant, _hide, _warm_until_blocked
 
 
 def _restart(plant: Plant) -> None:
@@ -116,6 +118,54 @@ async def test_failed_block_leaves_an_unconfirmed_release_open(tmp_path: Path) -
     guard.undo(guard.last, {"reason": "block_on"}, before)
 
     assert (guard.off_real, guard.release_at, guard.release_tries) == (False, plant.now, 2)
+
+
+@pytest.mark.parametrize(
+    ("mode", "enabled"), [pytest.param("off", True, id="heating_off"), pytest.param("heat", False, id="control_off")]
+)
+async def test_own_block_stays_own_when_taken_over_while_it_is_unknown(tmp_path: Path, mode: str, enabled: bool) -> None:
+    """The bridge with the block is away while the user switches the control off and on again."""
+    plant = Plant(tmp_path)
+    await _warm_until_blocked(plant)
+    shown = plant.hpsu.reading
+    _hide(plant)
+    plant.ha.unavailable = {BLOCK_ENTITY}
+    climate, control = plant.config.house.climate, plant.config.control
+    climate.mode, control.enabled = mode, enabled
+    await plant.run(10)
+    climate.mode, control.enabled = "heat", True
+    await plant.run(5)
+
+    plant.hpsu.reading = shown  # type: ignore[method-assign]
+    plant.ha.unavailable = set()
+    plant.room = 20.0
+    await plant.run(120)
+
+    assert plant.flow.guard("hp").block_reason != FOREIGN
+    assert not plant.hpsu.blocked
+
+
+async def test_taking_over_without_the_set_value_waits_for_it(tmp_path: Path) -> None:
+    """The virtual value of learning only is none the heat pump has: Sunflow would see nothing to write."""
+    plant = Plant(tmp_path)
+    await plant.run(5)
+    plant.target(34.0)
+    await plant.run(10)
+    shown = plant.hpsu.reading
+
+    def without_set_value() -> Reading:
+        reading = shown()
+        return replace(reading, values={k: v for k, v in reading.values.items() if k != "max_flow_setpoint"})
+
+    plant.hpsu.reading = without_set_value  # type: ignore[method-assign]
+    plant.device.flow_active = True
+    await plant.run(1)
+    assert plant.flow.guard("hp").written_c is None
+
+    plant.hpsu.reading = shown  # type: ignore[method-assign]
+    await plant.run(180)
+
+    assert plant.hpsu.max_setpoint == 34.0
 
 
 @pytest.fixture
