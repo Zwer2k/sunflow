@@ -3,6 +3,7 @@
 import json
 import logging
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any
 from unittest.mock import AsyncMock
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 import pytest
 from sunflow.api import create_app, mcp
 from sunflow.config.models import DeviceConfig, SunflowConfig
+from sunflow.config.site import Building
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
@@ -217,6 +219,18 @@ def test_query_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sql: 
 
 
 SCENE = {"north": 180.0, "objects": [{"id": "house", "kind": "building", "pv": [{"surface": "roof_front"}]}]}
+
+
+@pytest.mark.parametrize("doc", ["docs/mcp.md", "docs/en/mcp.md"])
+def test_docs_name_the_tools_and_what_a_building_has(doc: str) -> None:
+    """A user reads there what an assistant may do: every tool, none that is gone, and settings of a building that exist."""
+    text = (Path(__file__).parents[1] / doc).read_text()
+    building = next(line for line in text.splitlines() if line.startswith("| `building` |"))
+
+    assert set(re.findall(r"`((?:get|query|check|set|undo|delete)_\w+)`", text)) == {tool.name for tool in mcp.TOOLS} | set(mcp.LOCAL_TOOLS)
+    # The parapet belongs to the roof named before it
+    settings = set(re.findall(r"`(\w+)`", building)) - {"building", "parapet"}
+    assert {"openings", "windows", "blank", "plans", "outer_wall", "inner_wall", "wings"} <= settings <= set(Building.model_fields)
 
 
 def test_scene_editing_is_off_until_allowed(client: TestClient) -> None:
