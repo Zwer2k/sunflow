@@ -1,0 +1,1 @@
+Property scene: windows and doors in the basement. Where they lie below the ground they get a light well by themselves; light wells, sunken courtyards and outside stairs can be set freely (size, shape, leaning or planted walls, floor, cover, railing, steps) and show in the scene, the facade and the floor plan.

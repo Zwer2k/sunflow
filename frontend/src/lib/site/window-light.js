@@ -8,7 +8,7 @@
  * glass itself takes. The numbers serve to compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crossings, floorAndSill, openingBottom, wingOwner } from "./openings.js";
+import { crossings, floorAndSill, inBasement, openingBottom, wingOwner } from "./openings.js";
 import { inside, planOutline } from "./rooms.js";
 import { groundAround, horizonAt, light, occluders, skyRays, sunCells, usualLight, usualYear } from "./shading.js";
 
@@ -122,7 +122,7 @@ export function surroundings({ site, groups, ground, awnings }) {
  * case (index 0 to 3, see PLANNED and AWNING): sun, per month the hours a day the sun reaches the window
  * under a clear sky, counted by the lit share of the glass; light, per month the light of a usual year
  * (kWh/m²); sky, the share of the sky's light that arrives against the same window with nothing in front.
- * Left out are windows a wing stands in front of: they cannot be seen from outside.
+ * Left out are windows a wing stands in front of: they cannot be seen from outside; and those of the basement.
  * scene: {site, groups, ground, location, id, awnings}, see surroundings.
  */
 export async function windowLight(scene, progress = () => {}) {
@@ -156,7 +156,7 @@ export async function windowLight(scene, progress = () => {}) {
     return inside(outlines.get(floor), [x, z]);
   };
   const panes = [];
-  group.traverseVisible((child) => { if (child.userData.pane) panes.push(child); });
+  group.traverseVisible((child) => { if (child.userData.pane && !(child.userData.pane.opening && inBasement(child.userData.pane.opening))) panes.push(child); });
   const result = [];
   let last = performance.now();
   for (const [index, mesh] of panes.entries()) {

@@ -1,9 +1,10 @@
 import { LitElement, html, svg, css, nothing, repeat } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import {
-  RISING, autoOpenings, crossings, facadeLength, facadeOutline, floorAndSill, floorBase, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
+  BASEMENT, RISING, autoOpenings, crossings, facadeLength, facadeOutline, floorAndSill, floorBase, floorsOf, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
 } from "../lib/site/openings.js";
 import { area } from "../lib/site/rooms.js";
+import { wellsOn } from "../lib/site/wells.js";
 
 // Steps of dragging (with Alt the fine one), how near an edge of another opening catches, and the smallest opening, in metres
 const STEP = 0.05;
@@ -63,7 +64,7 @@ function standing(owner, opening, x, y) {
   // Its floor tells which wings are in the way, its offset how high the wall is: each can change the other once
   for (let turn = 0; turn < 2; turn += 1) {
     offset = placeOn(owner, side, floorAndSill(owner, bottom).floor, width, x);
-    bottom = Math.max(Math.min(y, wallTop(owner, side, offset - width / 2, offset + width / 2) - height), floorBase(owner, 0));
+    bottom = Math.max(Math.min(y, wallTop(owner, side, offset - width / 2, offset + width / 2) - height), floorBase(owner, floorsOf(owner)[0]));
   }
   return [offset, bottom];
 }
@@ -81,7 +82,7 @@ export function keepInWall(owner, opening, key) {
   const floors = storeys(owner).length;
   const half = facadeLength(owner, side) / 2;
   const within = (value, least, most) => round(Math.min(Math.max(value, least), Math.max(most, least)));
-  if (key === "floor") opening.floor = Math.min(opening.floor, floors);
+  if (key === "floor") opening.floor = Math.max(Math.min(opening.floor, floors), floorsOf(owner)[0]);
   const free = stretches(owner, side, opening.floor ?? 0).map(([from, to]) => to - from);
   const widest = Math.min(free.length ? Math.max(...free) : half * 2, WIDEST);
   const tallest = Math.min(wallTop(owner, side, -half, half), HIGHEST);
@@ -127,6 +128,8 @@ class SunflowFacadeEditor extends LitElement {
     // Index of the chosen opening among the owner's openings
     chosen: { attribute: false },
     attached: { type: Boolean },
+    // The ground's height before the facade by the place along it and out from it, for a building with a basement
+    ground: { attribute: false },
     _draft: { state: true },
     _guides: { state: true },
     _near: { state: true },
@@ -137,8 +140,12 @@ class SunflowFacadeEditor extends LitElement {
     svg { display: block; width: 100%; max-height: 300px; border-radius: 8px; background: var(--sf-surface); border: 1px solid var(--sf-border); touch-action: none; user-select: none; box-sizing: border-box; }
     svg:focus-visible { outline: 2px solid var(--sf-primary); outline-offset: 1px; }
     .opening:focus { outline: none; }
-    path, line, circle, rect { vector-effect: non-scaling-stroke; }
+    path, line, circle, rect, polygon, polyline { vector-effect: non-scaling-stroke; }
     .wall { fill: var(--sf-subtle); stroke: var(--sf-border-strong); stroke-width: 1.5; }
+    .earth { fill: #8a7560; fill-opacity: 0.45; pointer-events: none; }
+    .turf { fill: none; stroke: #5a8a3f; stroke-width: 2; pointer-events: none; }
+    .well { fill: var(--sf-surface); fill-opacity: 0.8; stroke: var(--sf-border-strong); stroke-width: 1.2; pointer-events: none; }
+    .steps { fill: none; stroke: var(--sf-text); stroke-width: 1; pointer-events: none; }
     .floor { stroke: var(--sf-border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
     .wing rect { fill: var(--sf-border); stroke: var(--sf-border-strong); stroke-width: 1; }
     .wing text { text-anchor: middle; }
@@ -191,8 +198,12 @@ class SunflowFacadeEditor extends LitElement {
     // While dragging the picture stands still
     if (this._drag) return this._shown;
     let [x0, x1, y1] = [Math.min(...outline.map(([x]) => x)), Math.max(...outline.map(([x]) => x)), Math.max(...outline.map(([, y]) => y))];
-    let y0 = 0;
-    const pad = Math.max(x1 - x0, y1) * 0.05;
+    let y0 = Math.min(...outline.map(([, y]) => y));
+    for (const { span, levels } of this._wells()) {
+      [x0, x1] = [Math.min(x0, span[0]), Math.max(x1, span[1])];
+      y1 = Math.max(y1, ...levels);
+    }
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.05;
     [x0, x1, y0, y1] = [x0 - pad, x1 + pad, y0 - pad, y1 + pad];
     if (chosen) {
       const { width, height } = openingSize(chosen.opening);
@@ -203,6 +214,13 @@ class SunflowFacadeEditor extends LitElement {
     // Metres of one pixel, for handles of an even size
     this._shown = { outline, x0, y1, width: x1 - x0, height: y1 - y0, pixel: Math.max((x1 - x0) / (this.clientWidth || 300), (y1 - y0) / 298) };
     return this._shown;
+  }
+
+  /** The light wells and outside stairs before the facade, that of a dragged window where it is now. */
+  _wells() {
+    if (!this.owner.basement || !this.ground) return [];
+    const openings = this._drag && this._draft ? this.owner.openings.map((opening, index) => (index === this._drag.index ? this._draft : opening)) : this.owner.openings;
+    return wellsOn({ ...this.owner, openings }, this.side, this.ground);
   }
 
   _point(event) {
@@ -291,7 +309,7 @@ class SunflowFacadeEditor extends LitElement {
       return { x: [middle - size.width / 2, middle, middle + size.width / 2], y: [low, low + size.height] };
     });
     const xs = [0, ...others.flatMap((other) => other.x)];
-    const ys = [...others.flatMap((other) => other.y), ...storeys(this.owner).map((_, floor) => floorBase(this.owner, floor))];
+    const ys = [...others.flatMap((other) => other.y), ...floorsOf(this.owner).map((floor) => floorBase(this.owner, floor))];
     if (part === "move") {
       const x = this._snap(offset + dx, [-width / 2, 0, width / 2], xs, fine, "x");
       const y = this._snap(bottom + dy, [0, height], ys, fine, "y");
@@ -319,7 +337,7 @@ class SunflowFacadeEditor extends LitElement {
     }
     if (part === "bottom") {
       const top = bottom + height;
-      const low = Math.min(Math.max(this._snap(bottom + dy, [0], ys, fine, "y"), floorBase(this.owner, 0)), top - SMALLEST);
+      const low = Math.min(Math.max(this._snap(bottom + dy, [0], ys, fine, "y"), floorBase(this.owner, floorsOf(this.owner)[0])), top - SMALLEST);
       return { ...this._sized(opening, top - low), ...floorAndSill(this.owner, low) };
     }
     if (part === "rise") return { rise: Math.min(Math.max(round(openingRise(opening) - dy, fine ? FINE : STEP), 0.05), height) };
@@ -399,13 +417,31 @@ class SunflowFacadeEditor extends LitElement {
       ${openingBars(opening).map(([x0, y0, x1, y1]) => svg`<line x1=${x0} y1=${-y0} x2=${x1} y2=${-y1}></line>`)}</g>`;
   }
 
+  /** The ground a basement lies in, with the wells dug into it. */
+  _renderGround({ x0, y1, width, height }) {
+    if (!this.owner.basement || !this.ground) return nothing;
+    const line = Array.from({ length: 41 }, (_, step) => x0 + (width * step) / 40).map((x) => [x, this.ground(x, 0.25)]);
+    const drawn = (points) => points.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(" ");
+    const low = y1 - height;
+    return svg`<polygon class="earth" points=${drawn([...line, [x0 + width, low], [x0, low]])}></polygon><polyline class="turf" points=${drawn(line)}></polyline>
+      ${this._wells().map(({ bottom, top, levels, foot, steps, stairs, rise }) => {
+        const ends = (ring) => [Math.min(...ring.map(([x]) => x)), Math.max(...ring.map(([x]) => x))];
+        const [[a, b], [c, d], level] = [ends(bottom), ends(top), Math.max(...levels)];
+        const flight = steps.flatMap(({ ring, top: height }) => {
+          const [from, to] = stairs.to === "left" ? ends(ring).reverse() : ends(ring);
+          return stairs.to === "out" ? [[from, height], [to, height], [from, height]] : [[from, height - rise], [from, height], [to, height]];
+        });
+        return svg`<polygon class="well" points=${drawn([[a, foot], [b, foot], [d, level], [c, level]])}></polygon>${flight.length ? svg`<polyline class="steps" points=${drawn(flight)}></polyline>` : nothing}`;
+      })}`;
+  }
+
   /** The wings standing against this facade, as they hide it from outside. */
   _renderWings(pixel) {
     return (this.owner.wings ?? []).map((wing, index) => {
       if ((wing.side ?? "right") !== this.side) return nothing;
       const own = wingOwner(this.owner, wing);
       const top = floorBase(own, storeys(own).length);
-      return svg`<g class="wing"><rect x=${(wing.offset ?? 0) - own.width / 2} y=${-top} width=${own.width} height=${top}></rect>
+      return svg`<g class="wing"><rect x=${(wing.offset ?? 0) - own.width / 2} y=${-top} width=${own.width} height=${top - (this.owner.basement ? floorBase(own, BASEMENT) : 0)}></rect>
         <text x=${wing.offset ?? 0} y=${pixel * 4 - top / 2} font-size=${pixel * 10}>${wing.name || t("Anbau {number}", { number: index + 1 })}</text></g>`;
     });
   }
@@ -465,8 +501,9 @@ class SunflowFacadeEditor extends LitElement {
         aria-label=${t("Fassade von außen: Fenster wählen (Klick oder Eingabe) und verschieben (Ziehen oder Pfeiltasten)")} @keydown=${(event) => this._key(event, this.chosen)} @pointermove=${this._move} @pointerup=${this._up} @pointercancel=${this._up}
         @pointerdown=${() => { if (this.chosen !== null) this._emit("choose", { index: null }); }}>
         <path class="wall" d=${path(outline)}></path>
+        ${this._renderGround({ x0, y1, width, height })}
         ${this._renderWings(pixel)}
-        ${storeys(this.owner).map((_, floor) => {
+        ${floorsOf(this.owner).map((floor) => {
           const y = floorBase(this.owner, floor);
           return svg`<line class="floor" x1=${left} x2=${right} y1=${-y} y2=${-y}></line>
             <text x=${left + pixel * 4} y=${-y - pixel * 4} font-size=${pixel * 10}>${floorShort(floor)}</text>`;

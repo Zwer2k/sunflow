@@ -154,6 +154,15 @@ export function floorBase(owner, floor) {
   return (owner.plinth ?? 0.3) + full + Math.max(0, floor - heights.length) * heights.at(-1);
 }
 
+/** The height a building's walls begin at: the ground, or the basement's floor. */
+export const lowest = (owner) => (owner.basement ? Math.min(floorBase(owner, BASEMENT), 0) : 0);
+
+/** A window as basements have them: small and high under the ceiling. */
+export const cellarWindow = (owner) => ({ type: "window", floor: BASEMENT, width: 0.8, height: 0.5, sill: Math.round(Math.max(Math.min(1.4, floorHeight(owner, BASEMENT) - 1), 0) * 100) / 100 });
+
+/** Whether an opening is in the basement. */
+export const inBasement = (opening) => (opening.floor ?? 0) === BASEMENT;
+
 /** Height of an opening's lower edge above the ground. */
 export function openingBottom(owner, opening) {
   return floorBase(owner, opening.floor ?? 0) + openingSize(opening).sill;
@@ -162,6 +171,7 @@ export function openingBottom(owner, opening) {
 /** The floor and sill that put an opening's lower edge at a height above the ground. */
 export function floorAndSill(owner, bottom) {
   const floors = storeys(owner).length;
+  if (owner.basement && bottom < floorBase(owner, 0) - 0.001) return { floor: BASEMENT, sill: Math.max(0, Math.round((bottom - floorBase(owner, BASEMENT)) * 100) / 100) };
   let floor = 0;
   while (floor < floors && floorBase(owner, floor + 1) <= bottom + 0.001) floor += 1;
   return { floor, sill: Math.max(0, Math.round((bottom - floorBase(owner, floor)) * 100) / 100) };
@@ -238,13 +248,14 @@ function isCovered(owner, opening) {
   return covered(owner, opening.facade ?? "front", opening.floor ?? 0).some(([from, to]) => x + half > from + 0.01 && x - half < to - 0.01);
 }
 
-/** The wall of a facade up to the roof, gable or slanted top included: its corners from the lower left. */
+/** The wall of a facade from the ground or the basement's floor up to the roof, gable or slanted top included: its corners from the lower left. */
 export function facadeOutline(owner, side) {
   const half = facadeLength(owner, side) / 2;
   const top = floorBase(owner, storeys(owner).length);
+  const low = lowest(owner);
   const roof = owner.roof ?? {};
   const shape = roof.shape ?? "gable";
-  const plain = [[-half, 0], [half, 0], [half, top], [-half, top]];
+  const plain = [[-half, low], [half, low], [half, top], [-half, top]];
   const tan = (pitch) => Math.tan(pitch * RAD);
   const across = shape !== "shed" && (roof.ridge ?? "width") === "depth";
   // The slopes run from the roof's edge out on the overhang, as the scene builds them (roofOf in build.js)
@@ -255,9 +266,9 @@ export function facadeOutline(owner, side) {
   const reach = (across ? owner.width : owner.depth) / 2 + overhang;
   if (shape === "shed") {
     const wall = (z) => edge + (reach - z) * tan(front);
-    if (side === "back") return [[-half, 0], [half, 0], [half, wall(-owner.depth / 2)], [-half, wall(-owner.depth / 2)]];
-    if (side === "left") return [[-half, 0], [half, 0], [half, wall(half)], [-half, wall(-half)]];
-    if (side === "right") return [[-half, 0], [half, 0], [half, wall(-half)], [-half, wall(half)]];
+    if (side === "back") return [[-half, low], [half, low], [half, wall(-owner.depth / 2)], [-half, wall(-owner.depth / 2)]];
+    if (side === "left") return [[-half, low], [half, low], [half, wall(half)], [-half, wall(-half)]];
+    if (side === "right") return [[-half, low], [half, low], [half, wall(-half)], [-half, wall(half)]];
     return plain;
   }
   const gable = across ? side === "front" || side === "back" : side === "left" || side === "right";
@@ -268,7 +279,7 @@ export function facadeOutline(owner, side) {
   // The front slope (with the ridge along the depth the left one) lies at the right end seen from the left and the back
   const sign = side === "left" || side === "back" ? 1 : -1;
   const ends = { [sign]: edge + overhang * a, [-sign]: edge + overhang * b };
-  return [[-half, 0], [half, 0], [half, ends[1]], [sign * ridge, edge + run * a], [-half, ends[-1]]];
+  return [[-half, low], [half, low], [half, ends[1]], [sign * ridge, edge + run * a], [-half, ends[-1]]];
 }
 
 /** Whether a point lies inside an outline. */
@@ -280,15 +291,15 @@ function inside(outline, x, y) {
 export function sticksOut(owner, opening) {
   const wall = facadeOutline(owner, opening.facade ?? "front");
   const bottom = openingBottom(owner, opening);
-  return openingOutline(opening).some(([x, y]) => !inside(wall, x + (opening.offset ?? 0), Math.max(bottom + y - 0.005, 0.005)));
+  return openingOutline(opening).some(([x, y]) => !inside(wall, x + (opening.offset ?? 0), Math.max(bottom + y - 0.005, lowest(owner) + 0.005)));
 }
 
-/** The facades that get windows and a door on their own: without PV lying on them and without openings set by hand. */
+/** The facades that get windows and a door on their own: without PV lying on them and without openings set by hand above the basement. */
 export function autoFacades(owner, attached = false) {
   const taken = new Set([
     ...(owner.blank ?? []),
     // Modules standing out from a wall are a canopy over its windows
-    ...(owner.pv ?? []).filter((array) => !(array.tilt > 0)).map((array) => array.surface.replace("facade_", "")), ...(owner.openings ?? []).map((opening) => opening.facade ?? "front"),
+    ...(owner.pv ?? []).filter((array) => !(array.tilt > 0)).map((array) => array.surface.replace("facade_", "")), ...(owner.openings ?? []).filter((opening) => !inBasement(opening)).map((opening) => opening.facade ?? "front"),
   ]);
   return ["front", "back", "left", "right"].filter((side) => !taken.has(side) && !(attached && side === "back"));
 }

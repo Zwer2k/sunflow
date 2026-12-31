@@ -253,8 +253,30 @@ thickness of the basement's outer walls, where it differs from those above.
 - **Stairs**: draw them in the basement, the ground floor gets the opening by itself.
 - "3D" shows the basement from inside, without the ground above and around it.
 
-There are no basement windows yet, so the basement is missing in "Light in the rooms" too. It changes nothing about
-the shade on the modules. "Remove the basement" takes it away with its rooms and stairs.
+The basement changes nothing about the shade on the modules. "Light in the rooms" and the light on the windows leave it
+out for now. "Remove the basement" takes it away with its rooms, stairs, windows and doors.
+
+##### Basement windows, light wells, courtyards and outside stairs
+
+Windows and doors go into the basement as into any other floor: in its floor plan with "Window" and "Door", or in the
+view of the facade by "In the basement". The facade then also shows the basement and the line of the ground. A window
+that lies lower than the ground in front of it gets a **light well** with a grating by itself; on a slope it lies free.
+With it chosen, everything in front of it can be set:
+
+- **Templates**: light well, outside stairs and sunken courtyard to start from; every dimension can be changed after.
+- **Dimensions**: width, how far it reaches away from the house, shift to the side, how deep its floor lies below the
+  lower edge, rim above the ground and height of the railing (0: none).
+- **Shape**: rectangular, half round or with cut corners. "Wider at the top" lets the walls lean outwards, in front and
+  at the sides.
+- **Cover**: grating, glass, lid or open.
+- **Walls and floor**: concrete, natural stone or planted; the floor paved, lawn or a bed. Planted and wider at the top
+  they become the bank of a courtyard.
+- **Stairs**: to the left, to the right or away from the house, with width, tread depth and number of steps. Without a
+  number there are as many as make each about 18 cm high.
+
+Well, courtyard and stairs belong to their window or door and move along with it. Other openings standing in one share
+it; plain light wells that touch become one. "All automatic" takes the own settings back. Paths drawn as a line are not
+cut out at a well.
 
 #### Stairs in the house
 

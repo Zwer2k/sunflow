@@ -6,7 +6,9 @@
  * z along its depth (+z its front), y up; the scene places and turns the group.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { autoFacades, autoOpenings, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { autoFacades, autoOpenings, crossings, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { facadePlace } from "./rooms.js";
+import { WELL_WALL, wellsOn } from "./wells.js";
 
 export { storeys };
 
@@ -943,7 +945,143 @@ export function buildingHeights(object) {
   return { eave, ridge: eave + rise };
 }
 
-function building(object, look) {
+/** Faces [a, b, c, d] of places [x, y, z], each seen from the side its corners run round counterclockwise. */
+function faces(quads, mat, options) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flat(), 3));
+  // Patterns in metres, along the lower edge and up
+  const apart = (p, q) => Math.hypot(...p.map((value, axis) => value - q[axis]));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(quads.flatMap(([a, b, , d]) => {
+    const [long, tall] = [apart(a, b), apart(a, d)];
+    return [0, 0, long, 0, long, tall, 0, 0, long, tall, 0, tall];
+  }), 2));
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, options);
+}
+
+/** The outside of a well's walls at the ground; along the building and where stairs end nothing stands out. */
+function wellRim({ top, exit, house }) {
+  const along = new Set(house.flatMap((at) => [at, at + 1]));
+  const outer = offsetOutline(top, WELL_WALL).map(([across, away], at) => (along.has(at) ? [across, 0] : [across, away]));
+  if (exit === null) return outer;
+  const [i, j] = [exit, (exit + 1) % top.length];
+  const [dx, dz] = [top[j][0] - top[i][0], top[j][1] - top[i][1]];
+  const long = Math.hypot(dx, dz) || 1;
+  for (const at of [i, j]) {
+    const back = ((outer[at][0] - top[at][0]) * dz - (outer[at][1] - top[at][1]) * dx) / long;
+    outer[at] = [outer[at][0] - (back * dz) / long, outer[at][1] + (back * dx) / long];
+  }
+  return outer;
+}
+
+/** A light well or outside stairs in the frame of its facade (x along it, z out from it): seen from above and inside only, the ground hides the rest. */
+function wellMesh(well, look) {
+  const group = new THREE.Group();
+  const { bottom, top, levels, foot, exit, steps, cover } = well;
+  const outer = wellRim(well);
+  const planted = well.walls === "planted" && !look.snow;
+  const wall = planted ? areaMaterial("lawn", look) : well.walls === "stone" ? surfaceMaterial(well.color ?? WALLS.stone[0], WALLS.stone[1]) : material(well.color ?? "#b3b0a8");
+  const next = (at) => (at + 1) % top.length;
+  // Its edge along the building is the building's own wall
+  const walls = top.map((_, at) => at).filter((at) => !well.house.includes(at) && at !== exit);
+  const [low, high] = [([x, z]) => [x, foot, z], (at) => [top[at][0], levels[at], top[at][1]]];
+  const rim = (at) => [outer[at][0], levels[at], outer[at][1]];
+  const under = (at) => [outer[at][0], levels[at] - well.rim - 0.1, outer[at][1]];
+  group.add(faces(walls.flatMap((at) => [
+    [low(bottom[at]), low(bottom[next(at)]), high(next(at)), high(at)],
+    [high(at), high(next(at)), rim(next(at)), rim(at)],
+    [rim(at), rim(next(at)), under(next(at)), under(at)],
+  ]), wall));
+  group.add(sheet(bottom, () => foot, well.floor === "concrete" ? material("#8f8b83") : areaMaterial(well.floor, look), {}));
+  const stairs = steps.flatMap(({ ring, top: height }, index) => {
+    const before = index ? steps[index - 1].top : foot;
+    const [a, b, c, d] = ring;
+    const tread = [a, b, c, d].map(([x, z]) => [x, height, z]);
+    const riser = [[d[0], before, d[1]], [a[0], before, a[1]], [a[0], height, a[1]], [d[0], height, d[1]]];
+    // Seen from outside the ones to the left run the other way round than those to the right
+    return well.stairs.to === "left" ? [tread, riser.toReversed()] : [tread.toReversed(), riser];
+  });
+  if (stairs.length) {
+    // The last step is the ground itself
+    const [p, q] = [top[exit], top[next(exit)]];
+    group.add(faces([...stairs, [[q[0], steps.at(-1).top, q[1]], [p[0], steps.at(-1).top, p[1]], [p[0], levels[exit] - well.rim, p[1]], [q[0], levels[next(exit)] - well.rim, q[1]]]], material("#a5a199", { side: THREE.DoubleSide })));
+  }
+  // The basement's wall behind it, below what is drawn of the building
+  const plate = foot < 0 ? faces(well.house.map((at) => [[bottom[at][0], foot, 0.002], [bottom[at + 1][0], foot, 0.002], [top[at + 1][0], 0, 0.002], [top[at][0], 0, 0.002]]), material("#6b6560")) : null;
+  if (plate) group.add(plate);
+  const height = Math.max(...levels);
+  if (cover === "lid" || cover === "glass") {
+    const look_ = cover === "lid" ? material("#6c7178") : material("#bcd7e6", { transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+    group.add(sheet(top, () => height + 0.01, look_, { cast: false }));
+  } else if (cover === "grating") {
+    const [from, to] = well.span;
+    const bars = Array.from({ length: Math.max(Math.round((to - from) / 0.08), 2) - 1 }, (_, at, all = Math.max(Math.round((to - from) / 0.08), 2)) => from + ((to - from) * (at + 1)) / all)
+      .flatMap((x) => crossings(top, 0, x).map(([a, b]) => [0.015, 0.03, b - a, x, height - 0.025, (a + b) / 2]));
+    const deep = Math.max(...top.map(([, away]) => away));
+    const ties = [0.05, 0.35, 0.65, 0.95].flatMap((share) => crossings(top, 1, deep * share).map(([a, b]) => [b - a, 0.02, 0.012, (a + b) / 2, height - 0.02, deep * share]));
+    group.add(boxes([...bars, ...ties], material("#7b8188"), { cast: false }));
+  }
+  if (well.railing > 0.05) {
+    const steel = material("#5b6168");
+    const bar = (a, b, thick) => {
+      const [from, to] = [v3(...a), v3(...b)];
+      const part = box(thick, thick, from.distanceTo(to), steel, 0, 0, 0);
+      part.position.copy(from).lerp(to, 0.5);
+      part.lookAt(to);
+      return part;
+    };
+    const post = (at, share) => [(top[at][0] + outer[at][0]) / 2, levels[at] + well.railing * share, (top[at][1] + outer[at][1]) / 2];
+    for (const at of walls) for (const share of [0.5, 1]) group.add(bar(post(at, share), post(next(at), share), 0.035));
+    for (const at of new Set(walls.flatMap((wall) => [wall, next(wall)]))) group.add(box(0.04, well.railing, 0.04, steel, post(at, 0)[0], levels[at], post(at, 0)[2]));
+  }
+  group.traverse((child) => { if (child.isMesh) child.userData.well = { plate: child === plate }; });
+  return group;
+}
+
+/** The height of the ground before a facade of a building (wing: of that wing), over the height the building stands at: by the place along it and out from it. */
+export function groundAt(site, object, wing, side) {
+  const place = facadePlace(object, wing, side);
+  const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
+  return (across, away) => heightAt(site, ...toWorld(object, ...place(across, away))) - origin;
+}
+
+const FACADE_SIDES = ["front", "back", "left", "right"];
+/** All wells of a building: {wing, side, well}. */
+const wellsOf = (site, object) => [null, ...(object.wings ?? []).keys()].flatMap((wing) => {
+  const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
+  return (owner.openings ?? []).length ? FACADE_SIDES.flatMap((side) => wellsOn(owner, side, groundAt(site, object, wing, side)).map((well) => ({ wing, side, well }))) : [];
+});
+
+const pits = new WeakMap();
+/** The wells of a site as holes in the ground: their outlines on the plot. */
+function pitsOf(site) {
+  if (!site) return [];
+  if (!pits.has(site)) {
+    pits.set(site, (site.objects ?? []).filter((object) => object.kind === "building").flatMap((object) => {
+      const known = { width: 10, depth: 8, ...object };
+      return wellsOf(site, known).map(({ wing, side, well }) => {
+        const place = facadePlace(known, wing, side);
+        // Up to the middle of its walls, which hide the cut
+        const rim = wellRim(well);
+        const edge = well.top.map(([across, away], at) => [(across + rim[at][0]) / 2, (away + rim[at][1]) / 2]);
+        return edge.map((point) => toWorld(known, ...place(...point)));
+      });
+    }));
+  }
+  return pits.get(site);
+}
+
+/** The wells an area would cover, in its own frame. */
+function wellsIn(site, object, outline) {
+  const reach = (ring) => [0, 1].flatMap((axis) => [Math.min(...ring.map((p) => p[axis])), Math.max(...ring.map((p) => p[axis]))]);
+  const own = reach(outline);
+  return pitsOf(site).map((ring) => ring.map((point) => toLocal(object, ...point))).filter((ring) => {
+    const other = reach(ring);
+    return own[0] < other[1] && other[0] < own[1] && own[2] < other[3] && other[2] < own[3];
+  });
+}
+
+function building(object, look, site = null, house = object, wing = null) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
   const heights = storeys(object);
@@ -963,6 +1101,15 @@ function building(object, look) {
   roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
   for (const side of autoFacades(object, object.attached)) openings(group, object, autoOpenings(object, side, object.attached), look, false);
   openings(group, object, object.openings ?? [], look);
+  for (const side of (object.openings ?? []).length ? FACADE_SIDES : []) {
+    const facade = FACADES[side];
+    for (const well of wellsOn(object, side, groundAt(site, house, wing, side))) {
+      const part = wellMesh(well, look);
+      part.position.copy(facade.out).multiplyScalar(facade.half(w, d));
+      part.rotation.y = Math.atan2(facade.out.x, facade.out.z);
+      group.add(part);
+    }
+  }
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
   // Under a shed roof the back wall reaches up to the roof's high side (as roofOf builds it)
   const backTop = roof.shape === "shed" ? shedBackWall(roof, d, h) : h;
@@ -975,7 +1122,7 @@ function building(object, look) {
     const wd = wing.depth ?? 4;
     const part = building({
       ...wingOwner(object, wing), wall_color: wing.wall_color ?? object.wall_color, wall_material: wallKind, chimney: false, attached: true,
-    }, look);
+    }, look, site, house, index);
     // Slightly into the main wall, so no gap shows
     const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);
     part.position.copy(at);
@@ -1663,6 +1810,9 @@ function clipSide(points, a, b, left) {
   return out;
 }
 
+/** Whether a place [x, z] lies in one of some outlines. */
+const inAny = (outlines, [x, z]) => outlines.some((outline) => inside(outline.map(([ox, oz]) => ({ x: ox, z: oz })), x, z));
+
 /** Triangles of [x, z] points cut along the outlines given, so that no piece crosses one. */
 function cutTriangles(triangles, cuts) {
   let pieces = triangles;
@@ -1691,12 +1841,13 @@ function cutTriangles(triangles, cuts) {
 
 /**
  * A surface over an outline of [x, z] points at the heights a function gives, facing up, textured in metres; fine for
- * ground that is not even. Cuts are outlines where the ground steps: the surface is split there, each piece at its side's height.
+ * ground that is not even. Cuts are outlines where the ground steps: the surface is split there, each piece at its side's height; gaps are outlines left open.
  */
-function sheet(outline, heightOf, mat, options, fine = 0, cuts = []) {
+function sheet(outline, heightOf, mat, options, fine = 0, cuts = [], gaps = []) {
   const { vertices, triangles } = triangulate(outline, [], fine);
   const corners = triangles.map((triangle) => triangle.map((index) => vertices[index]));
-  const pieces = cuts.length ? cutTriangles(corners, cuts) : corners;
+  const split = cuts.length || gaps.length ? cutTriangles(corners, [...cuts, ...gaps]) : corners;
+  const pieces = split.filter((piece) => !inAny(gaps, [0, 1].map((axis) => (piece[0][axis] + piece[1][axis] + piece[2][axis]) / 3)));
   const positions = [];
   const uvs = [];
   for (const [p, q, r] of pieces) {
@@ -1717,8 +1868,8 @@ function sheet(outline, heightOf, mat, options, fine = 0, cuts = []) {
   return mesh(geometry, mat, options);
 }
 
-/** A band between two outlines with the same number of corners, each at its heights (walls, banks, rims); fine for ground that is not even. */
-function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options, fine = 0) {
+/** A band between two outlines with the same number of corners, each at its heights (walls, banks, rims); fine for ground that is not even; left out in gaps. */
+function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options, fine = 0, gaps = []) {
   let upper = upperOutline;
   let lower = lowerOutline;
   if (fine) {
@@ -1744,6 +1895,7 @@ function band(upperOutline, upperHeight, lowerOutline, lowerHeight, mat, options
     const b = upper[next];
     const c = lower[next];
     const d = lower[index];
+    if (inAny(gaps, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) return;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const corners = [
       [a, upperHeight(a), along], [b, upperHeight(b), along + length], [c, lowerHeight(c), along + length],
@@ -1804,9 +1956,10 @@ function area(group, object, look, site) {
   // The group stands at the ground's height at the area's centre
   const origin = heightAt(site, object.x ?? 0, object.z ?? 0) + (object.base ?? 0);
   const below = (point) => groundBelow(site, object, ...toWorld(object, ...point)) - origin;
+  const wells = wellsIn(site, object, outline);
   if (shapesGround(object)) {
     const top = (point) => areaSurface(site, object, ...toWorld(object, ...point)) - origin + 0.02;
-    group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, (object.slope ?? null) === null ? fine : 0));
+    group.add(sheet(outline, top, areaMaterial(kind, look), { cast: false }, (object.slope ?? null) === null ? fine : 0, [], wells));
     if ((object.edge ?? "none") === "embankment") {
       const outer = offsetOutline(outline, bankReach(site, object, outline));
       group.add(band(outline, top, outer, (point) => below(point) + 0.02, areaMaterial(site?.ground ?? "lawn", look, both), { cast: false }, fine));
@@ -1824,8 +1977,9 @@ function area(group, object, look, site) {
     group.add(sheet(rim, (point) => below(point) + 0.1, stone, { cast: false }, fine));
     group.add(band(rim, (point) => below(point) + 0.1, rim, (point) => below(point) - 0.02, stone, { cast: false }, fine));
   }
-  group.add(sheet(outline, top, areaMaterial(kind, look, terrain.fine ? { flatShading: false } : {}), { cast: false }, fine, cuts));
-  group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, fine));
+  group.add(sheet(outline, top, areaMaterial(kind, look, terrain.fine ? { flatShading: false } : {}), { cast: false }, fine, cuts, wells));
+  // Its edge in short pieces where it runs across a well
+  group.add(band(outline, top, outline, (point) => below(point) - 0.02, areaMaterial(kind, look, both), { cast: false }, wells.length ? 0.1 : fine, wells));
 }
 
 /** A path or area: a strip along its points as a line, laid on the ground metre by metre, else an area by its shape. */
@@ -2450,8 +2604,10 @@ function groundHoles(site, corners, more) {
   }
   for (const outline of more) {
     const points = outline.map(([x, z]) => ({ x, z }));
+    const within = points.every((point) => inside(corners, point.x, point.z));
+    if (!within && overlap(points, corners)) continue;
     // In a hollow there is no ground left to cut
-    if (points.every((point) => inside(corners, point.x, point.z)) && !holes.some((hole) => overlap(hole.points, points))) holes.push({ points, within: true });
+    if (!holes.some((hole) => overlap(hole.points, points))) holes.push({ points, within });
   }
   return holes;
 }
@@ -2523,7 +2679,7 @@ export function buildGround(site, look, open = []) {
   }
   const low = Math.min(...probes.map(([x, z]) => height(x, z))) - step - 0.5;
   const both = { side: THREE.DoubleSide };
-  const holes = groundHoles(site, corners, open);
+  const holes = groundHoles(site, corners, [...pitsOf(site), ...open]);
   const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
   group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), terrain.fineAt ?? fine));
   // Free terrain shades softly over its folds

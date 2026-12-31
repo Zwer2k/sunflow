@@ -277,6 +277,11 @@ class RoofPart(Strict):
     color: str | None = setting(None, description="Colour; none: walls and roof of the building.", ui="color", pattern=COLOR)
 
 
+GroundCover = Literal["lawn", "meadow", "soil", "bed", "bark", "gravel", "sand", "paving", "stone", "concrete", "asphalt", "wood", "water"]
+GROUND_COVERS_TEXT = (
+    "lawn, meadow, soil (bare earth), bed (planted), bark (mulch), gravel, sand, paving, stone (slabs), concrete, asphalt, wood (deck), water (pond, pool)"
+)
+
 OpeningShape = Literal["rectangle", "arch", "gable", "slant_left", "slant_right", "round", "polygon"]
 
 
@@ -328,13 +333,41 @@ class DoorGlass(Strict):
     )
 
 
+class WellStairs(Strict):
+    """Stairs from a well before a basement door up to the ground."""
+
+    to: Literal["left", "right", "out"] = setting("right", description="Where they lead up to, seen from outside: along the wall to the left or right, or straight away from it.", level="basic")
+    width: float | None = setting(None, description="Width of the stairs in metres; none: as wide as the well.", level="basic", ge=0.4, le=10)
+    steps: int | None = setting(None, description="How many steps up to the ground; none: as many as make them about 18 cm high.", level="basic", ge=1, le=60)
+    tread: float = setting(0.27, description="Depth of a step in metres.", level="basic", ge=0.1, le=2)
+
+
+class LightWell(Strict):
+    """The pit before a window or door that lies below the ground: a light well, a sunken courtyard, or the landing of outside stairs to a basement. Other openings standing in it share it."""
+
+    width: float | None = setting(None, description="Clear width along the wall in metres; none: a little wider than the opening.", level="basic", ge=0.2, le=40)
+    depth: float | None = setting(None, description="How far it reaches out from the wall in metres; none: 0.6 before windows, 1.2 before doors.", level="basic", ge=0.15, le=20)
+    offset: float = setting(0.0, description="How far its middle is from the opening's in metres, to the right seen from outside.", level="basic", ge=-20, le=20)
+    below: float | None = setting(None, description="How far its floor lies under the opening's lower edge in metres; none: 0.15 under windows, 0 at doors.", level="basic", ge=0, le=5)
+    rim: float = setting(0.05, description="How far its walls stand out of the ground in metres.", level="basic", ge=0, le=2)
+    shape: Literal["rectangle", "round", "slanted"] = setting("rectangle", description="Seen from above: rectangle, round (half an oval) or slanted (the outer corners cut off). With stairs always a rectangle.", level="basic")
+    splay: float = setting(0.0, description="How much further out it reaches at the ground than at its floor, in metres: a wall leaning out lets more light in. Not with stairs.", level="basic", ge=0, le=10)
+    splay_sides: float = setting(0.0, description="The same for its two sides, each by so many metres.", level="basic", ge=0, le=10)
+    walls: Literal["concrete", "stone", "planted"] = setting("concrete", description="What its walls are: concrete, natural stone, or planted as a bank (with splay).", level="basic")
+    floor: GroundCover = setting("concrete", description=f"What covers its floor: {GROUND_COVERS_TEXT}.", level="basic")
+    cover: Literal["grating", "glass", "lid", "open"] | None = setting(None, description="What lies on it; none: a grating before windows, open before doors. With stairs always open.", level="basic")
+    railing: float | None = setting(None, description="Height of a railing round it in metres, 0 without; none: 0.9 before doors, else without.", level="basic", ge=0, le=2)
+    color: str | None = setting(None, description="Colour of its walls; none: by what they are.", level="basic", ui="color", pattern=COLOR)
+    stairs: WellStairs | None = setting(None, description="Outside stairs from its floor up to the ground.", level="basic")
+
+
 class Opening(Strict):
     """A window or door set by hand on a facade."""
 
     name: str | None = setting(None, description="What it is called in lists (e.g. Kitchen).", level="basic", max_length=60)
     facade: Side = setting("front", description="The facade it is in.", level="basic")
     type: Literal["window", "door", "french_door", "garage_door"] = setting("window", description="Window, door, glass door to a terrace, or garage door.", level="basic")
-    floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
+    floor: int = setting(0, description="Floor, 0 the ground floor, -1 the basement.", level="basic", ge=-1, le=20)
     offset: float = setting(0.0, description="Position of its centre along the facade (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
     width: float | None = setting(None, description="Width of the opening in the wall in metres, frame included; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
     height: float | None = setting(None, description="Height of the opening in the wall in metres, frame included; none: by type (window 1.3, doors 2.1, garage door 2.2).", level="basic", gt=0.2, le=10)
@@ -357,6 +390,9 @@ class Opening(Strict):
     columns: int = setting(1, description="Panes side by side, divided by the frame.", level="basic", ge=1, le=12)
     rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
     glass: DoorGlass | None = setting(None, description="Front and garage doors: the glass in it, which lets light in; none: a closed door.", level="basic")
+    well: LightWell | None = setting(
+        None, description="The light well or outside stairs before it where it lies below the ground. None: in the basement a plain light well wherever the ground needs one, elsewhere none.", level="basic",
+    )
 
     @model_validator(mode="after")
     def _outline(self, info: ValidationInfo) -> Opening:
@@ -879,10 +915,6 @@ class Consumer(ObjectBase):
     figure: Literal["box", "tank", "heat_pump"] = setting("box", description="Its shape: a box, a tank (hot water), or a heat pump's outdoor unit with its fan.", level="basic")
 
 
-GroundCover = Literal["lawn", "meadow", "soil", "bed", "bark", "gravel", "sand", "paving", "stone", "concrete", "asphalt", "wood", "water"]
-GROUND_COVERS_TEXT = (
-    "lawn, meadow, soil (bare earth), bed (planted), bark (mulch), gravel, sand, paving, stone (slabs), concrete, asphalt, wood (deck), water (pond, pool)"
-)
 # Share of the light the ground throws back (for the rear side of bifacial modules and for facades); typical values
 ALBEDO: dict[str, float] = {
     "lawn": 0.23, "meadow": 0.2, "soil": 0.15, "bed": 0.15, "bark": 0.12, "gravel": 0.25, "sand": 0.35, "paving": 0.25,

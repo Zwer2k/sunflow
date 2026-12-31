@@ -45,7 +45,7 @@ const GAP_TEXT = html`<span class="gap-text"></span>`;
 const COVERING = new Set(["path", "street", "stairs"]);
 
 // What of a site none of its meshes is built from: its brightness, and what only shows inside a house
-const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall", "basement"]);
+const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall"]);
 
 // With only live values changing, shadows follow the sun this often
 const SHADOWS_EVERY_MS = 60 * 1000;
@@ -774,6 +774,7 @@ export class SfSiteScene extends LitElement {
     if (this._ground) this._ground.visible = true;
     for (const [mesh, material, visible] of this._put ?? []) Object.assign(mesh, { material, visible });
     this._put = [];
+    this._wells = [];
     this._sky.group.visible = Boolean(this.location);
   }
 
@@ -804,6 +805,9 @@ export class SfSiteScene extends LitElement {
       if (!child.userData.siteContent || child === this._ground || (child.userData.object && child !== group && within(child.userData.object))) continue;
       child.traverse((mesh) => {
         if (!mesh.isMesh && !mesh.isLine && !mesh.isSprite) return;
+        // Light wells belong to the ground: where that is seen, so are they
+        if (mesh.userData.well && this.inside.floor >= 0) return;
+        if (mesh.userData.well && child === group) this._wells.push([mesh, mesh.material]);
         this._put.push([mesh, mesh.material, mesh.visible]);
         // The walls of the house looked into are those of its inside now
         if (mesh.isMesh && mesh.castShadow && !(child === group && mesh.userData.body)) mesh.material = mesh.material.wireframe ? SHADOW_WIRE : SHADOW_ONLY;
@@ -821,6 +825,17 @@ export class SfSiteScene extends LitElement {
     const open = shafts.map(([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => this._inner.localToWorld(new THREE.Vector3(x, 0, z))).map((p) => [p.x, p.z]));
     this._opened = buildGround(this.site, this._look(), open);
     this._scene.add(this._opened);
+  }
+
+  /** Seen from the basement its light wells stand before their windows; those towards the viewer would hide the rooms. */
+  _turnWells() {
+    const eye = this._camera.position;
+    for (const [mesh, material] of this._wells ?? []) {
+      const place = mesh.parent.getWorldPosition(new THREE.Vector3());
+      const out = new THREE.Vector3(0, 0, 1).transformDirection(mesh.parent.matrixWorld);
+      const towards = !this.topView && out.dot(eye.clone().sub(place)) > 0;
+      Object.assign(mesh, mesh.userData.well.plate || towards ? { material: SHADOW_ONLY, visible: mesh.castShadow } : { material, visible: true });
+    }
   }
 
   /** What the view and the sun's shadows are fitted to: the plot, or the house looked into. */
@@ -1336,6 +1351,7 @@ export class SfSiteScene extends LitElement {
     for (const place of this._framed(bounds)) frame.expandByPoint(place.applyMatrix4(camera.matrixWorldInverse));
     // Walls towards the viewer are cut low
     this._inner?.userData.turn(this.topView ? null : this._viewerIn());
+    this._turnWells();
     // Room for the label columns at both sides; inside there are none, but bars over the picture
     const side = width >= COLUMNS_FROM && !this._inner ? Math.min(210, width * 0.2) : 0;
     const [above, below] = this._inner ? INSIDE_BARS.map((pixels) => Math.min(pixels, height / 4)) : [0, 0];

@@ -11,7 +11,7 @@ import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { showModal } from "../lib/modal.js";
 import { poll } from "../lib/poll.js";
-import { footprint, plotCorners } from "../lib/site/build.js";
+import { footprint, groundAt, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
 import { PALETTE, shadeColor } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
@@ -1527,7 +1527,7 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .object=${plan} .floor=${hasFloor(plan, this._plan.floor) ? this._plan.floor : this._plan.floor < 0 ? 0 : storeys(plan).length - 1} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
+          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .groundOf=${(wing, side) => groundAt(this._site, plan, wing, side)} .object=${plan} .floor=${hasFloor(plan, this._plan.floor) ? this._plan.floor : this._plan.floor < 0 ? 0 : storeys(plan).length - 1} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
               ?unsaved=${this._dirty || !this._saved} ?blocked=${this._busy || this._errors.length > 0} @save=${() => this._save()}
               .modules=${this._fit?.id === plan.id ? Object.values(this._fit.drawn).reduce((sum, count) => sum + count, 0) : null}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}

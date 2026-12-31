@@ -7,7 +7,7 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { BASEMENT, STILE, autoOpenings, crossings, floorBase, glassIn, hasFloor, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
+import { BASEMENT, STILE, autoOpenings, crossings, floorBase, glassIn, hasFloor, inBasement, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
 // Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
 // this they are one, and one this near a wall is on it (metres)
@@ -382,6 +382,12 @@ const FACADES = {
   front: ([w, d], x) => [x, d], back: ([w, d], x) => [-x, -d], left: ([w], x) => [-w, x], right: ([w], x) => [w, -x],
 };
 
+/** The places before a facade (of the house, or of a wing) in the house's frame: along it from its middle to the right seen from outside, and out from it. */
+export function facadePlace(object, wing, side) {
+  const { half: [w, d], out } = partOf(object, wing);
+  return (across, away) => out(FACADES[side]([w + away, d + away], across));
+}
+
 /** Whether an opening belongs to a floor or reaches into it from the one below. */
 function reaches(owner, opening, floor) {
   if ((opening.floor ?? 0) === floor) return true;
@@ -508,10 +514,11 @@ export function digBasement(object) {
   object.basement ??= {};
 }
 
-/** Takes the basement of a building away, with its rooms and stairs. */
+/** Takes the basement of a building away, with its rooms, stairs, windows and doors. */
 export function fillBasement(object) {
   object.basement = null;
   object.plans = (object.plans ?? []).filter((plan) => plan.floor !== BASEMENT);
+  for (const part of [object, ...(object.wings ?? [])]) part.openings = (part.openings ?? []).filter((opening) => !inBasement(opening));
 }
 
 /** Whether a floor has been divided into rooms (or named) at all. */
