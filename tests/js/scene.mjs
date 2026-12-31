@@ -28,5 +28,16 @@ async function built(objects, more) {
 export const roomLight = async (objects, more = {}) => (await import("../../frontend/src/lib/site/room-light.js")).roomLight(await built(objects, more));
 export const roomSun = async (objects, room, more = {}) => (await import("../../frontend/src/lib/site/room-light.js")).roomSun(await built(objects, more), 0, room);
 export const windowLight = async (objects, more = {}) => (await import("../../frontend/src/lib/site/window-light.js")).windowLight(await built(objects, more));
+/** Which parts of the ground have a hole at a place, and what a floor looked into needs open: {shafts, open}. */
+export async function groundUnder(object, floor, [x, z]) {
+  const { site } = await built([object], {});
+  const THREE = await import("../../frontend/vendor/three/three.module.js");
+  const { buildGround } = await import("../../frontend/src/lib/site/build.js");
+  const { buildInterior } = await import("../../frontend/src/lib/site/interior.js");
+  const { shafts } = buildInterior(object, floor).userData;
+  const ground = buildGround(site, { season: "summer", snow: false }, shafts.map(([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]));
+  ground.updateMatrixWorld(true);
+  return { shafts, open: !new THREE.Raycaster(new THREE.Vector3(x, 50, z), new THREE.Vector3(0, -1, 0)).intersectObject(ground, true).length };
+}
 export const times = () => import("../../frontend/src/lib/site/room-light.js");
 export const windows = () => import("../../frontend/src/lib/site/window-light.js");

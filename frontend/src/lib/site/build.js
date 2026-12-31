@@ -2434,7 +2434,7 @@ const overlap = (a, b) => crosses(a, b) || inside(b, a[0].x, a[0].z) || inside(a
  * Where the ground is cut out for an area with its own height: outlines on the plot's map. A hollow
  * needs it, and a raised area gets it too; areas across the plot's edge or across another one lie on the ground instead.
  */
-function groundHoles(site, corners) {
+function groundHoles(site, corners, more) {
   const holes = [];
   for (const object of site.objects ?? []) {
     if (!shapesGround(object)) continue;
@@ -2447,6 +2447,11 @@ function groundHoles(site, corners) {
     if (!within && overlap(points, corners)) continue;
     if (holes.some((hole) => overlap(hole.points, points))) continue;
     holes.push({ points, within });
+  }
+  for (const outline of more) {
+    const points = outline.map(([x, z]) => ({ x, z }));
+    // In a hollow there is no ground left to cut
+    if (points.every((point) => inside(corners, point.x, point.z)) && !holes.some((hole) => overlap(hole.points, points))) holes.push({ points, within: true });
   }
   return holes;
 }
@@ -2498,7 +2503,7 @@ function smoothNormals(geometry, count) {
  * along its edges. The base reaches under everything around the plot; with nothing there the plot
  * stands raised on it. Areas with a height of their own are cut out and draw themselves.
  */
-export function buildGround(site, look) {
+export function buildGround(site, look, open = []) {
   const group = new THREE.Group();
   const corners = plotCorners(site);
   const terrain = terrainOf(site);
@@ -2518,7 +2523,7 @@ export function buildGround(site, look) {
   }
   const low = Math.min(...probes.map(([x, z]) => height(x, z))) - step - 0.5;
   const both = { side: THREE.DoubleSide };
-  const holes = groundHoles(site, corners);
+  const holes = groundHoles(site, corners, open);
   const cut = (list) => list.map((hole) => hole.points.map((point) => [point.x, point.z]));
   group.add(prism(base, (x, z) => height(x, z) - step, () => low, material(bounds.outside ? "#343b44" : "#2d333c", both), { cast: false }, cut(holes), terrain.fineAt ?? fine));
   // Free terrain shades softly over its folds

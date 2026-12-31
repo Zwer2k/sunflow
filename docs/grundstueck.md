@@ -248,8 +248,23 @@ verbindet die Räume, so entstehen auch L-förmige.
 Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
 Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert sich
 die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine
-Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Dachgeschoss und Keller lassen sich
+Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Das Dachgeschoss lässt sich
 noch nicht einteilen.
+
+#### Keller
+
+„+ UG“ links neben den Etagen (oder „Keller anlegen“ beim Haus) unterkellert das Haus. Das Untergeschoss ist so
+groß wie das Erdgeschoss samt Anbauten und wird mit denselben Werkzeugen eingeteilt; die Wände des Erdgeschosses
+sind gestrichelt zu sehen und lassen sich übernehmen. Ohne Auswahl stehen rechts die **Höhe bis zum Erdgeschoss**
+(von Fußboden zu Fußboden) und die Dicke der Kelleraußenwand, wenn sie anders ist als oben.
+
+- **Nur zum Teil unterkellert**: den Teil ohne Keller mit einer Wand abtrennen, anklicken und „Nicht unterkellert“
+  ankreuzen. Er ist dann schraffiert und zählt nicht zur Fläche.
+- **Kellertreppe**: im Untergeschoss zeichnen, das Erdgeschoss bekommt die Öffnung von selbst.
+- „3D“ zeigt den Keller von innen, ohne den Boden darüber und ringsum.
+
+Kellerfenster gibt es noch nicht, deshalb fehlt der Keller auch bei „Licht in den Räumen“. An der Verschattung der
+Module ändert er nichts. „Keller entfernen“ nimmt ihn mit Räumen und Treppe weg.
 
 #### Treppen im Haus
 

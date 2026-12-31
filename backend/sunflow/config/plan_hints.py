@@ -107,7 +107,10 @@ def _rounded(values: tuple[float, ...]) -> list[float]:
 
 
 def _hints(building: Building, plan: FloorPlan) -> Iterator[dict[str, Any]]:
-    floor = t("Erdgeschoss") if plan.floor == 0 else t("{number}. Obergeschoss", number=plan.floor)
+    floor = t("Untergeschoss") if plan.floor < 0 else t("Erdgeschoss") if plan.floor == 0 else t("{number}. Obergeschoss", number=plan.floor)
+    if plan.floor < 0 and building.basement is None:
+        yield {"kind": "no_floor", "message": t("Das Gebäude hat keinen Keller. Sein Grundriss bleibt erhalten, wird aber nicht gezeigt."), "floors": building.floors}
+        return
     if plan.floor >= building.floors:
         message = t("{floor}: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.", floor=floor)
         yield {"kind": "no_floor", "message": message, "floors": building.floors}

@@ -37,7 +37,7 @@ export function openingThumb(opening, size = 34) {
 }
 
 export const OPENING_NAMES = { window: t("Fenster"), door: t("Tür"), french_door: t("Terrassentür"), garage_door: t("Tor") };
-export const floorShort = (floor) => (floor ? t("{number}. OG", { number: floor }) : t("EG"));
+export const floorShort = (floor) => (floor > 0 ? t("{number}. OG", { number: floor }) : floor ? t("UG") : t("EG"));
 
 /** Names told apart where several read the same: counted from the left. place: how far along its facade the one at an index is. */
 export function toldApart(names, place) {

@@ -490,7 +490,7 @@ def test_where_the_sides_of_a_wing_look(side: str, looks: list[str]) -> None:
 
 # Everything a plan can have, each once other than what it is without being told
 TOLD = {
-    "floor": 1, "rooms": [{"id": "a", "name": "Hall", "points": [[0, 0], [4, 0], [4, 4]]}],
+    "floor": 1, "rooms": [{"id": "a", "name": "Hall", "points": [[0, 0], [4, 0], [4, 4]], "undug": True}],
     "doors": [{"at": [1, 0], "type": "glass", "width": 1.2, "height": 2.2, "swing": 3, "glass": {"width": 0.3, "height": 1.5, "bottom": 0.3, "offset": 0.1}}],
     "stairs": [{"corners": [[0, 0], [1, 3]], "form": "half", "up": "left", "turns": "left", "bend": "landing", "flight": 0.8, "risers": 15}],
     "walls": [{"at": [2, 0], "thickness": 0.24}], "unwalled": [[3, 0]],

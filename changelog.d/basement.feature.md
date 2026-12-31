@@ -1,0 +1,1 @@
+Property scene: houses can have a basement. "+ BF" in the floor plan adds it, with rooms, doors and stairs up to the ground floor, a height and wall thickness of its own, and parts that are not dug out. It can be looked into like any other floor.

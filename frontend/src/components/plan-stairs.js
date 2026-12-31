@@ -17,19 +17,20 @@ const LONGEST = 20;
 const TREADS = [0.1, 0.6];
 const RISERS = [2, 60];
 
-export const floorName = (floor) => (floor === 0 ? t("Erdgeschoss") : t("{number}. Obergeschoss", { number: floor }));
+export const floorName = (floor) => (floor > 0 ? t("{number}. Obergeschoss", { number: floor }) : floor ? t("Untergeschoss") : t("Erdgeschoss"));
 /** Centimetres as building plans have them: with a half where there is one. */
 export const centimetres = (value) => metres(value * 100, Math.abs(value * 100 - Math.round(value * 100)) < 0.05 ? 0 : 1);
 const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
 
 /** What stairs are called on the floor they start from. */
 export function stairsTitle(object, floor) {
+  if (floor < 0) return t("Treppe ins Erdgeschoss");
   if (floor + 1 < storeys(object).length) return t("Treppe ins {number}. Obergeschoss", { number: floor + 1 });
   return object.roof?.shape === "flat" ? t("Treppe") : t("Treppe ins Dachgeschoss");
 }
 
 /** And on the floor they lead to. */
-export const stairsBelowTitle = (floor) => (floor === 1 ? t("Treppe aus dem Erdgeschoss") : t("Treppe aus dem {number}. Obergeschoss", { number: floor - 1 }));
+export const stairsBelowTitle = (floor) => (floor === 0 ? t("Treppe aus dem Untergeschoss") : floor === 1 ? t("Treppe aus dem Erdgeschoss") : t("Treppe aus dem {number}. Obergeschoss", { number: floor - 1 }));
 
 /** Their steps as on a building plan: 16 Stg. 17,5/28. */
 export const stepsText = ({ risers, rise, tread }) => t("{risers} Stg. {rise}/{tread}", { risers, rise: centimetres(rise), tread: centimetres(tread) });

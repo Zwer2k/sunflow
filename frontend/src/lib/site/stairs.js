@@ -7,7 +7,7 @@
  * In their own frame the lowest step's edge is at the front, the first flight leads to the back, and
  * stairs that turn right turn to +x.
  */
-import { storeys } from "./openings.js";
+import { floorHeight, hasFloor, storeys } from "./openings.js";
 import { along, area, clearOutline, distance, heading, innerAt, innerWalls, inside, isOpen, middle, nearest, planOf, planOutline, reach, shellOf, without } from "./rooms.js";
 
 // A riser where their number is not told, and what one step and two risers make together (metres)
@@ -59,7 +59,7 @@ const whole = (stairs) => ({ form: "straight", up: "back", turns: "right", bend:
 /** How high the stairs of a floor lead: to the next one, or up to the attic. */
 export function stairHeight(object, floor) {
   const heights = storeys(object);
-  const high = heights[floor] ?? heights.at(-1);
+  const high = floorHeight(object, floor) ?? heights.at(-1);
   return floor + 1 < heights.length ? high : Math.min(high, STOREY);
 }
 
@@ -491,7 +491,7 @@ export const stairsOn = (object, floor) => (object.plans ?? []).find((plan) => p
 
 /** What the stairs from below leave open in a floor: [{stairs, index, boxes}]. */
 export function openingsIn(object, floor) {
-  if (floor < 1) return [];
+  if (!hasFloor(object, floor - 1)) return [];
   const height = stairHeight(object, floor - 1);
   return stairsOn(object, floor - 1).map((stairs, index) => ({ stairs, index, boxes: stairOpening(stairs, height) }));
 }

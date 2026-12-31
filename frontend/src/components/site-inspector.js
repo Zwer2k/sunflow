@@ -7,9 +7,9 @@ import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
-import { RISING, autoOpenings, cornerGaps, facadeLength, facing, freePlace, hasRoom, isLeaf, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
+import { BASEMENT, RISING, autoOpenings, cornerGaps, facadeLength, facing, floorsOf, freePlace, hasRoom, isLeaf, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
-import { clearOutline, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
+import { clearOutline, digBasement, firstPlanned, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { freeArea, takenOn } from "../lib/site/stairs.js";
 import { arrayFor } from "../lib/site/propose.js";
 import { usualYield } from "../lib/site/shading.js";
@@ -832,17 +832,20 @@ export class SfSiteInspector extends LitElement {
 
   /** The way into the floor plan, and what each floor has so far. */
   _renderRooms(object) {
-    const floors = storeys(object).map((_, floor) => floor);
-    const planned = floors.filter((floor) => isPlanned(object, floor));
-    return html`<button class="primary wide" @click=${() => this._emit("plan", { id: object.id, floor: planned[0] ?? 0 })}>${icon("rooms", 18)}${planned.length ? t("Grundriss bearbeiten") : t("Grundriss zeichnen")}</button>
+    const planned = floorsOf(object).filter((floor) => isPlanned(object, floor));
+    return html`<button class="primary wide" @click=${() => this._emit("plan", { id: object.id, floor: firstPlanned(object) ?? 0 })}>${icon("rooms", 18)}${planned.length ? t("Grundriss bearbeiten") : t("Grundriss zeichnen")}</button>
       ${planned.length
         ? planned.map((floor) => {
           const { outline, outer, inner } = shellOf(object, floor);
           const { rooms } = planOf(object, floor);
-          const size = rooms.reduce((sum, room) => sum + freeArea(clearOutline(room.points, outline, outer, inner), takenOn(object, floor)), 0);
-          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorShort(floor)}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
+          const size = rooms.filter((room) => !room.undug).reduce((sum, room) => sum + freeArea(clearOutline(room.points, outline, outer, inner), takenOn(object, floor)), 0);
+          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorShort(floor)}</b><span class="grow">${rooms.flatMap((room, index) => (room.undug ? [] : [room.name || t("Raum {number}", { number: index + 1 })])).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
         })
-        : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}`;
+        : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}
+      ${object.basement ? nothing : html`<button class="secondary wide" @click=${() => {
+        this._edit((site) => digBasement(this._target(site)));
+        this._emit("plan", { id: object.id, floor: BASEMENT });
+      }}>${icon("plus", 16)}${t("Keller anlegen")}</button>`}`;
   }
 
   /** The settings of one window or door, and what copies or removes it. */

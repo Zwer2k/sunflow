@@ -133,8 +133,22 @@ export function storeys(owner) {
   return Array(floors).fill(owner.floor_height ?? 2.8);
 }
 
-/** Height of a floor above the ground; above the last full floor (in the gable) it goes on with that one's height. */
+/** The floor under the ground floor, where a building has a basement. */
+export const BASEMENT = -1;
+const BASEMENT_HEIGHT = 2.5;
+
+/** The floors a building has, from the bottom: its basement, then the full ones from the ground floor (0). */
+export const floorsOf = (owner) => [...(owner.basement ? [BASEMENT] : []), ...storeys(owner).keys()];
+
+/** Whether a building has a floor. */
+export const hasFloor = (owner, floor) => (floor === BASEMENT ? Boolean(owner.basement) : floor >= 0 && floor < storeys(owner).length);
+
+/** How far it is from a floor up to the next one; undefined above the last full floor. */
+export const floorHeight = (owner, floor) => (floor === BASEMENT ? owner.basement?.height ?? BASEMENT_HEIGHT : storeys(owner)[floor]);
+
+/** Height of a floor above the ground, less than 0 below it; above the last full floor (in the gable) it goes on with that one's height. */
 export function floorBase(owner, floor) {
+  if (floor === BASEMENT) return (owner.plinth ?? 0.3) - floorHeight(owner, floor);
   const heights = storeys(owner);
   const full = heights.slice(0, Math.min(floor, heights.length)).reduce((sum, height) => sum + height, 0);
   return (owner.plinth ?? 0.3) + full + Math.max(0, floor - heights.length) * heights.at(-1);
@@ -161,7 +175,7 @@ export function wingOwner(object, wing) {
     width: wing.width ?? 5, depth: wing.depth ?? 4, floors, floor_height: heights[0], plinth: object.plinth ?? 0.3,
     // A wing as high as the main house keeps its floors' heights
     floor_heights: floors === heights.length ? heights : [],
-    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], blank: wing.blank ?? [], windows: object.windows, outer_walls: wing.outer_walls ?? {},
+    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], blank: wing.blank ?? [], windows: object.windows, outer_walls: wing.outer_walls ?? {}, basement: object.basement,
   };
 }
 

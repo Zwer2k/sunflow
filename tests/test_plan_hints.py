@@ -64,6 +64,9 @@ def test_what_a_floor_is_made_of(wings: list[dict[str, Any]], floor: int, parts:
         pytest.param({"walls": ((0, 1), (2, 0))}, [("wall", "Erdgeschoss: Wandstärken, zu denen es keine Wand zwischen zwei Räumen gibt: 1.")], id="thickness-of-no-wall"),
         pytest.param({"unwalled": ((0, 1), (2, 0))}, [("unwalled", "Erdgeschoss: Offene Übergänge, die nicht zwischen zwei Räumen liegen: 1.")], id="open-in-the-middle-of-a-room"),
         pytest.param({"floor": 2}, [("no_floor", "2. Obergeschoss: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.")], id="floor-the-house-lacks"),
+        pytest.param({"floor": -1}, [("no_floor", "Das Gebäude hat keinen Keller. Sein Grundriss bleibt erhalten, wird aber nicht gezeigt.")], id="no-basement"),
+        pytest.param({"floor": -1, "basement": {}, "rooms": [ROOMS[0], ROOMS[1] | {"undug": True}]}, [], id="basement-under-one-half"),
+        pytest.param({"floor": -1, "basement": {}, "rooms": ROOMS[:1], "doors": ()}, [("open", "Untergeschoss: 40,0 m² gehören zu keinem Raum.")], id="basement-with-a-gap"),
         pytest.param({"floor": 5, "rooms": []}, [], id="not-divided-yet"),
         pytest.param(
             {"rooms": [{"id": "a", "points": [[-5, -4], [1, -4], [-1, 4], [-5, 4]]}, {"id": "b", "points": [[1, -4], [5, -4], [5, 4], [-1, 4]]}], "doors": ((0, 0),)},
