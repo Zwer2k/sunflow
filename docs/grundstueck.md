@@ -175,7 +175,10 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   nächsten möglichen Wert. Die **Form**
   ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
   Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
-  Flügel und Felder teilen das Glas. Ein Fenster lässt sich daneben kopieren oder auf die anderen
+  Flügel und Felder teilen das Glas. Breite und Höhe meinen die **Öffnung in der Wand**, von Laibung zu
+  Laibung, nicht die Glasscheibe: Den Rahmen zieht Sunflow für das Licht selbst ab. Der **Abstand von der
+  Mitte** geht von der Mitte der Wand (Außenmaß) bis zur Mitte der Öffnung, von außen gesehen nach rechts
+  positiv, nach links negativ. Ein Fenster lässt sich daneben kopieren oder auf die anderen
   Etagen übernehmen. Ein Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern), die
   Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster;
   ihre Seiten, Dachflächen und Neigungen heißen danach, wohin sie schauen (vorn ist die Straße).

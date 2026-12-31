@@ -1,0 +1,1 @@
+Property: windows and doors say what their width and height mean: the opening in the wall, not the pane. Sunflow takes off the frame itself when it works out the light. The distance from the middle is explained there, too.
