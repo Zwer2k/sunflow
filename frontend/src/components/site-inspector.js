@@ -7,7 +7,8 @@ import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { RISING, autoOpenings, facing, freePlace, hasRoom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
-import { area, clearOutline, isPlanned, planOf, planOutline } from "../lib/site/rooms.js";
+import { clearOutline, isPlanned, planOf, planOutline } from "../lib/site/rooms.js";
+import { freeArea, takenOn } from "../lib/site/stairs.js";
 import { arrayFor } from "../lib/site/propose.js";
 import { usualYield } from "../lib/site/shading.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
@@ -829,7 +830,7 @@ export class SfSiteInspector extends LitElement {
         ? planned.map((floor) => {
           const outline = planOutline(object, floor);
           const { rooms } = planOf(object, floor);
-          const size = rooms.reduce((sum, room) => sum + area(clearOutline(room.points, outline, object.outer_wall, object.inner_wall)), 0);
+          const size = rooms.reduce((sum, room) => sum + freeArea(clearOutline(room.points, outline, object.outer_wall, object.inner_wall), takenOn(object, floor)), 0);
           return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorShort(floor)}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
         })
         : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}`;

@@ -1,15 +1,17 @@
 import { LitElement, html, svg, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import { confirmDialog } from "./dialog.js";
 import { PlanPictures } from "./plan-picture.js";
+import { drawOpeningFor, drawStairs, floorName, stairsBelowTitle, stairsCard, stairsTitle, stairsWord, stepsText } from "./plan-stairs.js";
 import { fitting, pictureIn } from "../lib/plan-photo.js";
 import { enlarged, homography, inSight, matrix3d, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { metres, typed } from "../lib/site/lengths.js";
 import { autoOpenings, facing, freePlace, isSpread, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
-  DOOR_LEAST, along, area, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace,
-  middle, moveWall, nearest, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellOf, takenAt, wholeWall,
+  DOOR_LEAST, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
+  middle, moveWall, nearest, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellOf, takenAt, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
+import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
 import { uiSheet } from "../lib/ui.js";
 import { t } from "../lib/i18n.js";
 
@@ -17,10 +19,18 @@ import { t } from "../lib/i18n.js";
 const STEP = 0.05;
 const FINE = 0.01;
 const CATCH = 10;
-// Over a picture of the plan its lines count, not walls further off than this (metres)
+// Over a picture of the plan its lines count, not walls further off than this (metres); stairs nearly always stand at one
 const CATCH_TRACED = 0.08;
+const CATCH_STAIRS_TRACED = 0.2;
 // How near a press must be to a wall, door or window, in pixels: with the mouse, with a finger
 const GRIP = { mouse: 7, touch: 18 };
+// On stairs a wall, door or window beside them only so near, and the rings that size the stairs (mouse only)
+const GRIP_ON_STAIRS = 3;
+const GRIP_RING = 8;
+// Drawn shorter than this stairs are put as with a click (metres)
+const LEAST_DRAWN = 0.6;
+// What stays free at a door for people to pass (metres)
+const DOORWAY = 0.8;
 const SLOP = 5;
 // Pixels a drawn wall is led before its direction is taken from them, and how far to the side it then turns round a corner
 const LEAD = 24;
@@ -40,7 +50,6 @@ const NAMES = [t("Wohnzimmer"), t("Küche"), t("Bad"), t("WC"), t("Flur"), t("Sc
 const DOOR_TYPES = { door: t("Tür"), glass: t("Glastür"), open: t("Durchgang") };
 const OPENING_TYPES = { window: t("Fenster"), french_door: t("Terrassentür"), door: t("Haustür"), garage_door: t("Tor") };
 const SIDES = { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") };
-const squares = (clear) => metres(Math.max(area(clear), 0), 1);
 const round = (value, step = FINE) => Math.round(Math.round(value / step) * step * 100) / 100;
 const drawn = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -49,8 +58,10 @@ const left = ([x, z]) => [-z, x];
 /** A direction or the one back, whichever runs to the right, or to the front where a wall runs along the depth. */
 const forth = (way) => ((Math.abs(way[0]) > Math.abs(way[1]) ? way[0] : way[1]) < 0 ? [-way[0], -way[1]] : way);
 
-/** What a floor is called. */
-export const floorName = (floor) => (floor === 0 ? t("Erdgeschoss") : t("{number}. Obergeschoss", { number: floor }));
+// The sides of stairs with the axis they lie across and which end of the rectangle they are
+const EDGES = { left: [0, 0], right: [0, 1], back: [1, 0], front: [1, 1] };
+
+export { floorName };
 
 /**
  * The floor plan of a building, filling the place it is put in: rooms made by dividing the floor with
@@ -118,7 +129,7 @@ class SunflowFloorPlan extends LitElement {
     .card h4 { margin: 0; font-size: 13px; }
     .board { position: relative; min-width: 0; min-height: 0; background: var(--sf-bg); overflow: hidden; }
     svg.plan { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
-    svg.plan.wall, svg.plan.door, svg.plan.window { cursor: crosshair; }
+    svg.plan.wall, svg.plan.door, svg.plan.window, svg.plan.stairs { cursor: crosshair; }
     svg.plan.panning { cursor: grabbing; }
     svg.plan:focus { outline: none; }
     .room { stroke: none; }
@@ -133,6 +144,17 @@ class SunflowFloorPlan extends LitElement {
     .auto .thin { opacity: 0.5; }
     .open { stroke-dasharray: 5 4; }
     .halo { fill: none; stroke: var(--sf-primary); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+    .step { fill: var(--sf-surface); stroke: var(--sf-text); stroke-width: 1px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+    .walk { fill: none; stroke: var(--sf-primary); stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+    circle.walk { fill: var(--sf-surface); }
+    .hole { fill: color-mix(in srgb, var(--sf-text) 18%, transparent); }
+    .hole.chosen { stroke: var(--sf-primary); stroke-width: 5px; }
+    .hole.chosen rect { vector-effect: non-scaling-stroke; }
+    .from-below .step { fill: var(--sf-subtle); stroke: var(--sf-muted); fill-opacity: 0.75; }
+    .drawn .step { stroke: var(--sf-primary); }
+    .paper .step { fill: none; stroke: var(--sf-primary); }
+    .word rect { fill: var(--sf-surface); stroke: var(--sf-border); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+    .ring { fill: var(--sf-surface); stroke: var(--sf-primary); stroke-width: 2px; vector-effect: non-scaling-stroke; }
     .ghost { stroke: var(--sf-primary); stroke-opacity: 0.75; fill: none; stroke-linejoin: miter; }
     .cut { fill: var(--sf-primary); fill-opacity: 0.14; }
     .line { stroke: var(--sf-primary); stroke-width: 1px; vector-effect: non-scaling-stroke; }
@@ -170,6 +192,14 @@ class SunflowFloorPlan extends LitElement {
     .chips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: 12px; cursor: pointer; }
     .chips button:hover { background: var(--sf-subtle); }
     .chips button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
+    .chips span { align-self: center; font-size: 12px; color: var(--sf-muted); }
+    .chips .icon { vertical-align: -3px; margin-right: 4px; }
+    .forms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+    .forms button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 5px; border: 1px solid var(--sf-border); border-radius: 9px; background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: 11.5px; cursor: pointer; }
+    .forms button:hover { background: var(--sf-subtle); }
+    .forms button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); font-weight: 600; }
+    .printed { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--sf-text); }
+    .field .printed input { width: 58px; text-align: center; }
     .steps { display: none; }
     @media (any-pointer: coarse) { .steps { display: grid; } }
     .wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; width: 100%; }
@@ -181,7 +211,7 @@ class SunflowFloorPlan extends LitElement {
     :host([narrow]) { position: fixed !important; inset: 0 !important; z-index: 60 !important; border: 0; border-radius: 0; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
     :host([narrow]) aside { border-left: 0; border-top: 1px solid var(--sf-border); height: 34vh; box-sizing: border-box; }
     :host([narrow]) .tools { bottom: 8px; padding: 4px; }
-    :host([narrow]) .tools button { min-width: 58px; }
+    :host([narrow]) .tools button { min-width: 54px; padding: 6px 3px 5px; }
     :host([narrow]) .zoom button:not(.sheet), :host([narrow]) header .title, :host([narrow]) header .done span { display: none; }
     :host([narrow]) .zoom { bottom: 78px; }
     :host([narrow]) .zoom button { width: 42px; height: 42px; border-radius: 50%; box-shadow: var(--sf-shadow-md); }
@@ -210,6 +240,8 @@ class SunflowFloorPlan extends LitElement {
     // The modules there were before the house got another size
     this._carried = null;
     this._fingers = new Map();
+    // What is to be chosen once another floor is shown
+    this._meant = null;
     this._picturing = null;
     this._dropping = false;
     this._pictures = new PlanPictures(this);
@@ -261,7 +293,8 @@ class SunflowFloorPlan extends LitElement {
 
   willUpdate(changed) {
     if (changed.has("floor") || (changed.has("object") && changed.get("object")?.id !== this.object?.id)) {
-      this._chosen = null;
+      this._chosen = this._meant;
+      this._meant = null;
       this._ghost = null;
       this._view = null;
       this._note = null;
@@ -277,6 +310,8 @@ class SunflowFloorPlan extends LitElement {
     if (this._chosen?.type === "wall" && !this._chosenWall()) this._chosen = null;
     if (this._chosen?.type === "room" && !this._plan.rooms.some((room) => room.id === this._chosen.id)) this._chosen = null;
     if (this._chosen?.type === "door" && !this._plan.doors[this._chosen.index]) this._chosen = null;
+    if (this._chosen?.type === "stairs" && !this._stairs[this._chosen.index]) this._chosen = null;
+    if (this._chosen?.type === "opening" && !this._fromBelow[this._chosen.index]) this._chosen = null;
     if (this._chosen?.type === "window" && !this._openings.some((entry) => this._isChosen(entry))) this._chosen = null;
   }
 
@@ -295,6 +330,16 @@ class SunflowFloorPlan extends LitElement {
     this._walls = innerWalls(this._plan, this._outline);
     this._openings = this._drag?.openings ?? planOpenings(object, this.floor);
     this._clear = this._plan.rooms.map((room) => this._faces(room));
+    this._height = stairHeight(object, this.floor);
+    this._stairs = this._plan.stairs.map((stairs) => ({ stairs, ...stairGeometry(stairs, this._height) }));
+    this._fromBelow = openingsIn(object, this.floor).map((entry) => ({ ...entry, ...stairGeometry(entry.stairs, stairHeight(object, this.floor - 1)) }));
+    // What of the floor is none to stand on
+    this._taken = [...this._stairs.flatMap(({ flights }) => flights), ...this._fromBelow.flatMap(({ boxes }) => boxes)];
+  }
+
+  /** A room's area between its walls without stairs and openings, in square metres. */
+  _area(index) {
+    return freeArea(this._clear[index], this._taken);
   }
 
   _faces(room) {
@@ -473,7 +518,15 @@ class SunflowFloorPlan extends LitElement {
 
   _hit(p, grip) {
     const { pixel } = this._shown();
-    const near = grip * pixel;
+    const ring = grip === GRIP.mouse ? this._rings().find(({ at }) => distance(at, p) <= GRIP_RING * pixel) : null;
+    if (ring) return { type: "ring", index: this._chosen.index, side: ring.side };
+    const own = this._stairs.findLastIndex(({ outline }) => inside(outline, p));
+    const room = this._plan.rooms.findIndex((entry) => inside(entry.points, p));
+    // Stairs are drawn right beside walls and doors: neither is meant then
+    if (this._tool === "stairs") return own >= 0 ? { type: "stairs", index: own } : room >= 0 ? { type: "room", index: room } : null;
+    const below = this._fromBelow.find(({ boxes }) => boxes.some(([x0, z0, x1, z1]) => p[0] > x0 && p[0] < x1 && p[1] > z0 && p[1] < z1));
+    const stairs = this._tool !== "pick" ? null : own >= 0 ? { type: "stairs", index: own } : below ? { type: "opening", index: below.index } : null;
+    const near = (stairs ? GRIP_ON_STAIRS : grip) * pixel;
     const door = this._plan.doors.findIndex((entry) => {
       const wall = doorWall(this._walls, entry);
       if (!wall) return false;
@@ -495,8 +548,7 @@ class SunflowFloorPlan extends LitElement {
       if (away <= this._inner / 2 + near && (!best || away < best.away)) best = { away, wall };
     }
     if (best) return { type: "wall", wall: best.wall };
-    const room = this._plan.rooms.findIndex((entry) => inside(entry.points, p));
-    return room >= 0 ? { type: "room", index: room } : null;
+    return stairs ?? (room >= 0 ? { type: "room", index: room } : null);
   }
 
   /** The direction into the building from an opening's outside. */
@@ -522,7 +574,7 @@ class SunflowFloorPlan extends LitElement {
     this._chosen = !hit ? null
       : hit.type === "room" ? { type: "room", id: this._plan.rooms[hit.index].id }
       : hit.type === "wall" ? { type: "wall", at: middle(hit.wall.a, hit.wall.b) }
-      : hit.type === "door" ? { type: "door", index: hit.index }
+      : ["door", "stairs", "opening"].includes(hit.type) ? { type: hit.type, index: hit.index }
       : { type: "window", wing: hit.opening.wing, index: hit.opening.index, side: hit.opening.side, offset: hit.opening.opening.offset };
   }
 
@@ -542,6 +594,14 @@ class SunflowFloorPlan extends LitElement {
     const step = fine ? FINE : STEP;
     const clear = behind + way - this._inner / 2;
     return { way: Math.round(clear / step) * step + this._inner / 2 - behind, corner: null };
+  }
+
+  /** Where the middle of a wall runs that stands with its face to stairs, those from below included. */
+  _besideStairs(plan = this._plan) {
+    const half = this._inner / 2;
+    return [...plan.stairs, ...this._fromBelow.map(({ stairs }) => stairs)].flatMap(({ corners: [low, high] }) => [
+      [low[0] - half, low[1] - half], [high[0] + half, low[1] - half], [high[0] + half, high[1] + half], [low[0] - half, high[1] + half],
+    ]);
   }
 
   /** The wall a pointer would put into a room: straight across from the wall nearest to it, or as it is drawn. */
@@ -596,7 +656,7 @@ class SunflowFloorPlan extends LitElement {
     const u = left(n);
     const room = reach(clear, base, u);
     if (!room) return null;
-    const others = [...plan.rooms.flatMap((entry) => entry.points), ...this._floorLines().flatMap(({ a, b }) => [a, b])];
+    const others = [...plan.rooms.flatMap((entry) => entry.points), ...this._floorLines().flatMap(({ a, b }) => [a, b]), ...this._besideStairs()];
     const inRoom = (q) => { const at = dot(minus(q, base), u); return at > -room[0] + 0.3 && at < room[1] - 0.3; };
     const over = turn ? dot(minus(turn, base), u) : 0;
     // Round measures for the part cut off, else for the narrower one
@@ -660,8 +720,92 @@ class SunflowFloorPlan extends LitElement {
     return { type: "window", wing, side, opening, a: along(at, way, -width / 2), b: along(at, way, width / 2) };
   }
 
+  /** The places people need at doors, on both sides of the wall: [x0, z0, x1, z1]. */
+  _doorways() {
+    const between = this._plan.doors.map((door) => [door.at, door.width ?? 0.9, this._inner / 2, doorWall(this._walls, door)]).filter(([, , , wall]) => wall);
+    const outer = this._openings.filter(({ opening }) => openingSize(opening).sill === 0).map((entry) => [middle(entry.a, entry.b), distance(entry.a, entry.b), this._outer, entry]);
+    return [...between, ...outer].map(([at, width, thick, { a, b }]) => {
+      const way = heading(a, b);
+      const half = [0, 1].map((axis) => (Math.abs(way[axis]) * width) / 2 + Math.abs(way[1 - axis]) * (thick + Math.min(width, DOORWAY)));
+      return [at[0] - half[0], at[1] - half[1], at[0] + half[0], at[1] + half[1]];
+    });
+  }
+
+  /** Stairs a pointer would put: as they are drawn from their lowest step on, or the ones that fit along the nearest wall. */
+  _stairsGhost(p, fine) {
+    const { from, moved, touch } = this._drag ?? { from: p };
+    const index = this._plan.rooms.findIndex((room) => inside(room.points, from));
+    if (!moved || Math.max(...minus(p, from).map(Math.abs)) < LEAST_DRAWN) {
+      // Stairs mostly go on where the ones from below arrive
+      const below = this._fromBelow.find(({ outline }) => inside(outline, from));
+      if (below) return { type: "stairs", stairs: { ...below.stairs, risers: null }, tight: false };
+      const found = index < 0 ? null : proposeStairs(this._clear[index], from, this._height, { doors: this._doorways(), taken: this._taken });
+      return found && { type: "stairs", ...found };
+    }
+    const faces = wallFaces(this._plan, this._shell);
+    const spans = [0, 1].map((axis) => [Math.min(from[axis], p[axis]), Math.max(from[axis], p[axis])]);
+    // Which end of the rectangle the lowest step's corner is
+    const ends = [0, 1].map((axis) => (p[axis] < from[axis] ? 1 : 0));
+    const step = fine ? FINE : STEP;
+    const side = (axis, end, value) => (fine ? null : this._sideCaught(faces, axis, end, value, spans[1 - axis], touch));
+    const first = from.map((value, axis) => side(axis, ends[axis], value) ?? round(value, step));
+    const last = p.map((value, axis) => side(axis, 1 - ends[axis], value) ?? first[axis] + round(value - first[axis], step));
+    const corners = [[Math.min(first[0], last[0]), Math.min(first[1], last[1])], [Math.max(first[0], last[0]), Math.max(first[1], last[1])]];
+    return { type: "stairs", stairs: drawnStairs(first, last, this._height, leansOn(corners, faces), this._clear[index]), tight: false };
+  }
+
+  /** Where a side of stairs (end 0 the left or back one) is caught: by a wall's face it would lean on, or in line with stairs from below. */
+  _sideCaught(faces, axis, end, value, [from, to], touch) {
+    const near = Math.min((touch ? GRIP.touch : CATCH) * this._shown().pixel, this._traced ? CATCH_STAIRS_TRACED : Infinity);
+    const leans = faces.filter((face) => face.axis === axis && face.into === (end ? -1 : 1) && Math.min(face.to, to) - Math.max(face.from, from) >= Math.min(0.1, to - from) - 1e-6);
+    return [...leans.map((face) => face.at), ...this._fromBelow.map(({ stairs }) => stairs.corners[end][axis])]
+      .reduce((best, at) => (Math.abs(at - value) <= near && (best === null || Math.abs(at - value) < Math.abs(best - value)) ? at : best), null);
+  }
+
+  _changeStairs(plan, index, stairs) {
+    return { ...plan, stairs: plan.stairs.map((entry, at) => (at === index ? stairs : entry)) };
+  }
+
+  _moveStairs({ plan, index, from, faces, touch }, p, fine) {
+    const stairs = plan.stairs[index];
+    const corners = stairs.corners.map((corner) => corner.map((value, axis) => value + p[axis] - from[axis]));
+    for (const axis of [0, 1]) {
+      const [low, high] = [corners[0][axis], corners[1][axis]];
+      const across = [corners[0][1 - axis], corners[1][1 - axis]];
+      const ways = fine ? [] : [low, high].flatMap((value, end) => { const at = this._sideCaught(faces, axis, end, value, across, touch); return at === null ? [] : [at - value]; });
+      // Else in steps of the clear distance to the wall on its left or behind it
+      const wall = Math.max(...faces.filter((face) => face.axis === axis && face.into === 1 && face.at <= low && face.from < across[1] && face.to > across[0]).map((face) => face.at), -Infinity);
+      const base = Number.isFinite(wall) ? wall : 0;
+      const by = ways.length ? ways.reduce((best, way) => (Math.abs(way) < Math.abs(best) ? way : best)) : base + round(low - base, fine ? FINE : STEP) - low;
+      for (const corner of corners) corner[axis] = Math.round((corner[axis] + by) * 1000) / 1000;
+    }
+    this._draft = this._changeStairs(plan, index, { ...stairs, corners });
+  }
+
+  /** Pulls one side of stairs. */
+  _pullStairs({ plan, index, from, faces, side }, p, fine) {
+    const stairs = plan.stairs[index];
+    const [axis, end] = EDGES[side];
+    const other = stairs.corners[1 - end][axis];
+    const value = stairs.corners[end][axis] + p[axis] - from[axis];
+    const caught = fine ? null : this._sideCaught(faces, axis, end, value, stairs.corners.map((corner) => corner[1 - axis]));
+    const size = Math.max(end ? (caught ?? value) - other : other - (caught ?? value), LEAST_STAIRS);
+    const at = other + (end ? 1 : -1) * (caught === null ? round(size, fine ? FINE : STEP) : size);
+    this._draft = this._changeStairs(plan, index, { ...stairs, corners: stairs.corners.map((corner, one) => corner.map((old, which) => (one === end && which === axis ? Math.round(at * 1000) / 1000 : old))) });
+  }
+
+  /** The rings that size the chosen stairs: one on each side that lies on no wall. */
+  _rings() {
+    const stairs = this._chosen?.type === "stairs" ? this._plan.stairs[this._chosen.index] : null;
+    if (!stairs || this._tool !== "pick") return [];
+    const walls = leansOn(stairs.corners, wallFaces(this._plan, this._shell));
+    const centre = middle(...stairs.corners);
+    return Object.entries(EDGES).filter(([side]) => !walls[side]).map(([side, [axis, end]]) => ({ side, at: centre.map((value, which) => (which === axis ? stairs.corners[end][axis] : value)) }));
+  }
+
   _aim(p, fine = false) {
-    this._ghost = this._tool === "wall" ? this._wallGhost(p, fine) : this._tool === "door" ? this._doorGhost(p) : this._tool === "window" ? this._openingGhost(p, "window") : null;
+    this._ghost = this._tool === "wall" ? this._wallGhost(p, fine) : this._tool === "door" ? this._doorGhost(p) : this._tool === "window" ? this._openingGhost(p, "window")
+      : this._tool === "stairs" ? this._stairsGhost(p, fine) : null;
   }
 
   /** What is chosen from now on; its panel is made anew. */
@@ -685,6 +829,13 @@ class SunflowFloorPlan extends LitElement {
       const plan = this._plan;
       this._keep({ ...plan, doors: [...plan.doors, { at: ghost.at, type: "door", width: ghost.width, height: 2.05, swing: 0 }] });
       this._take({ type: "door", index: plan.doors.length });
+    } else if (ghost?.type === "stairs") {
+      const plan = this._plan;
+      this._keep({ ...plan, stairs: [...plan.stairs, ghost.stairs] });
+      // One is enough: a further click would put another beside it
+      this._tool = "pick";
+      this._take({ type: "stairs", index: plan.stairs.length });
+      if (ghost.tight) this._note = t("Für {height} m Höhe ist hier wenig Platz.", { height: metres(this._height) });
     } else if (ghost) {
       const { wing, side, opening } = ghost;
       const index = this._adopted(wing, side).length;
@@ -780,7 +931,7 @@ class SunflowFloorPlan extends LitElement {
     const n = left(heading(wall.a, wall.b));
     const way = dot(minus(p, from), n);
     const line = wholeWall(innerWalls(plan, this._outline), wall);
-    const others = [...plan.rooms.flatMap((room) => room.points), ...this._floorLines().flatMap(({ a, b }) => [a, b])]
+    const others = [...plan.rooms.flatMap((room) => room.points), ...this._floorLines().flatMap(({ a, b }) => [a, b]), ...this._besideStairs(plan)]
       .filter((q) => Math.abs(dot(minus(q, line.a), n)) > 0.02);
     // Round measures on the narrower side
     const side = gaps[0] && (!gaps[1] || gaps[0].clear < gaps[1].clear) ? 0 : 1;
@@ -865,6 +1016,9 @@ class SunflowFloorPlan extends LitElement {
     } else if (chosen?.type === "door") {
       const plan = this._plan;
       this._keep({ ...plan, doors: plan.doors.filter((_, index) => index !== chosen.index) });
+    } else if (chosen?.type === "stairs") {
+      const plan = this._plan;
+      this._keep({ ...plan, stairs: plan.stairs.filter((_, index) => index !== chosen.index) });
     } else if (chosen?.type === "window") {
       const entry = this._openings.find((opening) => this._isChosen(opening));
       const index = this._ownIndex(entry);
@@ -901,14 +1055,15 @@ class SunflowFloorPlan extends LitElement {
     const puts = this._tool !== "pick" && event.button === 0;
     const thing = hit && hit.type !== "room" ? hit : null;
     if (puts && this._tool === "wall" && thing && !(thing.type === "wall" && this._isMine(thing.wall))) this._drag = { ...base, type: "put", hit: thing };
+    else if (thing?.type === "stairs" || thing?.type === "ring") this._drag = { ...base, type: thing.type, index: thing.index, side: thing.side, plan: this._plan, faces: wallFaces(this._plan, this._shell) };
     else if (thing?.type === "door") this._drag = { ...base, type: "door", index: thing.index, plan: this._plan };
     else if (thing?.type === "window") this._drag = { ...base, type: "window", entry: thing.opening };
     else if (thing?.type === "wall" && this._tool !== "door") this._drag = { ...base, type: "wall", wall: thing.wall, plan: this._plan, gaps: this._gaps(thing.wall, nearest(p, thing.wall.a, thing.wall.b).place) };
-    else if (puts && (hit || (this._tool !== "wall" && this._openingGhost(p, "window")))) {
+    else if (puts && (hit || (["door", "window"].includes(this._tool) && this._openingGhost(p, "window")))) {
       this._drag = { ...base, type: "put" };
       this._aim(p, event.altKey);
     } else this._drag = { ...base, type: "pan", view: this._shown(), hit };
-    if (["door", "window", "wall"].includes(this._drag.type)) {
+    if (["door", "window", "wall", "stairs"].includes(this._drag.type)) {
       this._ghost = null;
       this._choose(thing);
     }
@@ -933,6 +1088,8 @@ class SunflowFloorPlan extends LitElement {
       this._view = { pixel, x: x - (event.clientX - drag.screen[0]) * pixel, z: z - (event.clientY - drag.screen[1]) * pixel };
     } else if (drag.type === "put") this._aim(p, event.altKey);
     else if (drag.type === "wall") this._moveWall(drag, p, event.altKey);
+    else if (drag.type === "stairs") this._moveStairs(drag, p, event.altKey);
+    else if (drag.type === "ring") this._pullStairs(drag, p, event.altKey);
     else if (drag.type === "door") {
       const door = drag.plan.doors[drag.index];
       const walls = this._walls.filter((wall) => wall.rooms[1] !== null).map((wall) => ({ wall, ...nearest(p, wall.a, wall.b) }));
@@ -956,9 +1113,9 @@ class SunflowFloorPlan extends LitElement {
     const thing = hit && hit.type !== "room" && !(hit.type === "wall" && this._tool === "door") ? hit : null;
     if (thing) this._ghost = null;
     else this._aim(p, event.altKey);
-    const pulls = thing && (this._tool !== "wall" || (thing.type === "wall" && this._isMine(thing.wall)));
-    event.currentTarget.style.cursor = !thing ? "" : !pulls ? "pointer" : thing.type !== "wall" ? "grab"
-      : Math.abs(heading(thing.wall.a, thing.wall.b)[0]) > 0.7 ? "ns-resize" : "ew-resize";
+    const pulls = thing && thing.type !== "opening" && (this._tool !== "wall" || (thing.type === "wall" && this._isMine(thing.wall)));
+    const upright = thing?.type === "ring" ? EDGES[thing.side][0] === 1 : thing?.type === "wall" ? Math.abs(heading(thing.wall.a, thing.wall.b)[0]) > 0.7 : null;
+    event.currentTarget.style.cursor = !thing ? "" : !pulls ? "pointer" : upright === null ? "grab" : upright ? "ns-resize" : "ew-resize";
   }
 
   _up(event) {
@@ -1052,6 +1209,10 @@ class SunflowFloorPlan extends LitElement {
       const door = plan.doors[this._chosen.index];
       const next = this._doorAt(doorWall(this._walls, door), along(door.at, way, 1), door.width, true);
       if (next) this._keep({ ...plan, doors: plan.doors.map((entry) => (entry === door ? { ...door, at: next.at } : entry)) });
+    } else if (this._chosen.type === "stairs") {
+      const { index } = this._chosen;
+      const stairs = this._plan.stairs[index];
+      this._keep(this._changeStairs(this._plan, index, { ...stairs, corners: stairs.corners.map((corner) => corner.map((value, axis) => Math.round((value + way[axis]) * 1000) / 1000)) }));
     } else if (this._chosen.type === "window") {
       const entry = this._openings.find((opening) => this._isChosen(opening));
       const by = dot(way, heading(entry.a, entry.b));
@@ -1115,7 +1276,7 @@ class SunflowFloorPlan extends LitElement {
 
   _drawLabel(room, index, pixel) {
     const clear = this._clear[index];
-    const at = labelPlace(clear);
+    const at = labelPlace(clear, this._taken);
     const wide = reach(clear, at, [1, 0]);
     const room_ = Math.min((wide?.[0] ?? 1), (wide?.[1] ?? 1)) * 2;
     const name = this._name(index);
@@ -1123,7 +1284,29 @@ class SunflowFloorPlan extends LitElement {
     const size = Math.min(14, (room_ / pixel / Math.max(name.length, 6)) * 1.5);
     if (size < 7) return nothing;
     return svg`<text x=${at[0]} y=${at[1]} font-size=${size * pixel} font-weight="600" opacity=${room.name ? 1 : 0.6}>${name}</text>
-      <text class="small" x=${at[0]} y=${at[1] + size * 1.25 * pixel} font-size=${size * 0.85 * pixel}>${squares(clear)} m²</text>`;
+      <text class="small" x=${at[0]} y=${at[1] + size * 1.25 * pixel} font-size=${size * 0.85 * pixel}>${metres(this._area(index), 1)} m²</text>`;
+  }
+
+  /** The stairs being put or changed with the pointer held down. */
+  get _shaped() {
+    if (!this._drag?.moved) return null;
+    return ["stairs", "ring"].includes(this._drag.type) ? this._plan.stairs[this._drag.index] : this._ghost?.type === "stairs" ? this._ghost.stairs : null;
+  }
+
+  /** How far it is from stairs to the next walls. */
+  _drawAround(stairs, pixel) {
+    const [low, high] = stairs.corners;
+    const centre = middle(low, high);
+    return svg`${Object.values(EDGES).map(([axis, end]) => {
+      const from = centre.map((value, which) => (which === axis ? [low, high][end][axis] : value));
+      const way = axis ? [0, end ? 1 : -1] : [end ? 1 : -1, 0];
+      const on = along(from, way, 0.01);
+      const clear = this._clear.find((ring) => inside(ring, on));
+      const far = clear ? reach(clear, on, way)[1] + 0.01 : 0;
+      if (far < 0.03) return nothing;
+      const to = along(from, way, far);
+      return svg`<line class="line" x1=${from[0]} y1=${from[1]} x2=${to[0]} y2=${to[1]}></line>${this._pill(middle(from, to), `${metres(far)} m`, pixel)}`;
+    })}`;
   }
 
   /** The clear distances from the chosen wall to both sides, while it is dragged where it is held. */
@@ -1145,6 +1328,10 @@ class SunflowFloorPlan extends LitElement {
     if (!ghost) return nothing;
     if (ghost.type === "door") return this._drawDoor({ ...ghost, type: "door", swing: 0 }, false, true);
     if (ghost.type === "window") return this._drawOpening({ ...ghost, index: 0 }, true);
+    if (ghost.type === "stairs") {
+      const geometry = stairGeometry(ghost.stairs, this._height);
+      return svg`${drawStairs(geometry, pixel, { ghost: true })}${stairsWord(geometry, pixel)}`;
+    }
     const small = ghost.parts[1];
     return svg`<path class="cut" d=${drawn(small.points)}></path>
       ${ghost.lines.map(([a, b]) => svg`<line class="line" stroke-dasharray="4 4" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
@@ -1174,6 +1361,8 @@ class SunflowFloorPlan extends LitElement {
         @wheel=${(event) => { event.preventDefault(); this._zoom(Math.exp(-event.deltaY * 0.0012), this._at(event)); }}>
       ${plan.rooms.map((room) => svg`<path class="room" fill="color-mix(in srgb, ${roomHue(room)} ${room.id === chosenRoom ? 2 * tint : tint}%, ${ground})" d=${drawn(room.points)}></path>`)}
       ${this._floorLines().map(({ a, b }) => svg`<line class="below" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
+      ${this._fromBelow.map((entry) => drawOpeningFor(entry, entry.boxes, pixel, { id: `open-${entry.index}`, chosen: this._chosen?.type === "opening" && this._chosen.index === entry.index }))}
+      ${this._stairs.map((entry, index) => drawStairs(entry, pixel, { chosen: this._chosen?.type === "stairs" && this._chosen.index === index }))}
       <clipPath id="outside"><path d=${drawn(this._outline)}></path></clipPath>
       <g class="walls" clip-path="url(#outside)">${this._walls.map((wall) => svg`<line class="inner ${line?.pieces.includes(wall) ? "warm" : ""}" stroke-width=${this._inner} x1=${wall.a[0]} y1=${wall.a[1]} x2=${wall.b[0]} y2=${wall.b[1]}></line>`)}</g>
       <path class="outer" d="${drawn(this._outline)}${drawn(clearOutline(this._outline, this._outline, this._outer, this._inner))}"></path>
@@ -1183,7 +1372,11 @@ class SunflowFloorPlan extends LitElement {
       ${this._ghost?.type === "wall" || traced ? nothing : plan.rooms.map((room, index) => this._drawLabel(room, index, pixel))}
       ${(this._drag?.lines ?? []).map(([a, b]) => svg`<line class="line" stroke-dasharray="4 4" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
       ${this._drawGaps(pixel)}
+      ${this._fromBelow.map((entry) => stairsWord(entry, pixel, true))}
+      ${this._stairs.map((entry) => stairsWord(entry, pixel))}
+      ${!this._shaped && matchMedia("(any-pointer: fine)").matches ? this._rings().map(({ at }) => svg`<circle class="ring" cx=${at[0]} cy=${at[1]} r=${5 * pixel}></circle>`) : nothing}
       ${this._drawGhost(pixel)}
+      ${this._shaped ? this._drawAround(this._shaped, pixel) : nothing}
       <text class="small" x=${(Math.min(...xs) + Math.max(...xs)) / 2} y=${Math.max(...zs) + 20 * pixel} font-size=${12 * pixel}>${t("vorn")}</text>
       <g transform="translate(${x + 30 * pixel} ${z + height - 34 * pixel}) scale(${pixel}) rotate(${-((this.north ?? 0) + (this.object.rotation ?? 0))})">
         <path d="M0 -16L6 8L0 4L-6 8Z" fill="var(--sf-muted)"></path><text class="small" y="-19" font-size="11">N</text></g>
@@ -1191,6 +1384,11 @@ class SunflowFloorPlan extends LitElement {
   }
 
   _hint() {
+    if (this._shaped) {
+      const [low, high] = this._shaped.corners;
+      const size = `${stepsText(stairGeometry(this._shaped, this._height))} · ${metres(high[0] - low[0])} × ${metres(high[1] - low[1])} m`;
+      return this._drag.touch ? size : `${size} · ${t("Alt: auf den Zentimeter genau")}`;
+    }
     if (this._drag?.moved && this._drag.type !== "pan") return this._drag.touch ? null : t("Alt: auf den Zentimeter genau");
     if (this._tool === "wall" && this._traced) {
       return matchMedia("(pointer: coarse)").matches ? t("Fahr die Wände im Bauplan mit dem Finger nach, die langen zuerst. Zwei Finger verschieben das Bild.") : t("Zieh die Wände im Bauplan nach, die langen zuerst.");
@@ -1202,28 +1400,33 @@ class SunflowFloorPlan extends LitElement {
         : t("Auf eine Außenwand klicken: dort kommt eine Haustür hin. Für Türen zwischen Räumen zuerst den Raum mit einer Wand teilen.");
     }
     if (this._tool === "window") return t("Auf eine Außenwand klicken, dort kommt ein Fenster hin.");
-    return this._chosen ? null : t("Raum, Wand, Tür oder Fenster anklicken. Wände, Türen und Fenster lassen sich ziehen.");
+    if (this._tool === "stairs") return t("Von der untersten Stufe aus über die Treppe ziehen. Ein Klick in den Raum setzt eine, die passt.");
+    return this._chosen ? null : t("Raum, Wand, Tür, Fenster oder Treppe anklicken. Alles außer den Räumen lässt sich ziehen.");
   }
 
   /** A field for a length as building plans give it. What cannot be is given back with the reason, unless the change itself explains it. */
-  _number(label, value, change, { unit = "m", min = LEAST, max = 100, disabled = false, explains = false } = {}) {
+  _number(label, value, change, options = {}) {
+    return html`<label class="field">${label} (${options.unit ?? "m"})${this._input(value, change, options)}</label>`;
+  }
+
+  /** Only what is typed into; without a unit a whole number. */
+  _input(value, change, { unit = "m", min = LEAST, max = 100, disabled = false, explains = false, label = null } = {}) {
     const shown = (at) => (unit === "m" ? metres(at) : metres(at, Math.abs(at - Math.round(at)) < 0.05 ? 0 : 1));
     const take = (field, by = 0) => {
-      const next = typed(field.value, unit, min, max) + by;
+      const next = (unit ? typed(field.value, unit, min, max) : Math.round(Number.parseFloat(field.value))) + by;
       field.value = field.defaultValue;
       this._note = null;
       if (Number.isNaN(next)) return;
       if (explains || (next >= min - 1e-6 && next <= max + 1e-6)) change(next);
-      else this._note = t("Möglich sind {min} bis {max} {unit}.", { min: shown(min), max: shown(max), unit });
+      else this._note = unit ? t("Möglich sind {min} bis {max} {unit}.", { min: shown(min), max: shown(max), unit }) : t("Möglich sind {min} bis {max}.", { min, max });
     };
-    return html`<label class="field">${label} (${unit})
-      <input type="text" inputmode="decimal" autocomplete="off" ?disabled=${disabled} value=${shown(value)} .value=${shown(value)}
+    return html`<input type="text" inputmode="decimal" autocomplete="off" aria-label=${label ?? nothing} ?disabled=${disabled} value=${shown(value)} .value=${shown(value)}
         @focus=${(event) => event.target.select()} @change=${(event) => take(event.target)}
         @keydown=${(event) => {
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           event.preventDefault();
-          take(event.target, (event.key === "ArrowUp" ? 1 : -1) * (unit === "m" ? FINE : 0.5));
-        }} /></label>`;
+          take(event.target, (event.key === "ArrowUp" ? 1 : -1) * ({ m: FINE, cm: 0.5 }[unit] ?? 1));
+        }} />`;
   }
 
   _panelHead(title) {
@@ -1303,7 +1506,7 @@ class SunflowFloorPlan extends LitElement {
       <label class="field">${t("Name")}<input type="text" maxlength="60" placeholder=${t("Raum {number}", { number: index + 1 })} value=${room.name ?? ""} .value=${room.name ?? ""} @change=${(event) => rename(event.target.value)} /></label>
       <div class="chips">${NAMES.map((name) => html`<button aria-pressed=${room.name === name} @click=${() => rename(name)}>${name}</button>`)}</div>
       <div class="pair">${size(t("Breite"), 0)}${size(t("Tiefe"), 1)}</div>
-      <p>${t("{area} m² zwischen den Wänden. Eine neue Breite oder Tiefe verschiebt die Wand zum Nachbarraum.", { area: squares(this._clear[index]) })}</p>
+      <p>${this._areaText(index)} ${t("Eine neue Breite oder Tiefe verschiebt die Wand zum Nachbarraum.")}</p>
       <div class="pair"><button class="secondary wide" @click=${() => this._halve(index, 1)}>${icon("splitX", 18)}${t("Teilen")}</button>
         <button class="secondary wide" @click=${() => this._halve(index, 0)}>${icon("splitY", 18)}${t("Teilen")}</button></div>
       ${around.length ? html`<p>${t("Türen, Fenster und Wände dieses Raums")}</p>
@@ -1312,6 +1515,37 @@ class SunflowFloorPlan extends LitElement {
           // Arrow keys and Delete are for what is chosen from now on
           this.renderRoot.querySelector("svg.plan").focus({ preventScroll: true });
         }}>${label}</button>`)}</div>` : nothing}`;
+  }
+
+  /** What a room measures, and what of it stairs or their opening take. */
+  _areaText(index) {
+    const area = metres(this._area(index), 1);
+    const part = (boxes) => freeArea(this._clear[index], []) - freeArea(this._clear[index], boxes);
+    const [stairs, open] = [part(this._stairs.flatMap(({ flights }) => flights)), part(this._fromBelow.flatMap(({ boxes }) => boxes))];
+    if (stairs > 0.05) return t("{area} m² zwischen den Wänden, ohne die Treppe ({stairs} m²).", { area, stairs: metres(stairs, 1) });
+    return open > 0.05 ? t("{area} m² zwischen den Wänden, ohne die Treppenöffnung ({stairs} m²).", { area, stairs: metres(open, 1) }) : t("{area} m² zwischen den Wänden.", { area });
+  }
+
+  _renderStairs() {
+    const { index } = this._chosen;
+    const { stairs } = this._stairs[index];
+    return html`${this._panelHead(stairsTitle(this.object, this.floor))}
+      ${stairsCard({
+        object: this.object, floor: this.floor, stairs, height: this._height, walls: leansOn(stairs.corners, wallFaces(this._plan, this._shell)),
+        input: (...rest) => this._input(...rest), number: (...rest) => this._number(...rest),
+        change: (next) => this._keep(this._changeStairs(this._plan, index, next)), remove: () => this._remove(),
+      })}${this._renderSteps([1, 0])}${this._renderSteps([0, 1])}`;
+  }
+
+  /** Stairs from below are changed where they begin. */
+  _renderOpeningFor() {
+    const { index } = this._chosen;
+    return html`${this._panelHead(stairsBelowTitle(this.floor))}
+      <p>${t("Sie beginnt im {floor} und wird dort geändert.", { floor: floorName(this.floor - 1) })}</p>
+      <button class="secondary wide" @click=${() => {
+        this._meant = { type: "stairs", index };
+        this._emit("floor", { floor: this.floor - 1 });
+      }}>${icon("pencil", 16)}${t("Dort bearbeiten")}</button>`;
   }
 
   _renderWall() {
@@ -1325,6 +1559,7 @@ class SunflowFloorPlan extends LitElement {
     const most = Math.max(...[0, 1].map((axis) => { const at = this._outline.map((p) => p[axis]); return Math.max(...at) - Math.min(...at); }));
     return html`${this._panelHead(t("Wand"))}
       ${this._endsInOpening([line.a, line.b]) ? html`<div class="alert warn">${t("Diese Wand trifft auf ein Fenster oder eine Haustür.")}</div>` : nothing}
+      ${standsOver(line, this._fromBelow.flatMap(({ boxes }) => boxes), this._inner) ? html`<div class="alert warn">${t("Diese Wand steht über der Treppenöffnung.")}</div>` : nothing}
       <p>${t("Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.")}</p>
       ${order.map((side) => (gaps[side] ? this._number(this._name(gaps[side].index), gaps[side].clear, (value) => {
         const by = this._stretch(wall, side, gaps[side].clear, value, this._name(gaps[side].index));
@@ -1396,8 +1631,15 @@ class SunflowFloorPlan extends LitElement {
     const planned = isPlanned(this.object, this.floor);
     const sources = storeys(this.object).map((_, floor) => floor).filter((floor) => floor !== this.floor && isPlanned(this.object, floor) && planOf(this.object, floor).rooms.length > 1);
     const sameShape = (floor) => JSON.stringify(planOutline(this.object, floor)) === JSON.stringify(this._outline);
+    // Where stairs begin or arrive: a step before the lowest one, a step on from the highest
+    const landings = [...this._stairs.map(({ start, outline }) => [start, outline]), ...this._fromBelow.map(({ end, outline }) => [end, outline])].map(([[a, b], outline]) => {
+      const aside = left(heading(a, b));
+      const at = middle(a, b);
+      return along(at, aside, inside(outline, along(at, aside, 0.05)) ? -0.3 : 0.3);
+    });
     const reachable = (index) => plan.doors.some((door) => doorWall(this._walls, door)?.rooms.includes(index))
-      || this._openings.some((entry) => ["door", "garage_door"].includes(entry.opening.type) && this._roomBehind(entry) === index);
+      || this._openings.some((entry) => ["door", "garage_door"].includes(entry.opening.type) && this._roomBehind(entry) === index)
+      || landings.some((at) => inside(plan.rooms[index].points, at));
     const thick = (label, key, value, [min, max]) => this._number(label, value * 100, (next) => this._edit((object) => { object[key] = Math.round(next * 10) / 1000; }), { unit: "cm", min, max });
     const picture = this._renderPictureCard();
     // What helps to begin stands above
@@ -1406,15 +1648,18 @@ class SunflowFloorPlan extends LitElement {
     return html`${spread ? html`<div class="card"><p>${t("Die Fenster dieser Etage hat Sunflow nur verteilt. Nimm sie weg und setz sie dahin, wo sie wirklich sind.")}</p>
         <button class="secondary wide" @click=${() => this._clearSpread()}>${icon("trash", 16)}${t("Alle wegnehmen")}</button></div>` : nothing}
       ${first ? picture : nothing}
-      <h3><span>${floorName(this.floor)}</span><span class="num" style="flex: none">${metres(this._clear.reduce((sum, clear) => sum + Math.max(area(clear), 0), 0), 1)} m²</span></h3>
+      <h3><span>${floorName(this.floor)}</span><span class="num" style="flex: none">${metres(plan.rooms.reduce((sum, _, index) => sum + this._area(index), 0), 1)} m²</span></h3>
       <ul class="list">${plan.rooms.map((room, index) => html`<li><button @click=${() => { this._choose({ type: "room", index }); }}>
         <span class="dot" style="background: ${roomHue(room)}"></span><span class="name">${this._name(index)}${plan.rooms.length > 1 && !reachable(index) ? html`<small>${t("noch ohne Tür")}</small>` : nothing}</span>
-        <span class="num">${squares(this._clear[index])} m²</span></button></li>`)}</ul>
+        <span class="num">${metres(this._area(index), 1)} m²</span></button></li>`)}
+        ${this._stairs.map((entry, index) => html`<li><button @click=${() => this._choose({ type: "stairs", index })}>${icon("stairs", 15)}<span class="name">${stairsTitle(this.object, this.floor)}</span><span class="num">${stepsText(entry)}</span></button></li>`)}
+        ${this._fromBelow.map(({ index }) => html`<li><button @click=${() => this._choose({ type: "opening", index })}>${icon("stairs", 15)}<span class="name">${stairsBelowTitle(this.floor)}</span></button></li>`)}
+        ${planned && !this._stairs.length && this.floor + 1 < storeys(this.object).length ? html`<li><button @click=${() => this._use("stairs")}>${icon("stairs", 15)}<span class="name"><small>${t("Noch ohne Treppe nach oben")}</small></span></button></li>` : nothing}</ul>
       ${plan.rooms.length === 1
         ? sources.filter(sameShape).map((floor) => html`<button class="secondary wide" @click=${() => {
           // The walls, not what the rooms down there are used for
           const from = structuredClone(planOf(this.object, floor));
-          this._keep({ ...from, floor: this.floor, rooms: from.rooms.map((room) => ({ ...room, name: null })) });
+          this._keep({ ...from, floor: this.floor, rooms: from.rooms.map((room) => ({ ...room, name: null })), stairs: this._plan.stairs });
           this._tool = "pick";
         }}>${icon("duplicate", 16)}${t("Wände von „{floor}“ übernehmen", { floor: floorName(floor) })}</button>`)
         : nothing}
@@ -1422,15 +1667,22 @@ class SunflowFloorPlan extends LitElement {
       ${first ? nothing : picture}
       ${planned ? html`<button class="secondary wide danger" @click=${() => {
         this._tool = "wall";
-        this._edit((object) => { object.plans = object.plans.filter((entry) => entry.floor !== this.floor); });
+        // The stairs were not asked about
+        this._edit((object) => { object.plans = object.plans.flatMap((entry) => (entry.floor !== this.floor ? [entry] : entry.stairs?.length ? [{ floor: entry.floor, rooms: [], doors: [], stairs: entry.stairs }] : [])); });
         this._take(null);
       }}>${icon("trash", 16)}${t("Räume dieser Etage löschen")}</button>` : nothing}`;
+  }
+
+  _use(tool) {
+    this._tool = tool;
+    this._ghost = null;
+    this._take(null);
   }
 
   render() {
     if (!this.object) return nothing;
     const chosen = this._chosen;
-    const tool = (key, symbol, label) => html`<button aria-pressed=${this._tool === key} @click=${() => { this._tool = key; this._ghost = null; this._take(null); }}>${icon(symbol, 22)}<span>${label}</span></button>`;
+    const tool = (key, symbol, label) => html`<button aria-pressed=${this._tool === key} @click=${() => this._use(key)}>${icon(symbol, 22)}<span>${label}</span></button>`;
     const hint = this._hint();
     const trouble = this._note ?? this._crowded() ?? this.errors?.[0];
     return html`
@@ -1448,7 +1700,7 @@ class SunflowFloorPlan extends LitElement {
         ${this._size ? html`${this._renderPicture()}${this._renderDrawing()}` : nothing}
         ${hint ? html`<div class="hint" role="status">${hint}</div>` : nothing}
         <div class="tools" role="toolbar" aria-label=${t("Werkzeuge")}>
-          ${tool("pick", "pointer", t("Auswählen"))}${tool("wall", "wallTool", t("Wand"))}${tool("door", "doorTool", t("Tür"))}${tool("window", "window", t("Fenster"))}</div>
+          ${tool("pick", "pointer", t("Auswählen"))}${tool("wall", "wallTool", t("Wand"))}${tool("door", "doorTool", t("Tür"))}${tool("window", "window", t("Fenster"))}${tool("stairs", "stairs", t("Treppe"))}</div>
         <div class="zoom">${this._pictures.shown?.fit ? html`<button class="sheet" aria-pressed=${!this._pictures.hidden} title=${t("Bauplan aus- und einblenden")} aria-label=${t("Bauplan aus- und einblenden")}
             @click=${() => this._pictures.look(!this._pictures.hidden)}>${icon("picture", 20)}</button>` : nothing}
           <button title=${t("Vergrößern")} aria-label=${t("Vergrößern")} @click=${() => this._zoom(1.3)}>${icon("zoomIn", 18)}</button>
@@ -1461,6 +1713,8 @@ class SunflowFloorPlan extends LitElement {
           : chosen?.type === "wall" ? this._renderWall()
           : chosen?.type === "door" ? this._renderDoor()
           : chosen?.type === "window" ? this._renderWindow()
+          : chosen?.type === "stairs" ? this._renderStairs()
+          : chosen?.type === "opening" ? this._renderOpeningFor()
           : this._renderFloor())}</aside>
       ${this._renderPicturing()}
       ${this._dropping ? html`<div class="drop">${t("Bauplan hier ablegen")}</div>` : nothing}`;

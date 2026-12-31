@@ -198,8 +198,11 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
   Außenwand wird es eine Haustür. „Anders herum öffnen“ dreht den Anschlag.
 - **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
   rechts, seine Form änderst du in der Fassade.
-- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern, oder Wände, Türen und Fenster
-  an ihren Platz ziehen.
+- **Treppe**: Ein Klick in einen Raum setzt eine Treppe an die nächste Wand, die unterste Stufe dort, wo du
+  klickst. Oder du ziehst von der untersten Stufe aus ein Rechteck auf: Seine Form entscheidet, ob es eine
+  gerade Treppe, eine L- oder eine U-Form wird. Mehr dazu unter [Treppen](#treppen-im-haus).
+- **Auswählen**: Raum, Wand, Tür, Fenster oder Treppe anklicken und rechts ändern, oder Wände, Türen, Fenster
+  und Treppen an ihren Platz ziehen.
 
 Wände bewegen sich in Schritten von 5 cm und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau).
 Die Pfeiltasten verschieben, was gewählt ist, am Touchscreen die Knöpfe „1 cm“; Entf entfernt es. Eine
@@ -213,6 +216,18 @@ Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … ü
 die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine
 Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Dachgeschoss und Keller lassen sich
 noch nicht einteilen.
+
+#### Treppen im Haus
+
+Eine Treppe zeichnest du auf der Etage, auf der sie beginnt. Rechts wählst du die Form (gerade, L-Form, U-Form,
+rund), drehst sie, tauschst oben und unten und nimmst in den Ecken gewendelte Stufen oder ein Podest. Sunflow
+rechnet die Stufen aus der Höhe der Etage aus. Steht im Bauplan etwa „16 Stg. 17,5/28“, tippst du die 16 und
+die 28 ein, und die Treppe bekommt die passende Länge.
+
+Die Etage darüber erhält die **Öffnung** von selbst: Sie ist dort eingezeichnet, zählt nicht zur Fläche der
+Räume, und ein Klick darauf führt zur Treppe zurück. Wird eine Wand verschoben, an der die Treppe steht, geht
+sie mit. Passt etwas nicht, steht es bei der Treppe, etwa zu steile Stufen, kein Platz vor der untersten Stufe
+oder eine Wand über der Öffnung. Das sind Hinweise zum Zeichnen, keine Prüfung nach Baurecht.
 
 **Bauplan nachzeichnen**: „Bild unterlegen“ legt ein Foto, einen Scan oder ein Bildschirmfoto deines Bauplans
 unter den Grundriss. Am PC geht auch Hineinziehen oder Einfügen (Strg+V), am Handy die Kamera. Sunflow fragt,
@@ -242,7 +257,8 @@ entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfall
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
 [Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
-Geschlossene Innentüren lassen kein Licht durch, Glastüren und Durchgänge schon.
+Geschlossene Innentüren lassen kein Licht durch, Glastüren und Durchgänge schon, ebenso die Öffnung über
+einer Treppe.
 
 ### Leitungen
 

@@ -1,0 +1,1 @@
+Property: stairs in the floor plan, straight, L-shaped, U-shaped or spiral. A click puts them along the nearest wall, or you draw them from the lowest step on; the number and depth of the steps can be typed from the building plan. The floor above gets its opening by itself, and in the 3D view of a floor the light falls through it.

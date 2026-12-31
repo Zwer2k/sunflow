@@ -26,6 +26,12 @@ const FLAT = 0.2;
 // What a door keeps clear of the walls at the ends of its own, and the narrowest one
 const DOOR_CLEAR = 0.03;
 export const DOOR_LEAST = 0.5;
+// Stairs this near to a wall's face lean on it, with at least so much of their side
+const LEANS = 0.03;
+const LEANS_LEAST = 0.2;
+// Between two walls they get wider or narrower with them, by no more than this and never so narrow
+const STRETCHES = 0.5;
+const NARROW_STAIRS = 0.6;
 // Away from the house in a wing's own direction, in the building's frame
 const WING_AWAY = { front: [0, 1], right: [1, 0], back: [0, -1], left: [-1, 0] };
 
@@ -147,6 +153,55 @@ export function joined(one, other) {
     [start, end] = rest.splice(next, 1)[0];
   }
   return rest.length ? null : tidy(ring);
+}
+
+/** What of an outline lies on one side of a line, where p · way is at least so far: one outline or several. */
+function sideOf(ring, way, from) {
+  const off = ring.map((p) => dot(p, way) - from);
+  if (off.every((value) => value >= 0)) return [ring];
+  // Stretches on that side, each with the places where it comes over the line and goes back
+  const parts = [];
+  off.forEach((value, index) => {
+    if (value < 0 || off[(index + ring.length - 1) % ring.length] >= 0) return;
+    const over = (at) => { const [p, q] = [at % ring.length, (at + 1) % ring.length]; return along(ring[p], minus(ring[q], ring[p]), off[p] / (off[p] - off[q])); };
+    const part = [over(index + ring.length - 1)];
+    let at = index;
+    for (; off[at % ring.length] >= 0; at++) part.push(ring[at % ring.length]);
+    parts.push([...part, over(at - 1)]);
+  });
+  // Along the line an outline is inside from the first place to the second, from the third to the fourth ...
+  const across = [-way[1], way[0]];
+  const ends = parts.flatMap((part) => [{ part, first: true, at: dot(part[0], across) }, { part, first: false, at: dot(part.at(-1), across) }]).sort((a, b) => a.at - b.at);
+  const after = new Map();
+  for (let index = 0; index + 1 < ends.length; index += 2) {
+    const [one, other] = [ends[index], ends[index + 1]];
+    if (one.first !== other.first) after.set((one.first ? other : one).part, (one.first ? one : other).part);
+  }
+  const found = [];
+  while (after.size) {
+    const ring_ = [];
+    for (let part = after.keys().next().value; after.has(part);) {
+      ring_.push(...part);
+      const following = after.get(part);
+      after.delete(part);
+      part = following;
+    }
+    found.push(ring_);
+  }
+  return found.filter((points) => area(points) > 1e-5);
+}
+
+/** An outline without some rectangles [x0, z0, x1, z1]: the pieces beside, behind and before each of them it is crossed by. */
+export function without(ring, boxes) {
+  // A hair beside the rectangles' sides, so none of an outline's corners lies right on a line
+  const HAIR = 1e-6;
+  return boxes.reduce((rings, [x0, z0, x1, z1]) => rings.flatMap((piece) => {
+    const [left, right, back, front] = [[[-1, 0], HAIR - x0], [[1, 0], x1 + HAIR], [[0, -1], HAIR - z0], [[0, 1], z1 + HAIR]];
+    const other = ([[x, z], from]) => [[-x, -z], -from];
+    const cut = (sides) => sides.reduce((parts, [way, from]) => parts.flatMap((part) => sideOf(part, way, from)), [piece]);
+    if (!cut([left, right, back, front].map(other)).length) return [piece];
+    return [...cut([left]), ...cut([right]), ...cut([other(left), other(right), back]), ...cut([other(left), other(right), front])];
+  }), [ring]);
 }
 
 /** Values in order, those nearer than told as one; the first of them counts. */
@@ -313,11 +368,12 @@ export function planCorners(object, floor) {
 /** The plan of a floor as kept with the building, or a new one: the whole floor as one room. */
 export function planOf(object, floor) {
   const outline = planOutline(object, floor);
-  const kept = (object.plans ?? []).find((plan) => plan.floor === floor && plan.rooms.length);
-  if (!kept) return { floor, rooms: [{ id: "room-1", name: null, points: outline }], doors: [] };
+  const kept = (object.plans ?? []).find((plan) => plan.floor === floor);
+  const stairs = kept?.stairs ?? [];
+  if (!kept?.rooms.length) return { floor, rooms: [{ id: "room-1", name: null, points: outline }], doors: [], stairs };
   // A centimetre between a room and the outside is none: that was rounded another way once
   const rooms = kept.rooms.map((room) => ({ ...room, points: tidy(room.points.map((p) => settled(p, outline))) }));
-  return { ...kept, doors: kept.doors ?? [], rooms };
+  return { ...kept, doors: kept.doors ?? [], stairs, rooms };
 }
 
 /** A point beside an outline put on it. */
@@ -402,7 +458,54 @@ export function moveWall(plan, shell, wall, by) {
   });
   if (!possible(plan, rooms, shell)) return null;
   const doors = (plan.doors ?? []).map((door) => (isOn(door.at, line.a, line.b) ? { ...door, at: point(along(door.at, normal, by)) } : door));
-  return seated({ ...plan, rooms, doors }, shell, plan);
+  const faces = wallFaces(plan, shell).map((face) => {
+    const on = [face.from, face.to].map((at) => (face.axis ? [at, face.wall] : [face.wall, at])).every((p) => isOn(p, line.a, line.b));
+    return { ...face, by: on ? normal[face.axis] * by : 0 };
+  });
+  return seated({ ...plan, rooms, doors, ...(plan.stairs?.length && { stairs: plan.stairs.map((stairs) => following(stairs, faces)) }) }, shell, plan);
+}
+
+/** The faces of a plan's walls that run straight across or deep, each a line {axis, at, from, to} with its wall's own line and which way the room lies. */
+export function wallFaces(plan, { outline, outer, inner }) {
+  return plan.rooms.flatMap((room) => edges(noded(tidy(room.points), [...outline, ...plan.rooms.flatMap(({ points }) => points)])).flatMap(([a, b]) => {
+    const axis = [0, 1].find((at) => Math.abs(a[at] - b[at]) < NEAR);
+    if (axis === undefined) return [];
+    const into = Math.sign(axis ? b[0] - a[0] : a[1] - b[1]);
+    const outside = liesOn(a, b, outline);
+    return [{ axis, wall: a[axis], into, outside, at: a[axis] + into * (outside ? outer : inner / 2), from: Math.min(a[1 - axis], b[1 - axis]), to: Math.max(a[1 - axis], b[1 - axis]) }];
+  }));
+}
+
+/** The faces a rectangle's sides lean on: {back, right, front, left}, each a face or null. */
+export function leansOn([low, high], faces) {
+  const side = (axis, end) => {
+    const value = [low, high][end][axis];
+    // Only one the rectangle stands in front of
+    const near = faces.filter((face) => face.axis === axis && face.into === (end ? -1 : 1) && Math.abs(face.at - value) <= LEANS)
+      .map((face) => ({ face, beside: Math.min(face.to, high[1 - axis]) - Math.max(face.from, low[1 - axis]) }));
+    // Another wall that meets it divides a wall, yet it is one
+    const most = near.reduce((best, entry) => (entry.beside > (best?.beside ?? 0) ? entry : best), null);
+    return near.reduce((sum, entry) => sum + Math.max(entry.beside, 0), 0) >= LEANS_LEAST - 1e-6 ? most.face : null;
+  };
+  return { back: side(1, 0), right: side(0, 1), front: side(1, 1), left: side(0, 0) };
+}
+
+/**
+ * Stairs gone with the walls they lean on, each of which moved by as much as its face tells, or with both ends as told
+ * where they lean on none: between two walls they get wider or narrower.
+ */
+function following(stairs, faces, [first, last] = [[0, 0], [0, 0]]) {
+  const leans = leansOn(stairs.corners, faces);
+  const corners = stairs.corners.map((corner) => [...corner]);
+  [[leans.left, leans.right], [leans.back, leans.front]].forEach((sides, axis) => {
+    const size = corners[1][axis] - corners[0][axis];
+    let by = sides.map((face, end) => face?.by ?? sides[1 - end]?.by ?? [first, last][end][axis]);
+    const grows = by[1] - by[0];
+    // Else they keep their size, on the side that moved less
+    if (sides.every(Boolean) && (Math.abs(grows) > STRETCHES + 1e-6 || (grows < 0 && size + grows < NARROW_STAIRS))) by = Array(2).fill(Math.abs(by[0]) <= Math.abs(by[1]) ? by[0] : by[1]);
+    by.forEach((way, end) => { corners[end][axis] = Math.round((corners[end][axis] + way) * 1000) / 1000 || 0; });
+  });
+  return { ...stairs, corners };
 }
 
 /** Whether rooms can take the place of a plan's: those that changed within the outside, and none too narrow that was not. */
@@ -529,8 +632,8 @@ export function reach(ring, p, direction) {
   return Number.isFinite(behind) && Number.isFinite(ahead) ? [-behind, ahead] : null;
 }
 
-/** A place well inside a room for its name: as far from all walls as possible. */
-export function labelPlace(ring) {
+/** A place well inside a room for its name: as far from all walls, and from some rectangles, as possible. */
+export function labelPlace(ring, boxes = []) {
   const [xs, zs] = [ring.map(([x]) => x), ring.map(([, z]) => z)];
   const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   const all = edges(ring);
@@ -540,7 +643,10 @@ export function labelPlace(ring) {
     for (let j = 1; j < STEPS; j++) {
       const at = [x0 + ((x1 - x0) * i) / STEPS, z0 + ((z1 - z0) * j) / STEPS];
       if (!inside(ring, at)) continue;
-      const away = Math.min(...all.map(([a, b]) => nearest(at, a, b).away));
+      const away = Math.min(...all.map(([a, b]) => nearest(at, a, b).away), ...boxes.map(([bx0, bz0, bx1, bz1]) => {
+        const off = [Math.max(bx0 - at[0], at[0] - bx1), Math.max(bz0 - at[1], at[1] - bz1)];
+        return Math.max(...off) <= 0 ? -1 : Math.hypot(Math.max(off[0], 0), Math.max(off[1], 0));
+      }));
       // Of places alike the one nearer the middle
       const off = distance(at, [(x0 + x1) / 2, (z0 + z1) / 2]) * 0.02;
       if (away - off > best.away) best = { away: away - off, at };
@@ -676,6 +782,37 @@ function refitted(plan, pairs, added, frame, shell, stretch) {
 }
 
 /**
+ * A plan's stairs in the changed building: with the walls they lean on, else with the part they are in (in proportion with
+ * the house where its size was wrong: `scaled`), and never out of it. Those of a wing taken away are gone with it.
+ */
+function stairsGone(plan, pairs, frame, was, shell, stretch, scaled) {
+  const takes = pairs.map(({ from, to }) => ({ from, to, ring: rectangle(from), take: to && moved(from, to, frame, stretch) }));
+  const faces = wallFaces(plan.rooms.length ? plan : { rooms: [{ points: was.outline }] }, was);
+  const thicker = (face) => face.into * (face.outside ? shell.outer - was.outer : (shell.inner - was.inner) / 2);
+  return plan.stairs.flatMap((stairs) => {
+    const centre = middle(...stairs.corners);
+    const home = takes.find(({ ring }) => inside(ring, centre));
+    if (!home) return [stairs];
+    if (!home.take) return [];
+    const by = (p) => minus(home.take(p), point(p));
+    const gone = following(stairs, faces.map((face) => ({ ...face, by: by(face.axis ? [centre[0], face.wall] : [face.wall, centre[1]])[face.axis] + thicker(face) })),
+      scaled ? stairs.corners.map(by) : [by(centre), by(centre)]);
+    if (alike(home.from, home.to)) return [gone];
+    // Back in from where the house does not reach any more
+    const ring = rectangle(home.to);
+    const inwards = [0, 1].map((axis) => {
+      const [low, high] = [Math.min(...ring.map((p) => p[axis])) + shell.outer, Math.max(...ring.map((p) => p[axis])) - shell.outer];
+      const [from, to] = gone.corners.map((corner) => corner[axis]);
+      return to - from > high - low ? 0 : from < low - LEANS ? low - from : to > high + LEANS ? high - to : 0;
+    });
+    return [{ ...gone, corners: gone.corners.map((corner) => corner.map((value, axis) => Math.round((value + inwards[axis]) * 1000) / 1000 || 0)) }];
+  });
+}
+
+/** Whether a part of a building is where and as large as it was. */
+const alike = (from, to) => to && rectangle(from).every((p, index) => same(p, rectangle(to)[index]));
+
+/**
  * Plans of a building whose outside changed. Rooms go with the part of the building they are in: walls on its outside
  * with it, the others stay where they are, or all in proportion where they would not fit any more (or with `stretch`,
  * for a size that is corrected). Rooms go only with a wing taken away. Plans of floors the building no longer has stay.
@@ -683,7 +820,7 @@ function refitted(plan, pairs, added, frame, shell, stretch) {
 export function refitPlans(before, after, { stretch = false } = {}) {
   const floors = storeys(after).length;
   return (after.plans ?? []).map((plan) => {
-    if (!plan.rooms.length || plan.floor >= floors) return plan;
+    if (!(plan.rooms.length || plan.stairs?.length) || plan.floor >= floors) return plan;
     const shell = shellOf(after, plan.floor);
     const now = partsAt(after, plan.floor).filter(({ out }) => inside(shell.outline, out([0, 0])));
     const frame = frameOf(now);
@@ -693,11 +830,13 @@ export function refitPlans(before, after, { stretch = false } = {}) {
     if (plan.floor >= storeys(before).length) old = now;
     const pairs = old.map((from) => ({ from, to: now.find(({ wing }) => wing === (from.wing === null ? null : wings[from.wing])) ?? null }));
     const added = now.filter((part) => !pairs.some(({ to }) => to === part));
-    const alike = ({ from, to }) => to && rectangle(from).every((p, index) => same(p, rectangle(to)[index]));
-    if (!added.length && pairs.every(alike)) return plan;
+    const was = { outline: outlineOf(old), outer: before.outer_wall ?? OUTER_WALL, inner: before.inner_wall ?? INNER_WALL };
+    const withStairs = (next, share) => (plan.stairs?.length ? { ...next, stairs: stairsGone(plan, pairs, frame, was, shell, share, stretch) } : next);
+    if (!added.length && pairs.every(({ from, to }) => alike(from, to))) return was.outer === shell.outer && was.inner === shell.inner ? plan : withStairs(plan, false);
+    if (!plan.rooms.length) return withStairs(plan, stretch);
     const first = refitted(plan, pairs, added, frame, shell, stretch);
     const held = plan.rooms.filter((room) => pairs.some(({ from, to }) => to && inside(rectangle(from), labelPlace(room.points))));
     const lost = held.some((room) => !first.rooms.some((entry) => entry.id === room.id)) || first.rooms.some((room) => !fits(room.points, shell));
-    return lost && !stretch ? refitted(plan, pairs, added, frame, shell, true) : first;
+    return lost && !stretch ? withStairs(refitted(plan, pairs, added, frame, shell, true), true) : withStairs(first, stretch);
   });
 }

@@ -22,6 +22,7 @@ needs_node = pytest.mark.skipif(NODE is None and not os.environ.get("CI"), reaso
 MODULES = {
     "rooms": "frontend/src/lib/site/rooms.js", "openings": "frontend/src/lib/site/openings.js",
     "homography": "frontend/src/lib/site/homography.js", "lengths": "frontend/src/lib/site/lengths.js",
+    "stairs": "frontend/src/lib/site/stairs.js",
     "plans": "tests/js/plans.mjs", "chance": "tests/js/chance.mjs",
 }
 
