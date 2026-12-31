@@ -10,7 +10,7 @@ import * as THREE from "../../../vendor/three/three.module.js";
 import { TABLE, READING, angled, brightness, doorLight, glassParts, greySky, median, solved, throughWalls, throughWindow } from "./daylight.js";
 import { fitting, gapsIn } from "./interior.js";
 import { floorBase, isSpread, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerWalls, inside, isPlanned, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerWalls, inside, isOpen, isPlanned, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
 import { openingsIn, stairsOn } from "./stairs.js";
 import { AWNING, PLANNED, pointsIn, surroundings, throughReveal } from "./window-light.js";
@@ -73,7 +73,10 @@ function floorOf(object, floor, group) {
   const height = storeys(object)[floor];
   return {
     floor, plan, shell, base: floorBase(object, floor), high: height - CEILING,
-    walls: pieces.map((wall) => ({ ...wall, thick: innerAt(shell.inner, wall.a, wall.b), doors: plan.doors.filter((door) => doorWall(pieces, door) === wall) })),
+    // Where no wall is, a passage as long and as high as it would be
+    walls: pieces.map((wall) => (isOpen(shell.inner, wall.a, wall.b)
+      ? { ...wall, thick: 0, open: true, doors: [{ at: middle(wall.a, wall.b), type: "open", width: distance(wall.a, wall.b), height: height - CEILING }] }
+      : { ...wall, thick: innerAt(shell.inner, wall.a, wall.b), doors: plan.doors.filter((door) => doorWall(pieces, door) === wall) })),
     windows: windowsOf(object, floor, group, plan, shell, height),
   };
 }
@@ -141,7 +144,8 @@ function thrownBack({ site }, group, view, clears, seen) {
     const side = rim - Math.max(0, ...lit.map(([p, q]) => distance(p, q)));
     const mean = (own, tall) => (floor * own + side * tall * BACK.wall) / (floor + side * tall);
     const whole = 2 * floor + rim * high;
-    const kept = whole - floor * (BACK.floor + BACK.ceiling) - Math.max(rim * high - glass[index], 0) * BACK.wall - glass[index] * BACK.window;
+    const bare = walls.filter((wall) => wall.open && wall.rooms.includes(index)).reduce((sum, { a, b }) => sum + distance(a, b) * high, 0);
+    const kept = whole - floor * (BACK.floor + BACK.ceiling) - Math.max(rim * high - glass[index] - bare, 0) * BACK.wall - glass[index] * BACK.window;
     return { kept, flux: CASES.map((which) => down[index][which] * mean(BACK.floor, HALFWAY) + lift[index] * mean(BACK.ceiling, Math.max(high - HALFWAY, 0.5))) };
   });
   const matrix = rooms.map((room, a) => rooms.map((_, b) => (a === b ? room.kept : 0)));

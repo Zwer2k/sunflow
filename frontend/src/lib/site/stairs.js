@@ -8,7 +8,7 @@
  * stairs that turn right turn to +x.
  */
 import { storeys } from "./openings.js";
-import { along, area, clearOutline, distance, heading, innerAt, innerWalls, inside, middle, nearest, planOf, planOutline, reach, shellOf, without } from "./rooms.js";
+import { along, area, clearOutline, distance, heading, innerAt, innerWalls, inside, isOpen, middle, nearest, planOf, planOutline, reach, shellOf, without } from "./rooms.js";
 
 // A riser where their number is not told, and what one step and two risers make together (metres)
 const RISE = 0.175;
@@ -537,5 +537,5 @@ export function stairTrouble(object, floor, told) {
   if (!leads) return null;
   const boxes = stairOpening(stairs, height);
   const above = shellOf(object, floor + 1);
-  return innerWalls(planOf(object, floor + 1), above.outline).some((wall) => standsOver(wall, boxes, innerAt(above.inner, wall.a, wall.b))) ? { type: "wall" } : null;
+  return innerWalls(planOf(object, floor + 1), above.outline).some((wall) => !isOpen(above.inner, wall.a, wall.b) && standsOver(wall, boxes, innerAt(above.inner, wall.a, wall.b))) ? { type: "wall" } : null;
 }

@@ -446,6 +446,14 @@ class FloorPlan(Strict):
         default_factory=list, description="The stairs from this floor up to the next one, each only here: the floor above gets its opening from them.", max_length=10,
     )
     walls: list[PlanWall] = setting(default_factory=list, description="Walls between rooms with a thickness of their own; all others are as thick as the building's inner_wall.", max_length=120)
+    unwalled: list[Place] = setting(
+        default_factory=list,
+        description=(
+            "Where two rooms go over into each other without a wall, such as an open kitchen: for each such stretch, from one wall that meets it to the next, "
+            "a place on it as [x, z] in metres in the building's frame."
+        ),
+        max_length=120,
+    )
 
     @model_validator(mode="after")
     def _rooms_differ(self) -> FloorPlan:

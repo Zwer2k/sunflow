@@ -53,10 +53,10 @@ const PRESENT_PART = "#present";
 const MONTH_COLOURS = 6;
 
 /** The rooms, doors, stairs and walls of plans to compare, without what the check fills in besides. */
-const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls }) => [
+const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
   floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]), (doors ?? []).map(({ at, type, width }) => [at, type ?? "door", width ?? 0.9]),
   (stairs ?? []).map(({ corners, form, up, turns, bend, flight, risers }) => [corners, form ?? "straight", up ?? "back", turns ?? "right", bend ?? "winders", flight ?? null, risers ?? null]),
-  (walls ?? []).map(({ at, thickness }) => [at, thickness]),
+  (walls ?? []).map(({ at, thickness }) => [at, thickness]), unwalled ?? [],
 ]));
 
 class SunflowSite extends LitElement {

@@ -211,6 +211,12 @@ house stands right against it, it mostly has no insulation and is thinner. The o
 behind it change theirs. **Inner walls can have their own thickness too**: a load-bearing one 24 cm, say, and
 a light one 7 cm. It counts for the whole wall as far as it runs straight on. Its middle stays where it is, the
 rooms on both sides change by half each.
+
+**An open kitchen**: click the wall between kitchen and living room and choose "Open: no wall, two rooms". Both
+keep their name and area, nothing stands between them any more, and light passes. It opens the stretch up to the
+next wall that meets it; "Put a wall in" takes it back. "Join: a single room", in contrast, leaves one room with
+one name.
+
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
 a size that fits it is back. Attic and basement cannot be divided yet.

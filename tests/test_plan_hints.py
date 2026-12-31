@@ -18,8 +18,8 @@ HOUSE = {"id": "h", "kind": "building", "width": 10, "depth": 8, "floors": 2}
 WING = {"side": "right", "offset": 0, "width": 4, "depth": 3, "floors": 1}
 
 
-def _scene(floor: int = 0, rooms: list[dict[str, Any]] = ROOMS, doors: tuple[tuple[float, float], ...] = ((0, 1),), walls: tuple[tuple[float, float], ...] = (), **house: Any) -> SiteScene:
-    plan = {"floor": floor, "rooms": rooms, "doors": [{"at": at} for at in doors], "walls": [{"at": at, "thickness": 0.24} for at in walls]}
+def _scene(floor: int = 0, rooms: list[dict[str, Any]] = ROOMS, doors: tuple[tuple[float, float], ...] = ((0, 1),), walls: tuple[tuple[float, float], ...] = (), unwalled: tuple[tuple[float, float], ...] = (), **house: Any) -> SiteScene:
+    plan = {"floor": floor, "rooms": rooms, "doors": [{"at": at} for at in doors], "walls": [{"at": at, "thickness": 0.24} for at in walls], "unwalled": unwalled}
     return SiteScene.model_validate({"objects": [{"id": "t", "kind": "tree"}, {**HOUSE, "plans": [plan], **house}]})
 
 
@@ -62,6 +62,7 @@ def test_what_a_floor_is_made_of(wings: list[dict[str, Any]], floor: int, parts:
         ),
         pytest.param({"doors": ((0, 1), (2, 0), (5, 2))}, [("door", "Erdgeschoss: Türen, die nicht zwischen zwei Räumen stehen: 2.")], id="doors-in-no-wall-between-rooms"),
         pytest.param({"walls": ((0, 1), (2, 0))}, [("wall", "Erdgeschoss: Wandstärken, zu denen es keine Wand zwischen zwei Räumen gibt: 1.")], id="thickness-of-no-wall"),
+        pytest.param({"unwalled": ((0, 1), (2, 0))}, [("unwalled", "Erdgeschoss: Offene Übergänge, die nicht zwischen zwei Räumen liegen: 1.")], id="open-in-the-middle-of-a-room"),
         pytest.param({"floor": 2}, [("no_floor", "2. Obergeschoss: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.")], id="floor-the-house-lacks"),
         pytest.param({"floor": 5, "rooms": []}, [], id="not-divided-yet"),
         pytest.param(

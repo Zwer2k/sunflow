@@ -165,12 +165,12 @@ export function outerWalls({ outline, outer }) {
 
 /**
  * How thick the walls between a plan's rooms are: a number where all are alike, else the usual thickness with every whole
- * wall {a, b, by, pieces, own} (own: it has one for itself). Read with innerAt.
+ * wall {a, b, by, pieces, own} (own: it has one for itself) and the stretches where there is none (open). Read with innerAt.
  */
 function innersOf(plan, outline, usual) {
-  if (!plan.walls?.length) return usual;
+  if (!plan.walls?.length && !plan.unwalled?.length) return usual;
   const pieces = innerWalls(plan, outline);
-  const own = plan.walls.map(({ at, thickness }) => ({ thickness, piece: nearestWall(pieces, at) }));
+  const own = (plan.walls ?? []).map(({ at, thickness }) => ({ thickness, piece: nearestWall(pieces, at) }));
   const walls = [];
   for (const piece of pieces) {
     if (walls.some((wall) => wall.pieces.includes(piece))) continue;
@@ -178,8 +178,18 @@ function innersOf(plan, outline, usual) {
     const by = own.find((entry) => whole.pieces.includes(entry.piece))?.thickness;
     walls.push({ ...whole, by: by ?? usual, own: by !== undefined });
   }
-  return { usual, walls };
+  return { usual, walls, open: [...new Set((plan.unwalled ?? []).map((at) => nearestWall(pieces, at)).filter(Boolean))] };
 }
+
+/** Whether there is no wall along a stretch between two rooms: they only are two rooms. */
+export function isOpen(inner, a, b) {
+  if (typeof inner === "number" || !inner.open.length) return false;
+  const [at, way] = [middle(a, b), heading(a, b)];
+  return inner.open.some((piece) => Math.abs(cross(way, heading(piece.a, piece.b))) < 0.05 && nearest(at, piece.a, piece.b).away < BESIDE);
+}
+
+/** Where along one line a wall between rooms ends and none goes on. */
+const breaks = (inner) => (typeof inner === "number" ? [] : inner.open.flatMap(({ a, b }) => [a, b]));
 
 /** How thick the walls between rooms are that have no thickness of their own. */
 export const usualInner = (inner) => (typeof inner === "number" ? inner : inner.usual);
@@ -192,21 +202,22 @@ function innerOf(inner, a, b) {
     .reduce((best, entry) => (entry.away < best.away ? entry : best), { wall: null, away: BESIDE }).wall;
 }
 
-/** How thick a wall between rooms is, told by a stretch of it. */
-export const innerAt = (inner, a, b) => innerOf(inner, a, b)?.by ?? usualInner(inner);
+/** How thick a wall between rooms is, told by a stretch of it; 0 where there is none. */
+export const innerAt = (inner, a, b) => (isOpen(inner, a, b) ? 0 : innerOf(inner, a, b)?.by ?? usualInner(inner));
 
 /** How thick the wall is that another one between rooms meets at its end; of several the thickest. */
 export function innerMet(inner, end, { a, b }) {
   if (typeof inner === "number") return inner;
   const met = inner.walls.filter((wall) => isOn(end, wall.a, wall.b) && Math.abs(cross(heading(a, b), heading(wall.a, wall.b))) >= 0.05);
-  return met.length ? Math.max(...met.map(({ by }) => by)) : inner.usual;
+  const there = ({ by, pieces }) => (pieces.some((piece) => isOn(end, piece.a, piece.b) && !inner.open.includes(piece)) ? by : 0);
+  return met.length ? Math.max(...met.map(there)) : inner.usual;
 }
 
 /** The outside of a floor: its outline and how thick the walls are (outer: see outersOf, inner: see innersOf). */
 export function shellOf(object, floor) {
   const parts = partsAt(object, floor);
   const shell = { outline: outlineOf(parts), outer: outersOf(object, parts), inner: object.inner_wall ?? INNER_WALL };
-  return (object.plans ?? []).some((plan) => plan.floor === floor && plan.walls?.length) ? shellFor(planOf(object, floor), shell) : shell;
+  return (object.plans ?? []).some((plan) => plan.floor === floor && (plan.walls?.length || plan.unwalled?.length)) ? shellFor(planOf(object, floor), shell) : shell;
 }
 
 /** The outside of a floor with the walls of another plan in it. */
@@ -554,8 +565,13 @@ export function moveWall(plan, floor, wall, by) {
     });
     return { ...room, points: tidy(points) };
   });
-  const next = withThickness({ ...plan, rooms }, outline, ownWalls(shell).map((own) => (own.pieces.some((piece) => line.pieces.some((other) => same(piece.a, other.a) && same(piece.b, other.b)))
-    ? { ...own, a: along(own.a, normal, by), b: along(own.b, normal, by) } : own)));
+  const { own, open } = toldWalls(shell);
+  const gone = (p) => (isOn(p, line.a, line.b) ? slid(p) : p);
+  const next = withWalls({ ...plan, rooms }, outline, {
+    own: own.map((entry) => (entry.pieces.some((piece) => line.pieces.some((other) => same(piece.a, other.a) && same(piece.b, other.b)))
+      ? { ...entry, a: along(entry.a, normal, by), b: along(entry.b, normal, by) } : entry)),
+    open: open.map(({ a, b }) => ({ a: gone(a), b: gone(b) })),
+  });
   const after = shellFor(next, shell);
   if (!possible(plan, rooms, after, shell)) return null;
   const doors = (plan.doors ?? []).map((door) => (isOn(door.at, line.a, line.b) ? { ...door, at: point(along(door.at, normal, by)) } : door));
@@ -566,28 +582,48 @@ export function moveWall(plan, floor, wall, by) {
   return seated({ ...next, doors, ...(plan.stairs?.length && { stairs: plan.stairs.map((stairs) => following(stairs, faces)) }) }, after, plan);
 }
 
-/** The walls that have a thickness of their own. */
-const ownWalls = ({ inner }) => (typeof inner === "number" ? [] : inner.walls.filter(({ own }) => own));
+/** What is told of single walls: those that have a thickness of their own, and the stretches without a wall. */
+const toldWalls = ({ inner }) => (typeof inner === "number" ? { own: [], open: [] } : { own: inner.walls.filter(({ own }) => own), open: inner.open });
 
-/** The plan with these walls [{a, b, by}] as thick as told: each whole wall that is still where one of them was, all others as usual. */
-function withThickness(plan, outline, own) {
-  if (!own.length) return plan.walls?.length ? { ...plan, walls: [] } : plan;
+/**
+ * The plan with these walls [{a, b, by}] as thick as told and none at these stretches [{a, b}]: each whole wall that is still
+ * where one of them was, and each stretch that mostly is where one was open. All others are as usual.
+ */
+function withWalls(plan, outline, { own, open }) {
+  const next = { ...plan, ...((own.length || plan.walls?.length) && { walls: [] }), ...((open.length || plan.unwalled?.length) && { unwalled: [] }) };
+  if (!own.length && !open.length) return next;
   const pieces = innerWalls(plan, outline);
   const taken = new Set();
-  const walls = own.flatMap((wall) => stillOf(wall, wall.a, pieces).flatMap((piece) => {
+  const covers = (was, { a, b }) => {
+    const share = (p) => nearest(p, a, b).at;
+    return stillOf(was, was.a, [{ a, b }]).length > 0 && Math.abs(share(was.a) - share(was.b)) > 0.5;
+  };
+  if (open.length) next.unwalled = pieces.filter((piece) => piece.rooms[1] !== null && open.some((was) => covers(was, piece))).map(({ a, b }) => point(middle(a, b)));
+  if (own.length) next.walls = own.flatMap((wall) => stillOf(wall, wall.a, pieces).flatMap((piece) => {
     if (taken.has(piece)) return [];
     for (const part of wholeWall(pieces, piece).pieces) taken.add(part);
     return [{ at: point(middle(piece.a, piece.b)), thickness: wall.by }];
   }));
-  return { ...plan, walls };
+  return next;
+}
+
+/** The plan with one stretch between two rooms without a wall, or with one again. Null where a room would get too narrow. */
+export function openWall(plan, floor, wall, open) {
+  const shell = shellFor(plan, floor);
+  const told = toldWalls(shell);
+  const others = told.open.filter(({ a, b }) => !(same(a, wall.a) && same(b, wall.b)));
+  const next = withWalls(plan, shell.outline, { ...told, open: open ? [...others, wall] : others });
+  const after = shellFor(next, shell);
+  return plan.rooms.every(({ points }) => fits(points, after) || !fits(points, shell)) ? seated(next, after, plan) : null;
 }
 
 /** The plan with a whole wall as thick as told, or as usual (null); stairs that lean on it stay beside it. Null where a room would get too narrow. */
 export function thickenWall(plan, floor, wall, thickness) {
   const shell = shellFor(plan, floor);
   const line = wholeWall(innerWalls(plan, shell.outline), wall);
-  const others = ownWalls(shell).filter(({ pieces }) => !pieces.some(({ a, b }) => same(a, wall.a) && same(b, wall.b)));
-  const next = withThickness(plan, shell.outline, thickness === null ? others : [{ ...line, by: thickness }, ...others]);
+  const { own, open } = toldWalls(shell);
+  const others = own.filter(({ pieces }) => !pieces.some(({ a, b }) => same(a, wall.a) && same(b, wall.b)));
+  const next = withWalls(plan, shell.outline, { own: thickness === null ? others : [{ ...line, by: thickness }, ...others], open });
   const after = shellFor(next, shell);
   if (!plan.rooms.every(({ points }) => fits(points, after) || !fits(points, shell))) return null;
   const faces = wallFaces(plan, shell).map((face) => {
@@ -607,6 +643,7 @@ export function wallFaces(plan, { outline, outer, inner }) {
     if (axis === undefined) return [];
     const into = Math.sign(axis ? b[0] - a[0] : a[1] - b[1]);
     const outside = liesOn(a, b, outline);
+    if (!outside && isOpen(inner, a, b)) return [];
     return [{ axis, wall: a[axis], into, outside, at: a[axis] + into * (outside ? thickAt(outer, middle(a, b)) : innerAt(inner, a, b) / 2), from: Math.min(a[1 - axis], b[1 - axis]), to: Math.max(a[1 - axis], b[1 - axis]) }];
   }));
 }
@@ -673,7 +710,7 @@ export function divide(plan, floor, index, path) {
   if (!parts.every((points) => sound(points))) return null;
   parts.sort((a, b) => area(b) - area(a));
   const rooms = plan.rooms.map((entry, at) => (at === index ? { ...entry, points: parts[0] } : entry));
-  const next = withThickness({ ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] }, floor.outline, ownWalls(shellFor(plan, floor)));
+  const next = withWalls({ ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] }, floor.outline, toldWalls(shellFor(plan, floor)));
   const shell = shellFor(next, floor);
   return parts.every((points) => fits(points, shell)) ? seated(next, shell, plan) : null;
 }
@@ -686,7 +723,7 @@ export function join(plan, one, other, floor) {
   const keep = Boolean(a.name) === Boolean(b.name) ? (area(a.points) >= area(b.points) ? a : b) : a.name ? a : b;
   const rooms = plan.rooms.filter((room) => room !== a && room !== b);
   rooms.splice(Math.min(one, other), 0, { ...keep, points });
-  const next = withThickness({ ...plan, rooms }, floor.outline, ownWalls(shellFor(plan, floor)));
+  const next = withWalls({ ...plan, rooms }, floor.outline, toldWalls(shellFor(plan, floor)));
   return seated(next, shellFor(next, floor));
 }
 
@@ -719,7 +756,8 @@ function stillOf({ a, b }, at, walls) {
 
 /** The plan with its doors where they can be: pushed along their wall where another one now stands or it got shorter, those whose wall is gone left out. */
 function seated(plan, shell, before = plan) {
-  const [walls, were] = [plan, before].map((one) => innerWalls(one, shell.outline));
+  const [all, were] = [plan, before].map((one) => innerWalls(one, shell.outline));
+  const walls = all.filter(({ a, b }) => !isOpen(shell.inner, a, b));
   const doors = (plan.doors ?? []).flatMap((door, index) => {
     const width = door.width ?? 0.9;
     const clear = ({ a, b }) => isOn(door.at, a, b) && [a, b].every((end) => distance(door.at, end) - takenAt(end, shell, { a, b }) - width / 2 > -NEAR);
@@ -733,7 +771,7 @@ function seated(plan, shell, before = plan) {
 
 /** The faces of a room's walls: its outline moved in by half an inner wall, or by a whole outer one (inner: see innersOf). */
 export function clearOutline(points, outline, outer = OUTER_WALL, inner = INNER_WALL) {
-  const ring = noded(tidy(points), [...outline, ...joints(outer)]);
+  const ring = noded(tidy(points), [...outline, ...joints(outer), ...breaks(inner)]);
   const sides = edges(ring).map(([a, b]) => ({ a, b, by: liesOn(a, b, outline) ? thickAt(outer, middle(a, b)) : innerAt(inner, a, b) / 2 }));
   // Straight on with the same thickness is one side
   const merged = sides.filter((side, index) => {
@@ -850,9 +888,10 @@ function carried(plan, pairs, frame, stretch) {
   const ways = (at) => takes.filter(({ ring, take }) => take && (inside(ring, at) || onRing(at, ring, BESIDE))).reverse().map(({ take }) => take);
   const between = (wall) => wall?.rooms.map((index) => plan.rooms[index]?.id) ?? [];
   const doors = (plan.doors ?? []).map((door) => ({ door, between: between(doorWall(walls, door)), places: ways(door.at).map((take) => take(door.at)) }));
-  const own = ownWalls(shellFor(plan, { outline: outlineOf(pairs.map(({ from }) => from)), inner: INNER_WALL }))
-    .flatMap(({ by, pieces }) => pieces.map(({ a, b, ...piece }) => ({ by, between: between(piece), places: ways(middle(a, b)).map((take) => ({ at: take(middle(a, b)), way: heading(take(a), take(b)) })) })));
-  return { rooms, doors, own };
+  const told = toldWalls(shellFor(plan, { outline: outlineOf(pairs.map(({ from }) => from)), inner: INNER_WALL }));
+  const open = told.open.flatMap(({ a, b }) => ways(middle(a, b)).slice(0, 1).map((take) => ({ a: take(a), b: take(b) })));
+  const own = told.own.flatMap(({ by, pieces }) => pieces.map(({ a, b, ...piece }) => ({ by, between: between(piece), places: ways(middle(a, b)).map((take) => ({ at: take(middle(a, b)), way: heading(take(a), take(b)) })) })));
+  return { rooms, doors, own, open };
 }
 
 /** What of a floor no room covers: [outline]; nothing where walls run askew. */
@@ -880,7 +919,7 @@ function apart(rooms) {
 
 /** A plan on the changed parts of its building. */
 function refitted(plan, pairs, added, frame, floor, stretch) {
-  const { rooms: gone, doors, own } = carried(plan, pairs, frame, stretch);
+  const { rooms: gone, doors, own, open: unwalled } = carried(plan, pairs, frame, stretch);
   const taken = plan.rooms.map(({ id }) => ({ id }));
   const rooms = apart(gone).flatMap(({ room, rings }) => rings.map((points, index) => {
     if (index === 0) return { ...room, points };
@@ -916,10 +955,10 @@ function refitted(plan, pairs, added, frame, floor, stretch) {
     const wall = places.map((place) => nearestWall(alike(place), place.at)).find(Boolean) ?? nearby[0]?.wall;
     return wall ? [{ a: wall.a, b: wall.b, by }] : [];
   });
-  const next = withThickness({ ...plan, rooms }, floor.outline, thick);
+  const next = withWalls({ ...plan, rooms }, floor.outline, { own: thick, open: unwalled });
   const shell = shellFor(next, floor);
   const kept = doors.flatMap(({ door, between, places }) => {
-    const spot = (wall) => wall && doorIn(wall, places[0], door.width ?? 0.9, shell);
+    const spot = (wall) => wall && !isOpen(shell.inner, wall.a, wall.b) && doorIn(wall, places[0], door.width ?? 0.9, shell);
     const at = places.find((place) => spot(doorWall(walls, { at: place })));
     if (at || !places.length) return at ? [{ ...door, at }] : [];
     // Its stretch of the wall is gone, or too short by now: the nearest place between the same two rooms

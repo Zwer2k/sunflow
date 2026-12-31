@@ -92,9 +92,10 @@ function thickness(house, floor, at) {
   return found.length ? Math.max(...found) : usual;
 }
 
-/** How thick the wall between rooms at a place is: that of a wall told for a place it goes straight on to, without a gap. */
+/** How thick the wall between rooms at a place is: 0 where a place without a wall is on the same stretch, else that of a wall told for a place it goes straight on to, without a gap. */
 function across(plan, walls, usual, [a, b]) {
   const [way, mid] = [minus(b, a).map((value) => value / apart(a, b)), between(a, b, 0.5)];
+  if ((plan.unwalled ?? []).some((bare) => walls.some((wall) => away(bare, [wall.a, wall.b]) < NEAR && away(mid, [wall.a, wall.b]) < NEAR))) return 0;
   const at = (p) => dot(minus(p, mid), way);
   const line = walls.filter((wall) => [wall.a, wall.b].every((p) => Math.abs(cross(minus(p, mid), way)) < NEAR));
   const found = (plan.walls ?? []).filter((told) => {
@@ -141,20 +142,22 @@ export function problems(house, floor, plan, { faces = true } = {}) {
   const thick = (ends) => across(plan, walls, house.inner_wall ?? 0.12, ends);
   (plan.walls ?? []).forEach(({ at, thickness: told }, index) => {
     const on = walls.filter(({ a, b }) => away(at, [a, b]) < NEAR);
-    holds(on.length === 1 && thick([on[0].a, on[0].b]) === told, "a thickness for no wall, or one that has two:", plan.walls[index]);
+    holds(on.length === 1 && [told, 0].includes(thick([on[0].a, on[0].b])), "a thickness for no wall, or one that has two:", plan.walls[index]);
   });
+
+  holds((plan.unwalled ?? []).every((at) => walls.filter(({ a, b }) => away(at, [a, b]) < NEAR).length === 1), "open where no two rooms meet:", plan.unwalled);
 
   (plan.doors ?? []).forEach(({ at, width = 0.9 }) => {
     const wall = walls.find(({ a, b }) => away(at, [a, b]) < NEAR);
     const met = (end) => walls.filter(({ a, b }) => away(end, [a, b]) < NEAR && Math.abs(cross(minus(b, a), minus(wall.b, wall.a))) > 0.05 * apart(a, b) * apart(wall.a, wall.b));
     const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? thickness(house, floor, end) : Math.max(...met(end).map(({ a, b }) => thick([a, b]))) / 2);
-    holds(wall && [wall.a, wall.b].every((end) => apart(at, end) > taken(end) + width / 2 - 0.005), "a door in no wall, or in the one at its end:", at, width, wall ?? "");
+    holds(wall && thick([wall.a, wall.b]) && [wall.a, wall.b].every((end) => apart(at, end) > taken(end) + width / 2 - 0.005), "a door in no wall, or in the one at its end:", at, width, wall ?? "");
   });
 
   rings.filter(() => faces).forEach((ring, index) => {
     const clear = R.clearOutline(ring, outline, outer, inner);
     const upright = edges(ring).every(([a, b]) => a[0] === b[0] || a[1] === b[1]);
-    holds(simple(clear) && clear.every((p) => round(ring, p)), names[index], "has faces outside itself:", clear, "of", ring);
+    holds(simple(clear) && clear.every((p) => round(ring, p) || edges(ring).some((edge) => away(p, edge) < NEAR)), names[index], "has faces outside itself:", clear, "of", ring);
     holds(!upright || Math.abs(area(clear) - clearArea(ring, outline, house, floor, thick, corners)) < 0.001, names[index], `has ${area(clear)} m² between its walls:`, clear, "of", ring);
   });
   return found;
@@ -188,12 +191,16 @@ const STEPS = {
   },
   door(plan, shell, at, width = 0.9) {
     const wall = wallAt(plan, shell, at);
-    const place = wall ? R.doorIn(wall, at, width, shell) : null;
+    const place = wall && !R.isOpen(shell.inner, wall.a, wall.b) ? R.doorIn(wall, at, width, shell) : null;
     return place && { ...plan, doors: [...plan.doors, { type: "door", ...place }] };
   },
   thick(plan, shell, at, by) {
     const wall = wallAt(plan, shell, at);
     return wall ? R.thickenWall(plan, shell, wall, by) : null;
+  },
+  open(plan, shell, at, open = true) {
+    const wall = wallAt(plan, shell, at);
+    return wall && wall.rooms[1] !== null ? R.openWall(plan, shell, wall, open) : null;
   },
   name: (plan, shell, at, name) => ({ ...plan, rooms: plan.rooms.map((room, index) => (index === roomAt(plan, at) ? { ...room, name } : room)) }),
 };

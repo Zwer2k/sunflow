@@ -45,10 +45,11 @@ export function chance(seed, fine = 20) {
         ["move", at, length(-2.5, 2.5)], ["move", at, length(-0.5, 0.5)], ["door", at], ["door", at], ["remove", at],
       ]);
     },
-    /** Now and then a wall of another thickness, or as the others again. */
+    /** Now and then a wall of another thickness or as the others again, or none between two rooms. */
     thick(house, floor) {
       const [[x0, z0], , [x1, z1]] = parts(house, floor)[0];
       const at = [x0 + own() * (x1 - x0), z0 + own() * (z1 - z0)];
+      if (own() < 0.15) return ["open", at, own() < 0.8];
       return own() < 0.35 ? ["thick", at, [0.07, 0.175, 0.24, 0.3, null][Math.floor(own() * 5)]] : null;
     },
     change(house) {
