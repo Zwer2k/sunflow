@@ -102,7 +102,7 @@ def test_integration_state_from_plan_and_sample() -> None:
 
     slots = [slot(0, 0.30), slot(15, 0.20), slot(30, 0.25, 4000), slot(45, 0.25, 4000), slot(60, 0.31), slot(75, 0.32)]
     info = SimpleNamespace(
-        device_id="wb", name="Wallbox", kind="vehicle", current=40.0, target=80.0, unit="%", vehicle="Fiat",
+        device_id="wb", name="Wallbox", kind="vehicle", current=40.0, target=80.0, unit="%", vehicle="Fiat", soc_assumed=False,
         need_wh=12000.0, reason=None,
     )
     result = SimpleNamespace(

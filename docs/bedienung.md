@@ -228,6 +228,8 @@ Begrenzt der Plan gerade die PV (z. B. bei negativem Strompreis), steht das ganz
   erreicht, sobald er die Ladegrenze erreicht – sonst wäre sie fast nie erfüllt. Ein Auto hält nur
   zurück, solange es angesteckt ist, nicht unterwegs oder nur erwartet. Ein Auto, das angesteckt,
   aber noch nicht erkannt ist (Ladestand unbekannt), hält wartende Verbraucher zurück.
+- **Gast an der Wallbox:** In der Fahrzeugauswahl „Anderes Auto (Gast)“ wählen. Die Wallbox regelt dann
+  selbst, bis das Auto abgesteckt wird; „Pause“ hält auch dieses Auto an.
 - **Protokoll**: was Sunflow an Geräte geschrieben hat, mit Grund und Fehlern, und Änderungen
   von anderer Seite mit ihrem Auslöser. Filter nach Gerät, Zeitraum, „nur fremde Änderungen“
   und „nur Fehler und Warnungen“.

@@ -125,7 +125,7 @@ source can be changed under "Balance check".
 
 | Device | Connection | Profile | Control | Phase switching | Vehicle release | Measuring tested | Control tested |
 |---|---|---|---|---|---|---|---|
-| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off" (from evcc 0.316 "Now", "Smart", "Off"); evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
+| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off" (from evcc 0.316 "Now", "Smart", "Off"); evcc follows the PV surplus itself. When the plan buys only a part of the power: "Min+PV" | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
 | go-e Charger with API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | charge/stop, charging current following PV surplus (amp, at most every 3 min) | 1 ↔ 3 phases by Sunflow (thresholds, delays, minimum interval, daily limit in the parameters) | charging card of the detected vehicle | ✅ | 🧪 (phases), otherwise – (not confirmed yet) |
 | go-e Charger V4 via MQTT (without an extra integration) | mqtt (Core), switch on "MQTT Homeassistant" in the go-e app | `mqtt/goe_v4` | charge/stop, charging current following PV surplus (amp sent to the charger's MQTT topic, at most every 3 min). **The HACS integration goecharger_mqtt is recommended** (row above) | 1 ↔ 3 phases by Sunflow | – | 🧪 | 🧪 |
 | go-e Charger with API v1 (HOME, older firmware) | goecharger (HTTP) | `goecharger/charger` | allow/lock charging, charging current every minute following PV surplus (amx, no flash writes) | – (fixed phases in the parameters) | – | – (not confirmed yet) | – (not confirmed yet) |
@@ -230,10 +230,14 @@ entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/
 
 Per car you can also set (Settings → Vehicles → Charging):
 
-- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be; an unknown
-  SoC then counts as empty.
+- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be.
+- **Unknown state of charge:** while the car reports nothing, Sunflow counts from empty since it was
+  plugged in. Once the car takes no more although released (10 minutes after charging, 12 minutes
+  without starting at all), it counts as full. It may therefore charge beyond its target, up to 100 % or
+  its own limit. Without a battery capacity the wallbox regulates itself; "Pause" still applies.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
-  larger minimum, the smaller maximum and the fewer phases apply.
+  larger minimum, the smaller maximum and the fewer phases apply. Without an entry Sunflow measures the
+  phases: if the car charges for 30 minutes with the power of fewer phases than the wallbox gives, that counts.
 - **Resuming after a charging pause costs** (2 kWh by default): meant is charging that stops
   completely and starts again later, not a phase switch or a lower current. After such a pause the
   car often heats its battery again. The plan pauses charging only where that saves more than this
@@ -251,8 +255,11 @@ Per car you can also set (Settings → Vehicles → Charging):
 - **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
   allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to
   the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
+  After unplugging, or when Sunflow no longer controls the wallbox, the car gets its own limit back.
 - **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
-  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
+  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns. If there is no
+  way to wake the car, the warning comes after the same time (some 12 minutes): usually a charge limit or a
+  departure time set in the car keeps it from charging.
 - **Fetch fresh values when plugged in** (off, with commands allowed): for cars whose cloud rarely
   reports. When the SoC is older than the plug-in at the wallbox, Sunflow wakes the car once per
   plug-in, but not with the 12 V battery below its limit. The vehicle view shows a car as plugged in
@@ -347,6 +354,12 @@ loads". Power, meter and temperature are optional.
 | Relay per phase | `generic/relays` | 1–3 switches, one per phase, with equal power | heating rod with 1–3 elements | 🧪 |
 | Target current | `generic/current` | number in A, optional switch | wallbox or heating rod with adjustable current | 🧪 |
 | Only measure | `generic/meter` | none – power measurement (sensor), optional meter | stove, washing machine, dryer, dishwasher | – |
+
+The **energy demand per day** is what the load should get every day, e.g. 3 kWh for a pool pump. Sunflow
+plans it at the cheapest times; what it already got today counts. The day lasts until midnight, with
+**Ready by** from one time to the next. If it is empty, Sunflow learns the need from the power
+measurement or the meter. Without a power measurement it counts the full power for as long as Sunflow
+has the load switched on.
 
 Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and

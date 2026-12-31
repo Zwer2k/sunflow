@@ -130,7 +130,7 @@ class SunflowQuickControls extends LitElement {
     const problem = control?.status?.error ?? control?.status?.warning;
     const status = [
       formatPower(device.power_w, device.power_display),
-      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
+      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : device.level_unknown ? t("Ladestand unbekannt") : null,
       device.kind === "vehicle" && device.connected === false ? t("abgesteckt") : null,
       control && !(takeover.enabled && control.enabled) ? t("nur geplant") : null,
       device.reason || !next ? null : running ? t("bis {time}", at(next.end)) : t("ab {time}", at(next.start)),
@@ -200,13 +200,13 @@ class SunflowQuickControls extends LitElement {
   _renderVehicle(device) {
     const open = this._menu === `${device.id}:vehicle`;
     const selected = device.selected_vehicle ?? null;
-    const options = [{ id: null, name: t("automatisch erkennen") }, ...device.vehicles];
+    const options = [{ id: null, name: t("automatisch erkennen") }, ...device.vehicles, { id: "other", name: t("Anderes Auto (Gast)") }];
     return html`<div class="dropdown vehicle">
       <button class="menu-button" aria-haspopup="listbox" aria-expanded=${open} ?disabled=${this._busy}
         title=${t("Fahrzeug an {name}", { name: device.name })} @click=${(e) => this._toggleMenu(`${device.id}:vehicle`, e)}
         @keydown=${(e) => e.key === "Escape" && this._closeMenu()}>
         <svg class="car" viewBox="0 0 24 24" role="img" aria-label=${t("Fahrzeug")}><path d="M3 16v-4l2-5h14l2 5v4zM3 16v3h3v-3M18 16v3h3v-3M7 12h0M17 12h0"></path></svg>
-        <span class="vehicle-name">${selected ? device.vehicles.find((v) => v.id === selected)?.name ?? selected : t("erkennen")}</span>
+        <span class="vehicle-name">${selected ? options.find((o) => o.id === selected)?.name ?? selected : t("erkennen")}</span>
         <span aria-hidden="true">▾</span>
       </button>
       ${open

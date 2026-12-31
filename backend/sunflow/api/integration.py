@@ -119,7 +119,7 @@ def integration_state(
                 "id": info.device_id,
                 "name": info.name,
                 "kind": info.kind,
-                "level": info.current,
+                "level": None if info.soc_assumed else info.current,
                 "target": info.target,
                 "unit": info.unit,
                 "vehicle": info.vehicle,

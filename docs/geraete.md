@@ -129,7 +129,7 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 
 | Gerät | Anbindung | Profil | Steuerung | Phasenumschaltung | Fahrzeug-Freigabe | Messen geprüft | Steuern geprüft |
 |---|---|---|---|---|---|---|---|
-| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“ (ab evcc 0.316 „Sofort“, „Smart“, „Aus“); evcc folgt dem PV-Überschuss selbst | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
+| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“ (ab evcc 0.316 „Sofort“, „Smart“, „Aus“); evcc folgt dem PV-Überschuss selbst. Kauft der Plan nur einen Teil der Leistung: „Min+PV“ | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
 | go-e Charger mit API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp, höchstens alle 3 min) | 1 ↔ 3 Phasen durch Sunflow (Schwellen, Verzögerungen, Mindestabstand, Tageslimit in den Kenndaten) | Ladekarte des erkannten Fahrzeugs | ✅ | 🧪 (Phasen), sonst – (noch nicht bestätigt) |
 | go-e Charger V4 über MQTT (ohne Zusatz-Integration) | mqtt (Core), in der go-e-App „MQTT Homeassistant“ einschalten | `mqtt/goe_v4` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp direkt an das MQTT-Thema der Box, höchstens alle 3 min). **Empfohlen ist die HACS-Integration goecharger_mqtt** (Zeile darüber) | 1 ↔ 3 Phasen durch Sunflow | – | 🧪 | 🧪 |
 | go-e Charger mit API v1 (HOME, ältere Firmware) | goecharger (HTTP) | `goecharger/charger` | Laden erlauben/sperren, Ladestrom minütlich nach PV-Überschuss (amx, ohne Flash-Schreiben) | – (feste Phasen in den Kenndaten) | – | – (noch nicht bestätigt) | – (noch nicht bestätigt) |
@@ -235,10 +235,14 @@ Der Standard steht in `design/vehicle.md`.
 
 Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden):
 
-- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz; ein
-  unbekannter Ladestand gilt dann als leer.
+- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz.
+- **Unbekannter Ladestand:** Meldet das Auto nichts, zählt Sunflow ab dem Anstecken von leer, was die
+  Wallbox lädt. Nimmt das Auto trotz Freigabe nichts mehr (10 Minuten nach dem Laden, 12 Minuten ganz
+  ohne Start), gilt es als voll. So kann es über sein Ziel hinaus laden, bis 100 % oder bis zu seiner
+  eigenen Ladegrenze. Fehlt die Akkukapazität, regelt die Wallbox selbst; „Pause“ gilt trotzdem.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
-  Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+  Minimum, das kleinere Maximum und die kleinere Zahl Phasen. Ohne Eintrag misst Sunflow die Phasen:
+  Lädt das Auto 30 Minuten mit der Leistung von weniger Phasen, als die Wallbox gibt, gilt das.
 - **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz
   stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so
   einer Pause heizt das Auto seinen Akku oft erneut. Der Plan unterbricht das Laden nur, wo die
@@ -256,9 +260,11 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 - **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
   Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf
   das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
+  Nach dem Abstecken, oder wenn Sunflow die Wallbox nicht mehr steuert, bekommt das Auto seine Grenze zurück.
 - **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
   (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
-  Warnung.
+  Warnung. Lässt sich das Auto nicht wecken, kommt die Warnung nach derselben Zeit (gut 12 Minuten):
+  Meist hält dann eine Ladegrenze oder Abfahrtszeit im Auto das Laden zurück.
 - **Beim Anstecken frische Werte holen** (aus, mit erlaubten Befehlen): für Autos, deren Cloud
   selten meldet. Ist der Ladestand älter als das Anstecken an der Wallbox, weckt Sunflow das Auto
   einmal je Steckvorgang, nicht aber bei 12-V-Batterie unter ihrer Grenze. Ob ein Auto angesteckt
@@ -355,6 +361,12 @@ Geräte, die Sunflow nicht von selbst erkennt, legst du in den Einstellungen unt
 | Relais je Phase | `generic/relays` | 1–3 Schalter, je einer pro Phase, mit gleicher Leistung | Heizstab mit 1–3 Heizelementen | 🧪 |
 | Ziel-Stromstärke | `generic/current` | Zahl (number) in A, optional Schalter | Wallbox oder Heizstab mit einstellbarem Strom | 🧪 |
 | Nur messen | `generic/meter` | keine – Leistungsmessung (sensor), optional Zähler | Herd, Waschmaschine, Trockner, Spülmaschine | – |
+
+Der **Energiebedarf pro Tag** ist, was der Verbraucher jeden Tag bekommen soll, etwa 3 kWh für eine
+Poolpumpe. Sunflow plant ihn in die günstigsten Zeiten; was er heute schon bekommen hat, zählt mit.
+Der Tag geht bis Mitternacht, mit **Fertig bis** von einer Uhrzeit bis zur nächsten. Leer lernt
+Sunflow den Bedarf aus der Leistungsmessung oder dem Zähler. Ohne Leistungsmessung rechnet es mit der
+maximalen Leistung, solange es den Verbraucher eingeschaltet hat.
 
 „Nur messen“ schaltet Sunflow nie. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am

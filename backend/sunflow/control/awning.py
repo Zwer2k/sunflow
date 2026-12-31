@@ -4,7 +4,7 @@ Wind and rain come first: they roll an awning in whatever else holds, also after
 hand. By the sun it goes out while the sun stands high enough in front of it and shines (weather
 sunny or partly cloudy, warm enough if asked), and comes in once it is gone; both only after the
 weather held for a while, so passing clouds do not move it. Moved by hand, it is left alone for a
-few hours. As a dry run Sunflow only tells what it would do; it moves the awning only when its mode
+few hours. Without any wind value although a wind sensor was chosen it does not stay out. As a dry run Sunflow only tells what it would do; it moves the awning only when its mode
 is "on" and Sunflow controls at all.
 """
 
@@ -14,9 +14,12 @@ import logging
 from typing import Any
 
 from sunflow.config.site import Awning, AwningControl, SiteScene
+from sunflow.ha import HAError
+from sunflow.log_state import Conditions
 from sunflow.planning.sun import sun_position
 
 _LOGGER = logging.getLogger(__name__)
+CONDITIONS = Conditions(_LOGGER)
 
 # Weather conditions that roll an awning in, and those it goes out in
 RAIN = frozenset({"rainy", "pouring", "lightning", "lightning-rainy", "snowy", "snowy-rainy", "hail", "exceptional"})
@@ -68,6 +71,11 @@ def _number(value: Any) -> float | None:
         return None
 
 
+def _positions(cover: dict[str, Any]) -> bool:
+    """The cover can be set to a position, not only opened and closed."""
+    return bool((cover.get("attributes", {}).get("supported_features") or 0) & SET_POSITION)
+
+
 def _kmh(value: Any, unit: str | None) -> float | None:
     speed = _number(value)
     return None if speed is None else speed * TO_KMH.get(unit or "km/h", 1.0)
@@ -81,7 +89,8 @@ def read_weather(control: AwningControl, fallback: str | None, states: dict[str,
     if control.wind_sensor:
         sensor = states.get(control.wind_sensor) or {}
         result.wind_kmh = _kmh(sensor.get("state"), sensor.get("attributes", {}).get("unit_of_measurement"))
-    elif weather is not None:
+    # Without an own sensor, and while that one says nothing
+    if result.wind_kmh is None and weather is not None:
         unit = attributes.get("wind_speed_unit")
         speeds = [_kmh(attributes.get(key), unit) for key in ("wind_speed", "wind_gust_speed")]
         result.wind_kmh = max((speed for speed in speeds if speed is not None), default=None)
@@ -93,7 +102,7 @@ def read_weather(control: AwningControl, fallback: str | None, states: dict[str,
         else:
             rate = _number(value)
             result.rain = None if rate is None else rate > 0
-    elif result.condition is not None:
+    if result.rain is None and result.condition not in (None, "unavailable", "unknown"):
         result.rain = result.condition in RAIN
     return result
 
@@ -123,8 +132,11 @@ def decide(
     if state.manual_until is not None and now < state.manual_until:
         return None, "manual"
     elevation, azimuth = sun
+    # The chosen sensor says nothing and no weather entity does instead: a gust would find it out
+    blind = weather.wind_kmh is None and control.wind_sensor is not None
     shining = (
-        elevation >= control.sun_elevation
+        not blind
+        and elevation >= control.sun_elevation
         and _apart(azimuth, faces) <= control.sun_angle
         and (weather.condition is None or weather.condition in SUNNY)
         and (control.temperature_min is None or (weather.temperature is not None and weather.temperature >= control.temperature_min))
@@ -138,11 +150,9 @@ def decide(
     state.sun_since = None
     state.gone_since = state.gone_since or now
     # Already in: nothing to wait for
-    if (position or 0) <= NEAR:
-        return 0, "no_sun"
-    if now - state.gone_since < GONE_HOLD:
-        return None, "no_sun_wait"
-    return 0, "no_sun"
+    if (position or 0) > NEAR and now - state.gone_since < GONE_HOLD:
+        return None, "no_wind" if blind else "no_sun_wait"
+    return 0, "no_wind" if blind else "no_sun"
 
 
 class AwningController:
@@ -196,6 +206,14 @@ class AwningController:
             _LOGGER.info("Awning %s moved by hand: left alone until %s", awning.name or awning.id, state.manual_until.isoformat(timespec="minutes"))
         weather = read_weather(control, config.optimizer.weather_entity, states)
         target, reason = decide(control, weather, sun_position(now, *location), facing(scene, awning), position, state, now)
+        if target and not _positions(cover):
+            # Open and closed is all it knows
+            target = 100
+        name = awning.name or awning.id
+        if reason == "no_wind":
+            CONDITIONS.failed(f"wind:{key}", "Awning %s: no wind value from %s nor the weather entity, it stays in", name, control.wind_sensor)
+        elif weather.wind_kmh is not None:
+            CONDITIONS.ok(f"wind:{key}")
         live = control.mode == "on" and config.control.enabled and not self.halt()
         protect = reason in ("rain", "wind", "wind_calm")
         if target is not None and position is not None and abs(position - target) <= NEAR:
@@ -205,13 +223,19 @@ class AwningController:
         if target is not None:
             state.moved_at = now
             if live:
-                await self._move(awning, cover, target)
-                state.commanded, state.commanded_at = target, now
+                try:
+                    await self._move(awning, cover, target)
+                except HAError as err:
+                    # The other awnings have to come in all the same; this one is tried again
+                    CONDITIONS.failed(f"move:{key}", "Awning %s not moved: %s", name, err)
+                else:
+                    CONDITIONS.ok(f"move:{key}")
+                    state.commanded, state.commanded_at = target, now
         self._tell(state, awning, key, target, reason, weather, live=live, position=position)
 
     async def _move(self, awning: Awning, cover: dict[str, Any], target: int) -> None:
         entity = awning.entity
-        if (cover.get("attributes", {}).get("supported_features") or 0) & SET_POSITION:
+        if _positions(cover):
             await self._client.call_service("cover", "set_cover_position", {"position": target}, {"entity_id": entity})
         else:
             await self._client.call_service("cover", "open_cover" if target > 0 else "close_cover", None, {"entity_id": entity})

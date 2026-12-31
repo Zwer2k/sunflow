@@ -19,7 +19,7 @@ from sunflow.devices.vehicle_values import (
 )
 from sunflow.i18n import t
 from sunflow.planning.vehicle_soc import estimator, follows, reading as _reported
-from sunflow.planning.vehicles import recognize
+from sunflow.planning.vehicles import OTHER_CAR, recognize
 
 from .common import _library, _replan, _snapshot
 
@@ -125,7 +125,7 @@ async def set_vehicles(request: Request, vehicles: list[Vehicle]) -> dict[str, A
     config.vehicles = [bind_vehicle(v, library.vehicles, snapshot) for v in vehicles]
     ids = {v.id for v in vehicles}
     config.charging = [c for c in config.charging if c.vehicle_id in ids]
-    config.selected_vehicles = {w: v for w, v in config.selected_vehicles.items() if v in ids}
+    config.selected_vehicles = {w: v for w, v in config.selected_vehicles.items() if v in ids or v == OTHER_CAR}
     store.save(config)
     _replan(request)
     return await get_vehicles(request)
@@ -184,7 +184,7 @@ async def enter_soc(request: Request, vehicle_id: str, body: EnteredSoc) -> dict
 
 
 class VehicleChoice(BaseModel):
-    """The vehicle at a wallbox, chosen in the control tab; None: recognize it."""
+    """The vehicle at a wallbox, chosen in the control tab; None: recognize it, "other": none of the assigned."""
 
     vehicle_id: str | None = None
 
@@ -198,7 +198,7 @@ async def choose_vehicle(request: Request, wallbox_id: str, body: VehicleChoice)
         raise HTTPException(status_code=404, detail="Unknown wallbox")
     if body.vehicle_id is None:
         config.selected_vehicles.pop(wallbox_id, None)
-    elif body.vehicle_id not in {v.id for v in config.vehicles_at(wallbox_id)}:
+    elif body.vehicle_id not in {OTHER_CAR, *(v.id for v in config.vehicles_at(wallbox_id))}:
         raise HTTPException(status_code=422, detail="Vehicle not assigned to this wallbox")
     else:
         config.selected_vehicles[wallbox_id] = body.vehicle_id

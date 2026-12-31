@@ -417,10 +417,10 @@ class SunflowConsumerControl extends ControlCard {
         ${device.manual_choice
           ? html`<sf-picker label=${t("Fahrzeug an {name}", { name: device.name })} hide-values ?disabled=${this._busy}
               empty-label=${t("automatisch erkennen")} .value=${device.selected_vehicle ?? ""}
-              .options=${device.vehicles.map((o) => ({ value: o.id, label: o.name }))}
+              .options=${[...device.vehicles.map((o) => ({ value: o.id, label: o.name })), { value: "other", label: t("Anderes Auto (Gast)") }]}
               @change=${(e) => apply(() => api.chooseVehicle(device.id, e.detail.value || null))}></sf-picker>`
           : nothing}
-        <span class="small">${v ? html`<strong>${v.name}</strong>` : html`<span class="muted">${t("nicht erkannt")}</span>`}${how
+        <span class="small">${v ? html`<strong>${v.name}</strong>` : html`<span class="muted">${device.selected_vehicle === "other" ? t("Wallbox regelt selbst") : t("nicht erkannt")}</span>`}${how
           ? html` <span class="muted">(${how})</span>`
           : nothing}</span>
         ${device.aux_battery ? this._renderAuxBattery(device.aux_battery) : nothing}
@@ -466,7 +466,7 @@ class SunflowConsumerControl extends ControlCard {
     const targetOverride = device.override?.target ?? null;
     const status = [
       formatPower(device.power_w, device.power_display),
-      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
+      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : device.level_unknown ? t("Ladestand unbekannt") : null,
       device.kind === "vehicle" && device.connected === false ? t("nicht angesteckt") : null,
     ].filter(Boolean);
     return html`

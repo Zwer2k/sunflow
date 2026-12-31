@@ -176,6 +176,9 @@ Wallboxen, Warmwasser und eigene Verbraucher plant Sunflow im selben Rechenschri
 Speicher. Je Verbraucher gilt eine Betriebsart:
 
 - **Kostenoptimal**: PV-Überschuss oder günstige Zeiten, sodass das Ziel rechtzeitig erreicht wird.
+  Ohne Uhrzeit („Fertig bis“ leer und keine Abfahrt oder Nutzung gelernt) heißt das: ein Auto
+  spätestens zwei Tage nach dem Anstecken, Warmwasser und Akkus innerhalb von 24 Stunden, und bei fast
+  gleichem Preis lieber früher als später.
 - **Nur PV-Überschuss**: nie aus dem Netz oder dem Hausspeicher.
 - **Schnellstmöglich** (in der Steuerung „Sofort“): sofort mit voller Leistung, bis das Ziel erreicht
   ist, auch wenn später ein günstigerer Tarif kommt. Nur Grenzen wie die Netzleistung bremsen.

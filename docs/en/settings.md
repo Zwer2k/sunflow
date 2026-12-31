@@ -44,7 +44,8 @@ What the car is, independent of the wallbox:
 - **Follow without a sensor**: for cars without an integration. When the car stops charging by itself
   at a wallbox Sunflow controls (10 minutes without power although released), it counts as full. From
   there Sunflow counts what is charged. The use per hour away is learned from full to full; after three
-  such spans it is subtracted, before that the state of charge is unknown after an hour away. **Enter
+  such spans it is subtracted, before that the state of charge is unknown after an hour away and
+  counts from empty when plugged in again (the car then charges until full). **Enter
   the state of charge now** sets it by hand. Charge the car fully now and then to keep the figure right.
 - **Plugged in / home** (optional, e.g. a `device_tracker`): Sunflow
   learns when the car usually comes home and leaves, and plans it as soon as it is at home.
@@ -75,7 +76,9 @@ Per wallbox:
 - Per vehicle **Target SoC**, **Ready by (daily)**, **Charging** (Cost-optimal, PV surplus only or
   As fast as possible) and whether the **home battery may discharge into the car** (when off, the
   car charges from PV surplus or the grid only). These apply when the car is recognized without a
-  card (sensor, selection under Control, the only vehicle).
+  card (sensor, selection under Control, the only vehicle). Without "Ready by" the learned departure
+  applies; if none is learned, Sunflow charges at most two days after the car was plugged in ("PV
+  surplus only" waits for the sun).
 - **Cards** (wallboxes with RFID): a vehicle can have several cards, each with its own number,
   name and values as above. When a card is scanned its values apply, e.g. a card "Holiday" with
   100 % by 7:00 and a card "Everyday" with 80 %. Its name is shown wherever "Card 3" would be. A
@@ -409,7 +412,11 @@ Defaults for wallboxes without assigned vehicles, hot water and own loads:
 - **Highest target by hand**: the target can be chosen up to this value in Control and Live,
   also with the knob; Sunflow rejects higher values. Empty: 60 °C for hot water (above it there
   is a risk of scalding at the tap), 100 % for a car.
-- **Ready by (daily)**: empty means by the end of the plan, or within 24 h.
+- **Car not ready in time:** if it was plugged in at least two hours before and is still there at that
+  time, it charges on as fast as possible for up to two hours; then the next day's time applies.
+  "PV surplus only" keeps to the sun.
+- **Ready by (daily)**: empty means by the end of the plan, or within 24 h; for own loads with an
+  energy demand per day by midnight.
 - **Power from the home battery**: whether the battery may discharge
   into this load.
 - **Alternative heat source (district heating, gas …)** (hot water): price per kWh of heat from

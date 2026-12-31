@@ -211,6 +211,21 @@ class FlexLoad:
         return [(0, first_end, self.energy_wh), *self.later_needs]
 
 
+def least_loss(load: FlexLoad, price: float) -> float:
+    """€ a kWh charged in one go loses at least at this price: its part of the restart, the base draw and the wear at the best power.
+
+    For the slots without binaries for restarts and base draw (RESTART_SLOTS), where charging later would look cheaper
+    than it is. The least wear of a kWh is in the plan's costs anyway.
+    """
+    power = load.max_power_w
+    if load.wear_full > 0:
+        # Slower wears the battery less, but the car's electronics run longer
+        power = min(max(math.sqrt(load.overhead_w * price * power / load.wear_full), load.min_power_w), power)
+    wear = load.wear_full * (power / load.max_power_w - 1 / WEAR_SEGMENTS)
+    restart = load.restart_wh / max(load.energy_wh, load.restart_wh, 1.0)
+    return max((load.overhead_w / power + restart) * price + wear, 0.0)
+
+
 @dataclass(frozen=True, kw_only=True)
 class ThermalLoad:
     """A heat pump warming the house, with the room temperature as a heat storage (linear, like EMHASS).
@@ -784,6 +799,9 @@ def optimize(
             cost[index] = unmet / 1000
         for t in range(n):
             cost[f[k][t]] += (load.urgency * t - load.priority_bonus) * DT_H / 1000
+        if not load.on_off and load.max_power_w > 0 and (load.restart_wh > 0 or load.overhead_w > 0):
+            for t in range(RESTART_SLOTS, n):
+                cost[f[k][t]] += least_loss(load, max(inputs[t].price + inputs[t].import_penalty, 0.0)) * DT_H / 1000
     for k, steps in hinges:
         wear = flex[k].wear_full
         # wear * P² / Pmax as segments: slope wear/4 at first, then +wear/2 above each quarter

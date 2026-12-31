@@ -118,7 +118,9 @@ Unter **„Steuerung durch Sunflow“** fährt Sunflow eine gebundene Markise se
 
 Wind und Regen gehen vor: ab der eingestellten Windgeschwindigkeit (Wind oder Böen) oder bei Regen fährt
 sie ein und bleibt nach Wind noch eine Weile drin. Die Werte kommen aus der Wetter-Entität (ohne eigene
-die der Planung) oder aus einem eigenen Wind- und Regensensor. Nach der Sonne fährt sie aus, wenn die
+die der Planung) oder aus einem eigenen Wind- und Regensensor; meldet der nichts, zählt solange die
+Wetter-Entität. Hat auch sie keinen Windwert, fährt die Markise nach einer Viertelstunde ein und bleibt
+drin. Nach der Sonne fährt sie aus, wenn die
 Sonne hoch genug vor ihr steht (die Vorderseite der Markise zeigt ihre Richtung) und das Wetter sonnig
 oder heiter ist, auf Wunsch erst ab einer Temperatur; ist die Sonne weg, fährt sie wieder ein. Beides
 erst nach einigen Minuten, damit vorbeiziehende Wolken nichts bewegen. Bewegst du sie von Hand, lässt

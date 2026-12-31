@@ -13,7 +13,7 @@ from sunflow.control.wake import CAR, GIVE_UP, WAKE_ATTEMPTS, WALLBOX, WakeState
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import ProfileLibrary
-from sunflow.planning.plan import FAST_URGENCY, flex_loads
+from sunflow.planning.plan import FAST_URGENCY, WAIT_URGENCY, flex_loads
 from sunflow.planning.vehicle_soc import Learned, estimator
 from sunflow.planning.vehicles import vehicle_current_limits
 
@@ -68,7 +68,7 @@ def test_target_of_the_car(library: ProfileLibrary, vehicle: Vehicle, car_states
     load, info = _plan(library, vehicle, car_states)
 
     assert (info.target, info.car_limit, info.min_soc_charge) == expected
-    assert load.urgency == (FAST_URGENCY if expected[2] else 0.0)
+    assert load.urgency == (FAST_URGENCY if expected[2] else WAIT_URGENCY)
 
 
 def test_unknown_soc_counts_as_empty_below_a_minimum(library: ProfileLibrary) -> None:

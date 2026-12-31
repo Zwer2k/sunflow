@@ -46,7 +46,8 @@ Was das Auto ist, unabhängig von der Wallbox:
 - **Ohne Sensor mitrechnen**: für Autos ohne Integration. Hört das Auto an der von Sunflow gesteuerten
   Wallbox von selbst auf zu laden (10 Minuten ohne Leistung trotz Freigabe), gilt es als voll. Von dort
   zählt Sunflow, was geladen wird. Den Verbrauch je Stunde unterwegs lernt es von voll zu voll; nach
-  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt.
+  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt
+  und zählt beim nächsten Anstecken von leer (das Auto lädt dann bis voll).
   Mit **Ladestand jetzt eintragen** setzt du ihn selbst. Lade ab und zu ganz voll, damit die Rechnung
   stimmt.
 - **Angesteckt / zuhause** (optional, z. B. ein `device_tracker`): Damit lernt Sunflow, wann das
@@ -77,7 +78,9 @@ Je Wallbox:
 - Je Fahrzeug **Ziel-Ladestand**, **Fertig bis (täglich)**, **Laden** (Kostenoptimal, Nur
   PV-Überschuss oder Schnellstmöglich) und ob der **Hausspeicher ins Auto entladen** darf (aus:
   das Auto lädt nur aus PV-Überschuss oder dem Netz). Diese Werte gelten, wenn das Auto ohne
-  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug).
+  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug). Ohne „Fertig bis“ gilt
+  die gelernte Abfahrt; ist keine gelernt, lädt Sunflow spätestens zwei Tage nach dem Anstecken
+  („Nur PV-Überschuss“ wartet auf die Sonne).
 - **Karten** (bei Wallboxen mit RFID): Einem Fahrzeug lassen sich mehrere Karten zuordnen, jede
   mit eigener Nummer, eigenem Namen und eigenen Werten wie oben. Wird eine Karte gescannt, gelten
   ihre Werte, z. B. eine Karte „Urlaub“ mit 100 % bis 7:00 und eine Karte „Alltag“ mit 80 %. Ihr
@@ -426,7 +429,11 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
 - **Höchstes Ziel von Hand**: bis zu diesem Wert lässt sich das Ziel in Steuerung und Live
   wählen, auch mit dem Drehregler; Sunflow lehnt höhere Werte ab. Leer: 60 °C beim Warmwasser
   (darüber Verbrühungsgefahr am Wasserhahn), 100 % beim Auto.
-- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h.
+- **Auto nicht rechtzeitig fertig:** War es mindestens zwei Stunden vorher angesteckt und steht es zur
+  Uhrzeit noch da, lädt es bis zu zwei Stunden so schnell wie möglich weiter; danach gilt die Uhrzeit des
+  nächsten Tages. „Nur PV“ lädt auch dann nur mit Sonne.
+- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h, bei eigenen
+  Verbrauchern mit einem Energiebedarf pro Tag bis Mitternacht.
 - **Strom aus dem Hausspeicher**: ob der Speicher in diesen Verbraucher entladen darf.
 - **Alternative Wärmequelle** (Warmwasser): Preis je kWh Wärme aus Fernwärme, Gas o. Ä.
   Elektrisch geheizt wird nur, wenn es günstiger ist.

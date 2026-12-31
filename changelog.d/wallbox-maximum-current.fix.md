@@ -1,0 +1,1 @@
+Wallboxes whose maximum current in Home Assistant is lower than Sunflow's value (OCPP, Mennekes Amtron, NRGkick, Lektrico, V2C) are switched on and given back again. An OCPP wallbox gets a new current every 3 minutes at most, and a Wallbox waiting in a queue counts as plugged in.

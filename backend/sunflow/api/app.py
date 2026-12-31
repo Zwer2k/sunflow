@@ -251,6 +251,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(asyncio.CancelledError):
                 await runner_task
             await _hand_back_all(app)
+            estimator.save()
             shadow.close()
             # A running device test restores self-consumption when cancelled
             for _, task in app.state.device_tests.values():

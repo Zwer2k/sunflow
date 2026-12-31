@@ -202,6 +202,14 @@ class SlotRecorder:
     start: datetime
     samples: list[Sample] = field(default_factory=list)
 
+    def means(self, attribute: str) -> dict[str, float]:
+        """Per key the mean of the samples that had a value; 0 W without any."""
+        result = {}
+        for key in {k for s in self.samples for k in getattr(s, attribute)}:
+            present = [getattr(s, attribute)[key] for s in self.samples if key in getattr(s, attribute) and key not in s.missing]
+            result[key] = fmean(present) if present else 0.0
+        return result
+
     def summary(self) -> dict[str, Any]:
         """Average the powers; the SoC is the last reading of the slot."""
 
@@ -209,16 +217,8 @@ class SlotRecorder:
             values = [getattr(s, attribute) for s in self.samples if getattr(s, attribute) is not None]
             return fmean(values) if values else None
 
-        def means(attribute: str) -> dict[str, float]:
-            """Per key the mean of the samples that had a value; 0 W without any."""
-            result = {}
-            for key in {k for s in self.samples for k in getattr(s, attribute)}:
-                present = [getattr(s, attribute)[key] for s in self.samples if key in getattr(s, attribute) and key not in s.missing]
-                result[key] = fmean(present) if present else 0.0
-            return result
-
         socs = [s.soc_wh for s in self.samples if s.soc_wh is not None]
-        strings, consumers = means("strings"), means("consumers")
+        strings, consumers = self.means("strings"), self.means("consumers")
         silent = {
             key
             for key in (*strings, *consumers)
@@ -258,6 +258,16 @@ class SlotRecorder:
         }
         result["actual_action"] = actual_action(result["actual_grid_w"], result["actual_battery_w"])
         return result
+
+
+def consumed_wh(
+    rows: list[dict[str, Any]], running: SlotRecorder | None, device_id: str, since: datetime, now: datetime
+) -> float:
+    """What a consumer took since then: the recorded quarter hours and the running one so far."""
+    parts = [(datetime.fromisoformat(row["start"]), SLOT, row["actual_consumers"].get(device_id) or 0.0) for row in rows]
+    if running is not None:
+        parts.append((running.start, now - running.start, running.means("consumers").get(device_id, 0.0)))
+    return sum(power * max((start + length - max(start, since)) / timedelta(hours=1), 0.0) for start, length, power in parts)
 
 
 def actual_action(grid: float | None, battery: float | None) -> str | None:

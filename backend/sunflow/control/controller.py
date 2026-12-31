@@ -64,7 +64,7 @@ from sunflow.control.pv_limit import (
     shares,
     short_of_plan,
 )
-from sunflow.control.sun_shares import Consumer, SunShares
+from sunflow.control.sun_shares import STEADY_SHARE, Consumer, SunShares, curtailed
 from sunflow.control.vehicle_commands import VehicleCommander, limit_value
 from sunflow.control.wake import (
     CAR,
@@ -123,8 +123,6 @@ _LOGGER = logging.getLogger(__name__)
 MAX_PLAN_AGE = timedelta(minutes=30)
 # Planned consumer power from which a loadpoint is switched on
 MIN_CHARGE_W = 100.0
-# Share of the maximum power below which evcc is told to follow the surplus itself
-FOLLOW_BELOW = 0.9
 # A power step this much above the planned power still counts as fitting
 STEP_TOLERANCE_W = 50.0
 # An on/off consumer runs when at least this share of its power is planned (as the plan does it)
@@ -138,6 +136,9 @@ FOLLOW_REASONS = {
     False: (N_("zu wenig PV-Überschuss für die kleinste Leistung"), N_("folgt dem PV-Überschuss")),
     True: (PLAN_STOP, UNPLANNED),
 }
+MINIMUM_AND_SUN = N_("kleinste Leistung nach Plan, dazu PV-Überschuss")
+# What a consumer does while Sunflow lets it take power
+CONSUMING = ("charge", "follow", "minimum")
 HAND_BACK = N_("an das Gerät zurückgegeben")
 SHUTDOWN = N_("Sunflow beendet")
 HA_AWAY = N_("Home Assistant ist nicht erreichbar")
@@ -699,7 +700,8 @@ def device_access(
             if without_car(profile, device, snapshot):
                 # What a charger offers only with a car (e.g. pausing) has nothing to do without one
                 calls = [c for c in calls if not unreachable(c, snapshot.states)]
-            return by_present_names(calls, charging.get("renamed", {}), entities, snapshot.states), snapshot.states
+            calls = by_present_names(calls, charging.get("renamed", {}), entities, snapshot.states)
+            return within_maximum(calls, snapshot.states), snapshot.states
         if action in HANDED_BACK and wrong_mode(profile, device, snapshot) is not None:
             # Out of its control mode the device no longer follows Sunflow (SolarEdge even hides the entities)
             return [], snapshot.states
@@ -965,7 +967,23 @@ class PlanController:
             if "pv_limit" in profile:
                 steps.append(lambda d, s: self._limit(d, s, plan, plan_at, now, snapshot, live))
             await self._safely(device, *steps)
+        await self._limits_back(config, snapshot, now)
         self.fallback = await self._fallback_calls(self._taken(devices))
+
+    async def _limits_back(self, config: SunflowConfig, snapshot: Snapshot, now: datetime) -> None:
+        """A car gets its own charge limit back once it is unplugged or its wallbox is no longer controlled."""
+        if self.vehicles is None or self.blocked:
+            return
+        for vehicle_id in self.vehicles.limited():
+            vehicle = next((v for v in config.vehicles if v.id == vehicle_id), None)
+            if vehicle is None or not vehicle.commands:
+                self.vehicles.forget_limit(vehicle_id)
+                continue
+            boxes = [d for d in config.devices if any(v.id == vehicle_id for v in config.vehicles_at(d.id)) and self.wanted(config, d)]
+            roles = [device_roles(self._profiles()[d.profile], d, snapshot) for d in boxes]
+            if syncs_limit(vehicle) and any("connected" in r and r["connected"].raw_state != "off" for r in roles):
+                continue
+            await self.vehicles.give_limit_back(vehicle, car_limit(vehicle, snapshot.states), snapshot, now)
 
     def _taken(self, devices: dict[str, DeviceConfig]) -> dict[str, DeviceConfig]:
         """The devices Sunflow controls by id, as it controls them; devices: as they are set up now."""
@@ -996,23 +1014,28 @@ class PlanController:
             if (status := self.statuses.get(device.id)) is not None:
                 status.error = None
 
+    def commanded(self) -> dict[str, float]:
+        """Power (W) of the consumers Sunflow has switched on, by device id."""
+        return {key: s.power_w for key, s in self.statuses.items() if s.active and s.action == "charge" and s.power_w}
+
     def _consumers(self, config: SunflowConfig, plan: Any, slot: Any, ranked: list[DeviceConfig], live: Any) -> list[Consumer]:
         """The consumers in the order of the priorities, with what the slot gives them."""
         planned = getattr(slot, "flex_w", None) or {}
         infos = {f.device_id: f for f in getattr(plan, "flex", None) or []}
         consumers = []
         for device in ranked:
-            profile = self._profiles().get(device.profile, {})
+            profile, info = self._profiles().get(device.profile, {}), infos.get(device.id)
             if (control := profile.get("charge_control")) is None:
                 continue
             most = device.parameters.get("max_power") or profile.get("parameters", {}).get("max_power", {}).get("default") or 0.0
-            vehicle = vehicle_of(config, infos.get(device.id))
+            vehicle = vehicle_of(config, info)
             consumers.append(
                 Consumer(
                     device_id=device.id, planned_w=planned.get(device.name) or 0.0,
                     max_w=min(most, (vehicle_max_power(vehicle) if vehicle is not None else None) or most),
-                    # evcc regulates itself, an on/off consumer has nothing in between
-                    adjustable="follow" not in control and not on_or_off(profile, device) and self.wanted(config, device),
+                    # evcc regulates itself, an on/off consumer has nothing in between, and "Sofort" does not wait for the sun
+                    adjustable="follow" not in control and not on_or_off(profile, device) and self.wanted(config, device)
+                    and not (info is not None and info.fast),
                     before_battery=before_battery(config, device.id, live, _capacity(plan)),
                 )
             )
@@ -1250,25 +1273,21 @@ class PlanController:
             steps = device.power_steps or {}
             roles = profile.get("roles", {})
             binary = on_or_off(profile, device)
+            fast = info is not None and info.fast
             max_power = params.get("max_power") or 0
             room = None
-            if "follow" in profile["charge_control"]:
-                # evcc follows the surplus itself; planned from the grid (e.g. cheap night hours) it charges
-                slot = current_slot(plan, now) if action == "charge" else None
-                partial = unplanned or (action == "charge" and power < FOLLOW_BELOW * max_power and not planned_from_grid(slot))
-            else:
-                partial = unplanned or (action == "charge" and self._sun.follows(device.id))
+            # evcc follows the sun itself
+            by_itself = "follow" in profile["charge_control"]
+            partial = unplanned or (action == "charge" and self._sun.follows(device.id))
             if not partial:
                 self._sun.closed(device.id)
             if binary:
                 if action == "charge" and power < SWITCH_ON_SHARE * max_power:
                     action, reason = "stop", t("nach Plan: zu wenig für die volle Leistung")
-            elif partial and "follow" in profile["charge_control"]:
-                action = "follow"
             elif partial:
                 smallest = min((w for w in steps.values() if w > 0), default=None) if steps else params.get("min_power")
                 params, followed, room = await self._sun_power(
-                    device, status, profile, params, smallest, unplanned, plan, now, snapshot
+                    device, status, profile, params, MIN_CHARGE_W if by_itself else smallest, unplanned, plan, now, snapshot, vehicle
                 )
                 if followed is None and aux is not None:
                     await self._aux_top_up(device, status, access, aux, now, snapshot)
@@ -1278,6 +1297,9 @@ class PlanController:
                     action, reason = "stop", t(stop_reason)
                 else:
                     power, reason = followed, t(follow_reason)
+                    action = "follow" if by_itself else action
+            elif by_itself and action == "charge" and not fast:
+                action, reason = self._with_the_sun(device, profile, power, params, current_slot(plan, now))
             elif "phase_switch" in profile and action == "charge":
                 phases = await self._switch_phases(device, status, profile, params, power, True, plan, now, snapshot)
                 params = params | {"phases": phases}
@@ -1344,7 +1366,7 @@ class PlanController:
     ) -> str | None:
         """For the recognized car plugged in here: its charge limit (if Sunflow sets it) and waking it.
 
-        Returns the problem when waking did not help.
+        Returns the problem when the car does not charge all the same.
         """
         if vehicle is None or snapshot is None or info is None:
             self._wake.pop(device.id, None)
@@ -1368,21 +1390,28 @@ class PlanController:
         if commander is not None and syncs_limit(vehicle) and info.target is not None and not info.min_soc_charge:
             # Not the minimum SoC: that is reached soon and would cost a second command back
             wanted = limit_value(info.target, commander.limits(vehicle))
-            if car_limit(vehicle, snapshot.states) != wanted:
+            if (limit_now := car_limit(vehicle, snapshot.states)) != wanted and commander.due(vehicle, "set_charge_limit", now):
+                commander.remember_limit(vehicle, limit_now, wanted)
                 await commander.send(vehicle, "set_charge_limit", snapshot, now, {"limit_pct": wanted})
         power = roles["charge_power"].value if "charge_power" in roles else None
         if isinstance(power, int | float):
             # Only a current Sunflow set itself tells whether the car takes less than it could
             setting = f"{status.current_a} A/{status.phases or '-'}" if action == "charge" and status.current_a else None
-            estimator.offered(vehicle, snapshot.states, setting, power, now)
-        if not vehicle.wake:
-            return None
+            given = {n: s["default"] for n, s in profile.get("parameters", {}).items() if "default" in s} | device.parameters
+            estimator.offered(
+                vehicle, snapshot.states, setting, power, now,
+                current_a=status.current_a, phases=int(status.phases or given.get("phases") or 3),
+            )
         limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
-        car_can = commander is not None and (commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot))
+        car_can = vehicle.wake and commander is not None and (
+            commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot)
+        )
+        level = estimator.assumed(vehicle) if info.soc_assumed else info.current
         state = self._wake.setdefault(device.id, WakeState())
-        step = wake_step(
+        # Without a measured power nobody can tell whether it charges
+        step = None if action == "charge" and not isinstance(power, int | float) else wake_step(
             state, action == "charge", isinstance(power, int | float) and power >= CHARGING_W,
-            info.current is None or info.current < limit - 1, "wake" in profile["charge_control"], car_can, now,
+            level is None or level < limit - 1, vehicle.wake and "wake" in profile["charge_control"], car_can, now,
         )
         if step == WALLBOX:
             _LOGGER.info("%s: %s does not start charging, waking it through the wallbox (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
@@ -1392,10 +1421,16 @@ class PlanController:
             await commander.send(vehicle, "wake", snapshot, now)
             await commander.send(vehicle, "start_charging", snapshot, now)
         elif step == GIVE_UP:
-            _LOGGER.warning("%s: %s does not start charging although woken %d times", device.name, vehicle.name, WAKE_ATTEMPTS)
-        if state.given_up:
+            tried = f"woken {state.attempts} times" if state.attempts else "no way to wake it"
+            _LOGGER.warning("%s: %s does not start charging although released (%s)", device.name, vehicle.name, tried)
+        if not state.given_up:
+            return None
+        if state.attempts:
             return t("{vehicle} lädt nicht, obwohl die Wallbox freigibt – Wecken ohne Erfolg", vehicle=vehicle.name)
-        return None
+        return t(
+            "{vehicle} lädt nicht, obwohl die Wallbox freigibt – im Auto kann eine Ladegrenze oder Abfahrtszeit eingestellt sein",
+            vehicle=vehicle.name,
+        )
 
     def _warn(self, device: DeviceConfig, status: DeviceControl, problems: dict[str, str | None], now: datetime) -> None:
         """Show what the device does not do as told; the log gets it when it comes up, not every minute."""
@@ -1404,6 +1439,28 @@ class PlanController:
             self.journal.note(device.id, device.name, "warning", text, now)
         self._warned[device.id] = kind
         status.warning = text
+
+    def _with_the_sun(
+        self, device: DeviceConfig, profile: dict[str, Any], power: float, params: dict[str, Any], slot: Any
+    ) -> tuple[str, str]:
+        """How a charger that follows the sun itself (evcc) gets what the plan gives it, and why.
+
+        By the sun alone, by its smallest power and what the sun gives on top, or by its full power: whichever comes
+        closest to the plan.
+        """
+        max_power = params.get("max_power") or 0
+        bought = self._sun.bought(device.id)
+        if bought < MIN_CHARGE_W:
+            return "follow", t(FOLLOW_REASONS[False][1])
+        # Limited PV shows at no meter: only a planned full power takes about what there is of it
+        if curtailed(slot):
+            part = power < STEADY_SHARE * max_power
+        else:
+            smallest = (params.get("min_current_a") or 6) * VOLTS * (params.get("phases") or 3)
+            part = abs(power - max(smallest, power - bought)) < abs(max_power - power)
+        if part and "minimum" in profile["charge_control"]:
+            return "minimum", t(MINIMUM_AND_SUN)
+        return "charge", t(ON_PLAN)
 
     def _unplanned_start(
         self, action: str, power: float | None, reason: str, device: DeviceConfig, info: Any, plan: Any, live: Any,
@@ -1414,12 +1471,13 @@ class PlanController:
         Planned PV or battery energy only goes to a consumer whose priority limits are reached now;
         power planned from the grid may run before ("Sofort" ignores the limits).
         """
+        fast = info.fast if info is not None else self._config.effective_flex(device, now)[0].strategy == "fast"
         if action == "stop" and reason == t(PLAN_STOP) and self._may_use_surplus(device, info, plan, live, now):
             return "charge", 0.0, True, reason
         if (
             action == "charge"
+            and not fast
             and not planned_from_grid(current_slot(plan, now))
-            and self._config.effective_flex(device, now)[0].strategy != "fast"
             and (limit := unmet_limit(self._config, device.id, live, _capacity(plan), getattr(plan, "flex", None) or []))
         ):
             return "stop", None, False, limit
@@ -1447,7 +1505,7 @@ class PlanController:
 
     async def _sun_power(
         self, device: DeviceConfig, status: DeviceControl, profile: dict[str, Any], params: dict[str, Any],
-        smallest: float | None, unplanned: bool, plan: Any, now: datetime, snapshot: Snapshot | None,
+        smallest: float | None, unplanned: bool, plan: Any, now: datetime, snapshot: Snapshot | None, vehicle: Vehicle | None,
     ) -> tuple[dict[str, Any], float | None, float | None]:
         """Phases and power of a consumer that follows the sun (None: off), and the most there is for it."""
         room: float | None
@@ -1460,8 +1518,11 @@ class PlanController:
             # The sun there is decides the phases; their smallest current whether it charges
             phases = await self._switch_phases(device, status, profile, params, max(power, 0.0), False, plan, now, snapshot)
             params = params | {"phases": phases}
+            if vehicle is not None:
+                # A one-phase car takes its smallest power on one phase, whatever the charger is set to
+                params = vehicle_current_limits(params, vehicle)
         minimum = smallest if smallest is not None else (params.get("min_current_a") or 6) * VOLTS * (params.get("phases") or 3)
-        running = status.action == "charge"
+        running = status.action in CONSUMING
         followed = self._sun.gate(
             device.id, power, room, minimum, now, running,
             planned=not unplanned, on_spare=running and status.reason == t(UNPLANNED),
