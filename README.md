@@ -53,7 +53,8 @@ Home Assistant.
   currents; learned hot water demand; one-off loads such as a washing machine at the
   cheapest time.
 - **Property in 3D**: house, roofs, PV arrays, trees and devices with their live values;
-  shading of every module over the year, and a yield estimate for PV you are only planning.
+  shading of every module over the year, and a yield estimate for PV you are only planning;
+  rooms in a floor plan and how bright they are, with and without the planned modules.
 - **Learns** the PV forecast per roof plane, cloud cover and sun position (shading), spots a
   soiled plane (snow, leaves) against the others, house consumption, car and hot water usage,
   and estimates a car's state of charge between its reports.
