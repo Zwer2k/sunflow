@@ -61,6 +61,12 @@ def _recorder(request: Request) -> Any:
     return getattr(getattr(request.app.state, "runner", None), "heat_pump", None)
 
 
+def writing_paused(request: Request, config: SunflowConfig) -> str | None:
+    """Why Sunflow writes to no heat pump now although "Lernen + Regeln" is on (main switch, another App); None when it may."""
+    flow = getattr(_recorder(request), "flow", None)
+    return flow.paused(config) if flow is not None else None
+
+
 def heat_pump_notes(request: Request, config: SunflowConfig) -> list[str]:
     """Heat pumps whose set value someone else changes (12, for the setup summary)."""
     flow = getattr(_recorder(request), "flow", None)
@@ -142,7 +148,7 @@ async def heat_pump_status(request: Request) -> dict[str, Any]:
             # flow control (sections 8-12); None before the first sample
             | {"state": states.get(device.id), "flow_limits": flow_limits(config, device, profile, _infos(request, device))}
         )
-    return {"devices": devices, "house": house_status(request, config)}
+    return {"devices": devices, "house": house_status(request, config), "paused": writing_paused(request, config)}
 
 
 # Days the counts of planned writes cover at most

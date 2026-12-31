@@ -11,9 +11,11 @@ dich stimmig aus, gibst du die Steuerung frei.
 Unter **Einstellungen → Sunflow steuert** (auch mit einem Klick auf den Zustand oben, z. B. „Vorschau“):
 
 1. Jedes steuerbare Gerät hat einen eigenen Schalter: Speicher,
-   Wallboxen, Warmwasser, eigene Verbraucher und Wechselrichter, die abregeln können.
+   Wallboxen, Warmwasser, eigene Verbraucher und Wechselrichter, die abregeln können. Eine Wärmepumpe
+   steht ebenfalls in der Liste; Sunflow regelt sie im Modus „Lernen + Regeln“, den du auf ihrer Seite
+   wählst ([mehr](einstellungen.md#wärmepumpe)).
 2. Die Geräte einschalten, die Sunflow steuern soll.
-3. Den Hauptschalter rechts oben einschalten und bestätigen.
+3. Den Hauptschalter einschalten und bestätigen.
 
 Sunflow schreibt erst, wenn Hauptschalter **und** Geräteschalter an sind. Ein Speicher braucht
 dazu einen bestandenen [Gerätetest](installation.md#3-gerätetest). Unter jedem Gerät steht, was
@@ -70,7 +72,10 @@ wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
 - **Abschalten**: Wird ein Gerät oder der Hauptschalter ausgeschaltet, bekommt das Gerät gleich seinen
   vorherigen Zustand zurück: Speicher auf Eigenverbrauch und in seinen vorherigen Modus, Wallbox mit
   ihrem vorherigen Strom und Phasenmodus, evcc in seinen vorherigen Modus, eine PV-Begrenzung wird
-  aufgehoben. Eigene Verbraucher ohne eigene Regelung (Heizstab, Steckdose) gehen aus.
+  aufgehoben. Eigene Verbraucher ohne eigene Regelung (Heizstab, Steckdose) gehen aus. Antwortet ein
+  Gerät gerade nicht, steht bei ihm „Noch nicht zurückgegeben“ mit dem, was es noch tut; Sunflow versucht
+  es jede Minute wieder. Eine Wärmepumpe behält, was zuletzt geschrieben wurde; hatte Sunflow sie
+  ausgeschaltet, gibt es sie wieder frei.
 - **Kein aktueller Plan**: Ist der Plan älter als 30 Minuten oder wird die App beendet, stellt
   Sunflow Speicher auf Eigenverbrauch, überlässt Wallboxen ihrer eigenen Logik und schaltet eigene
   Verbraucher aus.

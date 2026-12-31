@@ -719,6 +719,27 @@ def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, st
     assert ConfigStore(tmp_path / "config", lambda: library.profiles).load().devices[0].flow_active is False
 
 
+@pytest.mark.parametrize(
+    ("main", "halted", "reason"),
+    [
+        pytest.param(True, None, None, id="writes"),
+        pytest.param(False, None, "„Sunflow steuert“ ist aus.", id="main-switch-off"),
+        pytest.param(True, "Die andere App steuert.", "Die andere App steuert.", id="other-app"),
+    ],
+)
+def test_api_says_why_nothing_is_written(tmp_path: Path, library: Any, main: bool, halted: str | None, reason: str | None) -> None:
+    """Else the user waits for an effect that never comes."""
+    flow = FlowShadow(HeatPumpStateStore(tmp_path))
+    flow.halt = lambda: halted
+    client = _api(tmp_path, library, flow)
+    store = client.app.state.store
+    config = store.load()
+    config.control.enabled = main
+    store.save(config)
+
+    assert client.get("/api/v1/heat_pump/status").json()["paused"] == reason
+
+
 def test_api_switches_on_and_off(tmp_path: Path, library: Any) -> None:
     client = _api(tmp_path, library, FlowShadow(HeatPumpStateStore(tmp_path)))
     store = ConfigStore(tmp_path / "config", lambda: library.profiles)

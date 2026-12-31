@@ -134,9 +134,10 @@ browser remembers open or closed.
   the heat pump.
 - **Learning + control:** Sunflow writes the set value (stored in the heat pump's EEPROM, within the budget)
   and the room thermostat block to the heat pump – with heating circuit function "fixed" as Max T-Vorlauf, with
-  "weather dependent" through the heat pump's heating curve (see below). It writes only while **Sunflow
-  controls** (the main switch under Control) is on and no second Sunflow App runs; otherwise it pauses
-  (journal). An import with configuration sets every heat pump to learning only.
+  "weather dependent" through the heat pump's heating curve (see below). It writes only while the main
+  switch under Settings → **Sunflow controls** is on and no second Sunflow App runs; otherwise it pauses,
+  and the heat pump's page and the log say why. An import with configuration sets every heat pump to
+  learning only.
 
 The thermostat "Haus" in Home Assistant knows only heat/off: off there is **Off**, heat there returns to the
 level that applied last (learning only or learning + control). **Learning + control** is switched on only in

@@ -76,6 +76,16 @@ async def _snapshot(request: Request, fresh: bool = False) -> Snapshot:
         raise HTTPException(status_code=502, detail=str(err)) from err
 
 
+async def _snapshot_if_connected(request: Request) -> Snapshot | None:
+    """The settings also open without Home Assistant; what they show then goes by the profiles alone."""
+    if getattr(request.app.state, "snapshots", None) is None:
+        return None
+    try:
+        return await _snapshot(request)
+    except HTTPException:
+        return None
+
+
 def _library(request: Request) -> ProfileLibrary:
     return request.app.state.profiles
 

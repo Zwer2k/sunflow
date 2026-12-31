@@ -105,12 +105,15 @@ class SunflowControl extends LitElement {
     }
   }
 
-  _move(index, step) {
+  async _move(index, step) {
     const order = this._data.priorities.map((p) => p.id);
     const target = index + step;
-    if (target < 0 || target >= order.length) return undefined;
     [order[index], order[target]] = [order[target], order[index]];
-    return apply(() => api.setPriorities(order));
+    if (!(await apply(() => api.setPriorities(order)))) return;
+    await this.updateComplete;
+    // The next press moves the same entry on, not the one now in its place
+    const buttons = [...(this.renderRoot.querySelectorAll(".priorities > li")[target]?.querySelectorAll(".move") ?? [])];
+    (step < 0 ? buttons : buttons.reverse()).find((button) => !button.disabled)?.focus();
   }
 
   render() {
@@ -251,8 +254,8 @@ class SunflowControl extends LitElement {
                   ? html`<button class="text" aria-expanded=${editing} ?disabled=${this._busy}
                       @click=${() => (this._editing = editing ? null : p.id)}>${t("Grenzen")}</button>`
                   : nothing}
-                <button aria-label=${t("{name} nach oben", { name: p.name })} ?disabled=${i === 0 || this._busy} @click=${() => this._move(i, -1)}>▲</button>
-                <button aria-label=${t("{name} nach unten", { name: p.name })} ?disabled=${i === priorities.length - 1 || this._busy}
+                <button class="move" aria-label=${t("{name} nach oben", { name: p.name })} ?disabled=${i === 0 || this._busy} @click=${() => this._move(i, -1)}>▲</button>
+                <button class="move" aria-label=${t("{name} nach unten", { name: p.name })} ?disabled=${i === priorities.length - 1 || this._busy}
                   @click=${() => this._move(i, 1)}>▼</button>
               </div>
               ${editing

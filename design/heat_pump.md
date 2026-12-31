@@ -103,8 +103,8 @@ Schwankung und überstandener Abstand; bis dahin „lernt noch“). Ausschalten 
 eigenen Aus (11).
 
 Geschrieben wird nur, solange „Sunflow steuert“ (der Hauptschalter der Steuerung) an ist und keine zweite
-Sunflow-App läuft; sonst pausiert „Lernen + Regeln“ (Journal beim Pausieren und Weiterlaufen), ein eigenes Aus
-wird zurückgegeben. Ein Import mit Konfiguration schaltet jede WP auf „Nur Lernen“.
+Sunflow-App läuft; sonst pausiert „Lernen + Regeln“ (Journal beim Pausieren und Weiterlaufen, der Grund steht auf
+der Seite der WP), ein eigenes Aus wird zurückgegeben. Ein Import mit Konfiguration schaltet jede WP auf „Nur Lernen“.
 
 **Zustände** (über das Profil auf kanonische Werte abgebildet):
 - Programm: `heating` (Heizen, Absenken, Automatik), `summer`, `standby`, `cooling`, `unknown`. Nur bei
