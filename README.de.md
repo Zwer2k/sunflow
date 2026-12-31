@@ -53,7 +53,8 @@ Home Assistant schon hast.
 - **Warmwasser und eigene Verbraucher**: Heizstäbe, Schalter, Leistungsstufen und Sollströme;
   gelernter Warmwasserbedarf; einmalige Verbraucher wie die Waschmaschine zur günstigsten Zeit.
 - **Grundstück in 3D**: Haus, Dächer, PV-Felder, Bäume und Geräte mit ihren Live-Werten;
-  Verschattung jedes Moduls übers Jahr und eine Ertragsschätzung für PV, die du erst planst.
+  Verschattung jedes Moduls übers Jahr und eine Ertragsschätzung für PV, die du erst planst;
+  Räume im Grundriss und wie hell sie sind, mit und ohne die geplanten Module.
 - **Lernt** die PV-Prognose je Dachfläche, Bewölkung und Sonnenstand (Verschattung), erkennt eine
   verschmutzte Fläche (Schnee, Laub) im Vergleich zu den anderen, den Hausverbrauch, Auto und
   Warmwasser, und schätzt den Ladestand eines Autos zwischen seinen Meldungen.

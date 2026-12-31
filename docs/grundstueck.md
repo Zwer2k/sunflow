@@ -7,7 +7,8 @@ Bäumen und Geräten als 3D-Szene in echten Maßen und echter Himmelsrichtung. D
 Live-Werte: was jede Dachfläche gerade liefert, wohin die Energie fließt, wie voll Speicher und
 Auto sind. Licht, Schatten und Himmel folgen dem wirklichen Sonnenstand am Ort. Aus derselben
 Szene rechnet Sunflow, was die Module im Lauf des Jahres verschattet, und schätzt den Ertrag,
-auch für PV-Felder, die du erst planst.
+auch für PV-Felder, die du erst planst. Zeichnest du die Räume ein, siehst du auch, wie hell es im
+Haus ist und was geplante Module daran ändern.
 
 ![Grundstück](images/property.png)
 
@@ -41,6 +42,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
 | Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
+| Ins Haus sehen (nur mit eingezeichneten Räumen) | zeigt eine Etage von innen, „Von außen“ führt zurück (siehe [Ins Haus sehen](#ins-haus-sehen)) |
 | Messen | zwei Klicks in der Szene messen zwischen zwei Punkten: Länge, waagrechter Abstand, Höhenunterschied und Himmelsrichtung. Ecken von Objekten rasten ein; ein dritter Klick beginnt neu, Esc oder der Knopf beendet. Gespeichert wird nichts |
 | Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
 | Diese Ansicht beim Öffnen zeigen (nur im Editor, unter „Mehr“ auf dem Handy) | merkt sich Blickrichtung, Neigung, Zoom und Ausschnitt wie gerade gezeigt; die Karte öffnet so, und „Alles zeigen“ kehrt dorthin zurück. Gespeichert mit dem Grundstück |
@@ -49,6 +51,8 @@ Die Werkzeugleiste unter der Szene, von links:
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
 | Verschattung und Licht | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) und wie viel Licht die Fenster (siehe [Licht an den Fenstern](#licht-an-den-fenstern)) und die Räume bekommen (siehe [Licht in den Räumen](#licht-in-den-räumen)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
+
+Auf dem Handy stecken die selteneren Knöpfe unter „Mehr“.
 
 ### Sonnenstand an einem anderen Tag
 
@@ -163,37 +167,48 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 - **PV-Felder**: siehe unten.
 - **Räume**: „Grundriss zeichnen“ öffnet den [Grundriss](#räume-im-grundriss) (auch über „Räume“ oben in
   der Szene).
-- **Fenster und Türen**: eine Fassade von außen gesehen, oben wählst du die Seite. Zuerst verteilt
-  Sunflow Fenster von selbst; ein Klick auf eines macht alle dieser Seite bearbeitbar, „Wand ohne
-  Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
-  Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür ohne und mit Glas, Tor) setzt
-  ein Fenster an die nächste freie Stelle. Ziehen verschiebt es und rastet an den Kanten der anderen ein
-  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Ein Fenster
-  bleibt dabei in seiner Wand und springt über Stellen, vor denen ein Anbau steht (grau eingezeichnet).
-  Mit der Tastatur springt Tab von Fenster zu Fenster, die Eingabetaste wählt. Maße darfst du in Metern,
-  Zentimetern oder Millimetern eintippen (1,2, 120 oder 1200); was nicht in die Wand passt, wird zum
-  nächsten möglichen Wert. Die **Form**
-  ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
-  Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
-  Flügel und Felder teilen das Glas. Haustür und Tor können **Glas** haben: „Streifen“, „Obere Hälfte“ und
-  „Ganz“ sind Vorgaben, Breite, Höhe, Unterkante und seitliche Lage stellst du danach frei ein. Breite und Höhe meinen die **Öffnung in der Wand**, von Laibung zu
-  Laibung, nicht die Glasscheibe: Den Rahmen zieht Sunflow für das Licht selbst ab. Der **Abstand von der
-  Mitte** geht von der Mitte der Wand (Außenmaß) bis zur Mitte der Öffnung, von außen gesehen nach rechts
-  positiv, nach links negativ. Einfacher geht es
-  mit **Bis Ecke links** und **Bis Ecke rechts**: der Abstand von der Öffnung bis zur Außenecke der Wand,
-  auch im Grundriss einzutippen. Ein Fenster lässt sich daneben kopieren oder auf die anderen
-  Etagen übernehmen. Ein Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern), die
-  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster;
-  ihre Seiten, Dachflächen und Neigungen heißen danach, wohin sie schauen (vorn ist die Straße).
+- **Fenster und Türen**: die Fassaden mit ihren Öffnungen, siehe [Fenster und Türen](#fenster-und-türen).
 - **Anbauten**, **Gauben, Dachfenster, Schornsteine**: Gebäudeteile mit
   eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
   Schornsteine bleiben die Module frei.
 - **Schild**: ob das Objekt ein Schild hat und auf welcher Seite es steht.
 - **Erweitert (alle Einstellungen)**: alles als JSON, geprüft vom Backend.
 
+### Fenster und Türen
+
+Der Abschnitt „Fenster und Türen“ zeigt eine Fassade von außen gesehen, oben wählst du die Seite. Zuerst
+verteilt Sunflow Fenster von selbst; ein Klick auf eines macht alle dieser Seite bearbeitbar, „Wand ohne
+Fenster“ lässt sie leer. Anbauten haben ihre eigenen Fenster; ihre Seiten, Dachflächen und Neigungen heißen
+danach, wohin sie schauen (vorn ist die Straße).
+
+- **Setzen**: Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief, Terrassentür, Fensterband,
+  Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür ohne und mit Glas, Tor) setzt sie an die
+  nächste freie Stelle.
+- **Verschieben und Größe**: Ziehen verschiebt ein Fenster und rastet an den Kanten der anderen ein (Alt: ohne
+  Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert die Ansicht. Ein Fenster bleibt in
+  seiner Wand und springt über Stellen, vor denen ein Anbau steht (grau eingezeichnet). Mit der Tastatur springt
+  Tab von Fenster zu Fenster, die Eingabetaste wählt.
+- **Maße**: Du darfst sie in Metern, Zentimetern oder Millimetern eintippen (1,2, 120 oder 1200); was nicht in die
+  Wand passt, wird zum nächsten möglichen Wert. Breite und Höhe meinen die **Öffnung in der Wand**, von Laibung
+  zu Laibung, nicht die Glasscheibe: Den Rahmen zieht Sunflow für das Licht selbst ab. Die Tiefe der Laibung
+  sagt, wie weit das Glas in der Wand sitzt.
+- **Lage**: Am einfachsten sind **Bis Ecke links** und **Bis Ecke rechts**: der Abstand von der Öffnung bis zur
+  Außenecke der Wand, auch im Grundriss einzutippen. Der **Abstand von der Mitte** geht von der Mitte der Wand
+  (Außenmaß) bis zur Mitte der Öffnung, von außen gesehen nach rechts positiv, nach links negativ. Ein Geschoss
+  über dem letzten heißt: im Giebel.
+- **Form**: Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene Form** mit
+  frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht. Flügel und Felder
+  teilen das Glas.
+- **Glas in Haustür und Tor**: „Streifen“, „Obere Hälfte“ und „Ganz“ sind Vorgaben; Breite, Höhe, Unterkante und
+  seitliche Lage stellst du danach frei ein. Durch dieses Glas fällt auch Licht in den Raum dahinter.
+- **Kopieren und benennen**: Ein Fenster lässt sich daneben kopieren oder auf die anderen Etagen übernehmen. Ein
+  Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern).
+
 ### Räume im Grundriss
 
-Der Grundriss zeigt eine Etage von oben, vorn (die Straße) ist unten. Eine Etage beginnt als ein einziger
+![Grundriss](images/property-rooms.png)
+
+„Grundriss zeichnen“ beim Haus oder „Räume“ oben in der Szene öffnet ihn. Der Grundriss zeigt eine Etage von oben, vorn (die Straße) ist unten. Eine Etage beginnt als ein einziger
 Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezeichnet, Anbauten gehören dazu.
 
 - **Wand**: Ein Klick in einen Raum setzt eine Wand quer hindurch, ausgehend von der Wand, der der Zeiger am
@@ -203,7 +218,7 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
   Vorschlag genügt.
 - **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang; in einer
   Außenwand wird es eine Haustür. „Öffnet in“ wählt den Raum, in den sie aufgeht,
-  „Anschlag tauschen“ setzt die Bänder auf die andere Seite. In einer Glastür und in der Haustür ist der
+  „Anschlag links/rechts tauschen“ (bei einer quer stehenden Wand „vorn/hinten“) setzt die Bänder auf die andere Seite. In einer Glastür und in der Haustür ist der
   **Glasausschnitt** einstellbar, bei der Glastür seitlich zum Griff hin; ohne Angabe ist die Glastür ganz aus Glas.
 - **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
   rechts, seine Form änderst du in der Fassade.
@@ -248,7 +263,9 @@ Räume, und ein Klick darauf führt zur Treppe zurück. Wird eine Wand verschobe
 sie mit. Passt etwas nicht, steht es bei der Treppe, etwa zu steile Stufen, kein Platz vor der untersten Stufe
 oder eine Wand über der Öffnung. Das sind Hinweise zum Zeichnen, keine Prüfung nach Baurecht.
 
-**Bauplan nachzeichnen**: „Bild unterlegen“ legt ein Foto, einen Scan oder ein Bildschirmfoto deines Bauplans
+#### Bauplan nachzeichnen
+
+„Bauplan unterlegen“ (in einer leeren Etage „Bild unterlegen“) legt ein Foto, einen Scan oder ein Bildschirmfoto deines Bauplans
 unter den Grundriss. Am PC geht auch Hineinziehen oder Einfügen (Strg+V), am Handy die Kamera. Sunflow fragt,
 welche Seite vorn ist und wie groß das Haus laut Plan ist. Dann ziehst du die Ecken des blauen Hauses auf die
 Hausecken im Bild: Bei einem Scan genügen zwei schräg gegenüber, ein schräg aufgenommenes Foto braucht alle
@@ -272,7 +289,11 @@ Das Bild bleibt in deinem Sunflow: Es ist in der Sicherung von Home Assistant en
 und Assistenten bekommen es nicht zu sehen. Ort und Zeit der Aufnahme entfernt schon der Browser. „Bild
 entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfalls weg.
 
-**Ins Haus sehen**: „3D“ im Grundriss oder das Raumsymbol unten in der Szene zeigt die Etage räumlich, wie
+#### Ins Haus sehen
+
+![Eine Etage von innen](images/property-inside.png)
+
+„3D“ im Grundriss oder „Ins Haus sehen“ unten in der Szene zeigt die Etage räumlich, wie
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
 [Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
@@ -527,14 +548,14 @@ eines Fachbetriebs. Die wichtigsten Vereinfachungen:
 - Der Ertrag je kWp ist ohne PVGIS nur nach dem Breitengrad geschätzt; auch mit PVGIS ist er ein
   langjähriges Mittel, einzelne Jahre weichen davon ab (oft 5 bis 10 %).
 - Der Schatten kommt aus der Szene, wie du sie gebaut hast: Höhen, Abstände und Bäume sind so genau
-  wie deine Angaben. Gerechnet wird das direkte Licht bei klarem Himmel; das Licht vom Himmel
-  (diffus) zählt pauschal.
+  wie deine Angaben. Das direkte Licht rechnet Sunflow mit klarem Himmel, das Licht vom Himmel
+  (diffus) mit einem üblichen Anteil je Monat, als käme es von überall gleich stark.
 - Eigenverbrauch und Ersparnis nehmen einen mittleren Tag je Monat statt echter Wetterverläufe;
   an wechselhaften Tagen liegt der echte Eigenverbrauch darunter.
 - Die Preise bleiben, wie sie heute sind; Wartung, Zinsen, Steuern und die Alterung eines Speichers
   fehlen. Der Speichervorschlag rechnet mit etwa 400 € je kWh über 15 Jahre.
-- Wechselrichter, Kabel, Verschmutzung und Temperatur der Module sind nur pauschal im Ausgangswert
-  enthalten.
+- Wechselrichter, Kabel und Verschmutzung sind nur pauschal im Ausgangswert enthalten; für die
+  Temperatur der Module zählen übliche Monatswerte, nicht das Wetter bei dir.
 
 ### Klimadaten von PVGIS
 
@@ -575,6 +596,8 @@ Die Werte sind zum Vergleichen gedacht, nicht als Nachweis: Licht, das Nachbarw�
 eines Vordachs zurückwerfen, fehlt darin, ebenso, was das Glas selbst schluckt.
 
 ### Licht in den Räumen
+
+![Licht in den Räumen](images/property-light.png)
 
 „Verschattung und Licht“ → „Räume“ zeigt, wie hell es im Haus ist und was geplante Module daran ändern.
 Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird von selbst, auch nach jeder

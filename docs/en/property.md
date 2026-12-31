@@ -7,7 +7,8 @@ trees and devices as a 3D scene in real sizes and with the real compass directio
 values lie on top: what each roof face delivers right now, where the energy flows, how full the
 battery and the car are. Light, shadows and sky follow the real position of the sun at your
 place. From the same scene Sunflow computes what shades the modules over the year and estimates
-the yield, also for PV arrays you are only planning.
+the yield, also for PV arrays you are only planning. Once you draw the rooms, you also see how bright
+it is in the house and what planned modules change about it.
 
 ![Property](../images/en/property.png)
 
@@ -39,6 +40,7 @@ The toolbar below the scene, from the left:
 | Turn view left / right | turns by a quarter turn |
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
+| Look into the house (only with rooms drawn) | shows a floor from inside, "From outside" leads back (see [Looking into the house](#looking-into-the-house)) |
 | Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
 | Open with this view (editor only, under "More" on a phone) | keeps direction, tilt, zoom and the part of the plot as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
@@ -47,6 +49,8 @@ The toolbar below the scene, from the left:
 | Sun's position: day and time | shows light and shadows for any day and time |
 | Shade and light | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) and how much light the windows get (see [Light on the windows](#light-on-the-windows)) and the rooms (see [Light in the rooms](#light-in-the-rooms)) |
 | How to use | the mouse and key commands in short |
+
+On a phone the less common buttons are under "More".
 
 ### The sun on another day
 
@@ -156,35 +160,47 @@ An object's settings are in folding sections:
 - **PV arrays**: see below.
 - **Rooms**: "Draw the floor plan" opens the [floor plan](#rooms-in-the-floor-plan) (also "Rooms" at the
   top of the scene).
-- **Windows and doors**: a facade seen from outside, its side chosen above. At first Sunflow spreads
-  windows by itself; a click on one makes all of that side editable, "Wall without windows" leaves it
-  empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
-  glazing bars, arch, round, gable triangle, roof slope, front door without and with glass, garage door) places it at the next
-  free spot. Dragging moves a window and catches at the edges of the others (Alt: without), the dots on
-  its edges size it, "Closer" zooms in. A window stays in its wall and leaps over
-  places a wing stands in front of (drawn grey). By keyboard, Tab goes from window to window and Enter
-  chooses. Sizes may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit
-  the wall becomes the nearest possible value. Its **shape** is a rectangle, an arch, round, pointed (up to a
-  triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
-  sets how high the shaped top is. Casements and panes divide the glass. Front doors
-  and garage doors can have **glass**: "Strip", "Upper half" and "All over" are starting points, its width, height,
-  lower edge and place sideways are set freely after. Width and
-  height mean the **opening in the wall**, from reveal to reveal, not the pane: Sunflow takes off the frame itself for
-  the light. The **distance from the middle** runs from the middle of the wall (outer size) to the middle of the
-  opening, seen from outside: to the right positive, to the left negative. Easier are **To corner left**
-  and **To corner right**: the distance from the opening to the outer corner of the wall, to be typed in the floor plan, too. A window can be copied beside
-  itself or to the other floors. A name ("Kitchen", say) helps in the list of the
-  [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
-  their own; their sides, roof surfaces and pitches are called by where they look (the front is the street).
+- **Windows and doors**: the facades with their openings, see [Windows and doors](#windows-and-doors).
 - **Wings**, **Dormers, roof windows, chimneys**: parts of a building with
   their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
   windows and chimneys.
 - **Label**: whether the object has a label and on which side it stands.
 - **Advanced (all settings)**: everything as JSON, checked by the backend.
 
+### Windows and doors
+
+The section "Windows and doors" shows a facade seen from outside, its side chosen above. At first Sunflow spreads
+windows by itself; a click on one makes all of that side editable, "Wall without windows" leaves it empty. Wings
+have windows of their own; their sides, roof surfaces and pitches are called by where they look (the front is the
+street).
+
+- **Placing**: a click on one of the **ready ones** (one or two casements, full height, glass door, ribbon, glazing
+  bars, arch, round, gable triangle, roof slope, front door without and with glass, garage door) places it at the
+  next free spot.
+- **Moving and sizing**: dragging moves a window and catches at the edges of the others (Alt: without), the dots on
+  its edges size it, "Closer" zooms in. A window stays in its wall and leaps over places a wing stands in front of
+  (drawn grey). By keyboard, Tab goes from window to window and Enter chooses.
+- **Sizes** may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit the wall
+  becomes the nearest possible value. Width and height mean the **opening in the wall**, from reveal to reveal, not
+  the pane: Sunflow takes off the frame itself for the light. The depth of the reveal tells how far the glass sits
+  in the wall.
+- **Place**: easiest are **To corner left** and **To corner right**: the distance from the opening to the outer corner
+  of the wall, to be typed in the floor plan, too. The **distance from the middle** runs from the middle of the wall
+  (outer size) to the middle of the opening, seen from outside: to the right positive, to the left negative. A floor
+  above the last one means: in the gable.
+- **Shape**: a rectangle, an arch, round, pointed (up to a triangle), slanted to the left or right, or an **own
+  outline** with corners to drag; a dot at the side sets how high the shaped top is. Casements and panes divide the
+  glass.
+- **Glass in front doors and garage doors**: "Strip", "Upper half" and "All over" are starting points; its width,
+  height, lower edge and place sideways are set freely after. This glass lets light into the room behind it, too.
+- **Copying and naming**: a window can be copied beside itself or to the other floors. A name ("Kitchen", say) helps
+  in the list of the [light](#light-on-the-windows).
+
 ### Rooms in the floor plan
 
-The plan shows a floor from above with the front (the street) at the bottom. A floor starts as a single
+![Floor plan](../images/en/property-rooms.png)
+
+"Draw the floor plan" at the house or "Rooms" at the top of the scene opens it. The plan shows a floor from above with the front (the street) at the bottom. A floor starts as a single
 room, walls divide it. The facades' windows and front doors are drawn already, wings belong to it.
 
 - **Wall**: a click in a room puts a wall straight across it, from the wall nearest to the pointer. The
@@ -193,7 +209,7 @@ room, walls divide it. The facades' windows and front doors are drawn already, w
   where they are. Name the new room right away at the side, a click on a suggestion will do.
 - **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like; in an outer
   wall it becomes a front door. "Opens into" sets the room it swings into, "Swap the
-  hinges" puts them on the other side. In a glass door and in the front door the **glass** can be sized and
+  hinges left/right" ("front/back" in a wall running the other way) puts them on the other side. In a glass door and in the front door the **glass** can be sized and
   placed, in a glass door sideways towards the handle; without that a glass door is glass all over.
 - **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
   the side, its shape is set in the facade.
@@ -202,6 +218,16 @@ room, walls divide it. The facades' windows and front doors are drawn already, w
   [Stairs](#stairs-in-the-house).
 - **Select**: click a room, wall, door, window or staircase and change it at the side, or drag walls, doors,
   windows and stairs to their places.
+- **Outer wall**: a click on an outer wall (tool "Select") shows its thickness. Every side can have its own: where
+  another house stands right against it, it mostly has no insulation and is thinner. The outer size stays, only the
+  rooms behind it change theirs.
+- **Inner wall**: every inner wall can have its own thickness too, a load-bearing one 24 cm, say, and a light one
+  7 cm. It counts for the whole wall as far as it runs straight on. Its middle stays where it is, the rooms on both
+  sides change by half each.
+- **Open kitchen**: click the wall between kitchen and living room and choose "Open: no wall, two rooms". Both keep
+  their name and area, nothing stands between them any more, and light passes. It opens the stretch up to the next
+  wall that meets it; "Put a wall in" takes it back. "Join: a single room", in contrast, leaves one room with one
+  name.
 
 Walls move in steps of 5 cm and catch at other walls (Alt: to the centimetre). The arrow keys move what is
 chosen, on a touch screen the "1 cm" buttons do; Delete removes it. A chosen wall shows the clear distance on
@@ -210,16 +236,6 @@ It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it doe
 much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
 With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
-**Every outer wall can have its own thickness**: click it (tool "Select") or its name in that list. Where another
-house stands right against it, it mostly has no insulation and is thinner. The outer size stays, only the rooms
-behind it change theirs. **Inner walls can have their own thickness too**: a load-bearing one 24 cm, say, and
-a light one 7 cm. It counts for the whole wall as far as it runs straight on. Its middle stays where it is, the
-rooms on both sides change by half each.
-
-**An open kitchen**: click the wall between kitchen and living room and choose "Open: no wall, two rooms". Both
-keep their name and area, nothing stands between them any more, and light passes. It opens the stretch up to the
-next wall that meets it; "Put a wall in" takes it back. "Join: a single room", in contrast, leaves one room with
-one name.
 
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
@@ -237,7 +253,9 @@ click on it leads back to the stairs. When a wall the stairs stand at is moved, 
 not add up it says so beside the stairs, such as steps that are too steep, no room before the lowest step or a
 wall over the opening. These are hints for drawing, no check against building regulations.
 
-**Tracing the building plan**: "Add a picture" lays a photo, a scan or a screenshot of your building plan under
+#### Tracing the building plan
+
+"Add the building plan" (on an empty floor "Add a picture") lays a photo, a scan or a screenshot of your building plan under
 the floor plan. On a computer you can also drag it in or paste it (Ctrl+V), on a phone use the camera. Sunflow
 asks which side is the front and how large the house is according to the plan. Then you pull the corners of the
 blue house onto the corners of the house in the picture: for a scan two opposite ones are enough, a photo taken
@@ -261,7 +279,11 @@ The picture stays in your Sunflow: it is part of Home Assistant's backup, but no
 do not get to see it. The browser already removes where and when the photo was taken. "Remove the picture"
 deletes it, the rooms stay; it also goes with the property.
 
-**Looking into the house**: "3D" in the floor plan or the rooms symbol at the bottom of the scene shows the
+#### Looking into the house
+
+![A floor from inside](../images/en/property-inside.png)
+
+"3D" in the floor plan or "Look into the house" at the bottom of the scene shows the
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
 are cut low. All of them still cast their shadows, planned modules and awnings too. So
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
@@ -502,14 +524,14 @@ simplifications:
 - Without PVGIS the yield per kWp is estimated from the latitude alone; with PVGIS it is still a
   mean of many years, single years differ from it (often by 5 to 10 %).
 - The shade comes from the scene as you built it: heights, distances and trees are as exact as
-  your entries. Reckoned is the direct light under clear skies; the light from the sky (diffuse)
-  counts as a flat share.
+  your entries. Direct light is reckoned under clear skies, the light from the sky (diffuse) with a
+  usual share per month, as if it came equally strong from everywhere.
 - Self-use and savings take an average day per month instead of real weather; on changeable days
   the real self-use is lower.
 - Prices stay as they are today; maintenance, interest, taxes and a battery's ageing are left
   out. The battery suggestion reckons with about 400 € per kWh over 15 years.
-- Inverter, cables, soiling and the modules' temperature are only in the starting value as a flat
-  share.
+- Inverter, cables and soiling are only in the starting value as a flat share; for the modules'
+  temperature usual monthly values count, not the weather at your place.
 
 ### Climate data from PVGIS
 
@@ -548,6 +570,8 @@ The numbers are for comparing, not a proof: light thrown back by neighbouring wa
 a canopy is not in them, nor what the glass itself takes.
 
 ### Light in the rooms
+
+![Light in the rooms](../images/en/property-light.png)
 
 "Shade and light" → "Rooms" shows how bright the house is inside and what planned modules change about it. It
 needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself out, also after every change.
