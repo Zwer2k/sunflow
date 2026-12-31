@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.84.30
+
+### New
+
+Property scene: the light in the rooms and on the windows now includes the basement. The ground, light wells, courtyards, steps and covers take light away, the well's walls throw some back (their colour can be chosen now, white throws back most). Basement rooms without a window no longer count as the darkest room.
+
+Property scene: windows and doors in the basement. Where they lie below the ground they get a light well by themselves; light wells, sunken courtyards and outside stairs can be set freely (size, shape, leaning or planted walls, floor, cover, railing, steps) and show in the scene, the facade and the floor plan.
+
+Property scene: houses can have a basement. "+ BF" in the floor plan adds it, with rooms, doors and stairs up to the ground floor, a height and wall thickness of its own, and parts that are not dug out. It can be looked into like any other floor.
+
 ## 0.84.29
 
 ### New
