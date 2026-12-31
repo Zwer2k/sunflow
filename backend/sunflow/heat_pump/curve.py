@@ -46,6 +46,7 @@ from .defaults import (
     curve_inertia_h,
     curve_slope,
 )
+from .rooms import plausible
 from .states import HEATING, UNKNOWN
 
 INTERVAL = timedelta(minutes=5)
@@ -83,9 +84,11 @@ def _hour(moment: datetime) -> datetime:
 
 
 def left_out(row: dict[str, Any]) -> tuple[str, ...]:
-    """The rooms the control did not count in a row (6): changing fast or not reported for real."""
+    """The rooms the control did not count in a row (6): changing fast, not reported for real or not plausible (also
+    in rows from before that rule)."""
     flags = row.get("flags") or {}
-    return tuple(sorted({*(flags.get("ventilation") or ()), *(flags.get("stale") or ())}))
+    absurd = (e for e, v in (row.get("rooms") or {}).items() if (value := _float(v)) is not None and not plausible(value))
+    return tuple(sorted({*(flags.get("ventilation") or ()), *(flags.get("stale") or ()), *absurd}))
 
 
 def served(row: dict[str, Any]) -> bool | None:
@@ -152,6 +155,12 @@ class UserPoint:
     at: datetime
     x_k: float
     excess_k: float
+    # Share of the time heating when it was set: the flow the user meant is excess ÷ share; None: set before it was kept
+    share: float | None = None
+
+    def excess_at(self, share: float) -> float:
+        """The mean excess over time that gives the user's flow while the heating circuit is served this share of it."""
+        return self.excess_k if self.share is None else self.excess_k / self.share * share
 
 
 # Observations
@@ -374,10 +383,12 @@ def start_curve(start: Start, now: datetime, key: str = "", surface: str | None 
     )
 
 
-def counted(knowledge: Knowledge | None, points: list[UserPoint]) -> dict[int, list[tuple[float, float, float, float, bool]]]:
+def counted(
+    knowledge: Knowledge | None, points: list[UserPoint], share: float = 1.0,
+) -> dict[int, list[tuple[float, float, float, float, bool]]]:
     """Per range what counts now, as (x, y, drift, weight, user): the newest point of the user in a range
-    replaces what the range knew before it; every entry weighs half once CURVE_DISPLACE_H hours newer ones of
-    its range came."""
+    replaces what the range knew before it, with its flow at today's share of the time heating; every entry weighs
+    half once CURVE_DISPLACE_H hours newer ones of its range came."""
     entries: dict[int, list[tuple[datetime, float, float, float, float, bool]]] = {}
     for index, kept in (knowledge.ranges.items() if knowledge is not None else ()):
         entries.setdefault(index, []).extend((at, x, y, drift, weight, False) for at, x, y, drift, weight in kept)
@@ -388,7 +399,7 @@ def counted(knowledge: Knowledge | None, points: list[UserPoint]) -> dict[int, l
             newest[index] = point
     for index, point in newest.items():
         later = [e for e in entries.get(index, []) if e[0] > point.at]
-        entries[index] = [(point.at, point.x_k, point.excess_k, 0.0, CURVE_USER_POINT_H, True), *later]
+        entries[index] = [(point.at, point.x_k, point.excess_at(share), 0.0, CURVE_USER_POINT_H, True), *later]
     result: dict[int, list[tuple[float, float, float, float, bool]]] = {}
     for index, items in entries.items():
         newer = 0.0
@@ -418,7 +429,7 @@ def fit(
     line through the flow excess that would have held the room (y − k · drift); an observation with a large
     drift counts less. Then per range the weighted mean of what is left beyond the line.
     """
-    per_range = counted(knowledge, points)
+    per_range = counted(knowledge, points, knowledge.share if knowledge is not None else 1.0)
     entries = [e for items in per_range.values() for e in items]
     inertia0 = curve_inertia_h(surface)
     if not entries:

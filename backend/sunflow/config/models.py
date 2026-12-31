@@ -419,13 +419,15 @@ class ChargerSettings(BaseModel):
 
 class CurvePoint(BaseModel):
     """A point of a heat pump's hold curve the user set (design/heat_pump.md, 8): at room − outside x_k the
-    flow excess over the room (mean over time) excess_k holds the room."""
+    flow excess over the room (mean over time) excess_k holds the room. share: the share of the time the heat pump
+    heated then, so the flow the user set stays when that share changes (None: set before it was kept)."""
 
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     at: AwareDatetime
     x_k: float = Field(gt=0, le=60)
     excess_k: float = Field(ge=CURVE_POINT_RANGE_K[0], le=CURVE_POINT_RANGE_K[1])
+    share: float | None = Field(None, gt=0, le=1)
 
 
 class DeviceConfig(BaseModel):

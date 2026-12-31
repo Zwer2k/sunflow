@@ -32,8 +32,9 @@ class Totals:
 
     heat_wh: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     electric_wh: dict[str, float] = field(default_factory=lambda: defaultdict(float))
-    # Heat of the rows whose electricity is known: what the coefficient of performance divides
+    # Of the rows whose heat and electricity are both known: what the coefficient of performance divides
     heat_known_wh: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    electric_known_wh: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     pv_wh: float = 0.0
     battery_wh: float = 0.0
     battery_solar_wh: float = 0.0
@@ -50,7 +51,7 @@ class Totals:
     outside: list[float] = field(default_factory=list)
 
     def add(self, other: "Totals") -> None:
-        for name in ("heat_wh", "electric_wh", "heat_known_wh"):
+        for name in ("heat_wh", "electric_wh", "heat_known_wh", "electric_known_wh"):
             mine = getattr(self, name)
             for key, value in getattr(other, name).items():
                 mine[key] += value
@@ -65,18 +66,18 @@ class Totals:
         """For the API: energies in Wh (rounded), the coefficients of performance, the solar share."""
         heat = sum(self.heat_wh.values())
         electric = sum(self.electric_wh.values())
-        known = sum(self.heat_known_wh.values())
+        known, known_electric = sum(self.heat_known_wh.values()), sum(self.electric_known_wh.values())
 
         def ratio(heat_wh: float, electric_wh: float) -> float | None:
             return round(heat_wh / electric_wh, 2) if electric_wh > 0 and heat_wh > 0 else None
 
-        cop = {key: ratio(self.heat_known_wh.get(key, 0.0), self.electric_wh.get(key, 0.0)) for key in ("heating", "hot_water")}
+        cop = {key: ratio(self.heat_known_wh.get(key, 0.0), self.electric_known_wh.get(key, 0.0)) for key in ("heating", "hot_water")}
         own = self.pv_wh + self.battery_solar_wh
         return {
             "heat_wh": round(heat), "electric_wh": round(electric) if self.electric_h else None,
             "heat_by_activity": {key: round(value) for key, value in self.heat_wh.items() if abs(value) >= 1},
             "electric_by_activity": {key: round(value) for key, value in self.electric_wh.items() if value >= 1},
-            "cop": ratio(known, electric), "cop_by_activity": cop,
+            "cop": ratio(known, known_electric), "cop_by_activity": cop,
             "pv_wh": round(self.pv_wh), "battery_wh": round(self.battery_wh), "grid_wh": round(self.grid_wh),
             "solar_share": round(own / electric, 4) if electric > 0 else None,
             "paid_eur": round(self.paid_eur, 4), "cost_eur": round(self.cost_eur, 4),
@@ -126,6 +127,7 @@ def heating_days(
             day.electric_h += ROW_HOURS
             if heat is not None:
                 day.heat_known_wh[activity] += heat * ROW_HOURS
+                day.electric_known_wh[activity] += electric * ROW_HOURS
             per_slot[_slot_start(start)] += electric * ROW_HOURS
         for event in row.get("events") or []:
             if event.get("kind") == "start":

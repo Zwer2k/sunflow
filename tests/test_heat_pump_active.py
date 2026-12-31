@@ -436,7 +436,7 @@ def test_adopt_check_limited_while_heating() -> None:
     assert early.notes == [] and hot_water.notes == [] and check.state == LIMITED
     [(message, warn)] = limited.notes or []
     assert warn and "bleibt bei 40,0 °C" in message
-    assert check.status() == {"value_c": 45.0, "written_at": NOW.isoformat(), "state": LIMITED,
+    assert check.status() == {"value_c": 45.0, "written_at": NOW.isoformat(), "state": LIMITED, "missing": False,
                               "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0, "slope": None}
 
 

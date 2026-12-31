@@ -232,6 +232,8 @@ class AdoptCheck:
             return None
         return {
             "value_c": self.value_c, "written_at": _iso(self.at), "state": self.state,
+            # Writes do not arrive: from the first one the heat pump did not show until one arrives
+            "missing": MISSING in self._noted,
             "checked_at": _iso(self.checked_at) if self.checked_at else None, "effective_c": self.effective_c,
             "slope": self.written.value if self.written is not None and self.written.curve else None,
         }

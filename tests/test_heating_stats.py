@@ -64,6 +64,16 @@ def test_coefficient_only_over_the_rows_with_electricity() -> None:
     assert total["cop"] == 3.0 and total["electric_share"] == 0.5
 
 
+def test_coefficient_only_over_the_rows_with_heat() -> None:
+    # The heat pump's gateway is away for an hour: its heat is unknown, not 0; the meter in the fuse box goes on
+    rows = _rows(2) + _rows(1, "unknown", None, 1000.0, START + timedelta(hours=2))
+
+    total = heating_days(rows, [], TZ, 0.0)[DAY].as_dict()
+
+    assert (total["heat_wh"], total["electric_wh"], total["cop"]) == (6000, 3000, 3.0)
+    assert total["cop_by_activity"]["heating"] == 3.0
+
+
 @pytest.mark.parametrize(
     ("slot", "pv", "grid"),
     [

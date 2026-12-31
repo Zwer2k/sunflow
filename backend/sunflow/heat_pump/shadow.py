@@ -201,6 +201,8 @@ class FlowShadow:
                 self.curves[device_id] = curve
         self._slopes: dict[str, float | None] = {}
         self._outside: dict[str, list[tuple[datetime, float]]] = {}
+        # When it was last known, or first asked for
+        self._outside_at: dict[str, datetime] = {}
         # Protection layer per heat pump and its learned values (from the cache until learned anew)
         self.guards: dict[str, Guard] = {}
         self.learned: dict[str, Learned] = {}
@@ -325,6 +327,9 @@ class FlowShadow:
         """New start values or points of the user: the curve and the flow target at once, not only with the
         next tick (8). The integral part stays; the next tick takes over from here."""
         self._config = config
+        device = next((d for d in config.devices if d.id == device_id), None)
+        if device is not None and (stored := self._store.devices.get(device_id)) is not None:
+            self._learning(device_id, device, stored, now)
         cached = self.curves.get(device_id)
         if device_id in self.knowledge or cached is None or set(cached.residuals) <= set(cached.user_ranges):
             # After a restart a curve resting on observations waits until they are read again; the recorder
@@ -351,14 +356,14 @@ class FlowShadow:
     @staticmethod
     def user_points(device: DeviceConfig | None) -> list[UserPoint]:
         """The points of the hold curve the user set (8)."""
-        return [UserPoint(at=p.at, x_k=p.x_k, excess_k=p.excess_k) for p in (device.curve_points if device else [])]
+        return [UserPoint(at=p.at, x_k=p.x_k, excess_k=p.excess_k, share=p.share) for p in (device.curve_points if device else [])]
 
     def curve_key(self, device_id: str, config: SunflowConfig) -> str:
         """What a fitted curve depends on besides the observations: start values, the user's points, the heating
         surface type and the range of the slope."""
         device = next((d for d in config.devices if d.id == device_id), None)
         start = self.start(device_id, config)
-        points = ";".join(f"{p.at.isoformat()},{p.x_k:.2f},{p.excess_k:.2f}" for p in self.user_points(device))
+        points = ";".join(f"{p.at.isoformat()},{p.x_k:.2f},{p.excess_k:.2f},{p.share}" for p in self.user_points(device))
         low, high = self.slope_range(device_id)
         return f"{config.house.heating_surface}|{start.slope:.3f}|{start.shift_k:.2f}|{low:.2f}-{high:.2f}|{points}"
 
@@ -398,6 +403,19 @@ class FlowShadow:
             values.append((now, value))
         self._outside[device_id] = values
         return sum(v for _, v in values) / len(values) if values else None
+
+    def _note_outside(self, device_id: str, measured: float | None, entity_id: str | None, stored: dict[str, Any], now: datetime) -> None:
+        """A journal entry once the outside temperature is gone: no flow target without it (7); and one when it is back."""
+        if measured is not None:
+            self._outside_at[device_id] = now
+            if stored.pop("outside_missing", None):
+                self.notes.append((device_id, t("Außentemperatur wieder da: Sunflow berechnet das Vorlauf-Ziel wieder."), False))
+        elif "outside_missing" not in stored and now - self._outside_at.setdefault(device_id, now) >= OUTSIDE_MEAN:
+            stored["outside_missing"] = True
+            self.notes.append((device_id, t(
+                "Keine Außentemperatur ({sensor}): Sunflow berechnet kein Vorlauf-Ziel und lässt den Stellwert stehen.",
+                sensor=entity_id or t("kein Sensor gewählt"),
+            ), True))
 
     def _correction(self, device_id: str) -> Correction:
         """The integral part of one heat pump, one for every heating circuit function (9)."""
@@ -541,6 +559,8 @@ class FlowShadow:
                 stored.pop("corrections", None)
                 stored["correction"] = round(integral, 4)
             measured = self.outside(device_id, minute.outside_c, now)
+            if config.house.climate.mode != "off":
+                self._note_outside(device_id, measured, minute.outside_entity, stored, now)
             outside = measured + (change or 0.0) if measured is not None else None
             curve_c = target = proportional = None
             if outside is not None:
@@ -574,6 +594,7 @@ class FlowShadow:
             self.last_minutes.pop(gone, None)
             self._slopes.pop(gone, None)
             self._outside.pop(gone, None)
+            self._outside_at.pop(gone, None)
             self.guards.pop(gone, None)
             self._corrections.pop(gone, None)
             self.writers.pop(gone, None)
@@ -888,6 +909,8 @@ class FlowShadow:
             manual = event.get("manual") is True
             if await self._send(device_id, device, call, what, settings, now, wait=not manual) is not None:
                 note = guard.undo(result, event, before)
+                retry = self._retry.get((device_id, call.entity_id or what)) if call is not None else None
+                result.wait = {"reason": FAILED, "until": retry[1] if retry is not None else None, "causes": []}
                 if self._unclear:
                     guard.unclear(event, note, now)
                 if manual and result.manual is not None:
@@ -1120,7 +1143,7 @@ class FlowShadow:
                 for at, x, y, drift, _ in observations
             ],
             "points": [
-                {"at": p.at.isoformat(), "outside_c": round(setpoint - p.x_k, 2), "flow_c": round(setpoint + p.excess_k / share, 2)}
+                {"at": p.at.isoformat(), "outside_c": round(setpoint - p.x_k, 2), "flow_c": round(setpoint + p.excess_at(share) / share, 2)}
                 for p in self.user_points(device)
             ],
             "now": {
@@ -1162,7 +1185,9 @@ class FlowShadow:
         return {
             "mode": self.mode(device_id),
             "written_c": guard.written_c if guard is not None else None,
-            "written_at": guard.written_at.astimezone(UTC).isoformat() if guard is not None and guard.written_at else None,
+            # Without a reason the value is only what the heat pump shows (the write did not arrive)
+            "written_at": guard.written_at.astimezone(UTC).isoformat()
+            if guard is not None and guard.written_at and guard.written_reason else None,
             "written_reason": guard.written_reason if guard is not None else None,
             "pending_c": pending.value_c if pending is not None else None,
             "pending_at": pending.due_at.astimezone(UTC).isoformat() if pending is not None and pending.due_at else None,
@@ -1273,6 +1298,8 @@ def climate_status(
         "rooms_used": list(room.used) if room else [],
         "rooms_missing": list(room.missing) if room else [],
         "rooms_stale": list(room.stale) if room else [],
+        # Of those: shows a temperature no room can have
+        "rooms_implausible": list(room.implausible) if room else [],
         "rooms_ventilated": list(room.ventilated) if room else [],
         # Fast changes (6): rooms being aired and events that ended within the last 24 h, newest first
         "ventilation": [e.as_dict() for e in ventilation.active.values()] if ventilation else [],

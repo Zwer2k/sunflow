@@ -866,6 +866,9 @@ class Guard:
         """A real write failed: the event, its journal entry (returned) and its effect on the state are taken back."""
         self._lowered, self._allowed, self._restart, self._open = before["steps"]
         if event.get("reason") in (BLOCK_ON, BLOCK_OFF):
+            if event["reason"] == BLOCK_ON:
+                # Still on: what the heat pump did before
+                result.phase = event["phase"] if event["phase"] in (PHASE_STARTING, PHASE_RUNNING) else PHASE_IDLE
             self.block, self.block_at, self.block_reason, self.block_written_at = before["block"]
             self.off_real, self.off_via, self.off_from_c = before["off"]
             self.release_at, self.release_tries = before["release"]

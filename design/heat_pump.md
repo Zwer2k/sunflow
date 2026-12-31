@@ -187,13 +187,16 @@ der Nutzer ein.
 
 - Räume: Temperatursensoren mit Gewicht. Ein Raum zählt nicht, wenn sein Gerät seit 2 h nichts gemeldet
   hat (jüngste Meldung irgendeines Sensors desselben Geräts) oder er nicht verfügbar ist.
+- **Unplausibler Wert:** Ein Raum mit weniger als 5 °C oder mehr als 40 °C zählt nicht, sofort und solange er das
+  zeigt (defekter Sensor, Ersatzwert wie 0 oder 85 °C). Die Grenzen schließen Unsinn aus, sie beschreiben
+  keine Anlage.
 - **Zurück nach einem Ausfall:** Kommt ein Raum aus „nicht verfügbar“ mit dem Wert zurück, den er davor hatte,
   zählt er erst ab der ersten echten neuen Meldung: eine Meldung seines Geräts mehr als 5 min nach der
   Rückkehr oder ein anderer Wert. Mit einem anderen Wert zählt er sofort.
   Was beim Neustart einer Integration (z. B. Zigbee2MQTT) sofort kommt, ist oft nur der zuletzt gespeicherte
   Wert, nicht gemessen.
 - **Dieselbe Regel überall:** Jede 5-min-Zeile hält fest, welche Räume die Regelung wegen schneller Änderung
-  und welche als veraltet (2 h ohne Meldung, zurück ohne echte Meldung) nicht gezählt hat. Heizkurve,
+  und welche als veraltet (2 h ohne Meldung, zurück ohne echte Meldung, unplausibler Wert) nicht gezählt hat. Heizkurve,
   Hausmodell und Verlauf lassen sie genauso weg. Zeilen von vor dieser Regel wurden einmal nachträglich
   geprüft: Ein Raum, der nach Zeilen ohne ihn mit seinem Wert von davor zurückkommt, gilt dort als veraltet,
   bis sich dieser Wert ändert.
@@ -240,6 +243,9 @@ Wetterprognose.
   Heizflächentyp: Fußboden 3 h, gemischt 2 h, Heizkörper 1 h.
 - Ohne Prognose (keine Wetter-Entity, Abruf fehlgeschlagen und die letzte älter als 6 h, reicht nicht h
   voraus): nur der gemessene Wert. Der Status zeigt gemessen, Änderung und Vorausschau.
+- **Ohne gemessene Außentemperatur** (seit 15 min keinen Wert) gibt es kein Vorlauf-Ziel: Der Stellwert bleibt
+  stehen, nur Ausschalten über den Raum bleibt möglich. Der Status sagt es, das Journal hält Beginn und Ende
+  fest (mit dem Sensor, der fehlt).
 - Gelernt wird die Heizkurve mit der gemessenen Außentemperatur, nicht mit der der Regelung.
 - Später (17): je 5 min die verwendete Prognose-Änderung speichern; aus den aufgezeichneten Tagen
   nachrechnen, mit welcher Vorausschau (1–6 h) der Raum am wenigsten vom Soll abgewichen wäre, und ob die
@@ -302,8 +308,10 @@ bleiben und werden zu den neuen Startwerten hin neu angepasst.
 **Punkte des Nutzers:** Im Diagramm (16) setzt der Nutzer je Bereich der Außentemperatur einen Punkt (Vorlauf
 im Heizbetrieb beim Raum-Soll). Er ersetzt, was sein Bereich wusste, zählt wie 24 Stunden ohne Drift an
 dieser Stelle und wird wie jede Beobachtung von neueren seines Bereichs verdrängt; in seinem Bereich wird
-nicht zur Geraden hin gedämpft (die Kurve geht durch den Punkt). Je Bereich gilt der neueste Punkt. Wirkt
-sofort. „Eigene Punkte entfernen“ nimmt alle zurück; „Lernen neu beginnen“ verwirft Beobachtungen und Punkte
+nicht zur Geraden hin gedämpft (die Kurve geht durch den Punkt). Je Bereich gilt der neueste Punkt. Der
+gesetzte Vorlauf bleibt, auch wenn sich der Anteil ändert: Der Punkt merkt sich den Anteil, bei dem er gesetzt
+wurde, und wird auf den heutigen umgerechnet (gesetzt im Herbst bei halber Heizzeit, gilt er bei Frost und
+Dauerlauf unverändert). Wirkt sofort. „Eigene Punkte entfernen“ nimmt alle zurück; „Lernen neu beginnen“ verwirft Beobachtungen und Punkte
 und setzt den langsamen Anteil der Korrektur auf 0.
 
 ## 9. Korrektur
@@ -462,8 +470,9 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   Schwankung (11), mindestens die Schrittweite: Eine kleinere Änderung zeigt sich im Vorlauf der Anlage nicht.
 - **Wartegrund:** Weicht der Stellwert vom Vorlauf-Ziel ab, zeigt der Status, warum er wartet (lernt noch,
   nach dem Start, kein gültiger Heizbetrieb mit Gründen, WP begrenzt selbst, Warmwasser/Abtauen, Kompressor aus,
-  Sperre, Mindestabstand, Budget, Totzone) und, wenn bekannt, bis wann (Ende von Nachlauf und Bypass-Wartezeit,
-  Start + 10 min, Mindestabstand).
+  Sperre, Mindestabstand, Budget, Totzone, Schreiben fehlgeschlagen) und, wenn bekannt, bis wann (Ende von
+  Nachlauf und Bypass-Wartezeit, Start + 10 min, Mindestabstand, nächster Versuch). Kommt nicht an, was Sunflow
+  schreibt, steht das als Warnung im Status, bis wieder ein Wert ankommt.
 - Budget (Profil): 48 je Tag, dazu 24 nur für Wiederanlauf/Nachführen, höchstens 6 je Stunde; Tag in der
   Zeitzone von HA. Ist es erschöpft, wartet der Wert (Journal einmal). Die Sperre zählt nicht (kein EEPROM).
   Bei „Witterungsgeführt“ zählen Steilheit, Raumsoll der Kurve und Max T-Vorlauf in dasselbe Budget; auch
@@ -673,7 +682,7 @@ aus `heat_pump_samples` (`GET /api/v1/heat_pump/<id>/stats?period=`):
   Inverter-Leistung des UART-Geräts (Primärstrom × Netzspannung; ohne Lüfter, Pumpe und Regelung, etwas zu
   niedrig; als „geschätzt“ angezeigt). Aufgezeichnet je Zeile als Mittel `electric_w`; Zeilen davor haben
   keinen Strom (keine nachträgliche Rechnung).
-- **Arbeitszahl** = Wärme ÷ Strom über die Zeilen mit Strom, Abtauen und Starts eingeschlossen; dazu je
+- **Arbeitszahl** = Wärme ÷ Strom über die Zeilen mit Strom und Wärme, Abtauen und Starts eingeschlossen; dazu je
   Raumheizung und Warmwasser.
 - **Herkunft und Kosten** je 15-min-Slot der Aufzeichnung wie bei den Ladevorgängen (`consumer_stats`): die WP
   ist ein Verbraucher neben denen des Slots und bekommt ihren Anteil am PV- und Speicherüberschuss nach ihrer

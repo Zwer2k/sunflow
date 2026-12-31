@@ -548,7 +548,7 @@ async def set_curve_point(request: Request, device_id: str, body: CurvePointBody
     excess_k = (body.flow_c - setpoint) * share
     if x_k <= 0 or not CURVE_POINT_RANGE_K[0] <= excess_k <= CURVE_POINT_RANGE_K[1]:
         raise HTTPException(status_code=422, detail={"reason": "point_range"})
-    point = CurvePoint(at=datetime.now(UTC).replace(microsecond=0), x_k=round(x_k, 2), excess_k=round(excess_k, 2))
+    point = CurvePoint(at=datetime.now(UTC).replace(microsecond=0), x_k=round(x_k, 2), excess_k=round(excess_k, 2), share=round(share, 4))
     device.curve_points = [*(p for p in device.curve_points if range_of(p.x_k) != range_of(point.x_k)), point]
     return _curve_changed(request, store, config, device)
 
@@ -570,6 +570,8 @@ async def restart_curve(request: Request, device_id: str) -> dict[str, Any]:
     device.curve_learn_since = now
     device.curve_points = []
     store.save(config)
+    if (flow := getattr(_recorder(request), "flow", None)) is not None and hasattr(flow, "refresh_curve"):
+        flow.refresh_curve(device_id, config, now)
     if (controller := getattr(getattr(request.app.state, "runner", None), "controller", None)) is not None:
         controller.journal.note(device_id, device.name, "heat_pump", t("Lernen der Kennlinie neu begonnen: Es zählen nur Messwerte ab jetzt."), now)
     return {"since": now.isoformat()}
