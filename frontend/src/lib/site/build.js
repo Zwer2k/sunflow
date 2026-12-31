@@ -280,6 +280,8 @@ function panels(count, array, look) {
   const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(mw, 0.04, mh), mat, count);
   instanced.castShadow = true;
   instanced.receiveShadow = true;
+  // Theirs, whatever the scene has them wear
+  instanced.userData.material = mat;
   return { instanced, mw, mh };
 }
 
@@ -996,7 +998,7 @@ function garage(object, look) {
     group.add(door);
   }
   const roof = object.roof ?? { shape: "flat" };
-  const roofMat = look.snow ? material(SNOW) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "bitumen"), { side: THREE.DoubleSide });
+  const roofMat = look.snow ? material(SNOW, { side: THREE.DoubleSide }) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "bitumen"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
   const sides = facades(w, d, 0.3, h - 0.3, (roof.shape === "shed" ? shedBackWall(roof, d, h) : h) - 0.3);
@@ -1024,7 +1026,7 @@ function carport(object, look) {
     group.add(rafter);
   }
   const a = [v3(-W, h, D), v3(W, h, D), v3(W, h + 2 * D * tp, -D), v3(-W, h + 2 * D * tp, -D)];
-  group.add(polygons([a], look.snow ? material(SNOW) : material(object.roof_color ?? "#55595f", { side: THREE.DoubleSide })));
+  group.add(polygons([a], material(look.snow ? SNOW : object.roof_color ?? "#55595f", { side: THREE.DoubleSide })));
   group.add(box(w + 0.4, 0.18, 0.12, wood, 0, h - 0.18, D - 0.05));
   group.add(box(w + 0.4, 0.18, 0.12, wood, 0, roofAt(-D) - 0.18, -D + 0.05));
   const arrays = addArrays(group, object, { roof_front: surface(a[0], a[1], a[3]) }, look);
