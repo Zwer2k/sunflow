@@ -61,7 +61,7 @@ export function pointsIn(outline) {
   return found;
 }
 
-/** Whether light in a direction (in the window's own frame: across, up, out) gets past the wall round glass that sits deep in it; the place it leaves the wall at. */
+/** Whether light in a direction (in the window's own frame: across, up, out) gets past the wall round glass that sits deep in it (outline: the hole in the wall); the place it leaves the wall at. */
 export function throughReveal(outline, [x, y], [across, up, out], reveal) {
   if (out <= 0.001) return null;
   const at = [x + (across * reveal) / out, y + (up * reveal) / out];
@@ -151,7 +151,7 @@ export async function windowLight(scene, progress = () => {}) {
   const result = [];
   let last = performance.now();
   for (const [index, mesh] of panes.entries()) {
-    const { key, wing = null, opening = null, part = null, outline, lying = false, reveal } = mesh.userData.pane;
+    const { key, wing = null, opening = null, part = null, outline, hole = outline, lying = false, reveal } = mesh.userData.pane;
     // The window's own axes in the world: across, up along the glass, out
     const column = (at) => new THREE.Vector3().setFromMatrixColumn(mesh.matrixWorld, at).normalize();
     const across = column(0);
@@ -169,7 +169,7 @@ export async function windowLight(scene, progress = () => {}) {
       const own = [direction.dot(across), direction.dot(up), direction.dot(normal)];
       let through = 0;
       for (const [index, point] of points.entries()) {
-        const at = throughReveal(outline, point, own, reveal);
+        const at = throughReveal(hole, point, own, reveal);
         if (!at) continue;
         through += 1;
         if (seen && free[index]) arriving(on(at), direction, into);

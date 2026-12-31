@@ -133,6 +133,7 @@ def test_windows_know_the_planned_roof_too() -> None:
     pytest.param([], 0, 0, id="only-a-wall"),
     pytest.param([{"at": [0, 0], "type": "door"}], 0, 0, id="closed-door"),
     pytest.param([{"at": [0, 0], "type": "glass"}], 0.0001, 0.3, id="glass-door"),
+    pytest.param([{"at": [0, 0], "type": "glass", "glass": {"width": 0.3, "height": 1.5, "bottom": 0.3}}], 0.0001, 0.1, id="door-with-a-strip-of-glass"),
     pytest.param([{"at": [0, 0], "type": "open", "width": 1.5}], 0.01, 0.4, id="passage"),
 ])
 def test_light_reaches_the_room_behind(doors: list[dict[str, Any]], low: float, high: float) -> None:
@@ -140,6 +141,62 @@ def test_light_reaches_the_room_behind(doors: list[dict[str, Any]], low: float, 
     lit, behind = _medians(_divided(doors))
     assert lit[0] > 0.3
     assert low <= behind[0] <= high
+
+
+STRIP = {"width": 0.3, "height": 1.5, "bottom": 0.3, "offset": 0.2}
+
+
+@pytest.mark.parametrize(("glass", "pane"), [
+    pytest.param(STRIP, [0.05, 0.3, 0.35, 1.8], id="as-set"),
+    pytest.param(STRIP | {"width": 9, "height": 9}, [-0.45, 0.3, 0.45, 2.05], id="cut-off-at-the-frame"),
+    pytest.param(STRIP | {"offset": 3}, None, id="beside-the-door"),
+])
+def test_glass_stays_in_its_door(glass: dict[str, float], pane: list[float] | None) -> None:
+    """What reaches past a door of 1.0 x 2.1 m is cut off, so a door made smaller keeps what fits."""
+    assert js("return openings.glassIn(glass, 1, 2.1)", glass=glass) == (pane and pytest.approx(pane))
+
+
+def test_glass_keeps_to_a_round_top() -> None:
+    """The corners of the glass do not stick out of a door with an arch."""
+    outline = js("return openings.lightOutline(door)", door={"type": "door", "shape": "arch", "glass": {"width": 0.9, "height": 2, "bottom": 0.05}})
+    assert max(y for _, y in outline) == pytest.approx(2.05, abs=0.01)
+    assert max(y for x, y in outline if abs(x) > 0.4) < 1.85
+
+
+@pytest.mark.parametrize(("swing", "way", "middle"), [
+    pytest.param(0, [1, 0], 0.2, id="hinged-left"), pytest.param(1, [1, 0], -0.2, id="hinged-right"),
+    pytest.param(0, [-1, 0], -0.2, id="hinged-left-seen-back"), pytest.param(3, [0, 1], -0.2, id="along-the-depth"),
+])
+def test_glass_moves_with_the_handle(swing: int, way: list[int], middle: float) -> None:
+    """Hinges on the other side turn the leaf round, and its glass with it."""
+    x0, _, x1, _ = js("return rooms.doorPane(door, way)", door={"type": "glass", "width": 1, "height": 2.1, "swing": swing, "glass": STRIP}, way=way)
+    assert (x0 + x1) / 2 == pytest.approx(middle)
+
+
+@pytest.mark.parametrize(("x", "share"), [pytest.param(0.2, 0.6, id="through-the-glass"), pytest.param(-0.2, 0, id="beside-it")])
+def test_rays_pass_the_glass_only(x: float, share: float) -> None:
+    """The rest of a door with some glass is closed."""
+    wall = {"a": [-2, 0], "b": [2, 0], "thick": 0.1, "doors": [{"at": [0, 0], "type": "glass", "width": 1, "height": 2.1, "glass": STRIP}]}
+    assert js("return daylight.throughWalls([wall], [x, 0.85, 1], [x, 1, -1])", wall=wall, x=x) == share
+
+
+DOOR = _window(type="door", width=1, height=2.1, sill=0)
+
+
+def test_glass_in_the_front_door_lights_the_room() -> None:
+    """The more of it the brighter, as light and as sun; a closed door brings none."""
+    whole = {"width": 0.9, "height": 2, "bottom": 0.05}
+    houses = [_house(BEDROOM, [DOOR | {"glass": glass}]) for glass in (None, STRIP, whole)]
+    dark, strip, full = (_medians(house)[0][0] for house in houses)
+    assert dark == 0 < strip < 0.5 * full
+    sun = js("return Promise.all(houses.map(async (house) => (await scene.roomSun([house], 'room-1'))?.glass?.[0][11] ?? 0))", houses=houses)
+    assert sun[0] == 0 < sun[1] < 0.5 * sun[2]
+
+
+def test_glass_in_the_front_door_is_a_window() -> None:
+    """It is among the windows whose light can be looked at; a closed door is not."""
+    windows = js("return Promise.all(houses.map(async (house) => (await scene.windowLight([house])).windows.length))", houses=[_house(BEDROOM, [DOOR]), _house(BEDROOM, [DOOR | {"glass": STRIP}])])
+    assert windows == [0, 1]
 
 
 def test_overlapping_windows_count_once() -> None:

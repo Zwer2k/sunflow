@@ -16,6 +16,9 @@ const AUTO_EVERY = 2.6;
 // Room the front door takes at each side of the middle
 const DOOR_ROOM = 1.2;
 
+// What a door keeps of itself round its glass
+export const STILE = 0.05;
+
 /** Shapes with a top of their own, whose height "rise" sets. */
 export const RISING = new Set(["arch", "gable", "slant_left", "slant_right"]);
 
@@ -56,6 +59,38 @@ export function openingOutline(opening) {
   if (shape === "slant_left") return tidy([[-half, 0], [half, 0], [half, height], [-half, low]]);
   if (shape === "slant_right") return tidy([[-half, 0], [half, 0], [half, low], [-half, height]]);
   return [[-half, 0], [half, 0], [half, height], [-half, height]];
+}
+
+/** Whether an opening is closed by a door's leaf or a gate. */
+export const isLeaf = (opening) => opening.type === "door" || opening.type === "garage_door";
+
+/** The glass in a door so wide and high, as far as it is inside the door's frame: [x0, y0, x1, y1] from the middle of its lower edge, or null. */
+export function glassIn(glass, width, height) {
+  const [x, y] = [glass.offset ?? 0, glass.bottom ?? STILE];
+  const [x0, x1] = [Math.max(x - glass.width / 2, STILE - width / 2), Math.min(x + glass.width / 2, width / 2 - STILE)];
+  const [y0, y1] = [Math.max(y, STILE), Math.min(y + glass.height, height - STILE)];
+  return x1 - x0 > 0.01 && y1 - y0 > 0.01 ? [x0, y0, x1, y1] : null;
+}
+
+/** What of an outline is on one side of a line across an axis. */
+const past = (outline, axis, at, side) => outline.flatMap((a, index) => {
+  const b = outline[(index + 1) % outline.length];
+  const [p, q] = [side * (a[axis] - at), side * (b[axis] - at)];
+  const share = p / (p - q);
+  return [...(p >= 0 ? [a] : []), ...(p * q < 0 ? [[a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]] : [])];
+});
+
+/** Where an opening lets light in, as openingOutline: a window all over, a door by its glass; null where it does not. */
+export function lightOutline(opening) {
+  if (!isLeaf(opening)) return openingOutline(opening);
+  const { width, height } = openingSize(opening);
+  const glass = opening.glass ? glassIn(opening.glass, width, height) : null;
+  if (!glass) return null;
+  // The door may be round at the top: the glass keeps to its form, a little smaller for the frame
+  const inner = openingOutline(opening).map(([x, y]) => [x * (1 - (2 * STILE) / width), STILE + y * (1 - (2 * STILE) / height)]);
+  const [x0, y0, x1, y1] = glass;
+  const cut = tidy([[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]].reduce((left, [axis, at, side]) => past(left, axis, at, side), inner));
+  return cut.length >= 3 ? cut : null;
 }
 
 /** Without corners that fall together (a triangle's sides without height). */

@@ -1,7 +1,7 @@
 import { LitElement, html, svg, css, nothing, repeat } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import {
-  RISING, autoOpenings, crossings, facadeLength, facadeOutline, floorAndSill, floorBase, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
+  RISING, autoOpenings, crossings, facadeLength, facadeOutline, floorAndSill, floorBase, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
 } from "../lib/site/openings.js";
 import { area } from "../lib/site/rooms.js";
 
@@ -29,9 +29,10 @@ const path = (points) => `M${points.map(([x, y]) => `${x.toFixed(3)} ${(-y).toFi
 export function openingThumb(opening, size = 34) {
   const { width, height } = openingSize(opening);
   const span = Math.max(width, height) * 1.15;
-  const door = opening.type === "door" || opening.type === "garage_door";
+  const door = isLeaf(opening);
+  const glass = door && lightOutline(opening);
   return html`<svg class="thumb ${door ? "door" : ""}" width=${size} height=${size} viewBox="${-span / 2} ${-height / 2 - span / 2} ${span} ${span}" aria-hidden="true">
-    <path d=${path(openingOutline(opening))}></path>
+    <path d=${path(openingOutline(opening))}></path>${glass ? svg`<path class="glass" d=${path(glass)}></path>` : nothing}
     ${openingBars(opening).map(([x0, y0, x1, y1]) => svg`<line x1=${x0} y1=${-y0} x2=${x1} y2=${-y1}></line>`)}</svg>`;
 }
 
@@ -145,6 +146,7 @@ class SunflowFacadeEditor extends LitElement {
     .opening path { fill: #9cc3e6; fill-opacity: 0.75; stroke: var(--sf-text); stroke-width: 1.2; }
     .opening line { stroke: var(--sf-text); stroke-width: 1; pointer-events: none; }
     .opening.door path { fill: #8a6a4e; }
+    .opening.door path.glass { fill: #9cc3e6; fill-opacity: 1; stroke: var(--sf-text); stroke-width: 1; }
     .opening.auto { cursor: pointer; opacity: 0.45; }
     .opening.out path { stroke: var(--sf-error-text); stroke-width: 2; }
     .opening.chosen path { stroke: var(--sf-primary); stroke-width: 2.5; }
@@ -385,14 +387,15 @@ class SunflowFacadeEditor extends LitElement {
 
   _renderOpening({ index, opening }, name) {
     const auto = index === null;
-    const door = opening.type === "door" || opening.type === "garage_door";
+    const door = isLeaf(opening);
+    const glass = door && lightOutline(opening);
     const chosen = !auto && index === this.chosen;
     const classes = ["opening", auto && "auto", door && "door", chosen && "chosen", !auto && sticksOut(this.owner, opening) && "out"].filter(Boolean).join(" ");
     const near = [opening.offset ?? 0, openingBottom(this.owner, opening)];
     return svg`<g class=${classes} transform="translate(${near[0]} ${-near[1]})" tabindex="0" role="button" aria-label=${name}
       aria-pressed=${auto ? nothing : String(chosen)} data-index=${auto ? nothing : index} @keydown=${(event) => this._key(event, index, auto ? near : null)}
       @pointerdown=${(event) => { if (!auto) this._down(event, index, "move"); }} @click=${() => { if (auto) this._emit("adopt", { near }); }}>
-      <path d=${path(openingOutline(opening))}></path>
+      <path d=${path(openingOutline(opening))}></path>${glass ? svg`<path class="glass" d=${path(glass)}></path>` : nothing}
       ${openingBars(opening).map(([x0, y0, x1, y1]) => svg`<line x1=${x0} y1=${-y0} x2=${x1} y2=${-y1}></line>`)}</g>`;
   }
 

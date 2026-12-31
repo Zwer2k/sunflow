@@ -6,7 +6,7 @@
  * z along its depth (+z its front), y up; the scene places and turns the group.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { autoFacades, autoOpenings, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { autoFacades, autoOpenings, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
 
 export { storeys };
 
@@ -778,9 +778,12 @@ function widened(outline, by) {
   });
 }
 
-/** A flat piece with an outline, standing out by a depth. */
-function slab(outline, depth) {
-  return new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: false });
+/** A flat piece with an outline, standing out by a depth, perhaps with a hole. */
+function slab(outline, depth, hole = null) {
+  const corners = (ring) => ring.map(([x, y]) => new THREE.Vector2(x, y));
+  const shape = new THREE.Shape(corners(outline));
+  if (hole) shape.holes = [new THREE.Path(corners(hole))];
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
 }
 
 /** Windows and doors on the facades: each pane or leaf a mesh of its own (panes glow one by one), all frames and bars in one. */
@@ -791,19 +794,25 @@ function openings(group, owner, list, look, framed = true) {
     const turn = Math.atan2(facade.out.x, facade.out.z);
     const at = facade.out.clone().multiplyScalar(facade.half(owner.width, owner.depth)).addScaledVector(facade.along, opening.offset ?? 0);
     const outline = openingOutline(opening);
-    const leaf = mesh(slab(outline, 0.08), LEAF[opening.type] ? material(LEAF[opening.type]) : look.glass, { cast: false });
-    leaf.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
-    leaf.rotation.y = turn;
-    // For the light through it: which one it is, its outline in the leaf's own plane from its lower edge
-    if (!LEAF[opening.type]) leaf.userData.pane = { key: `${framed ? "" : `${opening.facade}-`}${index}`, opening, outline, reveal: opening.reveal ?? REVEAL };
-    group.add(leaf);
+    const lit = lightOutline(opening);
+    const leaf = isLeaf(opening) ? mesh(slab(outline, 0.08, lit), material(LEAF[opening.type]), { cast: false }) : null;
+    // In a door a little behind its face, but in front of the frame's
+    const pane = lit ? mesh(slab(lit, leaf ? 0.07 : 0.08), look.glass, { cast: false }) : null;
+    for (const part of [leaf, pane].filter(Boolean)) {
+      part.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
+      part.rotation.y = turn;
+      group.add(part);
+    }
+    // For the light through it: which one it is, its outline and that of the hole in the wall in its own plane, from the opening's lower edge
+    if (pane) pane.userData.pane = { key: `${framed ? "" : `${opening.facade}-`}${index}`, opening, outline: lit, hole: outline, reveal: opening.reveal ?? REVEAL };
     if (!framed) continue;
     const bars = openingBars(opening).map(([x0, y0, x1, y1]) => {
       const bar = new THREE.BoxGeometry(Math.max(x1 - x0, BAR), Math.max(y1 - y0, BAR), 0.03);
       return bar.translate((x0 + x1) / 2, (y0 + y1) / 2, 0.075);
     });
-    leaf.updateMatrix();
-    for (const part of [slab(widened(outline, FRAME), FRAME), ...bars]) frames.push(part.applyMatrix4(leaf.matrix));
+    const whole = leaf ?? pane;
+    whole.updateMatrix();
+    for (const part of [slab(widened(outline, FRAME), FRAME), ...bars]) frames.push(part.applyMatrix4(whole.matrix));
   }
   if (!frames.length) return;
   const positions = frames.flatMap((part) => Array.from((part.index ? part.toNonIndexed() : part).getAttribute("position").array));

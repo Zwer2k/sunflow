@@ -166,7 +166,7 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
 - **Fenster und Türen**: eine Fassade von außen gesehen, oben wählst du die Seite. Zuerst verteilt
   Sunflow Fenster von selbst; ein Klick auf eines macht alle dieser Seite bearbeitbar, „Wand ohne
   Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
-  Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür, Tor) setzt
+  Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür ohne und mit Glas, Tor) setzt
   ein Fenster an die nächste freie Stelle. Ziehen verschiebt es und rastet an den Kanten der anderen ein
   (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Ein Fenster
   bleibt dabei in seiner Wand und springt über Stellen, vor denen ein Anbau steht (grau eingezeichnet).
@@ -175,7 +175,8 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   nächsten möglichen Wert. Die **Form**
   ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
   Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
-  Flügel und Felder teilen das Glas. Breite und Höhe meinen die **Öffnung in der Wand**, von Laibung zu
+  Flügel und Felder teilen das Glas. Haustür und Tor können **Glas** haben: „Streifen“, „Obere Hälfte“ und
+  „Ganz“ sind Vorgaben, Breite, Höhe, Unterkante und seitliche Lage stellst du danach frei ein. Breite und Höhe meinen die **Öffnung in der Wand**, von Laibung zu
   Laibung, nicht die Glasscheibe: Den Rahmen zieht Sunflow für das Licht selbst ab. Der **Abstand von der
   Mitte** geht von der Mitte der Wand (Außenmaß) bis zur Mitte der Öffnung, von außen gesehen nach rechts
   positiv, nach links negativ. Einfacher geht es
@@ -202,7 +203,8 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
   Vorschlag genügt.
 - **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang; in einer
   Außenwand wird es eine Haustür. „Öffnet in“ wählt den Raum, in den sie aufgeht,
-  „Anschlag tauschen“ setzt die Bänder auf die andere Seite.
+  „Anschlag tauschen“ setzt die Bänder auf die andere Seite. In einer Glastür und in der Haustür ist der
+  **Glasausschnitt** einstellbar, bei der Glastür seitlich zum Griff hin; ohne Angabe ist die Glastür ganz aus Glas.
 - **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
   rechts, seine Form änderst du in der Fassade.
 - **Treppe**: Ein Klick in einen Raum setzt eine Treppe an die nächste Wand, die unterste Stufe dort, wo du
@@ -274,7 +276,7 @@ entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfall
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
 [Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
-Geschlossene Innentüren lassen kein Licht durch, Glastüren und Durchgänge schon, ebenso die Öffnung über
+Geschlossene Innentüren lassen kein Licht durch, Glastüren (so weit sie Glas haben) und Durchgänge schon, ebenso die Öffnung über
 einer Treppe.
 
 ### Leitungen
