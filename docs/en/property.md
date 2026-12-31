@@ -166,7 +166,10 @@ An object's settings are in folding sections:
   chooses. Sizes may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit
   the wall becomes the nearest possible value. Its **shape** is a rectangle, an arch, round, pointed (up to a
   triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
-  sets how high the shaped top is. Casements and panes divide the glass. A window can be copied beside
+  sets how high the shaped top is. Casements and panes divide the glass. Width and
+  height mean the **opening in the wall**, from reveal to reveal, not the pane: Sunflow takes off the frame itself for
+  the light. The **distance from the middle** runs from the middle of the wall (outer size) to the middle of the
+  opening, seen from outside: to the right positive, to the left negative. A window can be copied beside
   itself or to the other floors. A name ("Kitchen", say) helps in the list of the
   [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
   their own; their sides, roof surfaces and pitches are called by where they look (the front is the street).

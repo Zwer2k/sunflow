@@ -325,8 +325,8 @@ class Opening(Strict):
     type: Literal["window", "door", "french_door", "garage_door"] = setting("window", description="Window, door, glass door to a terrace, or garage door.", level="basic")
     floor: int = setting(0, description="Floor, 0 the ground floor.", level="basic", ge=0, le=20)
     offset: float = setting(0.0, description="Position of its centre along the facade (to the right seen from outside), in metres; 0 centred.", level="basic", ge=-100, le=100)
-    width: float | None = setting(None, description="Width in metres; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
-    height: float | None = setting(None, description="Height in metres; none: by type (window 1.3, doors 2.1, garage door 2.2).", level="basic", gt=0.2, le=10)
+    width: float | None = setting(None, description="Width of the opening in the wall in metres, frame included; none: by type (window 1.2, door 1.0, glass door 1.8, garage door 2.5).", level="basic", gt=0.2, le=20)
+    height: float | None = setting(None, description="Height of the opening in the wall in metres, frame included; none: by type (window 1.3, doors 2.1, garage door 2.2).", level="basic", gt=0.2, le=10)
     sill: float | None = setting(None, description="Height of its lower edge over the floor in metres; none: 0.9 for windows, 0 for doors.", level="basic", ge=0, le=8)
     shape: OpeningShape = setting(
         "rectangle",

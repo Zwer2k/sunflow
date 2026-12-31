@@ -5,6 +5,7 @@ import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
+import { sizeNote } from "../lib/site/lengths.js";
 import { RISING, autoOpenings, facing, freePlace, hasRoom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { clearOutline, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
@@ -874,6 +875,8 @@ export class SfSiteInspector extends LitElement {
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${(event) => pick(value, event.detail)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
         { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
+      <p>${sizeNote(opening)}</p>
+      <p>${t("Abstand von der Mitte: von der Mitte der Wand bis zur Mitte der Öffnung, von außen gesehen. Nach rechts positiv, nach links negativ.")}</p>
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
       ${others.length
         ? html`<button class="secondary wide" @click=${() => step((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`

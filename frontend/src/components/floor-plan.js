@@ -5,7 +5,7 @@ import { drawOpeningFor, drawStairs, floorName, stairsBelowTitle, stairsCard, st
 import { fitting, pictureIn } from "../lib/plan-photo.js";
 import { enlarged, homography, inSight, matrix3d, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
-import { metres, typed } from "../lib/site/lengths.js";
+import { metres, sizeNote, typed } from "../lib/site/lengths.js";
 import { autoOpenings, facing, freePlace, isSpread, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
   DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
@@ -1642,7 +1642,8 @@ class SunflowFloorPlan extends LitElement {
         : html`<div class="pair">
             ${this._number(t("Breite"), size.width, (width) => this._changeWindow(entry, { width: round(width) }), { min: LEAST_OPENING, max: Math.max(most, size.width) })}
             ${this._number(t("Höhe"), size.height, (height) => upright({ height: round(height), ...(opening.rise > height && { rise: round(height) }) }), { min: LEAST_OPENING, max: 10 })}
-            ${type === "window" ? this._number(t("Brüstungshöhe"), size.sill, (sill) => upright({ sill: round(sill) }), { min: 0, max: 8 }) : nothing}</div>`}
+            ${type === "window" ? this._number(t("Brüstungshöhe"), size.sill, (sill) => upright({ sill: round(sill) }), { min: 0, max: 8 }) : nothing}</div>
+            <p>${sizeNote(opening)}</p>`}
       ${this._renderSteps(heading(entry.a, entry.b))}
       <button class="secondary wide" @click=${() => {
         const index = this._ownIndex(entry);
