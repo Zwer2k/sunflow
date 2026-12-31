@@ -4,9 +4,8 @@ import {
   buildGround, buildObject, evenGround, footprint, groundNormal, heightAt, placeObject, plotCorners, pointed, shapesGround, siteBounds,
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
-import { SHADOW_ONLY, buildInterior } from "../lib/site/interior.js";
-import { floorBase } from "../lib/site/openings.js";
-import { inside as insideRoom, planOutline } from "../lib/site/rooms.js";
+import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js";
+import { inside as insideRoom } from "../lib/site/rooms.js";
 import { windowLight } from "../lib/site/window-light.js";
 import { lightColor, shadeColor } from "../lib/site/palette.js";
 import { daylight, moonPosition, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
@@ -43,6 +42,9 @@ const GAP_TEXT = html`<span class="gap-text"></span>`;
 
 // Objects lying on the ground: no gap is measured to or from them
 const COVERING = new Set(["path", "street", "stairs"]);
+
+// What of a site none of its meshes is built from: its brightness, and what only shows inside a house
+const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "inner_wall"]);
 
 // With only live values changing, shadows follow the sun this often
 const SHADOWS_EVERY_MS = 60 * 1000;
@@ -90,6 +92,13 @@ function segmentDistance(p, q, x, y) {
   const dy = q.y - p.y;
   const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p.x + t * dx - x, p.y + t * dy - y);
+}
+
+/** Whether a ray's hit lies on something drawn: not hidden, not there for its shadow alone, not cut away. */
+function isSeen({ object, point }) {
+  for (let node = object; node; node = node.parent) if (!node.visible) return false;
+  const { material } = object;
+  return material !== SHADOW_ONLY && material !== SHADOW_WIRE && !(material.clippingPlanes ?? []).some((plane) => plane.distanceToPoint(point) < 0);
 }
 
 /** The convex hull of points on screen (monotone chain). */
@@ -144,6 +153,8 @@ const SKY_HEIGHT = 0.6;
 // From this width the labels stand in columns at both sides, the scene between them
 const COLUMNS_FROM = 640;
 const GAP = 6;
+// Pixels the floors' bar at the top and the tools at the bottom take from the picture inside
+const INSIDE_BARS = [56, 84];
 // Moving energy dots are drawn at the site's rate; a still scene only when something changes
 const ANIMATION_MS = { smooth: 1000 / 30, calm: 1000 / 12 };
 
@@ -485,23 +496,30 @@ export class SfSiteScene extends LitElement {
     // A chosen point belongs to what is being edited
     if (changed.has("selected") || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit")) this._setActive(null);
     if (changed.has("measuring")) this._setMeasure([]);
-    // Another property opens in its own view
-    if (changed.has("site") && this.site && this.site.id !== this._viewOf) {
+    // Another property opens in its own view, from outside: the house looked into stands on the last one
+    const another = changed.has("site") && this.site && this.site.id !== this._viewOf;
+    if (another) {
       this._viewOf = this.site.id;
+      this._comeOut();
+      // The sun's path of the last one is no measure for it, nor is the scale until it is built
+      this._sky.path.visible = false;
       this._homeView();
-      this._fit();
+      this._unit = null;
     }
+    const reshaped = changed.has("site") && this._siteKey !== this._shapeKey();
+    const replanned = changed.has("site") && !reshaped && Boolean(this._inner);
     // Shadows and what hides the energy dots are worked out again only when shapes or the sun can have moved:
     // a new scene, another moment, snow; live values only once a minute, for the sun's slow path
-    const shaping = ["inside", "site", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));
+    const shaping = reshaped || replanned || ["inside", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));
     const sunMoved = changed.has("live") && performance.now() - (this._shadowsAt ?? -Infinity) > SHADOWS_EVERY_MS;
     if (shaping || sunMoved) this._shadowsAt = performance.now();
     this._invalidate(shaping || sunMoved);
     // An awning moved by its cover is drawn anew
     // (also the first time: the states come only after the scene was first built)
     const moved = changed.has("entities") && (this.site?.objects ?? []).some((object) => object.kind === "awning" && this._builtOut[object.id] !== this._out(object));
-    if (changed.has("inside")) this._enter(changed.get("inside"));
-    if (moved || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey() || (changed.has("site") && this._siteKey !== this._shapeKey())) this._rebuild();
+    if (another || changed.has("inside")) this._enter(another ? null : changed.get("inside"));
+    if (moved || reshaped || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey()) this._rebuild();
+    else if (replanned || changed.has("inside")) this._show();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities")) this._apply();
     if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
@@ -520,7 +538,7 @@ export class SfSiteScene extends LitElement {
       this._tilt = VIEW_TILT.top;
     } else {
       this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
-      this._tilt = this.site?.view?.tilt ?? VIEW_TILT.start;
+      this._tilt = this._inner ? VIEW_TILT.inside : this.site?.view?.tilt ?? VIEW_TILT.start;
     }
     if (pivot) this._around(pivot);
     else this._fit();
@@ -566,25 +584,32 @@ export class SfSiteScene extends LitElement {
     this._fit();
   }
 
-  /** Back to the scene's own view (or the usual one): its direction, tilt, nearness and place, else the plot in the middle. */
-  /** In or out of a house: the view from outside is kept for coming back. */
+  /** The view for going into a house or out of it: the one from outside is kept for coming back. */
   _enter(before) {
     if (!before && this.inside) {
-      this._outside = { azimuth: this._azimuth, tilt: this._tilt, zoom: this._zoom, target: this._target.clone() };
+      this._outside = { azimuth: this._azimuth, tilt: this._tilt, zoom: this._zoom, target: this._target.clone(), unit: this._unit };
       this._tilt = VIEW_TILT.inside;
       this._zoom = 1;
       this._target.set(0, 0, 0);
     } else if (before && !this.inside && this._outside) {
-      const { azimuth, tilt, zoom, target } = this._outside;
+      const { azimuth, tilt, zoom, target, unit } = this._outside;
       Object.assign(this, { _azimuth: azimuth, _tilt: tilt, _zoom: zoom });
       this._target.copy(target);
+      this._comeOut();
+      // The editor's panels may have made the picture wider or narrower since: its scale stays, not its zoom
+      this._around({ ground: null, unit });
     }
+  }
+
+  /** The house looked into, or everything from outside, as it is now. */
+  _show() {
     this._goIn();
     this._fit();
     this._apply();
     this._highlight();
   }
 
+  /** Back to the scene's own view (or the usual one): its direction, tilt, nearness and place, else the plot in the middle. */
   _homeView() {
     const { x, z } = this.site?.view ?? {};
     this._azimuth = this.site?.view?.azimuth ?? VIEW_AZIMUTH;
@@ -645,9 +670,9 @@ export class SfSiteScene extends LitElement {
     return this.moment ?? new Date();
   }
 
-  /** The site without its brightness: what the meshes are built from. */
+  /** What the meshes are built from. */
   _shapeKey() {
-    return JSON.stringify(this.site ?? {}, (key, value) => (key === "night_brightness" || key === "day_brightness" ? undefined : value));
+    return JSON.stringify(this.site ?? {}, (key, value) => (NOT_BUILT.has(key) ? undefined : value));
   }
 
   _currentLookKey() {
@@ -665,11 +690,16 @@ export class SfSiteScene extends LitElement {
     };
   }
 
+  /** Weak devices go without shadows, but not inside: where the sun falls is what one looks there for. */
+  get _shadows() {
+    return Boolean(this._inner) || (this.site?.quality ?? "high") !== "low";
+  }
+
   /** Shadows and edges by the scene's quality (lower for weak tablets). */
   _quality() {
     const quality = this.site?.quality ?? "high";
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
-    this._renderer.shadowMap.enabled = quality !== "low";
+    this._renderer.shadowMap.enabled = this._shadows;
     const size = quality === "high" ? 2048 : 1024;
     if (this._sun.shadow.mapSize.x !== size) {
       this._sun.shadow.mapSize.set(size, size);
@@ -680,6 +710,7 @@ export class SfSiteScene extends LitElement {
 
   /** Everything built anew: after a change of the site, the season or snow. */
   _rebuild() {
+    this._comeOut();
     for (const child of [...this._scene.children]) {
       if (child.userData.siteContent) this._scene.remove(child);
     }
@@ -691,7 +722,6 @@ export class SfSiteScene extends LitElement {
     this._siteKey = this._shapeKey();
     const site = this.site;
     if (!site) return;
-    this._quality();
     const look = this._look();
     const ground = buildGround(site, look);
     ground.userData.siteContent = true;
@@ -715,28 +745,37 @@ export class SfSiteScene extends LitElement {
       this._scene.add(group);
     }
     this._buildFlows();
-    this._goIn();
-    this._fit();
-    this._apply();
-    this._highlight();
+    this._show();
   }
 
-  /** Shows the floor of `inside`: its building opened, everything else reduced to its shadow; or all of it again. */
-  _goIn() {
+  /** Everything from outside again: the inside taken away, each thing with its own look. */
+  _comeOut() {
     if (this._inner) {
       this._scene.remove(this._inner);
       this._inner.userData.dispose();
       this._inner = null;
     }
-    for (const [mesh, material, visible] of this._put ?? []) {
-      mesh.material = material;
-      mesh.visible = visible;
-    }
+    for (const [mesh, material, visible] of this._put ?? []) Object.assign(mesh, { material, visible });
     this._put = [];
-    const group = this.inside ? this._objects.get(this.inside.id) : null;
-    if (!group) return;
-    const house = group.userData.object;
-    const outline = planOutline(house, this.inside.floor);
+    this._sky.group.visible = Boolean(this.location);
+  }
+
+  /** Shows the floor of `inside`, or everything from outside where none is looked into. */
+  _goIn() {
+    this._comeOut();
+    // The house as it is now: a change of its rooms builds nothing else anew
+    const house = this.inside && this.site?.objects.find((object) => object.id === this.inside.id);
+    if (house && this._objects.has(house.id)) this._open(house);
+    this._quality();
+  }
+
+  /** A building opened at the floor of `inside`, everything else reduced to its shadow. */
+  _open(house) {
+    const group = this._objects.get(house.id);
+    this._inner = buildInterior(house, this.inside.floor);
+    const { outline, level } = this._inner.userData;
+    // Its path is no part of the picture inside, also for the view fitted next
+    this._sky.group.visible = false;
     // What stands in the house itself (a battery in the hall) stays to be seen on the ground floor
     const within = (object) => {
       if (this.inside.floor > 0 || object.kind === "building") return false;
@@ -749,22 +788,22 @@ export class SfSiteScene extends LitElement {
       child.traverse((mesh) => {
         if (!mesh.isMesh && !mesh.isLine && !mesh.isSprite) return;
         this._put.push([mesh, mesh.material, mesh.visible]);
-        if (mesh.isMesh && mesh.castShadow && !mesh.userData.body) mesh.material = SHADOW_ONLY;
+        // The walls of the house looked into are those of its inside now
+        if (mesh.isMesh && mesh.castShadow && !(child === group && mesh.userData.body)) mesh.material = mesh.material.wireframe ? SHADOW_WIRE : SHADOW_ONLY;
         else mesh.visible = false;
       });
     }
-    this._inner = buildInterior(house, this.inside.floor);
     this._inner.applyMatrix4(group.matrixWorld);
-    this._inner.userData.level(this._inner.position.y);
+    level(this._inner.position.y);
     this._scene.add(this._inner);
+    // Which walls are towards the viewer is asked before the first picture
+    this._inner.updateMatrixWorld(true);
   }
 
   /** What the view and the sun's shadows are fitted to: the plot, or the house looked into. */
   _shownBounds() {
-    const house = this.inside ? this.site?.objects.find((object) => object.id === this.inside.id) : null;
-    if (!house) return this._bounds ?? siteBounds(this.site);
-    const group = this._objects.get(house.id);
-    const corners = planOutline(house, this.inside.floor).map(([x, z]) => group.localToWorld(new THREE.Vector3(x, 0, z)));
+    if (!this._inner) return this._bounds ?? siteBounds(this.site);
+    const corners = this._inner.userData.outline.map(([x, z]) => this._inner.localToWorld(new THREE.Vector3(x, 0, z)));
     const [xs, zs] = [corners.map(({ x }) => x), corners.map(({ z }) => z)];
     return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
   }
@@ -927,7 +966,7 @@ export class SfSiteScene extends LitElement {
         const watts = arrayPower(modules);
         pv += watts;
         // Glowing by the share of the modules' rated power
-        modules.material.emissiveIntensity = this._look().snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * modules.userData.wp), 1);
+        modules.userData.material.emissiveIntensity = this._look().snow ? 0 : 1.1 * Math.min(watts / (modules.userData.modules * modules.userData.wp), 1);
       }
       const standing = arrays.filter((modules) => !modules.userData.planned);
       if (standing.length && show) {
@@ -1057,7 +1096,8 @@ export class SfSiteScene extends LitElement {
       for (const modules of group.userData.arrays ?? []) {
         const found = this.shading?.arrays.find((array) => array.object === id && (array.wing ?? null) === (modules.userData.wing ?? null)
           && array.index === modules.userData.array && array.modules === modules.count);
-        const material = modules.material;
+        // Their own one: while looking inside they wear their shadow's
+        const { material } = modules.userData;
         if (found) {
           // The cells' own colour, grid and glow would hide the tint
           modules.userData.shown ??= { color: material.color.clone(), map: material.map };
@@ -1138,7 +1178,7 @@ export class SfSiteScene extends LitElement {
     this._sun.target.position.copy(centre);
     this._sun.intensity = 2.6 * light.day;
     this._sun.color.set(light.glow > 0.3 ? "#ffd0a0" : "#fff1d6");
-    this._sun.castShadow = light.day > 0.05 && (this.site?.quality ?? "high") !== "low";
+    this._sun.castShadow = light.day > 0.05 && this._shadows;
     // The owner's brightness: night 0..1 (0.5 by default), day 0.4..1.3 (1 as computed)
     const night = this.site?.night_brightness ?? 0.5;
     const dayBrightness = this.site?.day_brightness ?? 1;
@@ -1171,11 +1211,14 @@ export class SfSiteScene extends LitElement {
       // Lower than a true dome, so the summer's high path stays in the picture
       return target.set(centre.x + direction.x * flat, centre.y + Math.sin(elevation * RAD) * radius * SKY_HEIGHT, centre.z + direction.z * flat);
     };
+    const showPath = this.site?.effects?.sun_path !== false;
+    path.visible = showPath;
+    hours.visible = showPath;
     // The path is built once a day, place and size
     const moment = this._now();
     const day = new Date(moment);
     day.setHours(0, 0, 0, 0);
-    const key = `${day.getTime()}|${location.latitude}|${location.longitude}|${north}|${radius.toFixed(1)}|${centre.y.toFixed(1)}|${this.site?.effects?.sun_path !== false}`;
+    const key = `${day.getTime()}|${location.latitude}|${location.longitude}|${north}|${radius.toFixed(1)}|${centre.y.toFixed(1)}|${showPath}`;
     if (this._skyKey !== key) {
       this._skyKey = key;
       const points = [];
@@ -1191,11 +1234,8 @@ export class SfSiteScene extends LitElement {
       hours.geometry.dispose();
       hours.geometry = new THREE.BufferGeometry().setFromPoints(marks);
       // The frame takes the new path in
-      if (this.site?.effects?.sun_path !== false) this._fit();
+      if (showPath) this._fit();
     }
-    const showPath = this.site?.effects?.sun_path !== false;
-    path.visible = showPath;
-    hours.visible = showPath;
     path.material.opacity = 0.25 + 0.4 * light.day;
     hours.material.opacity = 0.35 + 0.5 * light.day;
     sunDisc.visible = sun.elevation > -1;
@@ -1213,6 +1253,19 @@ export class SfSiteScene extends LitElement {
     }
   }
 
+  /** What belongs in the picture, as places in the world: the plot with room for roofs and labels and the sun's path, or the house looked into. */
+  _framed({ minX, maxX, minZ, maxZ }) {
+    if (this._inner) {
+      const { outline, base } = this._inner.userData;
+      return outline.flatMap(([x, z]) => [base, base + 2.5].map((y) => this._inner.localToWorld(new THREE.Vector3(x, y, z))));
+    }
+    const corners = [minX - 1.5, maxX + 1.5].flatMap((x) => [minZ - 1.5, maxZ + 1.5].flatMap((z) => [-1, 9].map((y) => new THREE.Vector3(x, heightAt(this.site, x, z) + y, z))));
+    const { path, group } = this._sky;
+    const points = path.visible && group.visible ? path.geometry.attributes.position : null;
+    for (let at = 0; points && at < points.count; at += 6) corners.push(new THREE.Vector3().fromBufferAttribute(points, at));
+    return corners;
+  }
+
   /** Camera from the front left (turned by quarter turns), the plot and what stands around it in view. */
   _fit() {
     if (!this._renderer) return;
@@ -1225,52 +1278,36 @@ export class SfSiteScene extends LitElement {
     const offset = new THREE.Vector3(Math.sin(angle), this._tilt, -Math.cos(angle)).normalize().multiplyScalar(160);
     const bounds = this._shownBounds();
     const centre = this._onGround((bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2, 0);
-    // Everything in view: the corners (with room for roofs and labels) in the camera's frame
+    // Everything in view, in the camera's frame
     const camera = this._camera;
     camera.position.copy(centre).add(offset);
     camera.lookAt(centre);
     camera.updateMatrixWorld();
-    let halfX = 1;
-    const low = this._inner ? floorBase(this.site.objects.find((object) => object.id === this.inside.id), this.inside.floor) : 0;
-    let [top, bottom] = this._inner ? [-Infinity, Infinity] : [1, -1];
+    const frame = new THREE.Box3();
+    for (const place of this._framed(bounds)) frame.expandByPoint(place.applyMatrix4(camera.matrixWorldInverse));
     // Walls towards the viewer are cut low
     this._inner?.userData.turn(this.topView ? null : this._viewerIn());
-    for (const x of [bounds.minX - 1.5, bounds.maxX + 1.5]) {
-      for (const z of [bounds.minZ - 1.5, bounds.maxZ + 1.5]) {
-        for (const y of this._inner ? [low, low + 2.5] : [-1, 9]) {
-          const corner = new THREE.Vector3(x, heightAt(this.site, x, z) + y, z).applyMatrix4(camera.matrixWorldInverse);
-          halfX = Math.max(halfX, Math.abs(corner.x));
-          top = Math.max(top, corner.y);
-          bottom = Math.min(bottom, corner.y);
-        }
-      }
-    }
-    // The sun's path in the picture too, while it is shown
-    const path = this._sky?.path;
-    const along = path?.visible && this._sky.group.visible ? path.geometry.attributes.position : null;
-    for (let at = 0; along && at < along.count; at += 6) {
-      const point = new THREE.Vector3().fromBufferAttribute(along, at).applyMatrix4(camera.matrixWorldInverse);
-      halfX = Math.max(halfX, Math.abs(point.x));
-      top = Math.max(top, point.y);
-      bottom = Math.min(bottom, point.y);
-    }
-    // Room for the label columns at both sides
-    const side = width >= COLUMNS_FROM ? Math.min(210, width * 0.2) : 0;
-    const aspect = (width - 2 * side) / height;
-    // A little room around it; the frame centred on the plot's middle height
-    let halfY = ((top - bottom) / 2) * 1.06;
-    const middle = (top + bottom) / 2;
-    halfX *= 1.06;
+    // Room for the label columns at both sides; inside there are none, but bars over the picture
+    const side = width >= COLUMNS_FROM && !this._inner ? Math.min(210, width * 0.2) : 0;
+    const [above, below] = this._inner ? INSIDE_BARS.map((pixels) => Math.min(pixels, height / 4)) : [0, 0];
+    const free = height - above - below;
+    const aspect = (width - 2 * side) / free;
+    // A little room around it; the frame centred on the middle height, and on the plot's middle or that of the house as it is seen
+    const across = this._inner ? (frame.min.x + frame.max.x) / 2 : 0;
+    const middle = (frame.min.y + frame.max.y) / 2;
+    let halfX = Math.max(frame.max.x - across, across - frame.min.x) * 1.06;
+    let halfY = ((frame.max.y - frame.min.y) / 2) * 1.06;
     if (halfX / halfY > aspect) halfY = halfX / aspect;
     else halfX = halfY * aspect;
     halfX *= width / (width - 2 * side);
+    const pixel = (2 * halfY) / free;
     camera.position.copy(centre).add(this._target).add(offset);
     camera.lookAt(centre.clone().add(this._target));
-    this._camera.left = -halfX;
-    this._camera.right = halfX;
+    this._camera.left = across - halfX;
+    this._camera.right = across + halfX;
     // Narrow: the labels take the top in rows, the plot moves down below them
-    this._camera.top = middle + halfY * (side ? 1 : 1.45);
-    this._camera.bottom = middle - halfY;
+    this._camera.top = middle + halfY * (side || this._inner ? 1 : 1.45) + above * pixel;
+    this._camera.bottom = middle - halfY - below * pixel;
     this._camera.far = 700;
     this._camera.zoom = this._zoom;
     this._camera.updateProjectionMatrix();
@@ -1538,11 +1575,11 @@ export class SfSiteScene extends LitElement {
   }
 
   _highlight() {
-    if (this._box) {
-      this._scene.remove(this._box);
-      this._box = null;
+    for (const outline of [this._box, ...(this._alsoBoxes ?? [])]) {
+      if (outline) this._scene.remove(outline);
+      outline?.dispose();
     }
-    for (const outline of this._alsoBoxes ?? []) this._scene.remove(outline);
+    this._box = null;
     this._alsoBoxes = [];
     const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
     if (group) {
@@ -2340,8 +2377,10 @@ export class SfSiteScene extends LitElement {
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     let best = null;
-    for (const group of this._objects.values()) {
-      if (!group.visible) continue;
+    // Inside only what is still to be seen
+    const hidden = new Set((this._put ?? []).map(([mesh]) => mesh.userData.objectId));
+    for (const [id, group] of this._objects) {
+      if (!group.visible || hidden.has(id)) continue;
       for (const corner of this._corners(group)) {
         const screen = corner.clone().project(this._camera);
         if (screen.z > 1) continue;
@@ -2351,7 +2390,7 @@ export class SfSiteScene extends LitElement {
     }
     if (best) return best.point;
     const { ray, ground } = this._groundAt(event);
-    const hit = ray.intersectObjects([...this._objects.values()], true)[0];
+    const hit = ray.intersectObjects([...this._objects.values(), ...(this._inner ? [this._inner] : [])], true).find(isSeen);
     return hit?.point.clone() ?? ground;
   }
 

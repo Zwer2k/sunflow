@@ -6,20 +6,25 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { INNER_WALL, OUTER_WALL, clearOutline, distance, doorWall, heading, innerWalls, labelPlace, middle, planOf, planOpenings, planOutline, roomHue } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerWalls, labelPlace, middle, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy } from "./rooms.js";
 
 // Height the walls are cut at, over the floor
 const CUT = 1.05;
 const SLAB = 0.2;
 const FRAME = 0.06;
 const SUNK = 0.08;
+// What a wall keeps between two openings and at its ends: too narrow to be seen, yet no two holes meet
+const POST = 0.02;
+// Openings with less than this left of them are none
+const LEAST = 0.1;
 // Rooms give back a little light of their own, so they can be told apart in the shade and at night
 const GLOW = 0.2;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 
-/** Draws nothing and still casts its shadow. */
+/** Draws nothing and still casts its shadow; the second one that of thin bars. */
 export const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+export const SHADOW_WIRE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, wireframe: true });
 
 /** A flat piece over an outline of [x, z], from a height up by its thickness. */
 function slab(outline, y, thick, material) {
@@ -33,14 +38,31 @@ function slab(outline, y, thick, material) {
   return mesh;
 }
 
-/** Openings a wall can really have: within it, clear of its ends and of each other; from left to right. */
+/** What of an outline lies at least so far in a direction. */
+function beyond(outline, way, from) {
+  return outline.flatMap((a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    const [p, q] = [dot(a, way) - from, dot(b, way) - from];
+    return [...(p >= 0 ? [a] : []), ...(p * q < 0 ? [along(a, minus(b, a), p / (p - q))] : [])];
+  });
+}
+
+/** What of an outline can be open beside another one: all of it past the line between them that leaves the most. */
+function beside(outline, other) {
+  const ways = [outline, other].flatMap((ring) => ring.map((a, index) => heading(a, ring[(index + 1) % ring.length]))).flatMap(([x, y]) => [[y, -x], [-y, x]]);
+  return ways.map((way) => beyond(outline, way, Math.max(...other.map((p) => dot(p, way))) + POST))
+    .reduce((best, part) => (Math.abs(area(part)) > Math.abs(area(best)) ? part : best));
+}
+
+/** The openings as holes a wall can have: cut back where they reach past it or into a larger one. */
 function fitting(gaps, long, high) {
-  const range = ({ outline }) => [Math.min(...outline.map(([x]) => x)), Math.max(...outline.map(([x]) => x))];
+  const edges = [[[1, 0], POST], [[-1, 0], POST - long], [[0, 1], 0], [[0, -1], 0.03 - high]];
+  const within = gaps.map((gap) => ({ ...gap, outline: edges.reduce((left, [way, from]) => beyond(left, way, from), gap.outline) }));
+  const reach = (outline, axis) => Math.max(...outline.map((p) => p[axis])) - Math.min(...outline.map((p) => p[axis]));
   const kept = [];
-  for (const gap of [...gaps].sort((a, b) => range(a)[0] - range(b)[0])) {
-    const [x0, x1] = range(gap);
-    if (x0 < 0.01 || x1 > long - 0.01 || kept.some((other) => range(other)[1] > x0 - 0.01)) continue;
-    kept.push({ ...gap, outline: gap.outline.map(([x, y]) => [x, Math.min(Math.max(y, 0), high - 0.03)]) });
+  for (const gap of within.sort((a, b) => Math.abs(area(b.outline)) - Math.abs(area(a.outline)))) {
+    const outline = tidy(kept.reduce((left, other) => beside(left, other.outline), gap.outline));
+    if (outline.length >= 3 && reach(outline, 0) >= LEAST && reach(outline, 1) >= LEAST) kept.push({ ...gap, outline });
   }
   return kept;
 }
@@ -55,13 +77,13 @@ function wallShape(long, high, gaps) {
 /**
  * The inside of a floor. userData: turn(toViewer) shows the walls for a direction [x, z] in the
  * building's frame from it to the viewer (null: from above), level(y) tells the height in the world the
- * building stands at, labels the rooms' names with their places, dispose() frees what is its own.
+ * building stands at, outline and base are the floor's outside and its height over the ground, labels the
+ * rooms' names with their places, dispose() frees what is its own.
  */
 export function buildInterior(object, floor) {
   const group = new THREE.Group();
-  const outline = planOutline(object, floor);
+  const { outline, outer, inner } = shellOf(object, floor);
   const plan = planOf(object, floor);
-  const [outer, inner] = [object.outer_wall ?? OUTER_WALL, object.inner_wall ?? INNER_WALL];
   const base = floorBase(object, floor);
   const high = storeys(object)[floor] ?? 2.8;
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), base + CUT);
@@ -139,7 +161,8 @@ export function buildInterior(object, floor) {
     const way = heading(a, b);
     const gaps = openings.filter((entry) => {
       const at = minus(middle(entry.a, entry.b), a);
-      return Math.abs(at[0] * way[1] - at[1] * way[0]) < 0.02 && dot(at, way) > 0 && dot(at, way) < distance(a, b);
+      // A wing may stand a little back from the line of the wall it continues
+      return Math.abs(at[0] * way[1] - at[1] * way[0]) < 0.025 && dot(at, way) > 0 && dot(at, way) < distance(a, b);
     }).map(({ opening, wing, a: p, b: q }) => {
       const at = dot(minus(middle(p, q), a), way);
       const foot = openingBottom(wing === null ? object : wingOwner(object, object.wings[wing]), opening) - base;
@@ -175,14 +198,15 @@ export function buildInterior(object, floor) {
     return { index, name: room.name, at: new THREE.Vector3(x, base + 0.05, z) };
   });
   if (floor > 0) group.add(slab(outline, object.plinth ?? 0.3, base - SLAB - (object.plinth ?? 0.3), paint(object.wall_color ?? "#b48c64", { emissiveIntensity: 0 })));
-  // What is above, for its shadow alone: the ceiling and the floors on it
-  const above = floorBase(object, storeys(object).length);
-  const upper = floor + 1 < storeys(object).length ? planOutline(object, floor + 1) : null;
+  // What is above, for its shadow alone: the ceiling, and on it the house and each wing as high as its own walls stand
   group.add(slab(outline, base + high - 0.04, SLAB, SHADOW_ONLY));
-  if (upper) group.add(slab(upper, base + high, above - base - high, SHADOW_ONLY));
+  for (const { owner, outline: part } of partOutlines(object, floor)) {
+    const above = floorBase(owner, storeys(owner).length) - base - high;
+    if (above > 0.01) group.add(slab(part, base + high, above, SHADOW_ONLY));
+  }
 
   group.userData = {
-    labels,
+    outline, base, labels,
     level: (y) => { plane.constant = y + base + CUT; },
     turn: (viewer) => { for (const { normal, show } of turned) show(!normal || !viewer || dot(normal, viewer) > 0.08); },
     dispose: () => {
