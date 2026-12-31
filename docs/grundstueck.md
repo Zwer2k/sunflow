@@ -201,7 +201,8 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
   anderen Wände bleiben dabei stehen. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
   Vorschlag genügt.
 - **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang; in einer
-  Außenwand wird es eine Haustür. „Anders herum öffnen“ dreht den Anschlag.
+  Außenwand wird es eine Haustür. „Öffnet in“ wählt den Raum, in den sie aufgeht,
+  „Anschlag tauschen“ setzt die Bänder auf die andere Seite.
 - **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
   rechts, seine Form änderst du in der Fassade.
 - **Treppe**: Ein Klick in einen Raum setzt eine Treppe an die nächste Wand, die unterste Stufe dort, wo du

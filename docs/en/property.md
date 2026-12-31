@@ -190,7 +190,8 @@ room, walls divide it. The facades' windows and front doors are drawn already, w
   next one; led round a corner it cuts off a part of the room, for a guest toilet say. The other walls stay
   where they are. Name the new room right away at the side, a click on a suggestion will do.
 - **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like; in an outer
-  wall it becomes a front door. "Open the other way" turns it round.
+  wall it becomes a front door. "Opens into" sets the room it swings into, "Swap the
+  hinges" puts them on the other side.
 - **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
   the side, its shape is set in the facade.
 - **Stairs**: a click in a room puts stairs along the nearest wall, the lowest step where you clicked. Or drag a

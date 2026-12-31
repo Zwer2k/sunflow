@@ -9,7 +9,7 @@ from typing import Any
 from js import js, needs_node
 import pytest
 from sunflow.config.plan_hints import plan_hints
-from sunflow.config.site import SiteScene
+from sunflow.config.site import FloorPlan, PlanDoor, PlanRoom, PlanStairs, PlanWall, SiteScene
 
 pytestmark = needs_node
 
@@ -486,6 +486,33 @@ def test_a_window_so_far_from_a_corner(facade: str, end: int, gap: float, offset
 def test_where_the_sides_of_a_wing_look(side: str, looks: list[str]) -> None:
     """Its front looks away from the house, whatever side it stands on; told as sides of the house."""
     assert js("return ['front', 'right', 'back', 'left'].map((own) => openings.facing(wing, own))", wing=WING | {"side": side}) == looks
+
+
+# Everything a plan can have, each once other than what it is without being told
+TOLD = {
+    "floor": 1, "rooms": [{"id": "a", "name": "Hall", "points": [[0, 0], [4, 0], [4, 4]]}],
+    "doors": [{"at": [1, 0], "type": "glass", "width": 1.2, "height": 2.2, "swing": 3}],
+    "stairs": [{"corners": [[0, 0], [1, 3]], "form": "half", "up": "left", "turns": "left", "bend": "landing", "flight": 0.8, "risers": 15}],
+    "walls": [{"at": [2, 0], "thickness": 0.24}], "unwalled": [[3, 0]],
+}
+
+
+def test_every_change_in_a_plan_is_seen() -> None:
+    """The page takes a plan that looks the same for not drawn in and puts back the one from before: one setting left out could not be changed."""
+    parts = {"rooms": PlanRoom, "doors": PlanDoor, "stairs": PlanStairs, "walls": PlanWall}
+    assert set(TOLD) == set(FloorPlan.model_fields)
+    assert {name: set(TOLD[name][0]) for name in parts} == {name: set(model.model_fields) for name, model in parts.items()}
+    fewer = [TOLD | {name: []} for name in [*parts, "unwalled"]]
+    without = [TOLD | {name: [{key: value for key, value in TOLD[name][0].items() if key != left}]} for name in parts for left in TOLD[name][0]]
+    seen = js("return variants.map((plan) => rooms.roomsIn([plan]))", variants=[TOLD, TOLD | {"floor": 0}, *fewer, *without])
+    assert len(set(seen)) == len(seen)
+
+
+def test_what_the_check_fills_in_is_no_change() -> None:
+    """Saved and read again a plan is the one that was drawn."""
+    drawn = {"floor": 0, "rooms": [{"id": "a", "points": [[0, 0], [4, 0], [4, 4]]}], "doors": [{"at": [1, 0]}], "stairs": [{"corners": [[0, 0], [1, 3]]}]}
+    stored = FloorPlan.model_validate(drawn).model_dump(mode="json")
+    assert js("return rooms.roomsIn([drawn]) === rooms.roomsIn([stored])", drawn=drawn, stored=stored)
 
 
 @pytest.fixture(scope="module")

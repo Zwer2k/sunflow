@@ -4,7 +4,7 @@ import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-insp
 import "../components/window-light.js";
 import "../components/room-light.js";
 import "../components/floor-plan.js";
-import { isPlanned, refitPlans } from "../lib/site/rooms.js";
+import { isPlanned, refitPlans, roomsIn } from "../lib/site/rooms.js";
 import { storeys } from "../lib/site/openings.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
@@ -52,12 +52,6 @@ const PRESENT_PART = "#present";
 /** How many arrays get a colour of their own in the yield per kWp; the palette has six. */
 const MONTH_COLOURS = 6;
 
-/** The rooms, doors, stairs and walls of plans to compare, without what the check fills in besides. */
-const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
-  floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]), (doors ?? []).map(({ at, type, width }) => [at, type ?? "door", width ?? 0.9]),
-  (stairs ?? []).map(({ corners, form, up, turns, bend, flight, risers }) => [corners, form ?? "straight", up ?? "back", turns ?? "right", bend ?? "winders", flight ?? null, risers ?? null]),
-  (walls ?? []).map(({ at, thickness }) => [at, thickness]), unwalled ?? [],
-]));
 
 class SunflowSite extends LitElement {
   static properties = {

@@ -1673,16 +1673,27 @@ class SunflowFloorPlan extends LitElement {
     return this._openings.some(({ a, b }) => ends.some((end) => nearest(end, a, b).away < thick / 2));
   }
 
+  /** The two rooms at a door: the one it opens into with a swing of 0 or 1, then the one with 2 or 3. */
+  _doorRooms(door, wall) {
+    const n = left(forth(heading(wall.a, wall.b)));
+    const ahead = along(door.at, n, this._across(wall) / 2 + 0.05);
+    return inside(this._plan.rooms[wall.rooms[0]].points, ahead) ? wall.rooms : [wall.rooms[1], wall.rooms[0]];
+  }
+
   _renderDoor() {
     const plan = this._plan;
     const door = plan.doors[this._chosen.index];
     const wall = doorWall(this._walls, door);
     const change = (values) => this._keep({ ...plan, doors: plan.doors.map((entry) => (entry === door ? { ...door, ...values } : entry)) });
+    const swing = door.swing ?? 0;
+    const flat = Math.abs(heading(wall.a, wall.b)[0]) > 0.7;
     const most = doorIn(wall, door.at, distance(wall.a, wall.b), this._shell)?.width ?? door.width;
     return html`${this._panelHead(DOOR_TYPES[door.type ?? "door"])}
       <div class="chips">${Object.entries(DOOR_TYPES).map(([type, label]) => html`<button aria-pressed=${(door.type ?? "door") === type} @click=${() => change({ type })}>${label}</button>`)}</div>
       ${this._number(t("Breite"), door.width, (width) => change(doorIn(wall, door.at, width, this._shell)), { min: DOOR_LEAST, max: most })}
-      ${door.type === "open" ? nothing : html`<button class="secondary wide" @click=${() => change({ swing: ((door.swing ?? 0) + 1) % 4 })}>${icon("turnRight", 16)}${t("Anders herum öffnen")}</button>`}
+      ${door.type === "open" ? nothing : html`<div class="chips"><span>${t("Öffnet in:")}</span>${this._doorRooms(door, wall).map((index, side) => html`<button aria-pressed=${swing >> 1 === side}
+          @click=${() => change({ swing: side * 2 + (swing % 2) })}>${this._name(index)}</button>`)}</div>
+        <button class="secondary wide" @click=${() => change({ swing: swing ^ 1 })}>${icon("swap", 16)}${flat ? t("Anschlag links/rechts tauschen") : t("Anschlag vorn/hinten tauschen")}</button>`}
       ${this._renderSteps(heading(wall.a, wall.b))}
       <button class="secondary wide danger" @click=${() => this._remove()}>${icon("trash", 16)}${t("Entfernen")}</button>`;
   }
