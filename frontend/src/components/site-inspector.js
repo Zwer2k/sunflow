@@ -867,7 +867,7 @@ export class SfSiteInspector extends LitElement {
         }}>${icon("duplicate", 15)}</button>
         <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")} @click=${() => remove(index)}>${icon("trash", 15)}</button></div>
       ${sticksOut(owner, opening) ? html`<div class="orientation warn">${t("Ragt über die Wand hinaus.")}</div>`
-        : strays ? html`<div class="orientation warn">${t("Liegt hinter einem Anbau und ist von außen nicht zu sehen.")}</div>` : nothing}
+        : strays ? html`<div class="orientation warn">${t("Liegt ganz oder zum Teil hinter einem Anbau.")}</div>` : nothing}
       <div class="field"><span>${t("Form")}</span><div class="thumbs">
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${(event) => pick(value, event.detail)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),

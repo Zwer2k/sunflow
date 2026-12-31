@@ -630,7 +630,7 @@ export default {
   "Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.": "Clear distance to the next wall. Typing a number moves the wall exactly there.",
   "Liefert in den letzten Tagen {pct} % des Gelernten – die Planung rechnet mit dieser Leistung, bis die Fläche wieder mehr liefert.": "Delivers {pct} % of the learned yield in the last days – planning uses this yield until the plane delivers more again.",
   "liefert seit {date} nur {value} des sauberen Zustands (Schnee, Laub o. Ä., gemessen an den anderen Flächen): plant damit und lernt diese Tage nicht mit": "delivers only {value} of its clean state since {date} (snow, leaves or the like, compared with the other planes): planned with that, these days are not learned",
-  "Liegt hinter einem Anbau und ist von außen nicht zu sehen.": "Lies behind a wing and cannot be seen from outside.",
+  "Liegt ganz oder zum Teil hinter einem Anbau.": "Lies behind a wing, in whole or in part.",
   "Linie": "Line",
   "Linie fertig (Esc)": "Line done (Esc)",
   "Linien": "Lines",
