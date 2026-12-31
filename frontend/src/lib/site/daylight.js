@@ -148,6 +148,20 @@ export function throughWalls(walls, p, q) {
   return share;
 }
 
+/**
+ * How much of what lights a table comes through an upright pane, if everything around it is equally bright: half where the
+ * table touches the pane. away: the distance to its plane, x0, x1 its sides and y0, y1 its height, all from the table.
+ */
+export function paneSeen(away, x0, x1, y0, y1) {
+  if (y1 <= 0) return 0;
+  const deep = Math.max(Math.abs(away), 1e-6);
+  const edge = (y) => {
+    const far = Math.hypot(deep, y);
+    return ((Math.atan(x1 / far) - Math.atan(x0 / far)) * deep) / far;
+  };
+  return (edge(Math.max(y0, 0)) - edge(y1)) / (2 * Math.PI);
+}
+
 /** What a door inside lets through. */
 export const doorLight = (door) => ({ door: 0, glass: INNER_GLASS, open: 1 })[door.type ?? "door"];
 

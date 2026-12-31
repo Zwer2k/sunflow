@@ -86,6 +86,28 @@ def test_an_open_kitchen_is_as_bright_as_in_one_room() -> None:
     assert walled < one
 
 
+@pytest.mark.parametrize("moment", [
+    pytest.param(None, id="comparison"), pytest.param([7, 16, False], id="overcast"), pytest.param([7, 16, True], id="sunny"),
+])
+def test_no_edge_where_no_wall_is(moment: list[Any] | None) -> None:
+    """An open kitchen with much more glass than the living room is lit place by place as if both were drawn as one room."""
+    openings = [_window(type="french_door", width=3, height=2.1, sill=0), _window(facade="back", width=0.6)]
+    x, z = 2 + OUTER, 4 + OUTER
+    whole = _house((4, 8), openings)
+    rooms = [{"id": "kitchen", "points": [[-x, 0], [x, 0], [x, z], [-x, z]]}, {"id": "living", "points": [[-x, -z], [x, -z], [x, 0], [-x, 0]]}]
+    opened = whole | {"plans": [{"floor": 0, "rooms": rooms, "doors": [], "unwalled": [[0, 0]]}]}
+    code = """
+    return Promise.all(houses.map(async (house) => {
+      const light = await scene.roomLight([house], { location: { latitude: 50, longitude: 8 } });
+      const { floors: [{ rooms }] } = moment ? await light.at(new Date(2026, moment[0], 15, moment[1]), moment[2]) : light;
+      const found = rooms.flatMap(({ grid, values }) => [...values[0]].map((value, at) => [grid.z0 + (Math.floor(at / grid.nx) + 0.5) * grid.dz, (at % grid.nx), value]));
+      return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , value]) => value);
+    }));
+    """
+    one, two = js(code, houses=[whole, opened], moment=moment)
+    assert two == pytest.approx(one, rel=0.02)
+
+
 def test_light_through_a_passage_in_a_thick_wall() -> None:
     """A wall with a thickness of its own counts with that one: the same as in a house whose walls are all so thick."""
     x, z = 3 + OUTER, 2 + OUTER
@@ -141,6 +163,30 @@ def test_light_reaches_the_room_behind(doors: list[dict[str, Any]], low: float, 
     lit, behind = _medians(_divided(doors))
     assert lit[0] > 0.3
     assert low <= behind[0] <= high
+
+
+@pytest.mark.parametrize(("pane", "share"), [
+    pytest.param([0, -50, 50, 0, 50], 0.5, id="touching-it"), pytest.param([1, -50, 50, -1, 0], 0, id="below-the-table"),
+    # The view factor from a small face to a rectangle standing on its plane, from a table of them: twice the corner of 1 by 1 at 1
+    pytest.param([1, -1, 1, 0, 1], 0.1116, id="a-square-metre-each-side"),
+])
+def test_how_much_of_a_pane_a_table_sees(pane: list[float], share: float) -> None:
+    assert js("return daylight.paneSeen(...pane)", pane=pane) == pytest.approx(share, abs=0.002)
+
+
+@pytest.mark.parametrize(("door", "low", "high"), [
+    pytest.param({"type": "open", "width": 1.5, "height": 2.4}, 0.7, 1.05, id="passage"),
+    pytest.param({"type": "glass", "width": 1.5, "height": 2.4}, 0.4, 0.75, id="glass-door"),
+    pytest.param({"type": "door", "width": 1.5, "height": 2.4}, 0, 0.05, id="closed-door"),
+])
+def test_it_is_brighter_right_behind_a_door(door: dict[str, Any], low: float, high: float) -> None:
+    """Behind a passage nearly as bright as before it, behind glass as much less as the glass takes."""
+    code = """
+    const { rooms: [lit, behind] } = (await scene.roomLight([house], {})).floors[0];
+    const middle = ({ grid, values }, row) => values[0][row * grid.nx + Math.floor(grid.nx / 2)];
+    return middle(behind, behind.grid.nz - 1) / middle(lit, 0);
+    """
+    assert low <= js(code, house=_divided([door | {"at": [0, 0]}])) <= high
 
 
 STRIP = {"width": 0.3, "height": 1.5, "bottom": 0.3, "offset": 0.2}

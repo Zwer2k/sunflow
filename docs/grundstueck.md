@@ -613,6 +613,9 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 - **„mit ausgefahrener Markise“** (nur mit einer Markise in der Szene) gilt für Pläne, Liste und Kalender. Darunter
   steht, welchen Räumen die Markise wie viel Licht nimmt. Von Oktober bis März gilt sie als eingefahren (auf der
   Südhalbkugel von April bis September), außer im „Vergleich“, der keinen Monat kennt.
+- **Offene Räume, Durchgänge und Glastüren** geben Licht weiter: Räume ohne Wand dazwischen zählen dafür wie ein
+  einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet, und
+  der Raum dahinter bleibt in derselben Stufe.
 - **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
 - **Ein geöffneter Raum** zeigt über das Jahr, wann es ohne Lampe hell genug ist (mindestens „hell“, neben dem
   Sonnenfleck). Ein zweiter Kalender zeigt, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint
