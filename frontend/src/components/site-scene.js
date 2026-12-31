@@ -701,7 +701,9 @@ export class SfSiteScene extends LitElement {
   /** Shadows and edges by the scene's quality (lower for weak tablets). */
   _quality() {
     const quality = this.site?.quality ?? "high";
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
+    const ratio = Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1);
+    // As with the size: setting it empties the picture, also the same one
+    if (this._renderer.getPixelRatio() !== ratio) this._renderer.setPixelRatio(ratio);
     this._renderer.shadowMap.enabled = this._shadows;
     const size = quality === "high" ? 2048 : 1024;
     if (this._sun.shadow.mapSize.x !== size) {
@@ -1060,6 +1062,15 @@ export class SfSiteScene extends LitElement {
     this._tintWindows();
   }
 
+  /** Works something out on the closed house, also while one looks inside: it takes in what stands there at once, the rays come later. */
+  _closed(compute) {
+    if (!this._inner) return compute();
+    this._comeOut();
+    const result = compute();
+    this._show();
+    return result;
+  }
+
   /**
    * The shading of every module of the scene as it stands, by rays to the sun for each cell of its
    * path (lib/site/shading.js); progress is called with the share done. Null without a place on earth.
@@ -1067,7 +1078,7 @@ export class SfSiteScene extends LitElement {
   async computeShading(progress) {
     if (!this.site || !this.location) return null;
     this._scene.updateMatrixWorld(true);
-    return computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes, climate: this.climate }, progress);
+    return this._closed(() => computeShading({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, planes: this.planes, climate: this.climate }, progress));
   }
 
   /** The light on the windows of a building (lib/site/window-light.js), with its awnings rolled in and out; null without a place on earth. */
@@ -1079,7 +1090,7 @@ export class SfSiteScene extends LitElement {
       group.userData.object = object;
       return group;
     });
-    return windowLight({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, id, awnings: { in: rolled(0), out: rolled(1) } }, progress);
+    return this._closed(() => windowLight({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, id, awnings: { in: rolled(0), out: rolled(1) } }, progress));
   }
 
   /** The windows in the colour of their light where it is asked for, else their glass. */
