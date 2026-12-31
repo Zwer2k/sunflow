@@ -189,8 +189,11 @@ room, walls divide it. The facades' windows and front doors are drawn already, w
   wall it becomes a front door. "Open the other way" turns it round.
 - **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
   the side, its shape is set in the facade.
-- **Select**: click a room, wall, door or window and change it at the side, or drag walls, doors and windows
-  to their places.
+- **Stairs**: a click in a room puts stairs along the nearest wall, the lowest step where you clicked. Or drag a
+  rectangle from the lowest step on: its shape settles whether they run straight, in an L or in a U. More under
+  [Stairs](#stairs-in-the-house).
+- **Select**: click a room, wall, door, window or staircase and change it at the side, or drag walls, doors,
+  windows and stairs to their places.
 
 Walls move in steps of 5 cm and catch at other walls (Alt: to the centimetre). The arrow keys move what is
 chosen, on a touch screen the "1 cm" buttons do; Delete removes it. A chosen wall shows the clear distance on
@@ -202,6 +205,18 @@ With nothing chosen the side lists all rooms with their areas, and how thick out
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
 a size that fits it is back. Attic and basement cannot be divided yet.
+
+#### Stairs in the house
+
+Draw stairs on the floor they start from. At the side you choose their form (straight, L-shaped, U-shaped,
+spiral), turn them, swap top and bottom, and take angled steps or a landing in the corners. Sunflow works out the
+steps from the height of the floor. If your building plan says "16 x 17.5/28", type the 16 and the 28 and the
+stairs get the length that goes with them.
+
+The floor above gets its **opening** by itself: it is drawn there, does not count as area of the rooms, and a
+click on it leads back to the stairs. When a wall the stairs stand at is moved, they go along. If something does
+not add up it says so beside the stairs, such as steps that are too steep, no room before the lowest step or a
+wall over the opening. These are hints for drawing, no check against building regulations.
 
 **Tracing the building plan**: "Add a picture" lays a photo, a scan or a screenshot of your building plan under
 the floor plan. On a computer you can also drag it in or paste it (Ctrl+V), on a phone use the camera. Sunflow
@@ -231,7 +246,7 @@ deletes it, the rooms stay; it also goes with the property.
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
 are cut low. All of them still cast their shadows, planned modules and awnings too. So
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
-inner doors let no light through, glass doors and passages do.
+inner doors let no light through; glass doors, passages and the opening above stairs do.
 
 ### Lines
 
