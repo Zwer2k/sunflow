@@ -6,7 +6,7 @@ import { fitting, pictureIn } from "../lib/plan-photo.js";
 import { enlarged, homography, inSight, matrix3d, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
-import { autoOpenings, facing, freePlace, isSpread, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
+import { autoOpenings, cornerGaps, facadeLength, facing, freePlace, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
   DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
   middle, moveWall, nearest, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellOf, takenAt, thickAt, wallFaces, wholeWall,
@@ -922,7 +922,7 @@ class SunflowFloorPlan extends LitElement {
     const { wing, side, opening } = entry;
     const index = this._ownIndex(entry);
     const next = { ...opening, ...values };
-    const offset = round(placeOn(this._owner(wing), side, opening.floor ?? 0, openingSize(next).width, next.offset ?? 0));
+    const offset = Math.round(placeOn(this._owner(wing), side, opening.floor ?? 0, openingSize(next).width, next.offset ?? 0) * 1000) / 1000;
     this._windows(wing, side, (openings) => Object.assign(openings[index], values, { offset }));
     this._chosen = { type: "window", wing, side, index, offset };
   }
@@ -1332,7 +1332,39 @@ class SunflowFloorPlan extends LitElement {
   }
 
   /** The clear distances from the chosen wall to both sides, while it is dragged where it is held. */
+  /** Whether distances stand where the word at the front does. */
+  _measuresFront() {
+    const entry = this._chosen?.type === "window" && this._openings.find((opening) => this._isChosen(opening));
+    return Boolean(entry) && this._deep(entry)[1] < -0.7;
+  }
+
+  /** How far the chosen window is from the corners of its wall, on the outside. */
+  _drawCorners(pixel) {
+    const entry = this._openings.find((opening) => this._isChosen(opening));
+    if (!entry) return nothing;
+    const out = this._deep(entry).map((value) => -value);
+    // Numbers are wider than high
+    const away = (Math.abs(out[0]) > 0.7 ? 34 : 15) * pixel;
+    return this._corners(entry).map(({ gap, from, to }) => {
+      if (gap < 0.05) return nothing;
+      const [p, q] = [along(from, out, away), along(to, out, away)];
+      return svg`<line class="line" x1=${p[0]} y1=${p[1]} x2=${q[0]} y2=${q[1]}></line>${this._pill(middle(p, q), `${metres(gap)} m`, pixel)}`;
+    });
+  }
+
+  /** The stretches from a window to the ends of its wall, the left or back one first as the plan shows them: {end, side, gap, from, to}. */
+  _corners({ a, b, wing, opening }) {
+    const way = heading(a, b);
+    const flat = Math.abs(way[0]) > 0.7;
+    return cornerGaps(this._owner(wing), opening).map((gap, end) => {
+      const [from, to] = end ? [b, along(b, way, gap)] : [a, along(a, way, -gap)];
+      const on = (flat ? way[0] : way[1]) * (end ? 1 : -1) > 0;
+      return { end, gap, from, to, on, side: flat ? (on ? "right" : "left") : on ? "front" : "back" };
+    }).sort((one, other) => one.on - other.on);
+  }
+
   _drawGaps(pixel) {
+    if (this._chosen?.type === "window") return this._drawCorners(pixel);
     if (this._chosen?.type !== "wall") return nothing;
     const wall = this._chosenWall();
     const at = this._drag?.at ? nearest(this._drag.at, wall.a, wall.b).place : this._quarter(wall);
@@ -1403,7 +1435,7 @@ class SunflowFloorPlan extends LitElement {
       ${!this._shaped && matchMedia("(any-pointer: fine)").matches ? this._rings().map(({ at }) => svg`<circle class="ring" cx=${at[0]} cy=${at[1]} r=${5 * pixel}></circle>`) : nothing}
       ${this._drawGhost(pixel)}
       ${this._shaped ? this._drawAround(this._shaped, pixel) : nothing}
-      <text class="small" x=${(Math.min(...xs) + Math.max(...xs)) / 2} y=${Math.max(...zs) + 20 * pixel} font-size=${12 * pixel}>${t("vorn")}</text>
+      ${this._measuresFront() ? nothing : svg`<text class="small" x=${(Math.min(...xs) + Math.max(...xs)) / 2} y=${Math.max(...zs) + 20 * pixel} font-size=${12 * pixel}>${t("vorn")}</text>`}
       <g transform="translate(${x + 30 * pixel} ${z + height - 34 * pixel}) scale(${pixel}) rotate(${-((this.north ?? 0) + (this.object.rotation ?? 0))})">
         <path d="M0 -16L6 8L0 4L-6 8Z" fill="var(--sf-muted)"></path><text class="small" y="-19" font-size="11">N</text></g>
     </svg>`;
@@ -1644,6 +1676,9 @@ class SunflowFloorPlan extends LitElement {
             ${this._number(t("Höhe"), size.height, (height) => upright({ height: round(height), ...(opening.rise > height && { rise: round(height) }) }), { min: LEAST_OPENING, max: 10 })}
             ${type === "window" ? this._number(t("Brüstungshöhe"), size.sill, (sill) => upright({ sill: round(sill) }), { min: 0, max: 8 }) : nothing}</div>
             <p>${sizeNote(opening)}</p>`}
+      <div class="pair">${this._corners(entry).map(({ end, side: towards, gap }) => this._number(t("Bis Ecke {side}", { side: SIDES[towards] }), Math.max(gap, 0),
+        (value) => this._changeWindow(entry, { offset: offsetFrom(owner, opening, end, value) }), { min: 0, max: Math.max(facadeLength(owner, side) - size.width, 0) }))}</div>
+      <p>${t("Bis Ecke: von der Öffnung bis zur Außenecke der Wand.")}</p>
       ${this._renderSteps(heading(entry.a, entry.b))}
       <button class="secondary wide" @click=${() => {
         const index = this._ownIndex(entry);

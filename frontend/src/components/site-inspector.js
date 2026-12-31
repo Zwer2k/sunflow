@@ -6,7 +6,7 @@ import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
 import { sizeNote } from "../lib/site/lengths.js";
-import { RISING, autoOpenings, facing, freePlace, hasRoom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
+import { RISING, autoOpenings, cornerGaps, facadeLength, facing, freePlace, hasRoom, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { clearOutline, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { freeArea, takenOn } from "../lib/site/stairs.js";
@@ -875,6 +875,24 @@ export class SfSiteInspector extends LitElement {
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${(event) => pick(value, event.detail)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
         { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
+      <div class="pair">${[t("links"), t("rechts")].map((side, end) => {
+        const most = Math.max(facadeLength(owner, opening.facade ?? "front") - openingSize(opening).width, 0);
+        const shown = Math.max(Math.round(cornerGaps(owner, opening)[end] * 1000) / 1000, 0);
+        return html`<label class="field"><span>${t("Bis Ecke {side}", { side })}</span><span class="num"><input type="number" step="0.05" min="0" max=${most} .value=${String(shown)}
+          @change=${(event) => {
+            const typed = event.target.value === "" ? NaN : Math.min(Math.max(meant(Number(event.target.value), most), 0), most);
+            // Shows the place it got: a wing may be in the way
+            event.target.value = String(shown);
+            if (Number.isNaN(typed)) return;
+            change((target) => {
+              const own = target.openings[index];
+              own.offset = offsetFrom(owner, own, end, typed);
+              keepInWall(owner, own);
+              event.target.value = String(Math.round(cornerGaps(owner, own)[end] * 1000) / 1000);
+            });
+          }} /><span class="unit">m</span></span></label>`;
+      })}</div>
+      <p>${t("Bis Ecke: von der Öffnung bis zur Außenecke der Wand.")}</p>
       <p>${sizeNote(opening)}</p>
       <p>${t("Abstand von der Mitte: von der Mitte der Wand bis zur Mitte der Öffnung, von außen gesehen. Nach rechts positiv, nach links negativ.")}</p>
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}

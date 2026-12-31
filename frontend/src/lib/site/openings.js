@@ -142,6 +142,18 @@ export function covered(owner, side, floor) {
     .map(({ wing, own }) => [(wing.offset ?? 0) - own.width / 2, (wing.offset ?? 0) + own.width / 2]);
 }
 
+/** How far an opening is from the ends of its facade, seen from outside: [left, right]. */
+export function cornerGaps(owner, opening) {
+  const free = (facadeLength(owner, opening.facade ?? "front") - openingSize(opening).width) / 2;
+  return [free + (opening.offset ?? 0), free - (opening.offset ?? 0)];
+}
+
+/** The offset that puts an opening so far from the left (0) or right (1) end of its facade, to the millimetre. */
+export function offsetFrom(owner, opening, end, gap) {
+  const free = (facadeLength(owner, opening.facade ?? "front") - openingSize(opening).width) / 2;
+  return Math.round((end ? free - gap : gap - free) * 1000) / 1000 || 0;
+}
+
 /** The stretches of a facade on a floor no wing stands against, from left to right: [from, to] along it. */
 export function stretches(owner, side, floor) {
   const half = facadeLength(owner, side) / 2;
