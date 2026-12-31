@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.84.25
+
+### New
+
+Property: the place of a window or door can be typed as its distance from the corners of the wall, as building plans give it, in the floor plan and in the facade. The floor plan draws both distances, also while a window is dragged.
+
+Property: every inner wall can have its own thickness, such as 24 cm for a load-bearing one and 7 cm for a light one. Room sizes, doors, stairs, the inside view and the daylight in the rooms follow it.
+
+Property: two rooms can go over into each other without a wall, such as an open kitchen. Click the wall and choose "Open: no wall, two rooms": both keep their name and area, and daylight passes.
+
+### Fixed
+
+Property: windows and doors say what their width and height mean: the opening in the wall, not the pane. Sunflow takes off the frame itself when it works out the light. The distance from the middle is explained there, too.
+
 ## 0.84.24
 
 ### New
