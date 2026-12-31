@@ -157,7 +157,8 @@ itself (e.g. flow temperature day) – then set the upper limit of the set value
 warning in the journal). After **Off** Sunflow takes over again as when switched on. **Switching back**
 resets nothing: what was written last stays. Only if Sunflow had switched the heat pump off itself does it
 release it (block released, or the flow target written) – also in mode off, with a fault, with "Sunflow
-controls" off, when the App stops and when the heat pump is removed.
+controls" off, when the App stops and when the heat pump is removed. If the App no longer responds, the Sunflow
+integration releases it after ten minutes ([more](integration.md#watchdog)).
 
 **Heating circuit function "weather dependent":** the heat pump works out its flow setpoint itself from its
 heating curve and its outside temperature. Sunflow sets that curve so that its flow setpoint is the set value:
@@ -292,7 +293,8 @@ T-Vorlauf, or the flow setpoint of the heat pump's heating curve) it would write
 heat pump. The set value stays within the **limits of the set value**, which can be set per heat pump
 (at least/at most; at most is also the highest flow for the screed or heating surfaces). Empty, the
 start value of the heating surface type applies (underfloor 25–40 °C, mixed 25–50 °C, radiators
-30–55 °C); the entity's range always narrows it further. When the flow
+30–55 °C); the entity's range always narrows it further, with "weather dependent" also what the heat pump's
+heating curve gives at the outside temperature now. When the flow
 target reaches a limit or the protection keeps the set value above the flow target, the slow part of the
 correction does not move further in that direction. The heat pump's output is no limit: what it can deliver
 depends on the weather and is not known.
@@ -348,7 +350,8 @@ normal value waits ("pending … waits: daily budget used up") until the next da
 from the emergency quota. When that is used up too or the hourly limit is reached, a protection step waits
 as well (warning in the journal). The journal notes each kind of exhaustion
 once a day. The tile **Budget today** (with "learning only" counting what Sunflow would write) shows the day's use, the emergency quota left and the
-last hour. The button **Write now** skips the spacing for the pending value (not the budget) and is not
+last hour. The button **Write now** skips the spacing for the pending value (not the budget); if the value does
+not go through, that is shown below it and in the journal. It is not
 offered with "learning only". The room thermostat block counts neither against the
 budget nor for the spacing: the HPSU does not store this input in its EEPROM; its minimum duration
 prevents cycling.

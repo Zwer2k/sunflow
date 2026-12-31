@@ -90,6 +90,7 @@ from sunflow.devices.executor import (
     plan_battery,
     plan_charge,
     plan_steps,
+    service_call,
 )
 from sunflow.devices.profiles import battery_refresh, controls_battery, supported_action, volatile_action
 from sunflow.devices.resolver import UNAVAILABLE_STATES, RoleValue, device_entities, preview
@@ -960,17 +961,8 @@ class PlanController:
             if previous and previous not in UNAVAILABLE_STATES and access.plan_mode is not None:
                 with self._best_effort(device):
                     calls += await access.plan_mode(previous)
-        return [
-            {
-                "domain": c.domain,
-                "service": c.service,
-                "data": c.data,
-                "target": {"entity_id": c.entity_id} if c.entity_id else None,
-            }
-            for c in calls
-            # Directly connected devices are written by the App only
-            if c.domain != DIRECT
-        ]
+        # Directly connected devices are written by the App only
+        return [service_call(c) for c in calls if c.domain != DIRECT]
 
     @staticmethod
     @contextmanager

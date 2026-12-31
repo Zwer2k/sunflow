@@ -46,6 +46,7 @@ from .defaults import (
     curve_inertia_h,
     curve_slope,
 )
+from .states import HEATING, UNKNOWN
 
 INTERVAL = timedelta(minutes=5)
 HOUR = timedelta(hours=1)
@@ -57,8 +58,6 @@ FROM_HEAT_PUMP = "heat_pump"
 FROM_SURFACE = "surface"
 FROM_USER = "user"
 FROM_LEARNED = "learned"
-# Activity of a row in which the heating circuit is served
-HEATING = "heating"
 # Scale of the drift in the fit of the inertia (K per SCALE hours), so its numbers are of the size of the others
 _DRIFT_SCALE = 100.0
 
@@ -87,6 +86,13 @@ def left_out(row: dict[str, Any]) -> tuple[str, ...]:
     """The rooms the control did not count in a row (6): changing fast or not reported for real."""
     flags = row.get("flags") or {}
     return tuple(sorted({*(flags.get("ventilation") or ()), *(flags.get("stale") or ())}))
+
+
+def served(row: dict[str, Any]) -> bool | None:
+    """Whether the heating circuit was served in a row; None when what the heat pump did is not known (its values
+    were missing while the rooms and the outside went on)."""
+    activity = row.get("activity")
+    return None if activity in (None, UNKNOWN) else activity == HEATING
 
 
 def row_room(row: dict[str, Any], weights: dict[str, float], left_out: tuple[str, ...] | list[str] = ()) -> float | None:
@@ -153,12 +159,13 @@ class UserPoint:
 
 def row_values(row: dict[str, Any], weights: dict[str, float]) -> tuple[float, float, float] | None:
     """Room (without the rooms the control did not count), outside and flow excess of a 5 minute row; None when the room,
-    outside or - while the heating circuit is served - the flow temperature is not known."""
+    outside, what the heat pump did or - while the heating circuit is served - the flow temperature is not known."""
     room = row_room(row, weights, left_out(row))
     outside = _float(row.get("outside_c"))
-    if room is None or outside is None:
+    heating = served(row)
+    if room is None or outside is None or heating is None:
         return None
-    if row.get("activity") != HEATING:
+    if not heating:
         return room, outside, 0.0
     flow = _float(row.get("tv_c"))
     return (room, outside, flow - room) if flow is not None else None
@@ -209,9 +216,9 @@ class Knowledge:
             self.until = last
 
     def _hour(self, hour: datetime, rows: list[dict[str, Any]], weights: dict[str, float]) -> None:
-        counted = [row for row in rows if not (row.get("flags") or {}).get("blocked")]
+        counted = [heating for row in rows if (heating := served(row)) is not None and not (row.get("flags") or {}).get("blocked")]
         if counted:
-            self.served.append((hour, sum(1 for row in counted if row.get("activity") == HEATING), len(counted)))
+            self.served.append((hour, sum(counted), len(counted)))
             del self.served[:-CURVE_SHARE_HOURS]
         values = [v for row in rows if (v := row_values(row, weights)) is not None]
         if not values:

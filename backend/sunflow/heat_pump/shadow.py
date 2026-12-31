@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from sunflow.config.models import DeviceConfig, SunflowConfig
-from sunflow.devices.executor import EepromGuard, PlannedCall, execute
-from sunflow.ha import HATimeout
+from sunflow.devices.executor import EepromGuard, PlannedCall, execute, failure, service_call
+from sunflow.ha import HAError
 from sunflow.i18n import number, t
 
 from .active import MISSING, AdoptCheck, WriteTargets, Written
@@ -46,6 +46,7 @@ from .defaults import (
     RETRY_MAX_S,
     outside_ahead_h,
 )
+from .foreign import ForeignWatch
 from .guard import BLOCK_OFF, BLOCK_ON, CURVE_LIMIT, CURVE_ROOM, OFF_SETPOINT, WRITE_EVENT, Guard, GuardInput, GuardResult
 from .learned import Learned, values as guard_values
 from .limits import ControlSettings, setpoint_range
@@ -54,7 +55,7 @@ from .rooms import ReturnWatch, RoomTemperature, StateReader, celsius, device_se
 from .state_store import HeatPumpStateStore
 from .states import CURVE, HEATING, UNKNOWN
 from .ventilation import VentilationWatch
-from .writer import NOT_ACTIVE, NOTHING_PENDING, Writer, write_step
+from .writer import FAILED, NOT_ACTIVE, NOTHING_PENDING, Writer, write_step
 
 if TYPE_CHECKING:
     from .samples import Minute
@@ -231,7 +232,7 @@ class FlowShadow:
         self.halt: Callable[[], str | None] | None = None
         # Per heat pump what giving back needs (also stored as "hand" with its state)
         self._hand: dict[str, HandBack] = {}
-        # The last real write got no answer in time: its outcome is unclear (set by _send_call)
+        # The last real write was sent and failed: it may have arrived all the same (set by _send_call)
         self._unclear = False
         # Real writes that did not go through, per (device id, entity): failures in a row and when the next try may
         # go (12: spacing growing with every failure)
@@ -256,7 +257,12 @@ class FlowShadow:
     def guard(self, device_id: str) -> Guard:
         """The protection layer of one heat pump (from the stored state)."""
         if device_id not in self.guards:
-            self.guards[device_id] = Guard((self._store.devices.get(device_id) or {}).get("guard"))
+            stored = self._store.devices.get(device_id) or {}
+            state = stored.get("guard")
+            if isinstance(state, dict) and "limit_for" not in state:
+                # Kept beside the protection layer up to 0.84
+                state = {**state, "limit_for": stored.get("curve_limit_for")}
+            self.guards[device_id] = Guard(state)
         return self.guards[device_id]
 
     def writer(self, device_id: str) -> Writer:
@@ -647,7 +653,6 @@ class FlowShadow:
         writes its room setpoint and Max T-Vorlauf (5.1, _curve_writes)."""
         reading = minute.reading
         self.guard(device_id).adopt(reading, now)
-        stored.pop("curve_limit_for", None)
         self._reset_corrections(device_id, stored, now)
         writer = self.writer(device_id)
         writer.pending, writer.manual_at = None, None
@@ -675,67 +680,63 @@ class FlowShadow:
     ) -> None:
         """With the heat pump's own curve, writing for real (5.1): its room setpoint follows the room setpoint, Max
         T-Vorlauf stands at the upper limit of the set value (after taking over and when that limit changes). Only
-        in the programs whose room setpoint Sunflow writes; a failed write is tried again with growing spacing (_send)."""
+        in the programs whose room setpoint Sunflow writes; a failed write is tried again with growing spacing (_send),
+        one that never showed as often as WRITE_TRIES (12, foreign.py)."""
         reading, own = minute.reading, settings.own_curve
         if reading.setpoint_kind != CURVE or own is None or reading.program != HEATING or not reading.program_allowed:
             return
         guard = self.guard(device_id)
-        stored = self._store.devices.setdefault(device_id, {})
         budget = self.budget(device_id)
 
-        def may_write(last: datetime | None) -> bool:
+        async def write(watch: ForeignWatch, value: float, call: PlannedCall | None, role: str, last: datetime | None) -> bool:
             # Like the set value (12): the minimum spacing from the last write of the same value, within the budget;
             # someone else changing it again and again is not answered every minute
             spaced = last is None or now - last >= timedelta(seconds=settings.min_interval_s)
-            return spaced and budget.check(False, now) is None
+            if not spaced or watch.refused(value) or budget.check(False, now) is not None:
+                return False
+            error = await self._send(device_id, device, call, settings.label(role), settings, now)
+            if error is None or self._unclear:
+                # The change to it is Sunflow's own, also should it have arrived without an answer
+                watch.expect(value, now, accepted=error is None)
+            if error is None:
+                budget.wrote(now)
+            return error is None
 
         room = own.room(config.house.climate.setpoint_c)
         current = guard.curve_room_c if guard.curve_room_c is not None else reading.curve_room_c
-        if (current is None or abs(current - room) > own.room_step / 2 + 1e-9) and may_write(guard.room_written_at):
-            before = guard.wrote_room(room, now)
-            if await self._write_value(device_id, device, targets.room_call(room), settings.label("curve_room_setpoint"), settings, now):
-                guard.room_written_at = now
-                budget.wrote(now)
-                self._curve_event(device_id, CURVE_ROOM, room, current, now)
-            else:
-                guard.undo_room(before)
+        differs = current is None or abs(current - room) > own.room_step / 2 + 1e-9
+        if differs and await write(guard.foreign_room, room, targets.room_call(room), "curve_room_setpoint", guard.room_written_at):
+            guard.curve_room_c, guard.room_written_at = room, now
+            self._curve_event(device_id, CURVE_ROOM, room, current, now)
         _, high = setpoint_range(config.house.heating_surface, settings)
-        if stored.get("curve_limit_for") != high and may_write(guard.limit_written_at):
-            before = guard.wrote_limit(high, now)
-            if await self._write_value(device_id, device, targets.setpoint_call(high), settings.label("max_flow_setpoint"), settings, now):
-                stored["curve_limit_for"] = high
-                guard.limit_written_at = now
-                budget.wrote(now)
-                self._curve_event(device_id, CURVE_LIMIT, high, before[0], now)
-            else:
-                guard.undo_limit(before)
+        limit = guard.limit_c
+        if guard.limit_for != high and await write(guard.foreign, high, targets.setpoint_call(high), "max_flow_setpoint", guard.limit_written_at):
+            guard.limit_c, guard.limit_for, guard.limit_written_at = high, high, now
+            self._curve_event(device_id, CURVE_LIMIT, high, limit, now)
 
     def _curve_event(self, device_id: str, reason: str, value: float, before: float | None, now: datetime) -> None:
         event = {"at": now.astimezone(UTC).isoformat(), "kind": WRITE_EVENT, "reason": reason, "value_c": value, "from_c": before, "shadow": False}
         self.source_events.append((device_id, event))
 
-    async def _write_value(
-        self, device_id: str, device: DeviceConfig, call: Any, what: str, settings: ControlSettings, now: datetime,
-    ) -> bool:
-        """Write one value to the heat pump for real (EepromGuard counts it); False, noted once, when it fails."""
-        return await self._send(device_id, device, call, what, settings, now) is None
-
     async def _send(
         self, device_id: str, device: DeviceConfig, call: PlannedCall | None, what: str, settings: ControlSettings, now: datetime,
+        wait: bool = True,
     ) -> str | None:
         """Write one call to the heat pump for real (_send_call with the heat pump's settings)."""
         limit = settings.budget.per_day + settings.budget.emergency_per_day
-        return await self._send_call(device_id, device.name, call, what, settings.min_interval_s, limit, now)
+        return await self._send_call(device_id, device.name, call, what, settings.min_interval_s, limit, now, wait)
 
     async def _send_call(
         self, device_id: str, name: str, call: PlannedCall | None, what: str, min_interval_s: int, eeprom_limit: int,
         now: datetime, wait: bool = True,
     ) -> str | None:
-        """Write one call to the heat pump for real; the error, noted once, or None when it went through.
+        """Write one call to the heat pump for real; the error, noted once, or None when it went through (or the
+        entity has the value already: nothing goes to the EEPROM then).
 
         After a failure the same entity is tried again only after the minimum spacing, doubled with every further
         failure (at most RETRY_MAX); a write whose outcome is unclear (no answer in time) may have been stored and
-        counts as one in the EEPROM count (12). wait=False: tried at once, also within the spacing (when stopping)."""
+        counts as one in the EEPROM count (12). wait=False: tried at once, also within the spacing (when stopping, "write
+        now")."""
         error: str | None = None
         self._unclear = False
         key = (device_id, call.entity_id or what) if call is not None else (device_id, what)
@@ -747,16 +748,17 @@ class FlowShadow:
             return t("wartet nach einem Fehler bis {time}", time=retry[1].astimezone().strftime("%H:%M"))
         else:
             guard_eeprom = EepromGuard(self._data_dir, eeprom_limit)
+            states = await self._state_now(call.entity_id)
             try:
-                await execute(self._client, [call], {}, guard_eeprom, dry_run=False, at=now)  # type: ignore[arg-type]
+                await execute(self._client, [call], states, guard_eeprom, dry_run=False, at=now)  # type: ignore[arg-type]
             except Exception as err:  # noqa: BLE001 - any failure takes the write back
                 _LOGGER.warning("%s: writing %s failed: %s", name, call.entity_id, err)
                 error = str(err) or type(err).__name__
-                # No answer: the value may have been stored all the same (execute counts it)
-                self._unclear = isinstance(err, HATimeout)
+                # Sent: no answer, a lost connection or an error on the way back tell nothing about the heat pump
+                self._unclear = True
             else:
-                if call.status != "done":
-                    error = call.reason or call.status
+                if call.status not in ("done", "skipped"):
+                    error = failure(call)
         if error is not None:
             _LOGGER.info("%s: %s not written: %s", name, call.entity_id if call else what, error)
             if call is not None:
@@ -770,6 +772,17 @@ class FlowShadow:
         self._retry.pop(key, None)
         self._failing.discard(key)
         return None
+
+    async def _state_now(self, entity_id: str | None) -> dict[str, dict[str, Any]]:
+        """The entity as Home Assistant has it right now: it takes a call for an unavailable one without an error, and
+        the states of the minute bridge gaps. Empty without an answer: the write itself tells then."""
+        if entity_id is None:
+            return {}
+        try:
+            return {entity_id: await self._client.get_state(entity_id) or {}}  # type: ignore[union-attr]
+        except HAError as err:
+            _LOGGER.debug("State of %s before writing unknown: %s", entity_id, err)
+            return {}
 
     async def _guard_step(
         self, config: SunflowConfig, device_id: str, device: DeviceConfig, minute: "Minute",
@@ -867,18 +880,21 @@ class FlowShadow:
                 what = settings.label("max_flow_setpoint")
             else:
                 continue
-            if await self._send(device_id, device, call, what, settings, now) is not None:
-                unclear = self._unclear
-                guard.undo(result, event, before)
-                if unclear and block and event.get("block"):
-                    # Switching off may have arrived: Sunflow's own all the same, until the heat pump shows otherwise
-                    guard.off_unclear(event, now)
+            if block and event.get("block"):
+                # Kept before it goes out: the App may be stopped or killed before the answer
+                guard.switching_off()
+                self._store.devices.setdefault(device_id, {})["guard"] = guard.as_dict()
+                self._store.save()
+            manual = event.get("manual") is True
+            if await self._send(device_id, device, call, what, settings, now, wait=not manual) is not None:
+                note = guard.undo(result, event, before)
+                if self._unclear:
+                    guard.unclear(event, note, now)
+                if manual and result.manual is not None:
+                    result.manual.update(done=False, reason=FAILED)
                 continue
-            if block:
-                # Sunflow's own off, given back when it stops controlling (11)
-                if event.get("block"):
-                    guard.off_real, guard.release_at, guard.release_tries = True, None, 0
-                elif by_setpoint:
+            if block and not event.get("block"):
+                if by_setpoint:
                     guard.off_real, guard.off_via, guard.off_from_c = False, None, None
                 else:
                     guard.released(now)
@@ -941,22 +957,26 @@ class FlowShadow:
                 self._hand[device_id] = hand
         return hand
 
-    async def _hand_back(self, device_id: str, now: datetime, wait: bool = True) -> None:
-        """Give Sunflow's own off back (11): release the block, or write the flow target instead of the lowest set
-        value. Tried again (with the spacing after a failure) until it goes through; wait=False when stopping."""
+    def _giving_back(self, device_id: str, now: datetime) -> tuple[Guard, HandBack, dict[str, Any], PlannedCall] | None:
+        """How Sunflow's own off goes back (11): release the block, or write the flow target instead of the lowest set
+        value; None without one, or with nowhere to write (it stays Sunflow's own until there is an entity)."""
         guard = self.guards.get(device_id) or (self.guard(device_id) if device_id in self._store.devices else None)
         if guard is None or not guard.off_real or (hand := self._hand_record(device_id)) is None:
-            return
-        event = guard.hand_back(now, hand.value_c)
-        if event is None:
-            return
+            return None
+        if (event := guard.hand_back(now, hand.value_c)) is None:
+            return None
         by_setpoint = event.get("via") == OFF_SETPOINT
-        targets = hand.targets
-        call = targets.setpoint_call(float(event["value_c"])) if by_setpoint else targets.block_call(False)
-        what = hand.setpoint_label if by_setpoint else t("Raumthermostat-Sperre")
-        if call is None:
-            # Nowhere to write: still Sunflow's own, given back once there is an entity
+        call = hand.targets.setpoint_call(float(event["value_c"])) if by_setpoint else hand.targets.block_call(False)
+        return (guard, hand, event, call) if call is not None else None
+
+    async def _hand_back(self, device_id: str, now: datetime, wait: bool = True) -> None:
+        """Give Sunflow's own off back (11). Tried again (with the spacing after a failure) until it goes through;
+        wait=False when stopping."""
+        if (giving := self._giving_back(device_id, now)) is None:
             return
+        guard, hand, event, call = giving
+        by_setpoint = event.get("via") == OFF_SETPOINT
+        what = hand.setpoint_label if by_setpoint else t("Raumthermostat-Sperre")
         if await self._send_call(device_id, hand.name, call, what, hand.min_interval_s, hand.eeprom_limit, now, wait) is not None:
             return
         again = guard.release_tries > 0
@@ -970,9 +990,17 @@ class FlowShadow:
             t("Stellwert {value} °C", value=number(float(event["value_c"]))) if by_setpoint else t("Raumthermostat-Sperre aufgehoben")
         )), True))
 
+    def _handed(self) -> list[str]:
+        """The heat pumps with what giving back needs, also those of an earlier run and removed ones."""
+        return sorted(set(self._hand) | {d for d, v in self._store.devices.items() if v.get("hand")})
+
+    def fallback_calls(self, now: datetime) -> list[dict[str, Any]]:
+        """What gives every own off back while the App does not answer (11): run by the integration's watchdog."""
+        return [service_call(giving[3]) for d in self._handed() if (giving := self._giving_back(d, now)) is not None]
+
     async def hand_back_all(self, now: datetime) -> None:
         """Sunflow stops: every own off is given back at once (11), also within the spacing after a failure."""
-        for device_id in sorted(set(self._hand) | {d for d, v in self._store.devices.items() if v.get("hand")}):
+        for device_id in self._handed():
             try:
                 await self._hand_back(device_id, now, wait=False)
             except Exception:

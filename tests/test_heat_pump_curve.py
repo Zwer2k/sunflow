@@ -126,6 +126,8 @@ def test_row_values(changes: dict[str, Any], expected: tuple[float, float, float
         pytest.param({"rooms": {}}, id="no room"),
         pytest.param({"tv_c": None}, id="heating without a flow temperature"),
         pytest.param({"flags": {"ventilation": [ROOM]}}, id="the only room changes fast"),
+        pytest.param({"activity": "unknown"}, id="what the heat pump did not known"),
+        pytest.param({"activity": None}, id="no activity"),
     ],
 )
 def test_rows_that_cannot_be_used(changes: dict[str, Any]) -> None:
@@ -313,6 +315,7 @@ def test_limits_of_the_fit() -> None:
         pytest.param({"activity": "hot_water"}, 0.75, id="a quarter of the rows hot water"),
         pytest.param({"activity": "idle", "flags": {"blocked": True}}, 1.0, id="blocked rows do not count"),
         pytest.param({"activity": "defrost"}, 0.75, id="a quarter of the rows defrost"),
+        pytest.param({"activity": "unknown"}, 1.0, id="rows without values of the heat pump do not count"),
     ],
 )
 def test_share_of_the_time_the_heating_circuit_is_served(changes: dict[str, Any], share: float) -> None:

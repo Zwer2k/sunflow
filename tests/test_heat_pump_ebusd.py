@@ -26,7 +26,7 @@ from sunflow.heat_pump.compat import check_compatibility
 from sunflow.heat_pump.diagnosis import candidates, diagnosis
 from sunflow.heat_pump.entities import role_infos
 from sunflow.heat_pump.samples import HeatPumpRecorder, heat_from_flow
-from sunflow.heat_pump.states import read
+from sunflow.heat_pump.states import HeatingTracker, StateSettings, read
 from sunflow.shadow.store import ShadowStore
 
 from tests.ebusd_node import EM, ENTRY, HP, ZIGBEE, EbusdNode
@@ -54,6 +54,32 @@ def test_without_a_block_the_heat_pump_is_never_blocked(profile: dict[str, Any])
     reading = _reading(profile, EbusdNode())
 
     assert reading.blocked is False
+
+
+def test_heats_validly_without_a_program_and_a_bypass_valve(profile: dict[str, Any]) -> None:
+    """It names neither: its activity alone tells, and no minute waits for a valve to settle."""
+    evaluation = HeatingTracker(StateSettings.from_profile(profile)).evaluate(_reading(profile, EbusdNode()), NOW, usable=True)
+
+    assert evaluation.frozen == ()
+
+
+def test_heats_validly_without_an_error_code(profile: dict[str, Any]) -> None:
+    """The error code is optional: a plant without that entity has no fault Sunflow knows of."""
+    node = EbusdNode()
+    del node.energymgr["error_error_code"]
+    reading = _reading(profile, node)
+
+    assert (reading.error, reading.fault) == ("no_error", False)
+    assert HeatingTracker(StateSettings.from_profile(profile)).evaluate(reading, NOW, usable=True).valid
+
+
+def test_an_error_code_that_cannot_be_read_is_not_no_fault(profile: dict[str, Any]) -> None:
+    node = EbusdNode()
+    node.set("error_error_code", "unavailable")
+
+    evaluation = HeatingTracker(StateSettings.from_profile(profile)).evaluate(_reading(profile, node), NOW, usable=True)
+
+    assert evaluation.frozen == ("error_missing",)
 
 
 def test_roles_are_found_on_both_devices(profile: dict[str, Any]) -> None:
@@ -184,6 +210,19 @@ async def test_row_with_heat_from_the_flow_and_the_highest_minute_as_peak(tmp_pa
     assert row["heat_source"] == "flow" and row["heat_w"] == pytest.approx((30.2 - 26.0) * 4.19 * 720 / 3.6, rel=0.01)
     assert row["electric_w"] == pytest.approx(900.0)
     assert row["activity"] == "heating" and row["compressor"] == 1.0
+
+
+async def test_status_names_no_program_and_no_bypass_valve(tmp_path: Path, library: ProfileLibrary) -> None:
+    """Assumed for the control, not shown as if the heat pump had said so."""
+    pump = _Pump(tmp_path, library)
+    try:
+        await pump.minutes(NOW, ["30.0"])
+        status = pump.recorder.status()["hp"]
+    finally:
+        pump.store.close()
+
+    assert status["valid"]
+    assert (status["program"], status["bypass_pct"], status["bypass_absent"]) == (None, None, True)
 
 
 async def test_compressor_stop_from_the_frequency(tmp_path: Path, library: ProfileLibrary) -> None:

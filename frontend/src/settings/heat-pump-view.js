@@ -95,6 +95,7 @@ const HELD = () => ({
   not_active: t("Regeln nicht eingeschaltet (nur Lernen)"),
   nothing_pending: t("kein ausstehender Wert"),
   inactive: t("kein gültiger Zustand zum Schreiben"),
+  failed: t("Schreiben fehlgeschlagen (siehe Journal)"),
 });
 // Which limit of the budget holds a value back (12)
 const BUDGET_LIMITS = () => ({
@@ -111,7 +112,9 @@ const BLOCK_REASONS = () => ({
 const LIMITS = () => ({
   limit_max: t("Stellwert an der Obergrenze"),
   limit_min: t("Stellwert an der Untergrenze"),
+  curve_end: t("Heizkurve der Wärmepumpe am Ende ihres Bereichs"),
   protect: t("Abschaltgrenze hält den Stellwert über dem Vorlauf-Ziel"),
+  self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
 });
 const VALUE_SOURCES = () => ({ start: t("Startwert"), learned: t("gelernt") });
 /** Why Sunflow would write nothing, in words. */
@@ -160,7 +163,6 @@ function frozenText(reason) {
     fault: t("Störung"),
     error_missing: t("Fehlercode unbekannt"),
     setpoint_missing: t("Vorlauf-Soll unbekannt"),
-    self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
     rooms_missing: t("keine aktuellen Raumtemperaturen"),
     ventilation: t("schnelle Änderung erkannt"),
     strategy_unknown: t("Strategie unbekannt"),
@@ -185,6 +187,7 @@ const WAITS = () => ({
   off: t("Kompressor aus"),
   starting: t("nach dem Start"),
   not_valid: t("kein gültiger Heizbetrieb"),
+  self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
   spacing: t("Mindestabstand"),
   budget: t("Budget"),
   deadband: t("Abweichung ≤ Totzone"),
@@ -1245,10 +1248,11 @@ class SunflowHeatPump extends LitElement {
         bypass: state.bypass_pct, activity: state.activity, rooms, room: house.room_c, setpoint: house.setpoint_c, blocked: state.blocked,
       })}</div>
       <div class="tiles">
-        ${tile(t("Programm"), PROGRAMS()[state.program] ?? state.program, state.program_key ?? null)}
+        ${state.program == null ? nothing : tile(t("Programm"), PROGRAMS()[state.program] ?? state.program,
+          PROGRAM_KEYS()[state.program_key] ?? (state.program_key === state.program ? null : state.program_key))}
         ${tile(t("Aktivität"), ACTIVITIES()[state.activity] ?? state.activity, state.compressor == null ? null : state.compressor ? t("Kompressor an") : t("Kompressor aus"))}
         ${tile(t("Strategie"), STRATEGIES()[state.strategy] ?? state.strategy)}
-        ${tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
+        ${state.bypass_absent ? nothing : tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
         ${tile(t("Vorlauf"), `${one(values.flow_temperature)} °C`, values.flow_temperature_max == null ? null : t("Spitze {value} °C", { value: one(values.flow_temperature_max) }))}
         ${tile(t("Rücklauf"), `${one(values.return_temperature)} °C`)}
         ${tile(t("Vorlauf-Soll (wirksam)"), `${one(values.flow_setpoint)} °C`, t("{name} {value} °C", { name: label(device), value: one(values.max_flow_setpoint) }))}

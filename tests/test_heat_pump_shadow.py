@@ -428,7 +428,6 @@ async def test_integral_part_survives_a_restart_a_setpoint_change_holds_nothing(
         pytest.param(("activity_idle", "blocked"), ["blocked"], id="block"),
         pytest.param(("program_summer",), ["program_summer"], id="program not heating"),
         pytest.param(("fault",), ["fault"], id="fault"),
-        pytest.param(("self_limited",), ["self_limited"], id="the heat pump limits the flow itself"),
         pytest.param(("unusable",), ["unusable"], id="device not usable"),
     ],
 )

@@ -161,7 +161,8 @@ T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert
 Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
 zurück: Was zuletzt geschrieben wurde, bleibt. Nur wenn Sunflow die Wärmepumpe selbst ausgeschaltet hatte,
 gibt es sie wieder frei (Sperre aufgehoben bzw. Vorlauf-Ziel geschrieben) – ebenso bei Modus Aus, einer
-Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird.
+Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird. Antwortet die App
+nicht mehr, gibt die Sunflow-Integration sie nach zehn Minuten frei ([mehr](integration.md#watchdog)).
 
 **HK-Funktion „Witterungsgeführt“:** Die Wärmepumpe rechnet ihren Vorlauf-Soll selbst aus ihrer Heizkurve und
 ihrer Außentemperatur. Sunflow stellt diese Kurve so, dass ihr Vorlauf-Soll dem Stellwert entspricht: Raumsoll 1
@@ -303,7 +304,8 @@ den es schreiben würde, und die Raumthermostat-Sperre – angezeigt mit „wür
 geht an die Wärmepumpe. Der Stellwert bleibt in den **Grenzen des Stellwerts**, die je Wärmepumpe
 einstellbar sind (Mindestens/Höchstens; Höchstens ist zugleich der höchste Vorlauf für Estrich bzw.
 Heizflächen). Leer gilt der Startwert des Heizflächentyps (Fußboden 25–40 °C, gemischt 25–50 °C,
-Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein.
+Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein, bei „Witterungsgeführt“ auch das, was die
+Heizkurve der Wärmepumpe bei der jetzigen Außentemperatur hergibt.
 Erreicht das Vorlauf-Ziel eine Grenze oder hält der Schutz den Stellwert über dem Vorlauf-Ziel, läuft der
 langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der Wärmepumpe ist keine Grenze:
 Was sie leisten kann, hängt vom Wetter ab und ist nicht bekannt.
@@ -364,7 +366,8 @@ normaler Wert („ausstehend … wartet: Tagesbudget erschöpft“) bis zum näc
 auch ein Schutzschritt (Warnung im Journal). Das Journal vermerkt jede Art
 der Erschöpfung einmal am Tag. Die Kachel **Budget heute** (bei „Nur Lernen“ gezählt, was Sunflow schreiben würde) zeigt den Verbrauch des Tages, das
 übrige Notkontingent und die letzte Stunde. Die Taste **Jetzt schreiben** überspringt den Mindestabstand
-für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nicht angeboten. Die
+für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nicht angeboten; geht der Wert nicht durch,
+steht das darunter und im Journal. Die
 Raumthermostat-Sperre zählt nicht ins Budget und nicht zum Mindestabstand: Die HPSU legt diesen Eingang
 nicht im EEPROM ab; gegen Takten gilt ihre Mindestdauer.
 

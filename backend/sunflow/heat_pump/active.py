@@ -90,7 +90,7 @@ def _number_call(entity: str | None, value: float, storage: str) -> PlannedCall 
     if entity is None:
         return None
     return PlannedCall(
-        domain=entity.split(".", 1)[0], service="set_value", data={"value": value}, entity_id=entity, storage=storage, write="always",
+        domain=entity.split(".", 1)[0], service="set_value", data={"value": value}, entity_id=entity, storage=storage, write="if_differs",
     )
 
 
