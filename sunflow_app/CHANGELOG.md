@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.84.27
+
+### New
+
+Property: the brightness of the rooms also with the awnings out, and which rooms they take how much light from. Over the year awnings count as rolled in from October to March, for the light on the windows too.
+
+Property: the brightness of the rooms for a month and a time of day, under an overcast or a sunny sky, with the patch of sun and what it throws back. Each room shows over the year when it is bright enough without a lamp.
+
 ## 0.84.26
 
 ### New
