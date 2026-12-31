@@ -1,0 +1,3 @@
+Property scene, floor plans: rooms stay with a building when it or one of its wings changes its size, side or place. A room that no longer finds a place is named beside "Save", and it is back once the size fits again.
+
+Property scene, floor plans: walls are drawn the way you lead them, without moving the walls already there; doors can be put into outer walls too; the usual wall thicknesses such as 36.5 cm can be entered, and sizes in metres, centimetres or millimetres. A size that does not fit says how much is possible, and what keeps the property from being saved stands beside "Save". The plan no longer flickers on tablets.

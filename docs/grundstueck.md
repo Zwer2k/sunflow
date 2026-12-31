@@ -80,7 +80,7 @@ Palette und rechts die Einstellungen.
    Grundstück selbst.
 5. **Speichern**: „Speichern“ sichert die Szene, „Verwerfen“ kehrt zur gespeicherten zurück,
    „Fertig“ schließt den Editor. „Frühere Fassung“ holt die Fassung vor der zuletzt gespeicherten
-   zurück; Sunflow hebt bis zu 20 auf.
+   zurück; Sunflow hebt bis zu 20 auf. Lässt sich etwas so nicht speichern, steht der Grund daneben.
 
 | Taste | Wirkung |
 |---|---|
@@ -178,23 +178,29 @@ Der Grundriss zeigt eine Etage von oben, vorn (die Straße) ist unten. Eine Etag
 Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezeichnet, Anbauten gehören dazu.
 
 - **Wand**: Ein Klick in einen Raum setzt eine Wand quer hindurch, ausgehend von der Wand, der der Zeiger am
-  nächsten ist. Die Vorschau zeigt vorher die Maße beider Räume. **Ziehen** von einer Wand in den Raum
-  trennt eine Ecke ab, etwa ein Gäste-WC. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
+  nächsten ist. Die Vorschau zeigt vorher die Maße beider Räume. Oder du **ziehst die Wand**, wie sie laufen
+  soll: geradeaus bis zur nächsten; um die Ecke geführt trennt sie eine Ecke ab, etwa ein Gäste-WC. Die
+  anderen Wände bleiben dabei stehen. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
   Vorschlag genügt.
-- **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang. „Anders
-  herum öffnen“ dreht den Anschlag.
-- **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Seine Form und Höhe änderst du in der Fassade.
-- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern.
+- **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang; in einer
+  Außenwand wird es eine Haustür. „Anders herum öffnen“ dreht den Anschlag.
+- **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
+  rechts, seine Form änderst du in der Fassade.
+- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern, oder Wände, Türen und Fenster
+  an ihren Platz ziehen.
 
-Wände, Türen und Fenster lassen sich mit jedem Werkzeug ziehen. Wände bewegen sich in Schritten von 5 cm
-und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau); die Pfeiltasten verschieben, was
-gewählt ist, Entf entfernt es. Eine gewählte Wand zeigt den lichten Abstand auf beiden Seiten, ein Raum
-seine Breite und Tiefe: **eine Zahl aus dem Bauplan eintippen**, und die Wand rückt dorthin. Eine
-Wand entfernen verbindet die Räume, so entstehen auch L-förmige.
+Wände bewegen sich in Schritten von 5 cm und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau).
+Die Pfeiltasten verschieben, was gewählt ist, am Touchscreen die Knöpfe „1 cm“; Entf entfernt es. Eine
+gewählte Wand zeigt den lichten Abstand auf beiden Seiten, ein Raum seine Breite und Tiefe: **eine Zahl aus
+dem Bauplan eintippen**, und die Wand rückt dorthin. Die Zahl darf in Metern, Zentimetern oder Millimetern
+sein (3,76, 376 oder 3760); passt sie nicht, steht dabei, wie viel möglich ist. Eine Wand entfernen
+verbindet die Räume, so entstehen auch L-förmige.
 
 Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
-Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert
-sich die Größe des Hauses, gehen die Räume mit. Dachgeschoss und Keller lassen sich noch nicht einteilen.
+Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert sich
+die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine
+Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Dachgeschoss und Keller lassen sich
+noch nicht einteilen.
 
 **Ins Haus sehen**: „3D“ im Grundriss oder das Raumsymbol unten in der Szene zeigt die Etage räumlich, wie
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
