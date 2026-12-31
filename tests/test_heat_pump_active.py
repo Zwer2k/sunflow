@@ -465,7 +465,7 @@ async def _warm_until_blocked(plant: Plant) -> None:
     plant.device.flow_active = True
     await plant.run(2)
     plant.room = 21.6
-    await plant.run(40)
+    await plant.run(55)
 
 
 async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path) -> None:
@@ -811,9 +811,9 @@ async def test_without_a_block_switching_off_writes_the_flow_target_back(tmp_pat
 
 
 async def test_without_a_block_and_a_too_high_lowest_value_sunflow_does_not_switch_off(tmp_path: Path) -> None:
-    """Lowest value 20 °C + restart margin 3.5 K above the room: the heat pump could start by itself, so no off."""
+    """Lowest value above the room: the water may get colder than that and the heat pump start by itself, so no off."""
     plant = Plant(tmp_path, block=False)
-    plant.settings = replace(plant.settings, entity_min=20.0)
+    plant.settings = replace(plant.settings, entity_min=23.0)
     await _warm_until_blocked(plant)
 
     assert not any(r == "block_on" for r, _ in plant.writes()) and not plant.flow.guard("hp").off_real

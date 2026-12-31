@@ -301,7 +301,7 @@ Minuten) vom Raum-Soll wirkt sofort (Verstärkung, je nach Haus 1–6 K Vorlauf 
 Anteil stellt nach, was dauerhaft bleibt (höchstens ± 6 K). Beide Stärken ergeben sich aus der gelernten
 Trägheit des Hauses, anfangs aus dem Heizflächentyp: Das Raum-Ist soll sich dem Soll in einem Sechstel der
 Trägheit nähern (6 bis 24 Stunden). Ist der Raum zu warm, fällt das Vorlauf-Ziel ab 0,2 K über dem Raum-Soll
-bis zur Untergrenze des Stellwerts bei 0,5 K. Der langsame Anteil ruht, wenn Sunflow nicht heizen kann oder
+bis zur Untergrenze des Stellwerts bei 0,5 K. Einen neuen Raum-Soll erreichen die Räume in Stunden; was dabei noch fehlt, zählt nicht für den langsamen Anteil. Er ruht, wenn Sunflow nicht heizen kann oder
 soll (Sperre, Störung, Programm nicht Heizen, Modus Aus, Gerät nicht erreichbar, kein Raum zählt) – nicht
 während Warmwasser, Abtauen oder Pausen des Kompressors. Er gilt für beide HK-Funktionen gemeinsam. Im Modus
 „Nur Lernen“ wirkt die Korrektur nicht zurück und kann bis an ihre Grenze laufen.
@@ -337,7 +337,7 @@ im Geräteprofil: Sunflow misst es an Ihrer Anlage.
   Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im Nachlauf nach Warmwasser oder Abtauen und
   nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist).
 
-Solange noch nichts gemessen ist (etwa eine Stunde Dauerlauf), schreibt Sunflow nichts („lernt noch“) – auch
+Solange noch nichts gemessen ist (etwa eine Stunde Dauerlauf), schreibt Sunflow keinen Stellwert („lernt noch“; nur die Raumthermostat-Sperre folgt schon den Räumen) – auch
 wenn „Lernen + Regeln“ schon eingeschaltet ist; danach beginnt es von selbst. Was gemessen ist, veraltet nicht
 nach dem Kalender; nur neue Beobachtungen ersetzen es. Der Abschnitt **Gelernt** zeigt die Werte (Schwankung,
 Überstanden, Gestoppt bei, erlaubter Abstand, Einschaltabstand, Wartezeit vor dem Wiederanlauf) und die Tabelle

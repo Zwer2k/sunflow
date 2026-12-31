@@ -10,9 +10,11 @@ Above the setpoint the flow target falls to the lowest set value before the bloc
 The integral part moves only outside its deadband and stays within ±CORRECTION_LIMIT_K; a step counts at most
 CORRECTION_MAX_STEP after a gap. While held (heating not wanted, no room, a limit in its direction) it does not
 move, and the time meanwhile is dropped, not made up later.
+Of a new setpoint the integral part counts only what the planned approach does not take anyway (approach).
 """
 
 from datetime import datetime, timedelta
+import math
 
 from .defaults import (
     BLOCK_ROOM_ABOVE_K,
@@ -70,10 +72,25 @@ class Correction:
         """Start at a stored value; the first step after (re)start only takes the time as reference."""
         self.value_k = max(-CORRECTION_LIMIT_K, min(CORRECTION_LIMIT_K, value_k))
         self._at: datetime | None = None
+        # In memory only: what the room may still lack on its planned way to the setpoint, and that setpoint
+        self._planned_k = 0.0
+        self._setpoint_c: float | None = None
 
-    def hold(self, now: datetime) -> None:
-        """Held: the time until now is dropped."""
+    def hold(self, now: datetime, error_k: float | None = None) -> None:
+        """Held: the time until now is dropped. What the room lacks by then (error_k) it makes up afterwards."""
         self._at = now
+        if error_k is not None:
+            self._planned_k = max(error_k, 0.0)
+
+    def approach(self, setpoint_c: float, now: datetime, ti_h: float) -> float:
+        """The part of the error the room makes up on its own with the time constant of the control: a new setpoint
+        takes hours, and integrated meanwhile it would carry the room beyond."""
+        if self._setpoint_c is not None:
+            self._planned_k += setpoint_c - self._setpoint_c
+        self._setpoint_c = setpoint_c
+        if self._at is not None and ti_h > 0:
+            self._planned_k *= math.exp(-max(min(now - self._at, MAX_STEP), timedelta(0)).total_seconds() / 3600 / ti_h)
+        return self._planned_k
 
     def shift(self, shift_k: float) -> None:
         """Move the integral part by shift_k, within its limit."""

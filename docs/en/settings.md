@@ -290,7 +290,7 @@ of 15 minutes) and the setpoint acts at once (gain, 1–6 K of flow per kelvin d
 slow part removes what stays (at most ± 6 K). Both strengths follow from the learned inertia of the house, at
 first from the heating surface type: the room is to approach its setpoint within a sixth of the inertia (6 to
 24 hours). When the room is too warm, the flow target falls from 0.2 K above the setpoint down to the lower
-limit of the set value at 0.5 K. The slow part rests while Sunflow cannot or shall not heat (block, fault,
+limit of the set value at 0.5 K. The rooms reach a new setpoint within hours; what is still missing meanwhile does not count for the slow part. It rests while Sunflow cannot or shall not heat (block, fault,
 program not heating, mode off, device not reachable, no room counts) – not during hot water, defrost or pauses
 of the compressor. It is the same for both heating circuit functions. In mode "learning only" the correction
 has no effect back and may run to its limit.
@@ -325,7 +325,7 @@ device profile: Sunflow measures it at your plant.
   flow target only in valid heating (not in the after-run of hot water or defrosting and not before the bypass
   valve has been closed for 10 minutes).
 
-While nothing is measured yet (about an hour of steady running), Sunflow writes nothing ("still learning") –
+While nothing is measured yet (about an hour of steady running), Sunflow writes no set value ("still learning"; only the room thermostat block already follows the rooms) –
 even when "Lernen + Regeln" is already switched on; afterwards it starts by itself. What is measured does not
 age by the calendar; only new observations replace it. The section **Learned** shows the values (swing, ran
 through, stopped at, allowed distance, start margin, wait before the restart) and the table **Compressor

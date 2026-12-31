@@ -46,6 +46,7 @@ from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any
 
+from sunflow.devices.discovery import GAP_BRIDGE
 from sunflow.i18n import number, t
 
 from .budget import SETPOINT_REASONS
@@ -55,6 +56,7 @@ from .defaults import (
     LOWER_AFTER_S,
     OWN_WRITE_CONFIRM_S,
     PEAK_LOOKBACK_S,
+    PEAK_RECENT_S,
     RESTART_AFTER_S,
     RESTART_DEMAND_K,
     RESTART_UNKNOWN_SWINGS,
@@ -130,8 +132,11 @@ RESTART_AFTER = timedelta(seconds=RESTART_AFTER_S)
 LOWER_AFTER = timedelta(seconds=LOWER_AFTER_S)
 JUST_BEFORE = timedelta(seconds=STOP_AFTER_WRITE_S)
 PEAK_LOOKBACK = timedelta(seconds=PEAK_LOOKBACK_S)
+PEAK_RECENT = timedelta(seconds=PEAK_RECENT_S)
 # The real block follows Sunflow's own switch within this time (writing for real)
 BLOCK_CONFIRM = timedelta(seconds=OWN_WRITE_CONFIRM_S)
+# Longer than the snapshots keep a state from before an outage (discovery.GAP_BRIDGE): that one says nothing about the switch
+OFF_CONFIRM = GAP_BRIDGE + timedelta(minutes=1)
 # A release the heat pump does not show is written again after BLOCK_CONFIRM, doubled each time up to this
 RELEASE_CONFIRM_MAX = timedelta(hours=1)
 
@@ -251,6 +256,10 @@ class Guard:
         self.off_real = state.get("off_real") is True
         self.off_via: str | None = state.get("off_via") if state.get("off_via") in (OFF_SWITCH, OFF_SETPOINT) else None
         self.off_from_c = _float(state.get("off_from_c"))
+        # The heat pump has shown Sunflow's block; when Sunflow may have released it without knowing (no answer, or the
+        # integration's watchdog while the App was away) - over once the heat pump still shows it after that
+        self.block_shown = self.off_real
+        self.release_sent: datetime | None = datetime.min.replace(tzinfo=UTC) if self.off_real else None
         # Sunflow released its block and the heat pump has not shown it yet (11): since when, and how many
         # releases before it did not arrive
         self.release_at = _time(state.get("release_at"))
@@ -324,8 +333,8 @@ class Guard:
         while self._peaks and now - self._peaks[0][0] > PEAK_LOOKBACK:
             self._peaks.popleft()
 
-    def _peak(self) -> float | None:
-        return max((p for _, p in self._peaks), default=None)
+    def _peak(self, since: datetime | None = None) -> float | None:
+        return max((p for at, p in self._peaks if since is None or at >= since), default=None)
 
     # One minute
 
@@ -348,7 +357,7 @@ class Guard:
         self._follow_writers(data, result)
         self._curve = self._own_curve(data)
         low, high = result.limits = self._range(data)
-        self._follow_block(reading, result, now)
+        self._follow_block(reading, result, now, data.settings)
         self._limits(data, result, low, high)
         inactive = self._inactive(data, tv)
         result.inactive = tuple(inactive)
@@ -356,6 +365,8 @@ class Guard:
             result.phase = PHASE_INACTIVE
             result.wait = _wait(WAIT_INACTIVE, causes=inactive)
             self.off_since = None
+            if inactive == [NOT_LEARNED]:
+                self._too_warm(data, result, low)
         else:
             self._decide(data, result, tv, running, low, high)
         result.setpoint_c = self.written_c
@@ -376,6 +387,7 @@ class Guard:
             return
         self.run_since = None
         self._allowed = None
+        self._peaks.clear()
         if reading.activity in BUSY or reading.compressor is not False:
             self.off_since = None
         elif self.off_since is None:
@@ -486,7 +498,14 @@ class Guard:
         result.events.append(event)
         result.foreign = event
 
-    def _follow_block(self, reading: Reading, result: GuardResult, now: datetime) -> None:
+    def shows_off(self, reading: Reading, settings: ControlSettings) -> bool | None:
+        """Does the heat pump show Sunflow's off: its block, or the lowest set value (None: unknown)."""
+        if self.off_via != OFF_SETPOINT:
+            return reading.blocked
+        value, low = reading.set_value, settings.entity_min
+        return None if value is None or low is None else value <= low + settings.step / 2 + _EPS
+
+    def _follow_block(self, reading: Reading, result: GuardResult, now: datetime, settings: ControlSettings) -> None:
         """A block Sunflow did not set is kept and only shown (status, UI, journal), never released (11).
 
         In the shadow Sunflow writes nothing, so every real block is someone else's. While Sunflow writes for
@@ -494,13 +513,24 @@ class Guard:
         follow Sunflow's switch; after that a real state other than Sunflow's is someone else's doing - a
         block set by someone else is foreign, Sunflow's block released by someone else is released.
         """
-        if reading.blocked is None or self.off_via == OFF_SETPOINT:
-            # Off by the lowest set value: no block at the heat pump to compare with
+        shown = self.shows_off(reading, settings)
+        if shown is None:
             return
-        if self.release_at is not None and not self.follow_release(reading.blocked, now, result.notes):
+        if self.release_at is not None and not self.follow_release(shown, now, result.notes):
+            return
+        if self.off_via == OFF_SETPOINT:
+            if self.off_real and self.block and not shown and not (
+                self.block_written_at is not None and timedelta(0) <= now - self.block_written_at <= BLOCK_CONFIRM
+            ):
+                # Not switched off (lost, or someone else raised it): the rules ask for it again. It stays Sunflow's own
+                # and is given back all the same: an entity may show it late (ebusd)
+                self.block, self.block_at, self.block_reason = False, now, None
             return
         if self.off_real:
             if reading.blocked:
+                self.block_shown = True
+                if self.release_sent is not None and now > self.release_sent:
+                    self.release_sent = None
                 # Sunflow's own block (off_real decides, not the virtual state of the shadow): its own until given
                 # back (shadow.py), also when the switch went through without an answer; in the shadow the virtual
                 # state stays as it is
@@ -508,12 +538,15 @@ class Guard:
                     self.block, self.block_at = True, self.block_at or now
                     self.block_reason = self.block_reason if self.block_reason not in (None, FOREIGN) else ROOM_WARM
                 return
-            if self.block_written_at is not None and timedelta(0) <= now - self.block_written_at <= BLOCK_CONFIRM:
+            if self.block_written_at is not None and timedelta(0) <= now - self.block_written_at <= OFF_CONFIRM:
                 # Sunflow's own switch not shown yet
                 return
             # Not at the heat pump (released by someone else, or a switch without answer that did not arrive)
-            if self.block is True:
-                result.notes.append((t("Raumthermostat-Sperre von außen aufgehoben, nicht von Sunflow."), True))
+            if self.block is True and self.release_sent is None:
+                result.notes.append((
+                    t("Raumthermostat-Sperre von außen aufgehoben, nicht von Sunflow.") if self.block_shown
+                    else t("Raumthermostat-Sperre gesetzt, die Wärmepumpe zeigt sie aber nicht: nicht übernommen."), True,
+                ))
             self.off_real, self.off_via, self.off_from_c = False, None, None
             self.block, self.block_at, self.block_reason = False, now, None
             return
@@ -539,7 +572,7 @@ class Guard:
     def released(self, now: datetime) -> None:
         """Sunflow's release of its block was sent; Home Assistant also accepts it for an unavailable entity, so it
         counts only once the heat pump shows it (follow_release)."""
-        self.off_real, self.off_via, self.off_from_c = False, None, None
+        self.off_real = False
         self.release_at = now
 
     def follow_release(self, blocked: bool | None, now: datetime, notes: list[tuple[str, bool]]) -> bool:
@@ -551,15 +584,19 @@ class Guard:
             return False
         if not blocked:
             self.release_at, self.release_tries = None, 0
+            self.off_via, self.off_from_c = None, None
             return True
         if timedelta(0) <= now - self.release_at <= min(BLOCK_CONFIRM * 2**self.release_tries, RELEASE_CONFIRM_MAX):
             return False
         if self.release_tries == 0:
-            notes.append((t("Raumthermostat-Sperre ist noch gesetzt: Das Aufheben kam nicht an, Sunflow versucht es weiter."), True))
+            notes.append((
+                t("Die Wärmepumpe zeigt noch den kleinsten Stellwert: Das Freigeben kam nicht an, Sunflow versucht es weiter.") if self.off_via == OFF_SETPOINT
+                else t("Raumthermostat-Sperre ist noch gesetzt: Das Aufheben kam nicht an, Sunflow versucht es weiter."), True,
+            ))
         self.release_at = None
         # Bounded: only the waiting time grows with it
         self.release_tries = min(self.release_tries + 1, 10)
-        self.off_real, self.off_via = True, OFF_SWITCH
+        self.off_real, self.off_via = True, self.off_via or OFF_SWITCH
         # Without a time: the minimum duration of the block was over before the first release
         self.block, self.block_at, self.block_reason = True, None, ROOM_WARM
         return True
@@ -635,10 +672,10 @@ class Guard:
         """The rooms want heat: below their target + RESTART_DEMAND (unknown rooms: yes)."""
         return data.room_c is None or data.plan_c is None or data.room_c < data.plan_c + RESTART_DEMAND_K - _EPS
 
-    def bound(self, data: GuardInput, low: float, high: float, allowed: float | None) -> float | None:
+    def bound(self, data: GuardInput, low: float, high: float, allowed: float | None, since: datetime | None = None) -> float | None:
         """Lowest set value that keeps the compressor running: peak of Tv − allowed distance + swing; None
-        without a Tv of the running compressor."""
-        peak, swing = self._peak(), data.values.steady_swing
+        without a Tv of the running compressor. since: counting the peak from then on only."""
+        peak, swing = self._peak(since), data.values.steady_swing
         if peak is None or allowed is None or swing is None:
             return None
         step = data.settings.step
@@ -688,6 +725,12 @@ class Guard:
             result.phase = activity
             result.wait = _wait(WAIT_BUSY, causes=[activity])
             return
+        if self.release_at is not None and data.reading.blocked:
+            # Released, but the heat pump still shows the block: no set value starts it now
+            result.phase = PHASE_BLOCKED
+            result.wait = _wait(WAIT_BLOCKED)
+            self.off_since = None
+            return
         if not running:
             if self._block_warm(data, result, low):
                 return
@@ -699,6 +742,14 @@ class Guard:
                 result.wait = _wait(WAIT_OFF)
                 return
             result.off_since = self.off_since
+            effective, current = data.reading.values.get(FLOW_SETPOINT), data.reading.set_value
+            taken_over = self.written_at is None or now - self.written_at >= timedelta(seconds=data.settings.adopt_delay_s)
+            if effective and current is not None and effective < current - data.settings.deadband - _EPS and taken_over:
+                # The heat pump keeps to a lower setpoint of its own (4): a higher set value starts nothing
+                self._restart = None
+                result.phase = PHASE_OFF
+                result.wait = _wait(SELF_LIMITED)
+                return
             result.restart_at = self._restart_at(data)
             # With the compressor off the flow sensor may show heat left in the indoor unit: the colder of flow
             # and return is the heating circuit
@@ -762,7 +813,9 @@ class Guard:
             return
         wanted = max(result.desired_c, bound) if bound is not None else result.desired_c
         if wanted >= in_force - data.settings.deadband - _EPS:
-            if self._block_warm(data, result, low):
+            recent = self.bound(data, low, high, allowed, now - PEAK_RECENT)
+            nothing_left = max(result.desired_c, recent or low) >= in_force - data.settings.deadband - _EPS
+            if nothing_left and self._block_warm(data, result, low):
                 # The set value is as low as it gets and the room is still too warm
                 return
             if own_limit is not None:
@@ -826,7 +879,7 @@ class Guard:
         the flow target, else the set value before switching off). The event to write; None when there is
         nothing of Sunflow's to give back or no value to write. Only off_real decides: in the shadow the virtual
         block may already be released."""
-        if not self.off_real:
+        if not self.off_real and self.release_at is None:
             return None
         event = {"at": _iso(now), "kind": WRITE_EVENT, "reason": BLOCK_OFF, "block": False, "block_reason": HANDED_BACK,
                  "phase": PHASE_INACTIVE, "shadow": False, "via": self.off_via or OFF_SWITCH}
@@ -844,9 +897,7 @@ class Guard:
         if event.get("via") == OFF_SETPOINT:
             self.written_c, self.written_at, self.written_reason = float(event["value_c"]), now, HANDED_BACK
             self._expect(event, now)
-            self.off_real, self.off_via, self.off_from_c = False, None, None
-        else:
-            self.released(now)
+        self.released(now)
         self.recent_writes.append(event)
         del self.recent_writes[:-GUARD_RECENT_MAX]
 
@@ -892,6 +943,7 @@ class Guard:
     def switching_off(self) -> None:
         """Sunflow switches the heat pump off: its own off from before the call on, given back whatever happens to it (11)."""
         self.off_real, self.release_at, self.release_tries = True, None, 0
+        self.block_shown, self.release_sent = False, None
 
     def unclear(self, event: dict[str, Any], note: tuple[str, bool] | None, now: datetime) -> None:
         """A real write failed (taken back by undo) but may have arrived all the same: a change to its value is
@@ -901,6 +953,8 @@ class Guard:
             self.off_real, self.off_via = True, event.get("via") or OFF_SWITCH
             self.block_written_at = now
             self.off_from_c = event.get("from_c")
+        elif event["reason"] == BLOCK_OFF:
+            self.release_sent = now
         self._expect(event, now)
         if event["reason"] in SETPOINT_REASONS:
             self._open = (event, note)
@@ -995,15 +1049,15 @@ class Guard:
 
     def off_mode(self, data: GuardInput) -> str | None:
         """How Sunflow can switch this heat pump off (11): its block; without one, with a fixed flow, the lowest
-        set value its entity takes when the restart margin learned at this heat pump keeps it below what the
-        heat circuit can cool to (the room); else not at all."""
+        set value its entity takes when the room is not colder: the water of the heat circuit never is, and a start
+        needs a set value above it. Else, or with no value known to start it again, not at all."""
         settings = data.settings
         if settings.has_block:
             return OFF_SWITCH
-        low, margin = settings.entity_min, data.values.restart_margin()
-        if data.reading.setpoint_kind != DIRECT or low is None or margin is None or data.room_c is None:
+        low = settings.entity_min
+        if data.reading.setpoint_kind != DIRECT or low is None or data.values.restart_margin() is None or data.room_c is None:
             return None
-        return OFF_SETPOINT if low + margin <= data.room_c + _EPS else None
+        return OFF_SETPOINT if low <= data.room_c + _EPS else None
 
     def _may_switch(self, data: GuardInput) -> bool:
         """Sunflow may switch the heat pump off or on again: its off is not someone else's and lasted its minimum
@@ -1011,6 +1065,16 @@ class Guard:
         if self.block_reason == FOREIGN:
             return False
         return self.block_at is None or data.at - self.block_at >= timedelta(seconds=data.settings.block_min_s)
+
+    def _too_warm(self, data: GuardInput, result: GuardResult, low: float) -> None:
+        """Nothing learned yet: the set value stays, but the room alone decides about the block (11). A heat pump too
+        large for the weather would never run long enough to learn anything."""
+        self._release(data, result)
+        if self.block:
+            result.phase = PHASE_BLOCKED
+            result.wait = _wait(WAIT_BLOCKED, causes=[self.block_reason] if self.block_reason else [])
+        elif data.reading.activity not in BUSY:
+            self._block_warm(data, result, low)
 
     def _release(self, data: GuardInput, result: GuardResult) -> None:
         """Sunflow's block is released once the room is back near its target (or unknown), after the minimum duration."""
@@ -1036,7 +1100,7 @@ class Guard:
             return False
         if result.desired_c is not None and result.desired_c > low + _EPS:
             return False
-        if (via := self.off_mode(data)) is None:
+        if (via := self.off_mode(data)) is None or (via == OFF_SETPOINT and self.foreign.refused(data.settings.entity_min)):
             return False
         why = t("Raum {room} °C, {k} K über dem Ziel {plan} °C", room=number(room), k=number(room - plan), plan=number(plan))
         value = data.settings.entity_min if via == OFF_SETPOINT else None
