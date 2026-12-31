@@ -59,7 +59,7 @@ def _medians(*objects: dict[str, Any], **more: Any) -> list[list[float]]:
 ])
 def test_brightness_of_usual_rooms(size: tuple[float, float], openings: list[dict[str, Any]], median: float) -> None:
     """Half of the room gets at least this much of the light outside (percent), as a second program works it out."""
-    [[now, planned]] = _medians(_house(size, openings))
+    [[now, planned, *_]] = _medians(_house(size, openings))
     assert now == pytest.approx(median, abs=0.02)
     assert planned == now
 
@@ -108,7 +108,7 @@ def test_light_through_a_bare_opening(away: float, share: float) -> None:
 @pytest.mark.parametrize("rotation", [0, 30])
 def test_a_planned_canopy_takes_half(rotation: float) -> None:
     """However the house is turned, a grey sky is alike all around."""
-    [[now, planned]] = _medians(_house(BEDROOM, [_window()], pv=CANOPY, rotation=rotation))
+    [[now, planned, *_]] = _medians(_house(BEDROOM, [_window()], pv=CANOPY, rotation=rotation))
     assert [now, planned] == pytest.approx([0.443, 0.21], abs=0.02)
 
 
@@ -118,7 +118,7 @@ def test_a_planned_canopy_takes_half(rotation: float) -> None:
 def test_a_roof_over_the_terrace(stands: str, expected: list[float]) -> None:
     """A carport whose modules are all planned is no part of what stands today, unless it is said to be."""
     [medians] = _medians(_house(BEDROOM, [TERRACE_DOOR]), {**TERRACE_ROOF, "stands": stands})
-    assert medians == pytest.approx(expected, abs=0.02)
+    assert medians[:2] == pytest.approx(expected, abs=0.02)
 
 
 def test_windows_know_the_planned_roof_too() -> None:
@@ -255,7 +255,54 @@ def test_the_calendar_tells_what_the_plan_does(clear: bool) -> None:
     house = _house(BEDROOM, [_window()], pv=CANOPY)
     year = js("return (await (await scene.roomLight([house])).calendar(0, clear))['room-1']", house=house, clear=clear)
     assert [case[2][NOON] * 100 for case in year] == pytest.approx(_at(house, 2, NOON, clear=clear)["median"])
-    assert [case[11][0] for case in year] == [0, 0]
+    assert [case[11][0] for case in year] == [0, 0, 0, 0]
+
+
+AWNING = {"id": "awning", "kind": "awning", "x": 0, "z": BEDROOM[1] / 2 + OUTER + 1.25, "rotation": 0, "width": 4, "depth": 2.5, "height": 2.6, "tilt": 15, "extension": 1}
+
+
+def test_an_awning_darkens_the_room_when_out() -> None:
+    """Rolled in it takes nothing, out it takes much, together with planned modules at least as much as each alone."""
+    [bare] = _medians(_house(BEDROOM, [TERRACE_DOOR], pv=CANOPY))
+    [found] = _medians(_house(BEDROOM, [TERRACE_DOOR], pv=CANOPY), AWNING)
+    now, planned, awning, both = found
+    assert [now, planned] == pytest.approx(bare[:2], rel=0.03)
+    assert bare[2:] == bare[:2]
+    assert 0.2 * now < awning < 0.7 * now
+    assert both <= min(planned, awning)
+
+
+def test_an_awning_keeps_the_sun_out() -> None:
+    """It takes the patch of the sun in June; in winter it stays rolled in."""
+    times = """
+        const light = await scene.roomLight(objects);
+        const { momentAt } = await scene.times();
+        const patch = async (month) => (await light.at(momentAt(month, 15), true)).floors[0].rooms[0].values.map((values) => Math.max(...values.filter((value) => !Number.isNaN(value))));
+        return [await patch(5), await patch(11)];
+    """
+    summer, winter = js(times, objects=[_house(BEDROOM, [TERRACE_DOOR]), AWNING])
+    assert summer[2] < 0.2 * summer[0]
+    assert winter[2:] == winter[:2]
+
+
+@pytest.mark.parametrize(("latitude", "months"), [pytest.param(50, [3, 4, 5, 6, 7, 8], id="north"), pytest.param(-35, [0, 1, 2, 9, 10, 11], id="south")])
+def test_awnings_are_out_in_the_warm_half_of_the_year(latitude: float, months: list[int]) -> None:
+    """Where the year is worked out they are taken for rolled in from October to March, in the south the other way round."""
+    out = js("const { caseIn } = await scene.windows(); return [...Array(12).keys()].filter((month) => caseIn(3, month, latitude) === 3)", latitude=latitude)
+    assert out == months
+
+
+def test_the_year_knows_when_awnings_are_out() -> None:
+    """The months of a window and a room's calendars take light for an awning in summer only."""
+    window, sun, room = js("""
+        const { windows: [{ light }] } = await scene.windowLight(objects);
+        const { glass } = await scene.roomSun(objects, "room-1");
+        const year = await (await scene.roomLight(objects)).calendar(0, true);
+        return [light, glass, year["room-1"].map((months) => months.map((slots) => slots[15]))];
+    """, objects=[_house(BEDROOM, [TERRACE_DOOR]), AWNING])
+    for rolled_in, _, rolled_out, _ in (window, sun, room):
+        assert [rolled_out[month] == rolled_in[month] for month in (0, 1, 2, 9, 10, 11)] == [True] * 6
+        assert rolled_out[5] < 0.7 * rolled_in[5]
 
 
 def test_overlapping_windows_count_once() -> None:

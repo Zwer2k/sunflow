@@ -533,7 +533,8 @@ dormers too) how much light it gets and what planned modules and awnings take fr
   it.
 - **Light**: the loss over the year to what is ticked above: "with the planned modules" (all PV arrays
   marked as planned, also on a fence) and "with the awning out". The column only shows where something
-  is planned or there is an awning, and one of them is ticked.
+  is planned or there is an awning, and one of them is ticked. The awning counts from April to September only;
+  in the winter half of the year it is taken for rolled in (in the southern hemisphere the other way round).
 
 "covered" stands at windows with something right in front of them, a garage built onto the wall for
 example. Windows behind a wing are not in the list. Roof windows and dormers are called by their side of
@@ -558,6 +559,9 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
   the one to compare rooms and plans by. "Overcast" and "Sunny" show the rooms in a **month and at a time of day**,
   "Now" sets both to this moment. "Sunny" shows the patch of sun at the height of a table, and adds the light that
   floor, walls and the ground outside throw back. The scene moves its sun along.
+- **"with the awning out"** (only with an awning in the scene) holds for plans, list and calendars. Below it stands
+  which rooms the awning takes how much light from. From October to March it counts as rolled in (in the southern
+  hemisphere from April to September), except in "Comparison", which knows no month.
 - **The list** names the rooms that lose most first.
 - **An opened room** shows over the year when it is bright enough without a lamp (at least "bright", beside the patch
   of sun). A second calendar shows in which month and at which time the sun comes in, and when the modules

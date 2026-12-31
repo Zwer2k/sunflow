@@ -7,7 +7,7 @@ import { storeys } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
 import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
-import { AWNING, PLANNED } from "../lib/site/window-light.js";
+import { AWNING, PLANNED, awningsIn, caseIn } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -44,6 +44,9 @@ const listed = (names) => (names.length > NAMES ? `${names.slice(0, NAMES).join(
 const monthName = (month, style = "long") => new Date(2026, month, 15).toLocaleString(locale(), { month: style });
 // The skies there are for a time; without one the rooms are shown as they are compared
 const SKIES = { grey: t("trüb"), clear: t("sonnig") };
+/** A floor's rooms without and with the planned modules, the awnings rolled in or out. */
+const casesOf = (values, out) => [values[out], values[out | PLANNED]];
+const pairsOf = (floor, out) => ({ ...floor, rooms: floor.rooms.map((room) => ({ ...room, values: casesOf(room.values, out), median: casesOf(room.median, out), read: casesOf(room.read, out) })) });
 const SAID = { grey: t("Trüb"), clear: t("Sonnig") };
 // A place this bright (hundreds of lux) has the sun on it
 const SUNLIT = 20;
@@ -393,7 +396,7 @@ class SunflowRoomLight extends LitElement {
 
   /** The brightness of a floor's rooms as the address of a picture. */
   _picture(floor, which, line, [left, top, width, depth]) {
-    const key = `${floor.floor}/${which}/${line}/${this._timed?.key ?? ""}`;
+    const key = `${floor.floor}/${which}/${line}/${this._out}/${this._timed?.key ?? ""}`;
     if (!this._pictures.has(key)) {
       if (this._pictures.size >= PICTURES) this._pictures.clear();
       const canvas = document.createElement("canvas");
@@ -465,8 +468,8 @@ class SunflowRoomLight extends LitElement {
     };
     return html`<div class="seg" role="group" aria-label=${t("Licht für")}>${[[null, t("Vergleich")], ...Object.entries(SAID)].map(([key, label]) => html`<button aria-pressed=${String(sky === key)} @click=${() => choose(key)}>${label}</button>`)}</div>
       ${sky ? html`<div class="when">
-        <label for="month">${t("Monat")}</label><input id="month" type="range" min="0" max="11" .value=${String(month)} aria-valuetext=${monthName(month)} @input=${(event) => this._pick(Number(event.target.value), at)} /><output>${monthName(month)}</output>
-        <label for="time">${t("Uhrzeit")}</label><input id="time" type="range" min="0" max=${SLOTS - 1} .value=${String(at)} aria-valuetext=${clock(at)} @input=${(event) => this._pick(month, Number(event.target.value))} /><output>${clock(at)}</output>
+        <label for="month">${t("Monat")}</label><input id="month" type="range" min="0" max="11" .value=${String(month)} aria-valuetext=${monthName(month)} @input=${(event) => this._pick(Number(event.target.value), this._slot.at)} /><output>${monthName(month)}</output>
+        <label for="time">${t("Uhrzeit")}</label><input id="time" type="range" min="0" max=${SLOTS - 1} .value=${String(at)} aria-valuetext=${clock(at)} @input=${(event) => this._pick(this._slot.month, Number(event.target.value))} /><output>${clock(at)}</output>
         <button class="secondary" @click=${() => { const now = slotNow(); this._pick(now.month, now.at); }}>${t("Jetzt")}</button></div>` : nothing}`;
   }
 
@@ -479,6 +482,21 @@ class SunflowRoomLight extends LitElement {
       ${line ? t("Linie: So weit ist es ohne die Module sehr hell.") : nothing}</p>`;
   }
 
+  /** Whether the awnings are out in all that is shown, and what they take of the rooms' light by themselves. */
+  _renderAwning() {
+    if (!this._awnings) return nothing;
+    const lit = this._sky ? this.kept.lit?.sky === this._sky && this.kept.lit : this._result;
+    const [from, to] = awningsIn(this.location?.latitude ?? 0).map((month) => monthName(month));
+    const inside = this._sky && lit && !caseIn(AWNING, lit.month, this.location.latitude);
+    const names = this._out && lit ? this._rooms({ ...this._result, floors: lit.floors }).flatMap(({ room: { median }, name }) => {
+      const share = median[0] >= LEVELS[0] ? median[AWNING] / median[0] : 1;
+      return share < LESS[0].from ? [t("{room} (etwa {n} % weniger)", { room: name, n: less(share) })] : [];
+    }) : [];
+    return html`<label class="check"><input type="checkbox" .checked=${Boolean(this._out)} @change=${(event) => this._keep({ awning: event.target.checked })} /> ${t("mit ausgefahrener Markise")}</label>
+      ${this._out && lit ? html`<p>${inside ? nothing : names.length ? t("Die Markise nimmt Licht: {rooms}.", { rooms: listed(names) }) : t("Die Markise nimmt keinem Raum spürbar Licht.")}
+        ${this.location ? t("Von {from} bis {to} gilt sie als eingefahren.", { from, to }) : nothing}</p>` : nothing}`;
+  }
+
   _renderPlans(result, first) {
     const building = this._building;
     const floors = this._timed?.floors ?? result.floors;
@@ -487,7 +505,7 @@ class SunflowRoomLight extends LitElement {
     const [large, set] = [line ? this.kept.large ?? null : 0, (which) => this._keep({ large: this.kept.large === which ? null : which })];
     const shown = large === null ? [0, 1] : [large];
     const caption = (which) => (this._pointed?.which === which ? this._pointed.text : line ? [t("bisher"), t("mit Modulen")][which] : floorShort(floor.floor));
-    return html`${this._renderWhen()}
+    return html`${this._renderWhen()}${this._renderAwning()}
       ${result.floors.length > 1 ? html`<div class="seg">${result.floors.map((entry) => html`<button aria-pressed=${String(entry.floor === floor.floor)} @click=${() => this._keep({ floor: entry.floor })}>${floorShort(entry.floor)}</button>`)}</div>` : nothing}
       <div class="plans ${shown.length === 1 ? "one" : ""} ${this._stale ? "old" : ""}">${shown.map((which) => html`<button class="plan" aria-pressed=${String(large === which)}
         title=${line ? (large === null ? t("Groß zeigen") : t("Beide zeigen")) : building.name ?? ""} @click=${() => { if (line) set(which); }}>${this._drawPlan(floor, which, line)}<span>${caption(which)}</span></button>`)}</div>
@@ -566,7 +584,7 @@ class SunflowRoomLight extends LitElement {
     const sky = this._sky ?? "grey";
     const year = this.kept.years?.get(`${floor.floor}/${sky}`)?.[room.id];
     if (!year) return html`<progress aria-label=${t("Berechnung läuft")}></progress>`;
-    const [now, then] = year;
+    const [now, then] = casesOf(year, this._out);
     const enough = (month) => this._times(month.map((value) => (level(value) >= 2 ? 2 : 0)));
     const said = (month) => {
       const [times, left] = [enough(now[month]), enough(then[month])];
@@ -600,11 +618,10 @@ class SunflowRoomLight extends LitElement {
     if (!this.location) return html`<p>${t("Ohne Standort weiß Sunflow nicht, wann die Sonne kommt: unter „Standort (GPS)“ eintragen.")}</p>`;
     const sun = this.kept.suns?.get(`${floor.floor}/${room.id}`);
     if (!sun) return html`<progress aria-label=${t("Berechnung läuft")}></progress>`;
-    const awnings = this.site.objects.some((object) => object.kind === "awning");
-    const out = awnings && this.kept.awning ? AWNING : 0;
+    const out = this._out;
     const [now, then] = [sun.slots[out], sun.slots[out | (this._result.planned ? PLANNED : 0)]];
     if (now.every((month) => month.every((value) => !value))) {
-      return html`<p>${room.stairs && !room.windows ? t("Durch die Treppenöffnung kann etwas Sonne kommen; das zählt hier noch nicht.") : t("Direkte Sonne kommt hier nicht herein.")}</p>${this._renderAwning(awnings)}`;
+      return html`<p>${room.stairs && !room.windows ? t("Durch die Treppenöffnung kann etwas Sonne kommen; das zählt hier noch nicht.") : t("Direkte Sonne kommt hier nicht herein.")}</p>`;
     }
     const said = (month) => {
       const [times, left] = [this._times(now[month]), this._times(then[month])];
@@ -629,12 +646,7 @@ class SunflowRoomLight extends LitElement {
       ${helps ? html`<p>${t("Im Sommer halten die Module die hohe Sonne ab, im Winter kommt sie darunter herein.")}</p>` : nothing}
       ${this._renderCalendar((month, at) => [look(month, at), null], t("Sonne im Raum nach Monat und Uhrzeit"), (month, at) => this._pick(month, at))}
       <div class="legend"><span><i class="full"></i>${t("Sonne")}</span><span><i class="some"></i>${t("etwas Sonne")}</span>${lost ? html`<span><i class="taken"></i>${t("nehmen die Module")}</span>` : nothing}</div>
-      <p aria-live="polite">${slot ? `${t("{month}, {time} Uhr", { month: monthName(slot.month), time: clock(slot.at) })}: ${words[look(slot.month, slot.at)]}` : t("Bei klarem Himmel. Tippe auf eine Stelle, um die Sonne dort im Haus zu sehen.")}</p>
-      ${this._renderAwning(awnings)}`;
-  }
-
-  _renderAwning(there) {
-    return there ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this.kept.awning)} @change=${(event) => this._keep({ awning: event.target.checked })} /> ${t("mit ausgefahrener Markise")}</label>` : nothing;
+      <p aria-live="polite">${slot ? `${t("{month}, {time} Uhr", { month: monthName(slot.month), time: clock(slot.at) })}: ${words[look(slot.month, slot.at)]}` : t("Bei klarem Himmel. Tippe auf eine Stelle, um die Sonne dort im Haus zu sehen.")}</p>`;
   }
 
   render() {
@@ -651,9 +663,12 @@ class SunflowRoomLight extends LitElement {
       return html`${choice}<p>${t("Zeichne zuerst die Räume ein, dann zeigt Sunflow, wie hell sie sind.")}</p>
         <button class="primary wide" @click=${() => this._tell("plan", { id: building.id, floor: 0 })}>${icon("plan", 16)}${t("Räume einzeichnen")}</button>`;
     }
-    const result = this._result;
+    this._awnings = this.site.objects.some((object) => object.kind === "awning");
+    this._out = this._awnings && this.kept.awning ? AWNING : 0;
+    const shown = (found) => found && { ...found, floors: found.floors.map((floor) => pairsOf(floor, this._out)) };
+    const result = shown(this._result);
     // Of the same result and sky; the time may be the one before while the next is worked out
-    this._timed = this._sky && this.kept.lit?.sky === this._sky ? this.kept.lit : null;
+    this._timed = shown(this._sky && this.kept.lit?.sky === this._sky ? this.kept.lit : null);
     this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location);
     const rooms = result ? this._rooms(result) : [];
     const guessed = result?.floors.find((floor) => floor.rooms.some((room) => room.assumed));

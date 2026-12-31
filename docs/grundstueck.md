@@ -560,7 +560,8 @@ nehmen:
   stünde.
 - **Licht**: der Verlust im Jahr durch das, was oben angehakt ist – „mit den geplanten Modulen“ (alle
   PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“. Die Spalte
-  erscheint nur, wenn etwas geplant ist oder eine Markise da ist, und etwas davon angehakt ist.
+  erscheint nur, wenn etwas geplant ist oder eine Markise da ist, und etwas davon angehakt ist. Die Markise zählt nur
+  von April bis September, im Winterhalbjahr gilt sie als eingefahren (auf der Südhalbkugel umgekehrt).
 
 „verdeckt“ steht bei Fenstern, vor denen direkt etwas steht, etwa eine angebaute Garage. Fenster hinter
 einem Anbau fehlen in der Liste. Dachfenster und Gauben heißen nach ihrer Dachseite. Namen, Farben und
@@ -586,6 +587,9 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
   eignet sich, um Räume und Planungen zu vergleichen. „Trüb“ und „Sonnig“ zeigen die Räume zu einem **Monat und
   einer Uhrzeit**, „Jetzt“ stellt beides auf den Augenblick. Bei „Sonnig“ siehst du den Sonnenfleck in Tischhöhe,
   dazu kommt das Licht, das Boden, Wände und der Boden draußen zurückwerfen. Die Szene stellt ihren Sonnenstand mit.
+- **„mit ausgefahrener Markise“** (nur mit einer Markise in der Szene) gilt für Pläne, Liste und Kalender. Darunter
+  steht, welchen Räumen die Markise wie viel Licht nimmt. Von Oktober bis März gilt sie als eingefahren (auf der
+  Südhalbkugel von April bis September), außer im „Vergleich“, der keinen Monat kennt.
 - **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
 - **Ein geöffneter Raum** zeigt über das Jahr, wann es ohne Lampe hell genug ist (mindestens „hell“, neben dem
   Sonnenfleck). Ein zweiter Kalender zeigt, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint

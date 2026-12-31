@@ -17,7 +17,7 @@ import { along, area, clearOutline, distance, doorPane, doorWall, heading, inner
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
 import { openingsIn, stairsOn } from "./stairs.js";
 import { sceneDirection, sunPosition } from "./sun.js";
-import { AWNING, PLANNED, pointsIn, surroundings, throughReveal } from "./window-light.js";
+import { AWNING, PLANNED, caseIn, pointsIn, surroundings, throughReveal } from "./window-light.js";
 
 const RAD = Math.PI / 180;
 const PAUSE_MS = 40;
@@ -33,7 +33,8 @@ const GROUND = 0.85;
 // Places in a room are this far apart; its number is taken away from the walls by this much (metres)
 const STEP = 0.25;
 const BAND = 0.3;
-const CASES = [0, 1];
+// As window-light.js numbers them: bit 1 with the planned modules, bit 2 with the awnings out
+const CASES = [0, PLANNED, AWNING, PLANNED | AWNING];
 // The calendar's half hours, from when to when, and the direct light from which the sun counts (W/m²)
 export const FROM_HOUR = 5;
 export const SLOTS = 34;
@@ -133,16 +134,16 @@ function breather(progress, alive) {
  */
 function thrownBack({ site }, group, view, clears, seen) {
   const { plan, shell, base, high, windows, walls } = view;
-  const down = plan.rooms.map(() => [0, 0]);
-  const blue = plan.rooms.map(() => [0, 0]);
+  const down = plan.rooms.map(() => CASES.map(() => 0));
+  const blue = plan.rooms.map(() => CASES.map(() => 0));
   const lift = plan.rooms.map(() => 0);
   const glass = plan.rooms.map(() => 0);
   const rays = skyRays(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)).filter((ray) => ray.y > 0);
   // Half of the rays of a window's half of the sky look at the ground
   const all = skyRays(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)).length;
   for (const window of windows) {
-    const got = [0, 0];
-    const clearly = [0, 0];
+    const got = CASES.map(() => 0);
+    const clearly = CASES.map(() => 0);
     for (const ray of rays) {
       const own = [ray.x, ray.y, ray.z];
       for (const point of window.points) {
@@ -221,7 +222,7 @@ function sunIn(view, { ask, arrives, group, clears, grids, spread }, { direction
   const none = () => CASES.map(() => clears.map(() => 0));
   const [low, up] = [none(), none()];
   const found = patches ? CASES.map(() => grids.map(({ nx, nz }) => new Float32Array(nx * nz))) : null;
-  const shares = (got) => (got ? [got[leaves ? 0 : 1], got[leaves ? 0 : 1] * got[2]] : [0, 0]);
+  const shares = (got) => CASES.map((which) => (got ? got[leaves ? 0 : 1] * (which & PLANNED ? got[2] : 1) * (which & AWNING ? got[3] : 1) : 0));
   for (const window of windows) {
     const rooms = window.behind.filter((room) => room >= 0);
     // The ground in front of it, as far as the sun gets there
@@ -274,7 +275,7 @@ function sunIn(view, { ask, arrives, group, clears, grids, spread }, { direction
 /**
  * The brightness of every divided floor of a building: {planned, assumed, alone, floors: [{floor, footprints, windows, openings,
  * rooms}]}, a room as {id, name, clear, grid, values, median, read, windows, assumed, frontDoor, stairs}. values, median and read
- * (the area bright enough to read, m²) are pairs: as it stands and with what is planned. Null when nobody waits for it any more.
+ * (the area bright enough to read, m²) are told for the cases of window-light.js: bit 1 with what is planned, bit 2 with the awnings out. Null when nobody waits for it any more.
  *
  * With a place on earth also at(moment, clear, alive), the floors as they are at a time under a grey or a clear sky ({outside: lux there,
  * floors}; values as before, a hundredth of the lux), and calendar(floor, clear, alive), each room's median by id: [case][month][half
@@ -296,12 +297,12 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
   for (const view of floors) {
     const { floor, plan, shell, base, walls, windows } = view;
     const ask = asker(scene, group, base, outside);
-    /** Adds what a direction brings to both cases, under a grey sky and an evenly blue one. */
+    /** Adds what a direction brings to all cases, under a grey sky and an evenly blue one. */
     const seen = (window, at, direction, bright, all, into, clearly, times = 1) => {
       const found = ask(window, at, direction);
       // Of a year's grey days half are with leaves on the trees
-      const [free, modules] = [found ? (found[0] + found[1]) / 2 : 0, found ? found[2] : 1];
-      const [grey, blue] = [brightness(bright, all, free, modules), brightness(all, all, free, modules)];
+      const [free, modules, awning] = [found ? (found[0] + found[1]) / 2 : 0, found ? found[2] : 1, found ? found[3] : 1];
+      const [grey, blue] = [brightness(bright, all, free, modules, awning), brightness(all, all, free, modules, awning)];
       for (const which of CASES) {
         into[which] += grey[which] * times;
         clearly[which] += blue[which] * times;
@@ -399,8 +400,9 @@ function timed(scene, floors, parts) {
         found.push({ ...floor, rooms: floor.rooms.map((room, index) => {
           const share = sun.sine > 0 ? lit(sun, clear, index, ground, inSun) : () => 0;
           const beam = inSun ? clearOutside(sun.sine).sun / 100 : 0;
-          const values = CASES.map((which) => room.values[which].map((grey, at) => share(which, grey, room.blue[which][at]) + (beam && beam * inSun.patches[which][index][at])));
-          return { ...room, values, median: CASES.map((which) => share(which, room.median[which], room.medianBlue[which])), read: readable(room.every, values, room.grid) };
+          const real = CASES.map((which) => caseIn(which, moment.getMonth(), scene.location.latitude));
+          const values = real.map((which) => room.values[which].map((grey, at) => share(which, grey, room.blue[which][at]) + (beam && beam * inSun.patches[which][index][at])));
+          return { ...room, values, median: real.map((which) => share(which, room.median[which], room.medianBlue[which])), read: readable(room.every, values, room.grid) };
         }) });
       }
       const outside = clearOutside(sun.sine);
@@ -419,7 +421,10 @@ function timed(scene, floors, parts) {
           const inSun = clear ? sunIn(view, tools, sun, false) : null;
           rooms.forEach((room, index) => {
             const share = lit(sun, clear, index, ground, inSun);
-            for (const which of CASES) found[index][which][month][slot] = share(which, room.median[which], room.medianBlue[which]);
+            for (const which of CASES) {
+              const real = caseIn(which, month, scene.location.latitude);
+              found[index][which][month][slot] = share(real, room.median[real], room.medianBlue[real]);
+            }
           });
           if (!await breathe(0)) return null;
         }
@@ -453,12 +458,11 @@ export async function roomSun(scene, floor, roomId, progress = () => {}, alive =
   const glass = windows.reduce((sum, window) => sum + (window.area * window.points.length) / window.whole, 0);
   const ask = asker(scene, group, base, outside);
   const breathe = breather(progress, alive);
-  const cases = [0, PLANNED, AWNING, PLANNED | AWNING];
   const moments = usualYear(site, location, sunCells(location.latitude, location.longitude), false);
   const days = Array.from({ length: 12 }, () => new Set());
   for (const moment of moments) days[moment.month].add(moment.day);
-  const counts = cases.map(() => Array.from({ length: 12 }, () => Array.from({ length: SLOTS }, () => [0, 0])));
-  const [hours, lit] = [0, 1].map(() => cases.map(() => new Array(12).fill(0)));
+  const counts = CASES.map(() => Array.from({ length: 12 }, () => Array.from({ length: SLOTS }, () => [0, 0])));
+  const [hours, lit] = [0, 1].map(() => CASES.map(() => new Array(12).fill(0)));
   const known = new Map();
   for (const [at, moment] of moments.entries()) {
     if (moment.direct < SUN_FROM) continue;
@@ -475,7 +479,7 @@ export async function roomSun(scene, floor, roomId, progress = () => {}, alive =
           if (!leaves || !throughReveal(window.hole.outline, point, [-own[0], -own[1], own[2]], window.outer - window.reveal)) continue;
           const got = ask(window, leaves, own);
           if (!got) continue;
-          for (const which of cases) {
+          for (const which of CASES) {
             const share = ((which & PLANNED ? got[2] : 1) * (which & AWNING ? got[3] : 1)) / window.points.length;
             found[which * 2] += got[0] * share;
             found[which * 2 + 1] += got[1] * share;
@@ -487,8 +491,8 @@ export async function roomSun(scene, floor, roomId, progress = () => {}, alive =
       if (!await breathe(at / moments.length)) return null;
     }
     const slot = Math.floor(moment.minute / 30) - FROM_HOUR * 2;
-    for (const which of cases) {
-      const share = (window) => shares[window][which * 2 + (moment.leaves ? 0 : 1)];
+    for (const which of CASES) {
+      const share = (window) => shares[window][caseIn(which, moment.month, location.latitude) * 2 + (moment.leaves ? 0 : 1)];
       if (!windows.some((_, window) => share(window) >= SHARE)) continue;
       const amount = windows.reduce((sum, window, of) => sum + ((window.area * window.points.length) / window.whole) * share(of), 0);
       hours[which][moment.month] += 1 / 6 / days[moment.month].size;
