@@ -331,8 +331,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
           Gitterrost), der auch in der Szene zu sehen ist. Am Hang liegt es frei. Lichtschächte, Lichthöfe und
           Außentreppen sind frei einstellbar: Maße, Form, Schräge, Wände, Boden, Abdeckung, Geländer, Stufen.
           *Umgesetzt.*
-       3. **Licht im Keller** (als Nächstes): Gelände, Schacht und Rost nehmen Licht weg, bei Fenstern und bei Räumen. Ohne
+       3. **Licht im Keller**: Gelände, Schacht und Rost nehmen Licht weg, bei Fenstern und bei Räumen. Ohne
           Fenster ist ein Kellerraum dunkel und verfälscht die Liste der anderen Räume nicht.
+          *Umgesetzt. Offen: Licht durch die Treppenöffnung.*
 
        Im Modell ist der Keller die Etage −1 (eine Kelleretage reicht), so bleiben gespeicherte Szenen, wie sie
        sind. Höhe des Hauses und Verschattung der Module ändern sich nicht.

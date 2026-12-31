@@ -1,6 +1,6 @@
 import { html, nothing } from "../../vendor/lit-all.min.js";
 import { inBasement, openingBottom, openingSize } from "../lib/site/openings.js";
-import { groundBefore, wellSettings, wellsOn } from "../lib/site/wells.js";
+import { WELL_COLORS, groundBefore, wellSettings, wellsOn } from "../lib/site/wells.js";
 import { metres } from "../lib/site/lengths.js";
 import { t } from "../lib/i18n.js";
 
@@ -9,6 +9,7 @@ const COVERS = { grating: t("Gitterrost"), glass: t("Glas"), lid: t("Deckel"), o
 const STAIRS = { none: t("Ohne"), left: t("Nach links"), right: t("Nach rechts"), out: t("Vom Haus weg") };
 const WALLS = { concrete: t("Beton"), stone: t("Naturstein"), planted: t("Bepflanzt") };
 const FLOORS = { concrete: t("Beton"), paving: t("Pflaster"), stone: t("Steinplatten"), gravel: t("Kies"), lawn: t("Rasen"), bed: t("Beet"), wood: t("Holzdeck") };
+const COLORS = { plain: null, white: "#f4f2ec" };
 const round = (value) => Math.round(value * 1000) / 1000;
 
 /** Ready ones to start from, their settings by the opening. */
@@ -70,6 +71,10 @@ export function wellCard({ owner, opening, index, ground, change, number }) {
         <p>${t("Oben weiter: Die Wände lehnen nach außen, so kommt mehr Licht herein. Bepflanzt wird daraus eine Böschung.")}</p>
         ${chips(t("Abdeckung"), COVERS, now.cover, (cover) => set({ cover }))}`}
     ${chips(t("Wände"), WALLS, now.walls, (walls) => set({ walls }))}
+    ${now.walls === "planted" ? nothing : html`<div class="pair">
+        ${chips(t("Farbe der Wände"), { plain: t("Ohne Anstrich"), white: t("Weiß") }, Object.keys(COLORS).find((key) => COLORS[key] === now.color), (key) => set({ color: COLORS[key] }))}
+        <label class="field"><span>${t("Eigene Farbe")}</span><input type="color" .value=${now.color ?? WELL_COLORS[now.walls]} @change=${(event) => set({ color: event.target.value })} /></label></div>
+      <p>${t("Helle Wände werfen mehr Licht ins Fenster.")}</p>`}
     ${chips(t("Boden"), FLOORS, now.floor, (floor) => set({ floor }))}
     ${opening.well ? html`<button class="secondary wide" @click=${() => change(null)}>${t("Alles automatisch")}</button>` : nothing}`;
 }

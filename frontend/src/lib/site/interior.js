@@ -113,20 +113,20 @@ export function fitting(gaps, long, high) {
   return kept;
 }
 
-/** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, outline, fill, glass, deep}, x along it and y over the floor; glass: the outline of that in a door. */
+/** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, wing, index, outline, fill, glass, deep}, x along it and y over the floor; wing and index as planOpenings tells them, glass: the outline of that in a door. */
 export function gapsIn(object, floor, a, b) {
   const way = heading(a, b);
   return planOpenings(object, floor).filter((entry) => {
     const at = minus(middle(entry.a, entry.b), a);
     // A wing may stand a little back from the line of the wall it continues
     return Math.abs(at[0] * way[1] - at[1] * way[0]) < 0.025 && dot(at, way) > 0 && dot(at, way) < distance(a, b);
-  }).map(({ opening, wing, a: p, b: q }) => {
+  }).map(({ opening, wing, index, a: p, b: q }) => {
     const at = dot(minus(middle(p, q), a), way);
     const foot = openingBottom(wing === null ? object : wingOwner(object, object.wings[wing]), opening) - floorBase(object, floor);
     const door = isLeaf(opening);
     // Seen from outside its right is this wall's way back
     const placed = (outline) => outline?.map(([x, y]) => [at - x, y + foot]);
-    return { opening, outline: placed(openingOutline(opening)), fill: door ? "leaf" : "glass", glass: door ? placed(lightOutline(opening)) : null, deep: opening.reveal ?? 0.15 };
+    return { opening, wing, index, outline: placed(openingOutline(opening)), fill: door ? "leaf" : "glass", glass: door ? placed(lightOutline(opening)) : null, deep: opening.reveal ?? 0.15 };
   });
 }
 

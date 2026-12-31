@@ -25,7 +25,7 @@ const DIFFUSE = 0.12;
 const SKY_RINGS = 8;
 const SKY_SPOKES = 12;
 // Share of the light the ground throws back, by its cover (as ALBEDO in config/site.py)
-const ALBEDO = {
+export const ALBEDO = {
   lawn: 0.23, meadow: 0.2, soil: 0.15, bed: 0.15, bark: 0.12, gravel: 0.25, sand: 0.35, paving: 0.25, stone: 0.3, concrete: 0.3, asphalt: 0.1, wood: 0.2, water: 0.07,
 };
 
@@ -210,7 +210,7 @@ function hitsCrown(origin, direction, tree) {
   return root >= 0 && -b + Math.sqrt(root) > 0;
 }
 
-/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. skip: meshes left out. Light wells lie below all that is asked for. */
+/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. skip: meshes left out. Light wells are left out: a ray from one asks from where it leaves the ground (well-light.js). */
 export function occluders(site, groups, ground, skip = () => false) {
   const solids = [];
   const trees = [];

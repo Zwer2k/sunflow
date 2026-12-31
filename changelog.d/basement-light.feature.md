@@ -1,0 +1,1 @@
+Property scene: the light in the rooms and on the windows now includes the basement. The ground, light wells, courtyards, steps and covers take light away, the well's walls throw some back (their colour can be chosen now, white throws back most). Basement rooms without a window no longer count as the darkest room.

@@ -263,8 +263,8 @@ sind gestrichelt zu sehen und lassen sich übernehmen. Ohne Auswahl stehen recht
 - **Kellertreppe**: im Untergeschoss zeichnen, das Erdgeschoss bekommt die Öffnung von selbst.
 - „3D“ zeigt den Keller von innen, ohne den Boden darüber und ringsum.
 
-An der Verschattung der Module ändert der Keller nichts. „Licht in den Räumen“ und das Licht auf den Fenstern
-lassen ihn noch aus. „Keller entfernen“ nimmt ihn mit Räumen, Treppe, Fenstern und Türen weg.
+An der Verschattung der Module ändert der Keller nichts. Wie hell er ist, steht mit dem übrigen Haus unter
+[Licht in den Räumen](#licht-in-den-räumen). „Keller entfernen“ nimmt ihn mit Räumen, Treppe, Fenstern und Türen weg.
 
 ##### Kellerfenster, Lichtschächte, Lichthöfe und Außentreppen
 
@@ -279,7 +279,7 @@ liegt es frei. Ist es gewählt, lässt sich alles davor einstellen:
 - **Form**: eckig, halbrund oder mit schrägen Ecken. „Oben weiter“ lässt die Wände nach außen lehnen, vorn und an den
   Seiten.
 - **Abdeckung**: Gitterrost, Glas, Deckel oder offen.
-- **Wände und Boden**: Beton, Naturstein oder bepflanzt; der Boden mit Belag, Rasen oder Beet. Bepflanzt und oben
+- **Wände und Boden**: Beton, Naturstein (beide auch weiß oder in eigener Farbe) oder bepflanzt; der Boden mit Belag, Rasen oder Beet. Bepflanzt und oben
   weiter wird daraus die Böschung eines Lichthofs.
 - **Treppe**: nach links, nach rechts oder vom Haus weg, mit Breite, Auftritt und Zahl der Stufen. Ohne Angabe sind es
   so viele, dass jede etwa 18 cm hoch ist.
@@ -654,7 +654,12 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 - **Offene Räume, Durchgänge und Glastüren** geben Licht weiter: Räume ohne Wand dazwischen zählen dafür wie ein
   einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet: Der
   Raum dahinter bleibt oft in derselben Stufe, der Farbverlauf zeigt den Unterschied trotzdem.
-- **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
+- **Im Keller** zählt, was Erdreich, Lichtschacht, Stufen und Abdeckung vom Licht übrig lassen und was die Wände des
+  Schachts zurückwerfen. Mehr Licht bringen ein breiterer, nach oben weiterer oder weiß gestrichener Schacht
+  und ein offener Schacht statt eines Gitterrosts. Auch dann bleibt ein übliches Kellerfenster „dunkel“; wohnlich hell
+  wird es erst mit einem Lichthof oder am Hang.
+- **Die Liste** nennt die Räume, die am meisten verlieren, zuerst. Kellerräume ohne Fenster stehen am Ende und zählen
+  nicht als dunkelster Raum.
 - **Ein geöffneter Raum** zeigt über das Jahr, wann es ohne Lampe hell genug ist (mindestens „hell“, neben dem
   Sonnenfleck). Ein zweiter Kalender zeigt, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint
   und wann die Module sie wegnehmen. Ein Klick auf eine Stelle stellt diese Zeit ein, „Im Haus ansehen“ zeigt

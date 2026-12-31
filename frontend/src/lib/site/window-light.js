@@ -5,12 +5,13 @@
  * so all four cases (without and with each) come from one run.
  *
  * What it leaves out: light thrown back by neighbouring walls or the underside of a canopy, and what the
- * glass itself takes. The numbers serve to compare, not to prove a room's daylight.
+ * glass itself takes; in a light well only what its floor throws back counts, not its walls. The numbers serve to compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crossings, floorAndSill, inBasement, openingBottom, wingOwner } from "./openings.js";
+import { crossings, floorAndSill, openingBottom, wingOwner } from "./openings.js";
 import { inside, planOutline } from "./rooms.js";
 import { groundAround, horizonAt, light, occluders, skyRays, sunCells, usualLight, usualYear } from "./shading.js";
+import { wellLights } from "./well-light.js";
 
 const RAD = Math.PI / 180;
 // Points on a window, across and up; the directions of the sun are told apart this finely (degrees)
@@ -122,20 +123,20 @@ export function surroundings({ site, groups, ground, awnings }) {
  * case (index 0 to 3, see PLANNED and AWNING): sun, per month the hours a day the sun reaches the window
  * under a clear sky, counted by the lit share of the glass; light, per month the light of a usual year
  * (kWh/m²); sky, the share of the sky's light that arrives against the same window with nothing in front.
- * Left out are windows a wing stands in front of: they cannot be seen from outside; and those of the basement.
+ * Left out are windows a wing stands in front of: they cannot be seen from outside.
  * scene: {site, groups, ground, location, id, awnings}, see surroundings.
  */
 export async function windowLight(scene, progress = () => {}) {
   const { site, groups, location, id } = scene;
   const { now, later, out, assumed } = surroundings(scene);
-  /** What arrives from a direction in each case, with leaves on the trees and without: [on, off] per case. */
-  const arriving = (point, direction, into) => {
+  /** What arrives from a direction in each case, with leaves on the trees and without: [on, off] per case, of a ray that brings so much of its light so far (part). */
+  const arriving = (point, direction, into, part) => {
     const free = light(point, direction, now);
     if (!free.on && !free.off) return;
     const modules = later ? light(point, direction, later).on : 1;
     const awning = out ? light(point, direction, out).on : 1;
     for (const which of CASES) {
-      const share = (which & PLANNED ? modules : 1) * (which & AWNING ? awning : 1);
+      const share = part * (which & PLANNED ? modules : 1) * (which & AWNING ? awning : 1);
       into[which * 2] += free.on * share;
       into[which * 2 + 1] += free.off * share;
     }
@@ -147,6 +148,7 @@ export async function windowLight(scene, progress = () => {}) {
   const group = groups.get(id);
   group.updateMatrixWorld(true);
   const { object } = group.userData;
+  const wells = wellLights(site, object);
   const outlines = new Map();
   /** Whether a wing (or the house itself) stands right in front of a place on a facade's glass, on the floor it is on. */
   const against = (owner, height, place) => {
@@ -156,7 +158,7 @@ export async function windowLight(scene, progress = () => {}) {
     return inside(outlines.get(floor), [x, z]);
   };
   const panes = [];
-  group.traverseVisible((child) => { if (child.userData.pane && !(child.userData.pane.opening && inBasement(child.userData.pane.opening))) panes.push(child); });
+  group.traverseVisible((child) => { if (child.userData.pane) panes.push(child); });
   const result = [];
   let last = performance.now();
   for (const [index, mesh] of panes.entries()) {
@@ -173,6 +175,9 @@ export async function windowLight(scene, progress = () => {}) {
     const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
     const free = points.map((point) => !opening || !against(owner, openingBottom(owner, opening) + point[1], on(point, AGAINST)));
     if (!free.includes(true)) continue;
+    // Those of Sunflow's own lie above the ground
+    const well = opening && /^\d+$/.test(key) ? wells(wing, Number(key), opening) : null;
+    const base = opening ? openingBottom(owner, opening) : 0;
     /** Sends light from a direction to the glass (seen: unless the horizon hides it); how many of its points the reveal lets it to. */
     const cast = (direction, into, seen = true) => {
       const own = [direction.dot(across), direction.dot(up), direction.dot(normal)];
@@ -181,7 +186,9 @@ export async function windowLight(scene, progress = () => {}) {
         const at = throughReveal(hole, point, own, reveal);
         if (!at) continue;
         through += 1;
-        if (seen && free[index]) arriving(on(at), direction, into);
+        if (!seen || !free[index]) continue;
+        const left = well ? well.out([(opening.offset ?? 0) + at[0], base + at[1], CLEAR], own) : { far: 0, share: 1 };
+        if (left?.share) arriving(on(at).addScaledVector(direction, left.far), direction, into, left.share);
       }
       return through;
     };
@@ -197,7 +204,7 @@ export async function windowLight(scene, progress = () => {}) {
     // its own reveal is nothing in front
     const seen = CASES.map((which) => (most ? (sky[which * 2] + sky[which * 2 + 1]) / 2 / most : 1));
     for (let at = 0; at < 8; at++) sky[at] = open ? sky[at] / open : 1;
-    const albedo = groundAround(site, [foot]);
+    const albedo = well ? well.floor : groundAround(site, [foot]);
     const suns = new Map();
     const sun = CASES.map(() => new Array(12).fill(0));
     const got = CASES.map(() => new Array(12).fill(0));
