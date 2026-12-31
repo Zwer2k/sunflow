@@ -169,7 +169,8 @@ An object's settings are in folding sections:
   sets how high the shaped top is. Casements and panes divide the glass. Width and
   height mean the **opening in the wall**, from reveal to reveal, not the pane: Sunflow takes off the frame itself for
   the light. The **distance from the middle** runs from the middle of the wall (outer size) to the middle of the
-  opening, seen from outside: to the right positive, to the left negative. A window can be copied beside
+  opening, seen from outside: to the right positive, to the left negative. Easier are **To corner left**
+  and **To corner right**: the distance from the opening to the outer corner of the wall, to be typed in the floor plan, too. A window can be copied beside
   itself or to the other floors. A name ("Kitchen", say) helps in the list of the
   [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
   their own; their sides, roof surfaces and pitches are called by where they look (the front is the street).

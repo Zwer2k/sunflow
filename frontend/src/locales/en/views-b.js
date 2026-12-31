@@ -192,6 +192,8 @@ export default {
   "bis": "until",
   "bis auf Weiteres": "until further notice",
   "Bis dahin plant Sunflow mit den Stundenmitteln der Historie.": "Until then, Sunflow plans with the hourly averages of the history.",
+  "Bis Ecke {side}": "To corner {side}",
+  "Bis Ecke: von der Öffnung bis zur Außenecke der Wand.": "To corner: from the opening to the outer corner of the wall.",
   "bis Ladeende": "until charging ends",
   "bis Mitternacht": "until midnight",
   "bis zur Reinigung": "until cleaned",

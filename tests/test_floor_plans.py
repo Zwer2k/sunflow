@@ -372,6 +372,24 @@ def test_nearest_place_on_a_facade(width: float, wished: float, offset: float) -
 
 
 @pytest.mark.parametrize(
+    ("facade", "end", "gap", "offset"),
+    [
+        pytest.param("front", 0, 1.0, -3.4, id="from-the-left"),
+        pytest.param("front", 1, 1.0, 3.4, id="from-the-right"),
+        pytest.param("left", 0, 0, -3.4, id="in-the-corner"),
+        pytest.param("left", 0, 1.135, -2.265, id="to-the-millimetre"),
+    ],
+)
+def test_a_window_so_far_from_a_corner(facade: str, end: int, gap: float, offset: float) -> None:
+    """The house is 10 m wide and 8 m deep, the window 1.2 m; what was typed is what is told afterwards."""
+    code = """
+    const placed = { ...opening, offset: openings.offsetFrom(house, opening, end, gap) };
+    return [placed.offset, openings.cornerGaps(house, placed)[end]];
+    """
+    assert js(code, house=HOUSE, opening={"facade": facade, "width": 1.2}, end=end, gap=gap) == pytest.approx([offset, gap])
+
+
+@pytest.mark.parametrize(
     ("side", "looks"),
     [
         pytest.param("front", ["front", "right", "back", "left"], id="in-front"),
