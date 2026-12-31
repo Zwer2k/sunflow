@@ -1,1 +1,0 @@
-Property: the place of a window or door can be typed as its distance from the corners of the wall, as building plans give it, in the floor plan and in the facade. The floor plan draws both distances, also while a window is dragged.
