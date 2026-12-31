@@ -562,6 +562,9 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 - **"with the awning out"** (only with an awning in the scene) holds for plans, list and calendars. Below it stands
   which rooms the awning takes how much light from. From October to March it counts as rolled in (in the southern
   hemisphere from April to September), except in "Comparison", which knows no month.
+- **Open rooms, passages and glass doors** pass light on: rooms without a wall between them count as one for it, behind
+  a glass door or a passage it is brightest at the door. Mostly that is less than expected, and the room behind stays
+  in the same step.
 - **The list** names the rooms that lose most first.
 - **An opened room** shows over the year when it is bright enough without a lamp (at least "bright", beside the patch
   of sun). A second calendar shows in which month and at which time the sun comes in, and when the modules
