@@ -700,7 +700,8 @@ def device_access(
             if without_car(profile, device, snapshot):
                 # What a charger offers only with a car (e.g. pausing) has nothing to do without one
                 calls = [c for c in calls if not unreachable(c, snapshot.states)]
-            return by_present_names(calls, charging.get("renamed", {}), entities, snapshot.states), snapshot.states
+            calls = by_present_names(calls, charging.get("renamed", {}), entities, snapshot.states)
+            return within_maximum(calls, snapshot.states), snapshot.states
         if action in HANDED_BACK and wrong_mode(profile, device, snapshot) is not None:
             # Out of its control mode the device no longer follows Sunflow (SolarEdge even hides the entities)
             return [], snapshot.states
@@ -966,7 +967,23 @@ class PlanController:
             if "pv_limit" in profile:
                 steps.append(lambda d, s: self._limit(d, s, plan, plan_at, now, snapshot, live))
             await self._safely(device, *steps)
+        await self._limits_back(config, snapshot, now)
         self.fallback = await self._fallback_calls(self._taken(devices))
+
+    async def _limits_back(self, config: SunflowConfig, snapshot: Snapshot, now: datetime) -> None:
+        """A car gets its own charge limit back once it is unplugged or its wallbox is no longer controlled."""
+        if self.vehicles is None or self.blocked:
+            return
+        for vehicle_id in self.vehicles.limited():
+            vehicle = next((v for v in config.vehicles if v.id == vehicle_id), None)
+            if vehicle is None or not vehicle.commands:
+                self.vehicles.forget_limit(vehicle_id)
+                continue
+            boxes = [d for d in config.devices if any(v.id == vehicle_id for v in config.vehicles_at(d.id)) and self.wanted(config, d)]
+            roles = [device_roles(self._profiles()[d.profile], d, snapshot) for d in boxes]
+            if syncs_limit(vehicle) and any("connected" in r and r["connected"].raw_state != "off" for r in roles):
+                continue
+            await self.vehicles.give_limit_back(vehicle, car_limit(vehicle, snapshot.states), snapshot, now)
 
     def _taken(self, devices: dict[str, DeviceConfig]) -> dict[str, DeviceConfig]:
         """The devices Sunflow controls by id, as it controls them; devices: as they are set up now."""
@@ -1373,13 +1390,18 @@ class PlanController:
         if commander is not None and syncs_limit(vehicle) and info.target is not None and not info.min_soc_charge:
             # Not the minimum SoC: that is reached soon and would cost a second command back
             wanted = limit_value(info.target, commander.limits(vehicle))
-            if car_limit(vehicle, snapshot.states) != wanted:
+            if (limit_now := car_limit(vehicle, snapshot.states)) != wanted and commander.due(vehicle, "set_charge_limit", now):
+                commander.remember_limit(vehicle, limit_now, wanted)
                 await commander.send(vehicle, "set_charge_limit", snapshot, now, {"limit_pct": wanted})
         power = roles["charge_power"].value if "charge_power" in roles else None
         if isinstance(power, int | float):
             # Only a current Sunflow set itself tells whether the car takes less than it could
             setting = f"{status.current_a} A/{status.phases or '-'}" if action == "charge" and status.current_a else None
-            estimator.offered(vehicle, snapshot.states, setting, power, now)
+            given = {n: s["default"] for n, s in profile.get("parameters", {}).items() if "default" in s} | device.parameters
+            estimator.offered(
+                vehicle, snapshot.states, setting, power, now,
+                current_a=status.current_a, phases=int(status.phases or given.get("phases") or 3),
+            )
         limit = min(info.target or 100.0, car_limit(vehicle, snapshot.states) or 100.0)
         car_can = vehicle.wake and commander is not None and (
             commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot)

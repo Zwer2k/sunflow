@@ -76,7 +76,7 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 
 | Befehl | Wann |
 |---|---|
-| `set_charge_limit` | nur mit `sync_charge_limit`: das Ziel (auf Schritt und Bereich des Autos gerundet) als Grenze ins Auto, solange es angesteckt ist; nicht für den Mindestladestand |
+| `set_charge_limit` | nur mit `sync_charge_limit`: das Ziel (auf Schritt und Bereich des Autos gerundet) als Grenze ins Auto, solange es angesteckt ist; nicht für den Mindestladestand. Die Grenze von vorher kommt zurück, wenn das Auto abgesteckt oder die Wallbox nicht mehr gesteuert ist, außer jemand hat sie geändert |
 | `wake`, `start_charging` | beim Wecken (siehe unten) |
 | `stop_charging`, `set_charge_current` | noch nicht: erst wenn das Auto selbst der Lader ist (Notladekabel) |
 
@@ -85,7 +85,7 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 | Einstellung | Wirkung |
 |---|---|
 | `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie |
-| `phases` | Phasen des Bordladers; begrenzt Leistung im Plan und den Strom an der Wallbox |
+| `phases` | Phasen des Bordladers, leer: gemessen (30 min nahe einer ganzen Zahl unter 70 %); begrenzt Leistung im Plan und den Strom an der Wallbox |
 | `min_current_a` | kleinster Strom des Autos; zusammen mit der Wallbox gilt das größere Minimum und das kleinere Maximum |
 | `commands` | Befehle an das Auto erlauben |
 | `sync_charge_limit` | Ziel als Ladegrenze ins Auto schreiben. Ohne (empfohlen) bleibt die Grenze im Auto, wie sie ist, und begrenzt das Ziel |
@@ -106,6 +106,9 @@ Zeit, ist es die alte Meldung: was seitdem geladen wurde, zählt weiter.
 wieder zwei Tage hinaus; er endet mit dem Bedarf oder einem anderen Auto. Eine Fahrt aus dem Kalender
 geht vor. „Nur PV“ hat keinen solchen Zeitpunkt. Wo keine Uhrzeit gilt, kostet Warten im Plan 0,4 ct/kWh
 je Tag (`WAIT_URGENCY`), damit bei gleichem Preis früher geladen wird.
+
+Steht ein Auto zur Uhrzeit (gesetzt, gelernt oder aus dem Kalender) unfertig da, lädt es bis zu 2 h so
+schnell wie möglich weiter (`FlexInfo.late`), wenn der Plan es mindestens 2 h vorher kannte.
 
 ## Wecken
 

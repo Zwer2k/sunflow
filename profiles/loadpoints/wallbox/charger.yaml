@@ -19,7 +19,9 @@ roles:
   charge_power: {key: "charging_power-*", unit: kW}
   connected:
     key: "status_description-*"
-    on_states: ["Charging", "Paused", "Waiting for car demand", "Scheduled", "Locked, car connected", "Waiting for next schedule"]
+    on_states: ["Charging", "Paused", "Waiting for car demand", "Scheduled", "Locked, car connected", "Waiting for next schedule",
+      "Waiting in queue by Power Sharing", "Waiting in queue by Power Boost", "Waiting in queue by Eco-Smart",
+      "Waiting MID failed", "Waiting MID safety margin exceeded"]
   charged_energy: {key: "added_energy-*", unit: kWh, optional: true}
   stored_current: {key: "max_charging_current-*", domain: number, unit: A, optional: true}
   vehicle_soc: {key: vehicle_soc, unit: "%", optional: true}

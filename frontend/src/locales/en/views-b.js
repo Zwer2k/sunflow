@@ -1111,6 +1111,7 @@ export default {
   "Wand ohne Fenster": "Wall without windows",
   "Wandhöhe bis zur Traufe": "Wall height up to the eaves",
   "Wandoberfläche": "Wall surface",
+  "War um {time} nicht fertig: lädt so schnell wie möglich weiter": "Was not ready at {time}: charges on as fast as possible",
   "Warnung": "Warning",
   "Was eine unverschattete, nach Süden optimal geneigte Anlage hier im Jahr je kWp liefert – aus einer Ertragskarte oder vom Installateur. Leer rechnet Sunflow mit den Klimadaten des Standorts, wenn du sie abgerufen hast, sonst mit einem groben Wert nach dem Breitengrad.": "What an unshaded array facing south at its best tilt delivers here per kWp in a year – from a yield map or an installer. Left empty, Sunflow uses the climate data of the place if you fetched it, else a rough value by the latitude.",
   "Was Sunflow an den gesteuerten Geräten geschrieben hat, mit Schreibfehlern (ein Fehler, der jede Minute wiederkommt, steht einmal da) – und Änderungen, die nicht von Sunflow kamen, mit dem, was Home Assistant über den Auslöser weiß.": "What Sunflow wrote to the controlled devices, with write errors (an error that recurs every minute is listed once) – and changes that did not come from Sunflow, with what Home Assistant knows about the trigger.",

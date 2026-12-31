@@ -223,3 +223,21 @@ async def test_a_car_that_takes_nothing_is_told(library: ProfileLibrary, tmp_pat
     assert site.status.warning == (
         "Fiat 500e lädt nicht, obwohl die Wallbox freigibt – im Auto kann eine Ladegrenze oder Abfahrtszeit eingestellt sein"
     )
+
+
+@pytest.mark.parametrize(
+    ("profile_id", "uids"),
+    [
+        pytest.param("ocpp/chargepoint", {"number.wb": "number.ocpp.cp1.maximum_current", "sensor.wb": "ocpp.cp1.status_connector.sensor"}, id="ocpp"),
+        pytest.param("mennekes_amtron/charger", {"number.wb": "E3_hems_current_limit"}, id="mennekes"),
+    ],
+)
+async def test_a_wallbox_set_to_16_a_is_given_back(library: ProfileLibrary, tmp_path: Path, profile_id: str, uids: dict[str, str]) -> None:
+    """Home Assistant refuses more than the maximum of its number entity: the box would stay at 0 A."""
+    house = House(profile_id.split("/")[0], {"number.wb": "0", "sensor.wb": "Charging"}, uids, maximum={"number.wb": 16.0})
+    access = house.controller(library.profiles[profile_id], tmp_path)._access_for(device_of(profile_id))
+
+    calls, states = await access.plan("release", {})
+    await access.run(calls, states)
+
+    assert float(house.values["number.wb"]) == 16

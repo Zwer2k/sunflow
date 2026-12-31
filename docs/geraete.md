@@ -241,7 +241,8 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
   ohne Start), gilt es als voll. So kann es über sein Ziel hinaus laden, bis 100 % oder bis zu seiner
   eigenen Ladegrenze. Fehlt die Akkukapazität, regelt die Wallbox selbst; „Pause“ gilt trotzdem.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
-  Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+  Minimum, das kleinere Maximum und die kleinere Zahl Phasen. Ohne Eintrag misst Sunflow die Phasen:
+  Lädt das Auto 30 Minuten mit der Leistung von weniger Phasen, als die Wallbox gibt, gilt das.
 - **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz
   stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so
   einer Pause heizt das Auto seinen Akku oft erneut. Der Plan unterbricht das Laden nur, wo die
@@ -259,6 +260,7 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 - **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
   Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf
   das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
+  Nach dem Abstecken, oder wenn Sunflow die Wallbox nicht mehr steuert, bekommt das Auto seine Grenze zurück.
 - **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
   (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
   Warnung. Lässt sich das Auto nicht wecken, kommt die Warnung nach derselben Zeit (gut 12 Minuten):

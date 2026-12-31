@@ -138,6 +138,13 @@ class SunflowVehicles extends LitElement {
       }
     }
     const charging = live.soc_estimate;
+    if (!vehicle.phases && charging?.phases) {
+      values.push({
+        label: t("Lädt auf"),
+        value: { 1: t("1 Phase"), 2: t("2 Phasen"), 3: t("3 Phasen") }[charging.phases],
+        hint: t("gemessen; unter „Laden“ lässt es sich fest eintragen"),
+      });
+    }
     const limited = Object.entries(charging?.taper ?? {});
     if (limited.length) {
       const [from, power] = limited[0];

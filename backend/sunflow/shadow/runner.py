@@ -232,6 +232,7 @@ async def current_plan(
     day_context: DayContext = NOTHING,
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -260,6 +261,7 @@ async def current_plan(
         day_context,
         consumed,
         promised,
+        due,
     )
 
 
@@ -1450,6 +1452,7 @@ class ShadowRunner:
             day_context=self.day_context.seen_from(start, self.last_sample.persons if self.last_sample else None),
             consumed=consumed,
             promised={i.device_id: (i.vehicle_id, i.promised) for i in self.latest.flex if i.promised} if self.latest else None,
+            due={i.device_id: (i.vehicle_id, i.due, i.due_since) for i in self.latest.flex if i.due} if self.latest else None,
         )
         self.latest = result
         self._log_snow(result.snow)

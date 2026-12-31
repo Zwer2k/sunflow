@@ -11,6 +11,7 @@
   "an das Gerät zurückgegeben": "handed back to the device",
   "An diesem Wechselrichter ist offenbar kein Speicher angeschlossen: Home Assistant meldet keinen Ladestand oder genau 0 %. Übernommen wurde er mit Speicher.": "Apparently no battery is connected to this inverter: Home Assistant reports no state of charge or exactly 0 %. It was taken over with a battery.",
   "andere": "other",
+  "Anderes Auto gewählt": "Another car chosen",
   "Anzahl der Zellen": "Number of cells",
   "Aufzeichnung der letzten 14 Tage, Lücken an {days} Tagen.": "Recording of the last 14 days, gaps on {days} days.",
   "Aus {days} Tagen Leistungsmessung.": "From {days} days of power measurement.",

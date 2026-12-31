@@ -429,6 +429,9 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
 - **Höchstes Ziel von Hand**: bis zu diesem Wert lässt sich das Ziel in Steuerung und Live
   wählen, auch mit dem Drehregler; Sunflow lehnt höhere Werte ab. Leer: 60 °C beim Warmwasser
   (darüber Verbrühungsgefahr am Wasserhahn), 100 % beim Auto.
+- **Auto nicht rechtzeitig fertig:** War es mindestens zwei Stunden vorher angesteckt und steht es zur
+  Uhrzeit noch da, lädt es bis zu zwei Stunden so schnell wie möglich weiter; danach gilt die Uhrzeit des
+  nächsten Tages. „Nur PV“ lädt auch dann nur mit Sonne.
 - **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h, bei eigenen
   Verbrauchern mit einem Energiebedarf pro Tag bis Mitternacht.
 - **Strom aus dem Hausspeicher**: ob der Speicher in diesen Verbraucher entladen darf.

@@ -55,6 +55,10 @@ MIN_TAPER_W = 500.0
 STEADY = timedelta(minutes=3)
 TAPER_WEIGHT = 0.1
 MAX_EXTRA_HOURS = 3.0
+# On fewer phases than the wallbox: the power stays this close to a whole number of phases for this long
+PHASE_TOLERANCE = 0.1
+PHASES_SURE = timedelta(minutes=30)
+PHASE_VOLTS = 230.0
 
 CHARGING_W = 200.0
 # A car that charged and takes nothing for this long although it could is full
@@ -99,6 +103,8 @@ class Learned:
     plugged_wh: float = 0.0
     plugged_full: bool = False
     plugged_at: str | None = None
+    # Phases it was seen to charge on
+    phases: int | None = None
 
 
 @dataclass(kw_only=True)
@@ -109,6 +115,9 @@ class Offer:
     since: datetime
     charged: bool = False
     idle_since: datetime | None = None
+    # Phases it seems to charge on, and since when
+    phases: int | None = None
+    phases_since: datetime | None = None
 
 
 @dataclass(kw_only=True)
@@ -298,7 +307,10 @@ class SocEstimator:
             draw = min(max(-slope, 0.0), MAX_OVERHEAD_W)
         return min(max(mean_y + draw * mean_x, ETA_RANGE[0]), ETA_RANGE[1]), draw
 
-    def offered(self, vehicle: Vehicle, states: dict[str, dict[str, Any]], setting: str | None, power_w: float, now: datetime) -> None:
+    def offered(
+        self, vehicle: Vehicle, states: dict[str, dict[str, Any]], setting: str | None, power_w: float, now: datetime,
+        current_a: float | None = None, phases: int = 3,
+    ) -> None:
         """What the car takes while the wallbox gives it power (setting: current and phases); None: it gives none."""
         if setting is None:
             self.offers.pop(vehicle.id, None)
@@ -316,8 +328,36 @@ class SocEstimator:
                 self._takes_no_more(vehicle, states, unknown, charged=True)
             elif unknown and not offer.charged and idle >= NOT_STARTING:
                 self._takes_no_more(vehicle, states, unknown, charged=False)
+        if current_a and now - offer.since >= STEADY:
+            self._learn_phases(vehicle, offer, self.soc(vehicle, states)[0], power_w / (current_a * PHASE_VOLTS), phases, now)
         if power_w >= MIN_TAPER_W and now - offer.since >= STEADY:
             self._learn_taper(vehicle, self.soc(vehicle, states)[0], setting, power_w, now)
+
+    def phases(self, vehicle: Vehicle) -> int | None:
+        """Phases the car was seen to charge on, None until that is sure."""
+        learned = self.learned.get(vehicle.id)
+        return learned.phases if learned else None
+
+    def _learn_phases(self, vehicle: Vehicle, offer: Offer, soc: float | None, measured: float, phases: int, now: datetime) -> None:
+        """measured: phases by the power at this current; phases: what the wallbox gives.
+
+        Near full, or in the cold, a car limits its power itself, but not for long to just one or two phases.
+        """
+        seen = round(measured)
+        if not 1 <= seen <= phases or abs(measured - seen) > PHASE_TOLERANCE * seen or (soc is not None and soc >= TAPER_FROM_PCT):
+            offer.phases = offer.phases_since = None
+            return
+        if seen != offer.phases:
+            offer.phases, offer.phases_since = seen, now
+        learned = self._of(vehicle)
+        # All phases of a one-phase wallbox say nothing about the car
+        sure = seen > (learned.phases or 0) if seen == phases else offer.phases_since is not None and now - offer.phases_since >= PHASES_SURE
+        if phases == 1 or not sure or learned.phases == seen or (learned.phases or 0) > seen:
+            return
+        learned.phases = seen
+        if seen < phases:
+            _LOGGER.info("%s charges on %d of %d phases (measured)", vehicle.name, seen, phases)
+        self._save()
 
     def _learn_taper(self, vehicle: Vehicle, soc: float | None, setting: str, power_w: float, now: datetime) -> None:
         learned = self._of(vehicle)
@@ -433,6 +473,7 @@ class SocEstimator:
             "cycles": len(learned.use_pct_per_h) if learned else 0,
             "cycles_needed": MIN_CYCLES,
             "efficiency": self.efficiency(vehicle),
+            "phases": learned.phases if learned else None,
             "learned": bool(learned and learned.charges),
             "charges": learned.charges if learned else 0,
             "error_pct": learned.error_pct if learned else None,

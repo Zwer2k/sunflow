@@ -236,7 +236,8 @@ Per car you can also set (Settings → Vehicles → Charging):
   without starting at all), it counts as full. It may therefore charge beyond its target, up to 100 % or
   its own limit. Without a battery capacity the wallbox regulates itself; "Pause" still applies.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
-  larger minimum, the smaller maximum and the fewer phases apply.
+  larger minimum, the smaller maximum and the fewer phases apply. Without an entry Sunflow measures the
+  phases: if the car charges for 30 minutes with the power of fewer phases than the wallbox gives, that counts.
 - **Resuming after a charging pause costs** (2 kWh by default): meant is charging that stops
   completely and starts again later, not a phase switch or a lower current. After such a pause the
   car often heats its battery again. The plan pauses charging only where that saves more than this
@@ -254,6 +255,7 @@ Per car you can also set (Settings → Vehicles → Charging):
 - **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
   allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to
   the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
+  After unplugging, or when Sunflow no longer controls the wallbox, the car gets its own limit back.
 - **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
   (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns. If there is no
   way to wake the car, the warning comes after the same time (some 12 minutes): usually a charge limit or a

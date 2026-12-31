@@ -851,6 +851,9 @@ class SunflowPlan extends LitElement {
                 ${f.soc_assumed && !f.reason
                   ? html`<div class="small">${t("Ladestand unbekannt: zählt ab dem Anstecken von leer, bis das Auto sich meldet oder nichts mehr nimmt")}</div>`
                   : nothing}
+                ${f.late
+                  ? html`<div class="small warn-text">${t("War um {time} nicht fertig: lädt so schnell wie möglich weiter", { time: time.format(new Date(f.late)) })}</div>`
+                  : nothing}
                 ${f.min_soc_charge
                   ? html`<div class="small">${t("Unter dem Mindestladestand: lädt sofort bis dahin, danach nach Strategie")}</div>`
                   : nothing}

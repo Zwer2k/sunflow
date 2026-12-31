@@ -96,6 +96,7 @@ from .vehicles import (
     PHASE_VOLTS,
     Recognized,
     car_limit,
+    car_phases,
     recognize,
     soc_of,
     syncs_limit,
@@ -169,6 +170,8 @@ MIN_CHARGE_W = 100.0
 SLOT_HOURS = 0.25
 # A car without a departure (set or learned) is charged within this time
 VEHICLE_DEADLINE = timedelta(hours=48)
+# A car not ready at its time charges on this long; one plugged in less than this before had no chance to be ready
+LATE = timedelta(hours=2)
 # The learned main usage counts as deadline only this long ahead, so there is time to heat
 HEATER_MIN_LEAD = timedelta(hours=3)
 # Reason of a consumer without a daily need (a recommendation asks for it)
@@ -204,6 +207,10 @@ class FlexInfo:
     learned_departure: bool = False
     # A plugged-in car without a time: until when the first plan promised to charge it; the next ones keep to it
     promised: datetime | None = None
+    # A plugged-in car's ready time and since when the plans know of it; not ready then: that time, it charges on at once
+    due: datetime | None = None
+    due_since: datetime | None = None
+    late: datetime | None = None
     # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
     trip: Trip | None = None
     # Hours charging takes longer than at full power, as the car takes less near full (learned)
@@ -396,11 +403,12 @@ def flex_loads(
     days_off: frozenset[date] = frozenset(),
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> tuple[list[FlexLoad], list[FlexInfo], list[str], tuple[tuple[str, float], ...]]:
     """Derive the energy need of every flexible consumer from live values and its settings.
 
     consumed: what a consumer (device id) took since then, in Wh; promised: per wallbox the car and the time of
-    FlexInfo.promised in the plan before.
+    FlexInfo.promised in the plan before; due: per wallbox the car, its ready time and since when it is known.
     Also returns the storages (name, Wh) the home battery waits for before charging from PV.
     """
     loads: list[FlexLoad] = []
@@ -529,9 +537,9 @@ def flex_loads(
                 if (limit := vehicle_max_power(vehicle)) is not None and max_power:
                     # The car's own charger may take less than the wallbox gives
                     max_power = info.max_power_w = min(max_power, limit)
-                if vehicle.phases and max_power:
+                if (on_phases := car_phases(vehicle)) and max_power:
                     # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
-                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
+                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * on_phases)
                 params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": charge_share * 100}
                 # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
                 own = soc_of(vehicle, snapshot.states)
@@ -614,6 +622,19 @@ def flex_loads(
                 # Another car, or the time has passed (e.g. paused meanwhile): counted anew
                 info.promised = by if by is not None and car == info.vehicle_id and by > slot_starts[0] else slot_starts[0] + VEHICLE_DEADLINE
                 info.deadline = min(info.promised, horizon_end)
+            if connected and has_time:
+                car, by, since = (due or {}).get(device.id, (None, None, None))
+                known = by is not None and since is not None and car == info.vehicle_id
+                if (
+                    known and by <= slot_starts[0] < by + LATE and by - since >= LATE
+                    and info.need_wh > 0 and settings.strategy != "pv_only"
+                ):
+                    # Not ready in time and still here: on as fast as possible instead of waiting for tomorrow's time
+                    info.late, info.due, info.due_since = by, by, since
+                    info.deadline, info.learned_departure = min(by + LATE, horizon_end), False
+                    settings = settings.model_copy(update={"strategy": "fast"})
+                else:
+                    info.due, info.due_since = info.deadline, since if known and by == info.deadline else slot_starts[0]
             if vehicle is not None and info.need_wh > 0:
                 info.slower_h = estimator.extra_hours(vehicle, current, target or 100, max_power, efficiency)
             info.wh_per_unit, info.level_range = capacity / 100 / efficiency, (0.0, 100.0)
@@ -2280,6 +2301,7 @@ async def compute_plan(
     day_context: DayContext = NOTHING,
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2290,7 +2312,7 @@ async def compute_plan(
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
     heat pump with the house model and the room temperature, planned with the house (14); snow_past:
     the last hours (weather, measured planes) to follow snow on the modules from; day_context: days off,
-    home office and times nobody is at home; consumed and promised: see flex_loads.
+    home office and times nobody is at home; consumed, promised and due: see flex_loads.
     """
     snow_past = snow_past or []
     warnings: list[str] = []
@@ -2633,6 +2655,7 @@ async def compute_plan(
         days_off=day_context.days_off,
         consumed=consumed,
         promised=promised,
+        due=due,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")

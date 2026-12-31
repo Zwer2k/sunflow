@@ -412,6 +412,9 @@ Defaults for wallboxes without assigned vehicles, hot water and own loads:
 - **Highest target by hand**: the target can be chosen up to this value in Control and Live,
   also with the knob; Sunflow rejects higher values. Empty: 60 °C for hot water (above it there
   is a risk of scalding at the tap), 100 % for a car.
+- **Car not ready in time:** if it was plugged in at least two hours before and is still there at that
+  time, it charges on as fast as possible for up to two hours; then the next day's time applies.
+  "PV surplus only" keeps to the sun.
 - **Ready by (daily)**: empty means by the end of the plan, or within 24 h; for own loads with an
   energy demand per day by midnight.
 - **Power from the home battery**: whether the battery may discharge
