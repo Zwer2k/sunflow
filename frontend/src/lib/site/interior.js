@@ -5,7 +5,7 @@
  * above the floor, so the sun falls in as it would.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crossings, floorBase, isLeaf, lightOutline, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { BASEMENT, crossings, floorBase, floorHeight, isLeaf, lightOutline, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
@@ -20,6 +20,9 @@ const POST = 0.02;
 const LEAST = 0.1;
 // Rooms give back a little light of their own, so they can be told apart in the shade and at night
 const GLOW = 0.2;
+// The ground a basement lies in shows as a plate this wide round it
+const EARTH_AROUND = 1.5;
+const EARTH = "#8a7560";
 // Steps overlap by this, so no light comes through between them
 const LAP = 0.03;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -139,14 +142,14 @@ function wallShape(long, high, gaps) {
  * The inside of a floor. userData: turn(toViewer) shows the walls for a direction [x, z] in the
  * building's frame from it to the viewer (null: from above), level(y) tells the height in the world the
  * building stands at, outline and base are the floor's outside and its height over the ground, labels the
- * rooms' names with their places, dispose() frees what is its own. `shell` leaves out what is below the floor.
+ * rooms' names with their places, shafts what of the ground below stairs lead down through as [x0, z0, x1, z1], dispose() frees what is its own. `shell` leaves out what is below the floor.
  */
 export function buildInterior(object, floor, shell = false) {
   const group = new THREE.Group();
   const { outline, outer, inner } = shellOf(object, floor);
   const plan = planOf(object, floor);
   const base = floorBase(object, floor);
-  const high = storeys(object)[floor] ?? 2.8;
+  const high = floorHeight(object, floor) ?? 2.8;
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), base + CUT);
   const made = [];
   const paint = (color, options = {}) => {
@@ -270,20 +273,35 @@ export function buildInterior(object, floor, shell = false) {
   for (const piece of top) piece.castShadow = true;
   group.add(...top, upright([...round, ...shaft], base - SLAB, base, ground));
   const taken = takenOn(object, floor);
-  const labels = plan.rooms.map((room, index) => {
+  const labels = plan.rooms.flatMap((room, index) => {
     const clear = clearOutline(room.points, outline, outer, inner);
+    // No room at all but ground, as high as the walls in front of it are cut
+    if (room.undug) {
+      group.add(slab(clear, base, CUT, paint(EARTH)));
+      return [];
+    }
     const color = new THREE.Color("#d8cdbb").lerp(new THREE.Color(roomHue(room)), 0.2);
     group.add(...sheets(clear, open, base + 0.006, paint(color)));
     const [x, z] = labelPlace(clear, taken);
-    return { index, name: room.name, at: new THREE.Vector3(x, base + 0.05, z) };
+    return [{ index, name: room.name, at: new THREE.Vector3(x, base + 0.05, z) }];
   });
-  if (floor > 0 && !shell) {
+  if (floor === BASEMENT && !shell) {
+    const earth = paint(EARTH, { emissiveIntensity: 0.1 });
+    for (const { outline: part } of partOutlines(object, floor)) {
+      const [xs, zs] = [0, 1].map((axis) => part.map((p) => p[axis]));
+      const [x0, z0, x1, z1] = [Math.min(...xs) - EARTH_AROUND, Math.min(...zs) - EARTH_AROUND, Math.max(...xs) + EARTH_AROUND, Math.max(...zs) + EARTH_AROUND];
+      group.add(slab([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], base - 2 * SLAB, SLAB, earth));
+    }
+  }
+  if ((floor > 0 || below.length) && !shell) {
     const block = paint(object.wall_color ?? "#b48c64", { emissiveIntensity: 0 });
     const plinth = object.plinth ?? 0.3;
     if (base - SLAB - plinth > 0.01) group.add(upright(round, plinth, base - SLAB, block));
     if (below.length) {
       // The stairs stand in a shaft through the storey below, with a floor of its own
       const foot = floorBase(object, floor - 1);
+      // Where the ground lies lower than the floor the basement's walls hide what is in it
+      if (floor === 0) group.add(upright(round, foot, base - SLAB, block));
       group.add(upright(shaft, foot, base - SLAB, block), ...open.map(([x0, z0, x1, z1]) => slab([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], foot - 0.02, 0.025, paint("#8d857a"))));
       for (const { stairs } of below) climb(stairs, foot, stairHeight(object, floor - 1));
     }
@@ -306,6 +324,7 @@ export function buildInterior(object, floor, shell = false) {
 
   group.userData = {
     outline, base, labels,
+    shafts: floor === 0 && !shell ? below.map(({ boxes }) => [0, 1, 2, 3].map((side) => (side < 2 ? Math.min : Math.max)(...boxes.map((box) => box[side])))) : [],
     level: (y) => { plane.constant = y + base + CUT; },
     turn: (viewer) => { for (const { normal, show } of turned) show(!normal || !viewer || dot(normal, viewer) > 0.08); },
     dispose: () => {

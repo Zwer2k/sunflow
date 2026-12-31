@@ -239,7 +239,22 @@ With nothing chosen the side lists all rooms with their areas, and how thick out
 
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
-a size that fits it is back. Attic and basement cannot be divided yet.
+a size that fits it is back. The attic cannot be divided yet.
+
+#### Basement
+
+"+ BF" left of the floors (or "Add a basement" at the house) puts a basement under the house. It is as large as the
+ground floor with its wings and is divided with the same tools; the walls of the ground floor show dashed and can be
+taken over. With nothing chosen the side has the **height up to the ground floor** (from floor to floor) and the
+thickness of the basement's outer walls, where it differs from those above.
+
+- **Under a part of the house only**: divide off the part without a basement with a wall, click it and tick "No
+  basement here". It is hatched then and does not count as area.
+- **Stairs**: draw them in the basement, the ground floor gets the opening by itself.
+- "3D" shows the basement from inside, without the ground above and around it.
+
+There are no basement windows yet, so the basement is missing in "Light in the rooms" too. It changes nothing about
+the shade on the modules. "Remove the basement" takes it away with its rooms and stairs.
 
 #### Stairs in the house
 

@@ -4,8 +4,9 @@ import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-insp
 import "../components/window-light.js";
 import "../components/room-light.js";
 import "../components/floor-plan.js";
-import { isPlanned, refitPlans, roomsIn } from "../lib/site/rooms.js";
-import { storeys } from "../lib/site/openings.js";
+import { firstPlanned, isPlanned, refitPlans, roomsIn } from "../lib/site/rooms.js";
+import { floorsOf, hasFloor, storeys } from "../lib/site/openings.js";
+import { floorShort } from "../components/facade-editor.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { showModal } from "../lib/modal.js";
@@ -1526,7 +1527,7 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
+          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .object=${plan} .floor=${hasFloor(plan, this._plan.floor) ? this._plan.floor : this._plan.floor < 0 ? 0 : storeys(plan).length - 1} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
               ?unsaved=${this._dirty || !this._saved} ?blocked=${this._busy || this._errors.length > 0} @save=${() => this._save()}
               .modules=${this._fit?.id === plan.id ? Object.values(this._fit.drawn).reduce((sum, count) => sum + count, 0) : null}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
@@ -1644,7 +1645,7 @@ class SunflowSite extends LitElement {
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
         ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
         ${chosen.kind === "building" && !more
-          ? html`<button @click=${() => { this._plan = { id: chosen.id, floor: Math.max(0, storeys(chosen).findIndex((_, at) => isPlanned(chosen, at))) }; }}>${t("Räume")}</button>` : nothing}
+          ? html`<button @click=${() => { this._plan = { id: chosen.id, floor: firstPlanned(chosen) ?? 0 }; }}>${t("Räume")}</button>` : nothing}
         <button @click=${() => { this._selected = null; this._also = []; }}>${t("Fertig (Esc)")}</button></div>`;
     }
     return nothing;
@@ -1652,14 +1653,14 @@ class SunflowSite extends LitElement {
 
   /** The buildings with rooms to look into, the house the energy meets in first. */
   _open3d() {
-    return (this._site?.objects ?? []).filter((object) => object.kind === "building" && storeys(object).some((_, floor) => isPlanned(object, floor)))
+    return (this._site?.objects ?? []).filter((object) => object.kind === "building" && firstPlanned(object) !== undefined)
       .sort((a, b) => Number(Boolean(b.hub)) - Number(Boolean(a.hub)));
   }
 
   /** The floor looked into, as long as it is there and has rooms. */
   _insideNow() {
     const object = this._inside && this._site?.objects.find((entry) => entry.id === this._inside.id);
-    return object && this._inside.floor < storeys(object).length && isPlanned(object, this._inside.floor) ? this._inside : null;
+    return object && hasFloor(object, this._inside.floor) && isPlanned(object, this._inside.floor) ? this._inside : null;
   }
 
   /** Back outside, to the view from before. */
@@ -1676,7 +1677,7 @@ class SunflowSite extends LitElement {
       this._topOutside = this._top;
       this._top = false;
     }
-    this._inside = { id: object.id, floor: floor ?? storeys(object).findIndex((_, at) => isPlanned(object, at)) };
+    this._inside = { id: object.id, floor: floor ?? firstPlanned(object) };
     // The rooms' light stays beside the picture where there is room for both
     const wide = (this.renderRoot.querySelector(".canvas")?.clientWidth ?? 0) >= 900;
     this._shade = { ...this._shade, open: this._shade.open && this._shade.of === "rooms" && wide };
@@ -1691,10 +1692,10 @@ class SunflowSite extends LitElement {
   /** While looking inside: the floors, back outside, and from there to the plan. */
   _renderFloors({ id, floor }) {
     const object = this._site.objects.find((entry) => entry.id === id);
-    const floors = storeys(object).map((_, at) => at).filter((at) => isPlanned(object, at));
+    const floors = floorsOf(object).filter((at) => isPlanned(object, at));
     return html`<div class="hint" role="group" aria-label=${t("Etage")}>
       <span class="tools"><button title=${t("Von außen (Esc)")} @click=${() => this._leaveInside()}>${t("Von außen")}</button>
-        ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${at ? t("{number}. OG", { number: at }) : t("EG")}</button>`)}</span>
+        ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${floorShort(at)}</button>`)}</span>
       ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
   }
 

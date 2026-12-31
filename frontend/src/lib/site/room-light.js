@@ -428,7 +428,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
         windows: windows.filter((window) => window.behind.includes(index)).length,
         assumed: glass.some(({ index: at, opening, wing }) => at === null || isSpread(owner(wing), opening, wing !== null)),
         frontDoor: own.some(({ opening }) => opening.type === "door" && !lightOutline(opening)),
-        stairs: [...stairsOn(object, floor).map(({ corners }) => corners.flat()), ...holes].some(([x0, z0, x1, z1]) => inside(clear, [(x0 + x1) / 2, (z0 + z1) / 2])),
+        stairs: [...stairsOn(object, floor).map(({ corners }) => corners.flat()), ...(floor > 0 ? holes : [])].some(([x0, z0, x1, z1]) => inside(clear, [(x0 + x1) / 2, (z0 + z1) / 2])),
       });
     }
     result.push({ floor, footprints, holes, windows: openings.map(({ a, b, opening }) => ({ a, b, glass: Boolean(lightOutline(opening)) })), rooms });

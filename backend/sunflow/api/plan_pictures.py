@@ -13,7 +13,7 @@ router = APIRouter()
 
 SiteId = Annotated[str, Query(pattern=r"^[a-z0-9_-]{1,40}$")]
 BuildingId = Annotated[str, Query(min_length=1, max_length=40)]
-Floor = Annotated[int, Query(ge=0, le=20)]
+Floor = Annotated[int, Query(ge=-1, le=20)]
 
 
 def _pictures(request: Request) -> PlanPictures:

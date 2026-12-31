@@ -7,7 +7,7 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { STILE, autoOpenings, crossings, floorBase, glassIn, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
+import { BASEMENT, STILE, autoOpenings, crossings, floorBase, glassIn, hasFloor, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
 // Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
 // this they are one, and one this near a wall is on it (metres)
@@ -130,9 +130,10 @@ function sound(ring, least = 0) {
 
 /**
  * How thick the outer walls of some parts of a building are: a number where all are alike, else the usual thickness with
- * the facades [{a, b, by}] each has one for. Read with thickAt.
+ * the facades [{a, b, by}] each has one for. Read with thickAt. The walls of a basement may all have one of their own.
  */
-function outersOf(object, parts) {
+function outersOf(object, parts, floor) {
+  if (floor === BASEMENT && object.basement?.outer_wall) return object.basement.outer_wall;
   const usual = object.outer_wall ?? OUTER_WALL;
   if (!parts.some(({ owner }) => Object.keys(owner.outer_walls ?? {}).length)) return usual;
   const facades = parts.flatMap(({ wing, owner, half, out }) => SIDES.filter((side) => wing === null || side !== "back").map((side) => {
@@ -216,7 +217,7 @@ export function innerMet(inner, end, { a, b }) {
 /** The outside of a floor: its outline and how thick the walls are (outer: see outersOf, inner: see innersOf). */
 export function shellOf(object, floor) {
   const parts = partsAt(object, floor);
-  const shell = { outline: outlineOf(parts), outer: outersOf(object, parts), inner: object.inner_wall ?? INNER_WALL };
+  const shell = { outline: outlineOf(parts), outer: outersOf(object, parts, floor), inner: object.inner_wall ?? INNER_WALL };
   return (object.plans ?? []).some((plan) => plan.floor === floor && (plan.walls?.length || plan.unwalled?.length)) ? shellFor(planOf(object, floor), shell) : shell;
 }
 
@@ -478,7 +479,7 @@ export function planOf(object, floor) {
 
 /** All that is drawn in some plans, to compare them; what the check fills in where nothing is told makes no difference. */
 export const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
-  floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]),
+  floor, rooms.map(({ id, name, points, undug }) => [id, name ?? null, points, undug ?? false]),
   (doors ?? []).map(({ at, type, width, height, swing, glass }) => [
     at, type ?? "door", width ?? 0.9, height ?? 2.05, swing ?? 0, glass ? [glass.width, glass.height, glass.bottom ?? STILE, glass.offset ?? 0] : null,
   ]),
@@ -497,6 +498,20 @@ const HUES = ["#4a90d9", "#e0a100", "#3aa675", "#c56bb0", "#e07b4a", "#7a7ad6", 
 export function roomHue(room) {
   const number = Number(room.id.split("-").at(-1));
   return HUES[(Number.isFinite(number) && number > 0 ? number - 1 : room.id.length) % HUES.length];
+}
+
+/** The floor with rooms to begin with: the lowest one above the ground, else the basement; undefined without any. */
+export const firstPlanned = (object) => [...storeys(object).keys(), BASEMENT].find((floor) => hasFloor(object, floor) && isPlanned(object, floor));
+
+/** Gives a building a basement. */
+export function digBasement(object) {
+  object.basement ??= {};
+}
+
+/** Takes the basement of a building away, with its rooms and stairs. */
+export function fillBasement(object) {
+  object.basement = null;
+  object.plans = (object.plans ?? []).filter((plan) => plan.floor !== BASEMENT);
 }
 
 /** Whether a floor has been divided into rooms (or named) at all. */
@@ -1036,19 +1051,18 @@ const alike = (from, to) => to && rectangle(from).every((p, index) => same(p, re
  * for a size that is corrected). Rooms go only with a wing taken away. Plans of floors the building no longer has stay.
  */
 export function refitPlans(before, after, { stretch = false } = {}) {
-  const floors = storeys(after).length;
   return (after.plans ?? []).map((plan) => {
-    if (!(plan.rooms.length || plan.stairs?.length) || plan.floor >= floors) return plan;
+    if (!(plan.rooms.length || plan.stairs?.length) || !hasFloor(after, plan.floor)) return plan;
     const shell = shellOf({ ...after, plans: [] }, plan.floor);
     const now = partsAt(after, plan.floor).filter(({ out }) => inside(shell.outline, out([0, 0])));
     const frame = frameOf(now);
     const wings = sameWings(before.wings, after.wings);
     let old = partsAt(before, plan.floor);
     // A floor that is back: as it was left, whatever the house looked like in between
-    if (plan.floor >= storeys(before).length) old = now;
+    if (!hasFloor(before, plan.floor)) old = now;
     const pairs = old.map((from) => ({ from, to: now.find(({ wing }) => wing === (from.wing === null ? null : wings[from.wing])) ?? null }));
     const added = now.filter((part) => !pairs.some(({ to }) => to === part));
-    const was = shellFor(plan, { outline: outlineOf(old), outer: outersOf(before, old), inner: before.inner_wall ?? INNER_WALL });
+    const was = shellFor(plan, { outline: outlineOf(old), outer: outersOf(before, old, plan.floor), inner: before.inner_wall ?? INNER_WALL });
     const withStairs = (next, share) => (plan.stairs?.length ? { ...next, stairs: stairsGone(plan, pairs, frame, was, shell, share, stretch) } : next);
     if (!added.length && pairs.every(({ from, to }) => alike(from, to))) return JSON.stringify(was.outer) === JSON.stringify(shell.outer) && usualInner(was.inner) === shell.inner ? plan : withStairs(plan, false);
     if (!plan.rooms.length) return withStairs(plan, stretch);

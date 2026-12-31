@@ -389,6 +389,7 @@ class PlanRoom(Strict):
             "Neighbours have the same corners along their wall; the page keeps corners to 5 mm."
         ),
     )
+    undug: bool = setting(False, description="Only on floor -1, for a house with a basement under a part of it: no room here but ground.", level="basic")
 
     @model_validator(mode="after")
     def _outline(self, info: ValidationInfo) -> PlanRoom:
@@ -452,7 +453,7 @@ class PlanStairs(Strict):
 class FloorPlan(Strict):
     """The rooms of one floor of a building, and the stairs that start there."""
 
-    floor: int = setting(0, description="Floor, 0 the ground floor. A plan for a floor the building does not have is kept, but not shown.", ge=0, le=20)
+    floor: int = setting(0, description="Floor, 0 the ground floor, -1 the basement. A plan for a floor the building does not have is kept, but not shown.", ge=-1, le=20)
     rooms: list[PlanRoom] = setting(default_factory=list, description="The rooms; none: not divided yet.", max_length=60)
     doors: list[PlanDoor] = setting(default_factory=list, description="Doors and passages between the rooms.", max_length=120)
     stairs: list[PlanStairs] = setting(
@@ -472,7 +473,16 @@ class FloorPlan(Strict):
     def _rooms_differ(self) -> FloorPlan:
         if len({room.id for room in self.rooms}) != len(self.rooms):
             raise ValueError("rooms: every id only once")
+        if self.floor >= 0 and any(room.undug for room in self.rooms):
+            raise ValueError("rooms: undug only on floor -1")
         return self
+
+
+class Basement(Strict):
+    """The storey under a building's ground floor, as large as that with its wings; its rooms and stairs are in the building's plans, on floor -1."""
+
+    height: float = setting(2.5, description="Height from its floor up to the ground floor, in metres.", level="basic", ge=1.8, le=6)
+    outer_wall: float | None = setting(None, description="Thickness of its outer walls in metres; none: as those above.", ge=0.05, le=1.2)
 
 
 class Wing(Strict):
@@ -576,6 +586,7 @@ class Building(WithPv):
         description="Height of each floor from the bottom, in metres, where they differ; as many as floors. Takes the place of floor_height and wall_height.",
         max_length=20,
     )
+    basement: Basement | None = setting(None, description="Its basement; none: it has none. What of it is not dug out are rooms with undug in the plan of floor -1.", level="basic")
     plinth: float = setting(0.3, description="Height of the base under the ground floor in metres.", ge=0, le=3)
     wall_color: str = setting("#b48c64", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
     wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
@@ -597,10 +608,10 @@ class Building(WithPv):
     plans: list[FloorPlan] = setting(
         default_factory=list,
         description=(
-            "Floor plans: the rooms of each floor, those in wings included; together they fill the floor. Also the stairs between the floors. A floor without one is not divided into rooms. "
+            "Floor plans: the rooms of each floor, those in wings included (floor -1: the basement); together they fill the floor. Also the stairs between the floors. A floor without one is not divided into rooms. "
             "Rooms do not move by themselves when width, depth or wings are changed (only the page's editor moves them): move their corners too."
         ),
-        max_length=21,
+        max_length=22,
     )
     outer_wall: float = setting(
         0.36, description="Thickness of the outer walls in metres. A room's outline runs along their outside, so inside it is smaller by this at every outer wall.", ge=0.05, le=1.2

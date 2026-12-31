@@ -45,7 +45,7 @@ const GAP_TEXT = html`<span class="gap-text"></span>`;
 const COVERING = new Set(["path", "street", "stairs"]);
 
 // What of a site none of its meshes is built from: its brightness, and what only shows inside a house
-const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall"]);
+const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall", "basement"]);
 
 // With only live values changing, shadows follow the sun this often
 const SHADOWS_EVERY_MS = 60 * 1000;
@@ -766,6 +766,12 @@ export class SfSiteScene extends LitElement {
       this._inner.userData.dispose();
       this._inner = null;
     }
+    if (this._opened) {
+      this._scene.remove(this._opened);
+      this._opened.traverse((part) => part.geometry?.dispose());
+      this._opened = null;
+    }
+    if (this._ground) this._ground.visible = true;
     for (const [mesh, material, visible] of this._put ?? []) Object.assign(mesh, { material, visible });
     this._put = [];
     this._sky.group.visible = Boolean(this.location);
@@ -784,12 +790,12 @@ export class SfSiteScene extends LitElement {
   _open(house) {
     const group = this._objects.get(house.id);
     this._inner = buildInterior(house, this.inside.floor);
-    const { outline, level } = this._inner.userData;
+    const { outline, level, shafts } = this._inner.userData;
     // Its path is no part of the picture inside, also for the view fitted next
     this._sky.group.visible = false;
     // What stands in the house itself (a battery in the hall) stays to be seen on the ground floor
     const within = (object) => {
-      if (this.inside.floor > 0 || object.kind === "building") return false;
+      if (this.inside.floor !== 0 || object.kind === "building") return false;
       const at = group.worldToLocal(new THREE.Vector3(object.x ?? 0, group.position.y, object.z ?? 0));
       return insideRoom(outline, [at.x, at.z]);
     };
@@ -809,6 +815,12 @@ export class SfSiteScene extends LitElement {
     this._scene.add(this._inner);
     // Which walls are towards the viewer is asked before the first picture
     this._inner.updateMatrixWorld(true);
+    // Down in the basement the ground would hide what is in it; stairs down need a hole in it
+    this._ground.visible = this.inside.floor >= 0 && !shafts.length;
+    if (!shafts.length) return;
+    const open = shafts.map(([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => this._inner.localToWorld(new THREE.Vector3(x, 0, z))).map((p) => [p.x, p.z]));
+    this._opened = buildGround(this.site, this._look(), open);
+    this._scene.add(this._opened);
   }
 
   /** What the view and the sun's shadows are fitted to: the plot, or the house looked into. */

@@ -136,6 +136,13 @@ def test_pictures_go_with_what_they_belong_to(client: TestClient) -> None:
     assert _listed(client) == []
 
 
+def test_a_basement_has_a_picture_of_its_own(client: TestClient) -> None:
+    """The floor below the ground floor counts as -1, and there is none under it."""
+    assert client.put(PICTURE, params=FLOOR | {"floor": -1}, content=JPEG).status_code == 200
+    assert [entry["floor"] for entry in _listed(client)] == [-1]
+    assert client.put(PICTURE, params=FLOOR | {"floor": -2}, content=JPEG).status_code == 422
+
+
 def test_a_broken_record_harms_nothing_else(client: TestClient, tmp_path: Path) -> None:
     """A record cut off by a crash is left out; the other pictures stay."""
     client.put(PICTURE, params=FLOOR, content=JPEG)
