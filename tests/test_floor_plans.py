@@ -17,11 +17,6 @@ HOUSE: dict[str, Any] = {"width": 10, "depth": 8, "floors": 2, "wings": []}
 WING: dict[str, Any] = {"side": "right", "offset": 0, "width": 4, "depth": 3, "floors": 1}
 
 
-def _known(defect: str) -> pytest.MarkDecorator:
-    """For a case the page does not get right yet. Once it does, the case fails until this mark is taken away."""
-    return pytest.mark.xfail(strict=True, reason=defect)
-
-
 def _plan(house: dict[str, Any], *steps: list[Any], floor: int = 0) -> dict[str, Any]:
     """The plan of a floor after some steps: its rooms and doors, and what does not hold in it."""
     return js("return plans.told(house, plans.edited(house, steps, floor))", house=house, steps=steps, floor=floor)
@@ -89,7 +84,6 @@ CORNERED = [[-5, -4], [5, -4], [5, 1], [1, 1], [1, 4], [-5, 4]]
         # It would leave a niche of 10 cm beside the outer wall, which is 36 cm thick
         pytest.param(
             [WING | {"offset": -4}], [["corner", [5.1, 3.7], "front", "right"]], [[[-5, -4], [5, -4], [5, 2], [8, 2], [8, 6], [5, 6], [5, 4], [-5, 4]]], id="refused-where-it-leaves-a-niche-within-the-outer-wall",
-            marks=_known("rooms.js, sound(): faces that touch where they pass each other count as sound"),
         ),
     ],
 )
@@ -158,10 +152,10 @@ BETWEEN = (["wall", [-2, 0], "z"], ["wall", [2, 0], "z"], ["wall", [0, 0], "x"])
         pytest.param([["wall", [-0.45, 0], "z"], ["wall", [0.45, 0], "z"], ["wall", [0, 0], "x"], ["door", [0, 0]]], [[0, 0, 0.72]], id="narrower-in-a-short-wall"),
         pytest.param([["wall", [-0.3, 0], "z"], ["wall", [0.3, 0], "z"], ["wall", [0, 0], "x"], ["door", [0, 0]]], [], id="none-in-a-wall-too-short"),
         pytest.param([*BETWEEN, ["door", [0, 0]], ["wall", [0.2, 2], "z"]], [[-0.34, 0, 0.9]], id="pushed-aside-by-a-new-wall"),
-        pytest.param([["wall", [1, 0], "z"], ["door", [1, -3.9]]], [[1, -3.16, 0.9]], id="clear-of-the-outer-wall", marks=_known("rooms.js, doorIn(): it takes the wall at the end for one between rooms")),
+        pytest.param([["wall", [1, 0], "z"], ["door", [1, -3.9]]], [[1, -3.16, 0.9]], id="clear-of-the-outer-wall"),
         pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [2, 1], -0.8]], [[0.66, 0, 0.9]], id="pushed-aside-by-a-moved-wall"),
-        pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [2, 1], -1]], [[0.46, 0, 0.9]], id="pushed-aside-by-a-wall-moved-onto-its-middle", marks=_known("rooms.js, seated(): it takes the first of the walls that meet there")),
-        pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [2, 1], -1.5]], [[-0.04, 0, 0.9]], id="pushed-aside-by-a-wall-moved-past-it", marks=_known("rooms.js, seated(): it drops a door its wall no longer reaches")),
+        pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [2, 1], -1]], [[0.46, 0, 0.9]], id="pushed-aside-by-a-wall-moved-onto-its-middle"),
+        pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [2, 1], -1.5]], [[-0.04, 0, 0.9]], id="pushed-aside-by-a-wall-moved-past-it"),
         pytest.param([*BETWEEN, ["door", [1, 0]], ["move", [1, 0], 0.5]], [[1, 0.5, 0.9]], id="going-with-its-wall"),
         pytest.param([*BETWEEN, ["door", [1, 0]], ["remove", [1, 0]]], [], id="gone-with-its-wall"),
         pytest.param([*BETWEEN, ["door", [1, 0]], ["remove", [2, 1]]], [[1, 0, 0.9]], id="left-alone-by-others"),
@@ -228,7 +222,6 @@ def test_a_wing_taken_away_and_built_again() -> None:
     assert back == {"rooms": {"Living": LIVING, "Kitchen": KITCHEN, "room-3": STUDY}, "doors": [[1, 1, 0.9]], "problems": []}
 
 
-@_known("rooms.js, refitted(): the name is looked for where wingOwner() puts none")
 def test_room_of_a_new_wing_named_after_it() -> None:
     """What the user called the wing is what its room is called."""
     home = HOUSE | {"plans": [{"floor": 0, "rooms": ROOMS[:2]}]}
@@ -268,15 +261,14 @@ STEPPED = [
     {"id": "back", "points": [[-8, -2], [-5, -2], [-5, -4], [5, -4], [5, 1.01], [-5, 1.01], [-5, 1], [-8, 1]]},
     {"id": "front", "points": [[-8, 1], [-5, 1], [-5, 1.01], [5, 1.01], [5, 4], [-5, 4], [-5, 2], [-8, 2]]},
 ]
-OPEN_TOO = _known("rooms.js, apart(): it looks for rooms on top of each other only where all of them together are too large")
 
 
 @pytest.mark.parametrize(
     ("wings", "rooms", "changed"),
     [
         pytest.param([WING, FRONT], [WHOLE, _room("One", 5, -2, 8, 2), _room("Two", -2, 4, 2, 7)], [WING | {"offset": -3}, FRONT | {"offset": 4}], id="two-wings-now-in-each-other-s-way"),
-        pytest.param([ONE, TWO], [WHOLE, _room("One", 5, -1, 8, 3), _room("Two", 5, 3, 7, 5)], [ONE | {"side": "front", "offset": 4}, TWO], id="and-another-place-now-open", marks=OPEN_TOO),
-        pytest.param([LEFT], STEPPED, [LEFT, FRONT], id="a-step-of-a-centimetre-and-a-new-wing", marks=OPEN_TOO),
+        pytest.param([ONE, TWO], [WHOLE, _room("One", 5, -1, 8, 3), _room("Two", 5, 3, 7, 5)], [ONE | {"side": "front", "offset": 4}, TWO], id="and-another-place-now-open"),
+        pytest.param([LEFT], STEPPED, [LEFT, FRONT], id="a-step-of-a-centimetre-and-a-new-wing"),
     ],
 )
 def test_no_two_rooms_in_one_place(wings: list[dict[str, Any]], rooms: list[dict[str, Any]], changed: list[dict[str, Any]]) -> None:
@@ -287,7 +279,6 @@ def test_no_two_rooms_in_one_place(wings: list[dict[str, Any]], rooms: list[dict
     assert js(code, home=home, after=home | {"wings": changed}) == [[], []]
 
 
-@_known("rooms.js, refitted(): it keeps a door in a stretch that is too short for it by now, then drops it")
 def test_a_door_takes_another_wall_between_its_rooms() -> None:
     """The wall goes round a corner. Where the house gets narrower, one of its two stretches has no room for the door any more."""
     code = """

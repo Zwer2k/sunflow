@@ -1,6 +1,6 @@
 /** Random houses and what users do with their plans, the same on every run: what does not hold after any step. */
 import * as R from "../../frontend/src/lib/site/rooms.js";
-import { fields, parts, problems, step } from "./plans.mjs";
+import { parts, problems, step } from "./plans.mjs";
 
 const SIDES = ["front", "right", "back", "left"];
 
@@ -55,9 +55,6 @@ export function chance(seed, fine = 20) {
   };
 }
 
-/** Wings in each other's way are left out. */
-const clear = (house, floor) => fields(parts(house, floor)).every(({ count }) => count < 2);
-
 /**
  * Steps in the plans of random houses, then changes of their outside, each checked: how many did something (done), what
  * did not hold with all it takes to see it again (found), and the houses as they are in the end.
@@ -83,7 +80,6 @@ export function run(first, count, { steps = 14, changes = 4, fine } = {}) {
     for (let index = 0; index < changes && !bad.length; index++) {
       const what = luck.change(house);
       const after = { ...house, ...what };
-      if (!clear(after, floor)) continue;
       const [now] = R.refitPlans({ ...house, plans: [plan] }, { ...after, plans: [plan] });
       done += 1;
       // A room may get too narrow for its walls: the user sees that, and chose the size

@@ -159,7 +159,7 @@ export function stretches(owner, side, floor) {
 export function placeOn(owner, side, floor, width, wished) {
   const half = facadeLength(owner, side) / 2;
   const free = stretches(owner, side, floor);
-  const long = free.filter(([from, to]) => to - from >= width);
+  const long = free.filter(([from, to]) => to - from > width - 0.001);
   const spots = (long.length ? long : free.length ? free : [[-half, half]])
     .map(([from, to]) => (to - from < width ? (from + to) / 2 : Math.min(Math.max(wished, from + width / 2), to - width / 2)));
   return spots.reduce((best, spot) => (Math.abs(spot - wished) < Math.abs(best - wished) ? spot : best));

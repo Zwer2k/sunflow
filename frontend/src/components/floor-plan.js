@@ -3,7 +3,7 @@ import { icon } from "../lib/site/icons.js";
 import { autoOpenings, facing, freePlace, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
   DOOR_LEAST, along, area, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, innerWalls, inside, isPlanned, join, labelPlace, middle, moveWall,
-  nearest, planOf, planOpenings, planOutline, reach, roomHue, shellOf, wholeWall,
+  nearest, planOf, planOpenings, planOutline, reach, roomHue, shellOf, takenAt, wholeWall,
 } from "../lib/site/rooms.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
@@ -471,9 +471,9 @@ class SunflowFloorPlan extends LitElement {
     const way = heading(wall.a, wall.b);
     const long = distance(wall.a, wall.b);
     const at = dot(minus(place, wall.a), way);
-    const edge = (width + this._inner) / 2;
+    const edge = width / 2 + takenAt(wall.a, this._shell);
     const caught = !fine && Math.abs(at - long / 2) < CATCH * this._shown().pixel ? long / 2 : round(at - edge, fine ? FINE : STEP) + edge;
-    const found = doorIn(wall, along(wall.a, way, caught), width, this._inner);
+    const found = doorIn(wall, along(wall.a, way, caught), width, this._shell);
     return found && { type: "door", ...found, wall };
   }
 
@@ -1133,10 +1133,10 @@ class SunflowFloorPlan extends LitElement {
     const door = plan.doors[this._chosen.index];
     const wall = doorWall(this._walls, door);
     const change = (values) => this._keep({ ...plan, doors: plan.doors.map((entry) => (entry === door ? { ...door, ...values } : entry)) });
-    const most = doorIn(wall, door.at, distance(wall.a, wall.b), this._inner)?.width ?? door.width;
+    const most = doorIn(wall, door.at, distance(wall.a, wall.b), this._shell)?.width ?? door.width;
     return html`${this._panelHead(DOOR_TYPES[door.type ?? "door"])}
       <div class="chips">${Object.entries(DOOR_TYPES).map(([type, label]) => html`<button aria-pressed=${(door.type ?? "door") === type} @click=${() => change({ type })}>${label}</button>`)}</div>
-      ${this._number(t("Breite"), door.width, (width) => change(doorIn(wall, door.at, width, this._inner)), { min: DOOR_LEAST, max: most })}
+      ${this._number(t("Breite"), door.width, (width) => change(doorIn(wall, door.at, width, this._shell)), { min: DOOR_LEAST, max: most })}
       ${door.type === "open" ? nothing : html`<button class="secondary wide" @click=${() => change({ swing: ((door.swing ?? 0) + 1) % 4 })}>${icon("turnRight", 16)}${t("Anders herum öffnen")}</button>`}
       ${this._renderSteps(heading(wall.a, wall.b))}
       <button class="secondary wide danger" @click=${() => this._remove()}>${icon("trash", 16)}${t("Entfernen")}</button>`;

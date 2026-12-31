@@ -110,7 +110,8 @@ export function problems(house, floor, plan, { faces = true } = {}) {
   holds(shared.map(([rooms, ends]) => key(rooms, ends)).sort().join() === walls.map(({ a, b, rooms }) => key(rooms, [a, b])).sort().join(), "walls between other rooms:", walls);
   (plan.doors ?? []).forEach(({ at, width = 0.9 }) => {
     const wall = walls.find(({ a, b }) => away(at, [a, b]) < NEAR);
-    holds(wall && Math.min(apart(at, wall.a), apart(at, wall.b)) > (width + inner) / 2 - 0.005, "a door in no wall or past its end:", at, width, wall ?? "");
+    const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? outer : inner / 2);
+    holds(wall && [wall.a, wall.b].every((end) => apart(at, end) > taken(end) + width / 2 - 0.005), "a door in no wall, or in the one at its end:", at, width, wall ?? "");
   });
 
   rings.filter(() => faces).forEach((ring, index) => {
@@ -150,7 +151,7 @@ const STEPS = {
   },
   door(plan, shell, at, width = 0.9) {
     const wall = wallAt(plan, shell, at);
-    const place = wall ? R.doorIn(wall, at, width, shell.inner) : null;
+    const place = wall ? R.doorIn(wall, at, width, shell) : null;
     return place && { ...plan, doors: [...plan.doors, { type: "door", ...place }] };
   },
   name: (plan, shell, at, name) => ({ ...plan, rooms: plan.rooms.map((room, index) => (index === roomAt(plan, at) ? { ...room, name } : room)) }),
