@@ -10,6 +10,9 @@ import { chainDiagram, diagramStyles, historyChart, holdCurveChart, marginGauge,
 import { toggleSheet } from "../lib/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 import { isOpen, setOpen } from "../lib/collapse.js";
+import { controlChanged } from "../lib/control-store.js";
+import { pageLink } from "../lib/control-status.js";
+import { keepFocus } from "../lib/focus.js";
 
 /** Values of the house model outside what is physically possible (design 14.1). */
 const HOUSE_VALUE_NAMES = () => ({
@@ -210,6 +213,14 @@ const WRITING_REFUSED = () => ({
   no_sample: t("noch keine Messwerte"),
   strategy: t("HK Funktion nicht auf Fest"),
 });
+/** Why the API refused a change, in words where it names the reason by a key. */
+const refused = (err) => ({
+  ...HELD(), ...WRITING_REFUSED(),
+  no_value: t("keine Steilheit aus der Wärmepumpe lesbar"),
+  nothing_learned: t("noch nichts gelernt"),
+  slope_range: t("Steilheit außerhalb des erlaubten Bereichs"),
+  point_range: t("Punkt außerhalb des erlaubten Bereichs"),
+}[err.reason] ?? err.message);
 
 /** The heat pump, shown in parts on the pages where they belong (design/heat_pump.md 16); the attribute "part"
  * picks one:
@@ -564,6 +575,8 @@ class SunflowHeatPump extends LitElement {
     const flow = state?.flow;
     const guard = flow?.guard;
     const shadow = flow ? flow.shadow !== false : !device.writing?.active;
+    // "Learning + control" is on, yet nothing is written to any heat pump
+    const paused = house?.mode !== "off" && device.writing?.active ? this._status.paused : null;
     const values = state?.values ?? {};
     let tone = "";
     let main;
@@ -587,10 +600,11 @@ class SunflowHeatPump extends LitElement {
         ? t("Heizbetrieb: Vorlauf-Ziel {target} °C.", { target: one(flow.target_c) })
         : t("Heizbetrieb.");
     } else main = t("Raumregelung pausiert: {reasons}", { reasons: state.frozen.map(frozenText).join(", ") });
+    if (paused && !tone) tone = "warn";
     const time = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
     const setpoint = flow?.setpoint;
     let sub = null;
-    if (house?.mode !== "off" && guard) {
+    if (house?.mode !== "off" && guard && !paused) {
       const curve = setpoint?.curve;
       if (shadow) {
         sub = guard.setpoint_c == null
@@ -627,6 +641,10 @@ class SunflowHeatPump extends LitElement {
     return html`
       <div class="status ${tone}" role="status">
         <div class="status-main">${named ? html`<span class="muted">${device.name}: </span>` : nothing}${main}</div>
+        ${paused
+          ? html`<div class="status-sub">⚠ ${t("Pausiert, Sunflow schreibt nichts: {reason}", { reason: paused })}
+              ${pageLink(this, t("Zu „Sunflow steuert“"), { view: "control", step: "takeover" })}</div>`
+          : nothing}
         ${sub ? html`<div class="status-sub">${sub}</div>` : nothing}
         ${chips.length ? html`<div class="chips">${chips.map(([text, cls]) => html`<span class="chip ${cls}">${text}</span>`)}</div>` : nothing}
       </div>
@@ -729,39 +747,47 @@ class SunflowHeatPump extends LitElement {
     if (value === current) return;
     if (value === "control" && !(await confirmDialog({
       title: t("„Lernen + Regeln“ einschalten?"),
-      text: t("Sunflow schreibt dann den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf) und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück, außer dass Sunflow eine von ihm ausgeschaltete Wärmepumpe wieder freigibt."),
+      text: [
+        t("Sunflow schreibt dann den Stellwert (Max T-Vorlauf, bei „Witterungsgeführt“ Heizkurve, Raumsoll 1 und Max T-Vorlauf) und die Raumthermostat-Sperre an die Wärmepumpe. Andere Regler, die diese Werte schreiben, vorher abschalten. Zurückschalten stellt nichts zurück, außer dass Sunflow eine von ihm ausgeschaltete Wärmepumpe wieder freigibt."),
+        this._status.paused ? t("Im Moment schreibt Sunflow trotzdem nichts: {reason}", { reason: this._status.paused }) : null,
+      ].filter(Boolean).join("\n\n"),
       confirm: t("Einschalten"),
     }))) {
       return;
     }
-    this._busy = true;
-    try {
-      if (value === "control") {
-        for (const d of pumps.filter((p) => !p.writing.active && p.writing.refused == null)) await api.setHeatPumpWriting(d.id, true);
-      } else if (value === "learn") {
-        for (const d of pumps.filter((p) => p.writing.active)) await api.setHeatPumpWriting(d.id, false);
+    await keepFocus(async () => {
+      this._busy = true;
+      try {
+        if (value === "control") {
+          for (const d of pumps.filter((p) => !p.writing.active && p.writing.refused == null)) await api.setHeatPumpWriting(d.id, true);
+        } else if (value === "learn") {
+          for (const d of pumps.filter((p) => p.writing.active)) await api.setHeatPumpWriting(d.id, false);
+        }
+        await api.setClimate({ mode: value === "off" ? "off" : "heat" });
+        this._error = null;
+        controlChanged();
+      } catch (err) {
+        this._error = t("Modus nicht umgeschaltet: {error}", { error: refused(err) });
+      } finally {
+        this._busy = false;
+        await this._loadStatus();
       }
-      await api.setClimate({ mode: value === "off" ? "off" : "heat" });
-      this._error = null;
-    } catch (err) {
-      this._error = t("Modus nicht umgeschaltet: {error}", { error: err.message });
-    } finally {
-      this._busy = false;
-      await this._loadStatus();
-    }
+    });
   }
 
-  async _setClimate(changes) {
-    this._climateBusy = true;
-    try {
-      await api.setClimate(changes);
-      this._error = null;
-    } catch (err) {
-      this._error = t("Raum-Soll konnte nicht gespeichert werden: {error}", { error: err.message });
-    } finally {
-      this._climateBusy = false;
-      this._loadStatus();
-    }
+  _setClimate(changes) {
+    return keepFocus(async () => {
+      this._climateBusy = true;
+      try {
+        await api.setClimate(changes);
+        this._error = null;
+      } catch (err) {
+        this._error = t("Raum-Soll konnte nicht gespeichert werden: {error}", { error: err.message });
+      } finally {
+        this._climateBusy = false;
+        this._loadStatus();
+      }
+    });
   }
 
   /** A heat pump: problems, then the history, what was learned and the diagnosis. first: the heat pump the
@@ -1355,7 +1381,7 @@ class SunflowHeatPump extends LitElement {
     } catch (err) {
       const { [deviceId]: _, ...rest } = this._writeNow;
       this._writeNow = rest;
-      this._error = t("„Jetzt schreiben“ nicht möglich: {error}", { error: err.message });
+      this._error = t("„Jetzt schreiben“ nicht möglich: {error}", { error: refused(err) });
     }
   }
 
@@ -1560,7 +1586,7 @@ class SunflowHeatPump extends LitElement {
       this._error = null;
       await this._loadStatus();
     } catch (err) {
-      this._error = failed(err.message);
+      this._error = failed(refused(err));
     } finally {
       this._busy = false;
     }
@@ -1722,7 +1748,7 @@ class SunflowHeatPump extends LitElement {
       this._error = null;
       await this._loadStatus();
     } catch (err) {
-      this._error = t("Startwerte konnten nicht gespeichert werden: {error}", { error: err.message });
+      this._error = t("Startwerte konnten nicht gespeichert werden: {error}", { error: refused(err) });
     } finally {
       this._busy = false;
     }
@@ -1737,7 +1763,7 @@ class SunflowHeatPump extends LitElement {
       this._error = null;
       await this._loadStatus();
     } catch (err) {
-      this._error = t("Startwerte nicht übernommen: {error}", { error: err.message });
+      this._error = t("Startwerte nicht übernommen: {error}", { error: refused(err) });
     } finally {
       this._busy = false;
     }
@@ -2173,19 +2199,23 @@ class SunflowHeatPump extends LitElement {
     .status-main { font-weight: 600; font-size: 15px; }
     .status-sub { font-size: 14px; color: var(--sf-muted); }
     .status.warn .status-sub, .status.error .status-sub { color: inherit; }
+    .link { border: 0; background: none; padding: 0; color: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
     .chip { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--sf-neutral-bg); color: var(--sf-neutral-text); }
     .chip.ok { background: var(--sf-ok-bg); color: var(--sf-ok-text); }
     .chip.warn { background: var(--sf-warn-bg); color: var(--sf-warn-text); }
     .card, .sec { border: 1px solid var(--sf-border); border-radius: 10px; }
     .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-    .controls { display: grid; grid-template-columns: auto auto minmax(330px, 1fr); gap: 16px 28px; align-items: start; }
+    .controls { display: grid; grid-template-columns: auto auto minmax(240px, 1fr); gap: 16px 28px; align-items: start; }
     .controls > .field { max-width: 330px; }
     /* Beside other cards the room is narrow on a wide screen too */
     .card:has(> .controls) { container-type: inline-size; }
     @container (max-width: 760px) {
       .controls { grid-template-columns: minmax(0, 1fr); }
       .controls > .field { max-width: none; }
+    }
+    @container (min-width: 761px) {
+      .controls .seg { flex-wrap: nowrap; white-space: nowrap; }
     }
     .main-tiles { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
     .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--sf-border-strong); border-radius: 8px; overflow: hidden; width: fit-content; }

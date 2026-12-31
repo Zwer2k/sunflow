@@ -294,8 +294,8 @@ class FlowShadow:
         switch "Sunflow steuert") and no other Sunflow App runs."""
         return self.active.get(device_id, False)
 
-    def _paused(self, config: SunflowConfig) -> str | None:
-        """Why Sunflow controls nothing now although writing is switched on; None when it may."""
+    def paused(self, config: SunflowConfig) -> str | None:
+        """Why Sunflow writes to no heat pump now, whatever their own switches say; None when it may."""
         if (halted := self.halt() if self.halt is not None else None):
             return halted
         if not config.control.enabled:
@@ -613,7 +613,7 @@ class FlowShadow:
         Switched on: journal; once in mode heat Sunflow takes over (integral part at 0, protection layer from
         the real values). Switched off: nothing is reset (12), journal; the shadow again. Mode off while
         switched on writes nothing (inactive); back in mode heat Sunflow takes over anew."""
-        paused = self._paused(config) if device.flow_active else None
+        paused = self.paused(config) if device.flow_active else None
         on = device.flow_active and paused is None
         self.active[device_id] = on
         if paused != stored.get("paused"):

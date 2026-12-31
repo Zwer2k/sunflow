@@ -62,13 +62,14 @@ def derive_parameter(
     return round(total * derive.get("factor", 1)) if found else None
 
 
-def device_kind(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot) -> str | None:
-    """Return "heater" or "vehicle" for loadpoints (a temperature as SoC means heater), "heater" for heating own consumers."""
+def device_kind(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot | None) -> str | None:
+    """Return "heater" or "vehicle" for loadpoints (a temperature as SoC means heater), "heater" for heating own consumers.
+    Without a snapshot (Home Assistant is away) only what the user chose."""
     if "load" in profile["capabilities"]:
         return "heater" if device.kind == "heater" else None
     if "loadpoint" not in profile["capabilities"]:
         return None
-    if device.kind is not None:
+    if device.kind is not None or snapshot is None:
         return device.kind
     roles = {r.role: r for r in preview(profile, snapshot, device.ha_device_id)}
     soc = roles.get("vehicle_soc")
@@ -79,7 +80,7 @@ def device_kind(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapsho
 CATEGORIES = ("inverter", "battery", "meter", "wallbox", "heat", "load")
 
 
-def device_category(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot) -> str:
+def device_category(profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot | None) -> str:
     """Inverter, battery, meter, wallbox, heat or load."""
     capabilities = profile["capabilities"]
     if "loadpoint" in capabilities or "ev_charger" in capabilities:

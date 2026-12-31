@@ -504,6 +504,8 @@ class SunflowApp extends LitElement {
     this.addEventListener("sf-palette", () => this._palette?.open());
     this._loadStatus();
     this._stopStatus = poll(() => this._loadStatus(), STATUS_INTERVAL_MS);
+    this._onControlChanged = () => this._loadStatus();
+    window.addEventListener("sf-control-changed", this._onControlChanged);
     this._stopRoute = onRoute((route) => this._followRoute(route));
     this._onKey = (e) => this._onShortcut(e);
     window.addEventListener("keydown", this._onKey);
@@ -642,6 +644,7 @@ class SunflowApp extends LitElement {
     window.removeEventListener("sf-theme", this._onTheme);
     window.removeEventListener("sf-layout", this._onLayout);
     window.removeEventListener("sf-help", this._onHelp);
+    window.removeEventListener("sf-control-changed", this._onControlChanged);
   }
 
   async _load() {
@@ -4494,8 +4497,8 @@ class SunflowApp extends LitElement {
     return html`
       <ol class="plan small">
         <li>${t("Ausgangszustand 20 s messen (nur lesen).")}</li>
-        <li>${t("Falls der Wechselrichter nicht im passiven Modus ist: dorthin umschalten (einmaliger EEPROM-Schreibzugriff).")}</li>
-        <li>${t("Je nach Zustand: Laden bzw. Entladen auf 300 W begrenzen oder 500 W aus dem Netz laden – 60 s lang. Dafür werden nur die Werte des passiven Modus geschrieben (RAM).")}</li>
+        <li>${t("Falls nötig in den Steuermodus des Wechselrichters schalten (einmaliger Flash-Schreibzugriff).")}</li>
+        <li>${t("Je nach Zustand 60 s lang Laden oder Entladen begrenzen oder sperren, oder mit 500 W laden bzw. entladen (Geräte ohne einstellbare Leistung: mit voller Leistung). Je nach Gerät stehen die Werte im RAM oder im Flash.")}</li>
         <li>${t("Prüfen, ob die Batterie dem Befehl in der erwarteten Richtung folgt.")}</li>
         <li>${t("Zurück auf Eigenverbrauch, ggf. zurück in den vorherigen Modus, 30 s beobachten. Bei Abbruch oder Fehler wird sofort zurückgesetzt.")}</li>
       </ol>
@@ -4505,7 +4508,7 @@ class SunflowApp extends LitElement {
             (this._testConfirm = e.target.checked
               ? new Set([...this._testConfirm, device.id])
               : this._without(this._testConfirm, device.id))}>
-        ${t("Automationen anderer Systeme, die den passiven Modus schreiben, sind pausiert.")}
+        ${t("Automationen anderer Systeme, die dieselben Werte schreiben, sind pausiert.")}
       </label>
       <div class="actions">
         <button class="primary" ?disabled=${!confirmed} @click=${() => this._startTest(device)}>
@@ -4519,11 +4522,12 @@ class SunflowApp extends LitElement {
     const phases = ["baseline", "command", "restore", "verify_restore"];
     const current = phases.indexOf(test.phase);
     const finished = !test.running;
+    const passed = test.phase === "done" && test.control_works && test.sign_correct && test.restored;
     const lastSamples = test.samples.slice(-6);
     const result = (ok, good, bad) =>
       ok === null ? nothing : html`<li class=${ok ? "ok-text" : "error-text"}>${ok ? "✓" : "✕"} ${ok ? good : bad}</li>`;
     return html`
-      <div class="alert ${test.phase === "done" ? "ok" : test.running ? "neutral" : "warn"}" role="status">
+      <div class="alert ${passed ? "ok" : test.running ? "neutral" : "warn"}" role="status">
         <div><strong>${test.message}</strong></div>
         ${test.expectation ? html`<div class="small">${t("Erwartung: {expectation}", { expectation: test.expectation })}</div>` : nothing}
       </div>
@@ -4547,7 +4551,8 @@ class SunflowApp extends LitElement {
       ${finished
         ? html`<ul class="results">
             ${result(test.control_works, t("Steuerung wirkt"), t("Batterie folgt dem Befehl nicht"))}
-            ${result(test.sign_correct, t("Vorzeichen korrekt (+ = Laden)"), t("Vorzeichen falsch – in Schritt 2 „umkehren“ setzen"))}
+            ${result(test.sign_correct, t("Vorzeichen korrekt (+ = Laden)"), html`${t("Vorzeichen falsch – im Expertenmodus am Gerät unter „Entitäten zuordnen“ die Batterieleistung umkehren")}
+              <button class="link" @click=${() => this._setView("setup", "devices", device.ha_device_id)}>${t("Zum Gerät")}</button>`)}
             ${result(test.restored, t("Zurück auf Eigenverbrauch"), t("Zurücksetzen fehlgeschlagen – bitte in HA prüfen!"))}
             ${test.previous_mode
               ? result(

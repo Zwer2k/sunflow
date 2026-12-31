@@ -16,7 +16,7 @@ kept in a file, so it survives a restart of the app.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -849,9 +849,13 @@ class PlanController:
         return None
 
     def wanted(self, config: SunflowConfig, device: DeviceConfig) -> bool:
+        """Control is on for this device and no other Sunflow App has it."""
+        return not self.blocked and self._switched_on(config, device)
+
+    def _switched_on(self, config: SunflowConfig, device: DeviceConfig) -> bool:
         """Control is on for this device and it passed the checks."""
         # A profile no longer loaded: one device must not stop the control step of the others
-        if device not in config.devices or self.blocked or device.profile not in self._profiles():
+        if device not in config.devices or device.profile not in self._profiles():
             return False
         return config.control.enabled and config.control.devices.get(device.id, False) and self.eligible(config, device) is None
 
@@ -874,6 +878,7 @@ class PlanController:
             device = devices.get(device_id)
             if device is None or not self.wanted(config, device):
                 await self._safely(device_id, device, self._hand_back)
+        self._left_alone(config, devices.values())
         self.paused = self.blocked or (
             t("evcc steuert gerade den Hausspeicher – Sunflow wartet") if evcc_controls_battery(snapshot) else None
         )
@@ -905,6 +910,17 @@ class PlanController:
                 steps.append(lambda d, s: self._limit(d, s, plan, plan_at, now, snapshot, live))
             await self._safely(device.id, device, *steps)
         self.fallback = await self._fallback_calls(devices)
+
+    def _left_alone(self, config: SunflowConfig, devices: Iterable[DeviceConfig]) -> None:
+        """Nothing is tried on a device that is neither controlled nor still to be handed back: an error is over."""
+        taken = self._marker.get()
+        for device in devices:
+            if device.id in taken or self.wanted(config, device):
+                continue
+            if self.blocked and self._switched_on(config, device):
+                self._status(device).idle(self.blocked)
+            if (status := self.statuses.get(device.id)) is not None:
+                status.error = None
 
     def _consumers(self, config: SunflowConfig, plan: Any, slot: Any, ranked: list[DeviceConfig], live: Any) -> list[Consumer]:
         """The consumers in the order of the priorities, with what the slot gives them."""

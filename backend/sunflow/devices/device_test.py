@@ -16,7 +16,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Literal
 
-from sunflow.i18n import t
+from sunflow.i18n import N_, t
 
 from .executor import RELEASE_RUNTIME, ExecutorError, PlannedCall, failure
 
@@ -82,6 +82,15 @@ class DeviceTestState:
 ALL_ACTIONS = frozenset({"hold", "force_charge", "force_discharge", "limit_charge", "limit_discharge"})
 
 
+# Why there is nothing to test now, by whether charging and discharging can be limited
+NOT_NOW = {
+    (True, True): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W laden oder entladen"),
+    (True, False): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W laden"),
+    (False, True): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W entladen"),
+    (False, False): N_("Das Gerät kann keine prüfbare Aktion – Test nicht möglich"),
+}
+
+
 def choose_test(baseline_power: float, supported: frozenset[str] | set[str] = ALL_ACTIONS) -> tuple[str, float, str]:
     """Pick action, power and expectation from the median baseline power (+ = charge).
 
@@ -101,7 +110,9 @@ def choose_test(baseline_power: float, supported: frozenset[str] | set[str] = AL
         return "force_charge", FORCE_CHARGE_W, t("Batterie lädt mit mindestens ~{power} W", power=FORCE_CHARGE_W)
     if "force_discharge" in supported:
         return "force_discharge", FORCE_CHARGE_W, t("Batterie entlädt mit mindestens ~{power} W", power=FORCE_CHARGE_W)
-    raise ExecutorError(t("Das Gerät kann keine prüfbare Aktion – Test nicht möglich"))
+    # Only limits or holding: they show while the battery does what they limit
+    limited = "limit_charge" in supported, "limit_discharge" in supported or "hold" in supported
+    raise ExecutorError(t(NOT_NOW[limited], power=ACTIVE_THRESHOLD_W))
 
 
 def evaluate(action: str, power: float, settled: list[float], baseline: float = 0.0) -> tuple[bool, bool]:

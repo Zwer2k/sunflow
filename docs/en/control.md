@@ -11,9 +11,10 @@ looks right to you, you hand over control.
 Under **Settings → Sunflow controls** (also with a click on the state at the top, e.g. "Preview"):
 
 1. Every controllable device has its own switch: batteries, wallboxes, hot
-   water, own loads and inverters that can curtail.
+   water, own loads and inverters that can curtail. A heat pump is in the list as well; Sunflow controls
+   it in the mode "Learning + control", which you choose on its page ([more](settings.md#heat-pump)).
 2. Switch on the devices Sunflow should control.
-3. Switch on the main switch at the top right and confirm.
+3. Switch on the main switch and confirm.
 
 Sunflow only writes when the main switch **and** the device switch are on. A battery also needs a
 passed [device test](installation.md#3-device-test). Below every device it says what Sunflow is doing
@@ -66,7 +67,9 @@ change, and at most as often per day as the profile allows.
 - **Switching off**: when a device or the main switch is switched off, the device gets its previous
   state back right away: battery to self-consumption and its previous mode, wallbox with its previous
   current and phase mode, evcc to its previous mode, and a PV limit is lifted. Own loads without a
-  control of their own (heating rod, socket) go off.
+  control of their own (heating rod, socket) go off. While a device does not answer, it says "Not handed
+  back yet" with what it still does; Sunflow tries again every minute. A heat pump keeps what was written
+  last; had Sunflow switched it off, Sunflow releases it again.
 - **No current plan**: if the plan is older than 30 minutes or the App stops, Sunflow sets batteries to
   self-consumption, leaves wallboxes to their own logic and switches own loads off.
 - **Watchdog**: if the App does not respond for ten minutes, the Sunflow integration in Home

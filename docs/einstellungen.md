@@ -139,9 +139,10 @@ diesen; offen oder zu merkt sich der Browser.
   nichts an die Wärmepumpe.
 - **Lernen + Regeln:** Sunflow schreibt den Stellwert (im EEPROM der Wärmepumpe, im Budget) und die
   Raumthermostat-Sperre an die Wärmepumpe – bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“
-  über die Heizkurve der Wärmepumpe (siehe unten). Geschrieben wird nur, solange **Sunflow steuert** (der
-  Hauptschalter unter Steuerung) an ist und keine zweite Sunflow-App läuft; sonst pausiert es (Journal). Ein
-  Import mit Konfiguration stellt jede Wärmepumpe auf Nur Lernen.
+  über die Heizkurve der Wärmepumpe (siehe unten). Geschrieben wird nur, solange der Hauptschalter unter
+  Einstellungen → **Sunflow steuert** an ist und keine zweite Sunflow-App läuft; sonst pausiert es, und der
+  Grund steht auf der Seite der Wärmepumpe und im Protokoll. Ein Import mit Konfiguration stellt jede
+  Wärmepumpe auf Nur Lernen.
 
 Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
 zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in

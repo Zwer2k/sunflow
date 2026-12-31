@@ -189,6 +189,8 @@ calculates, "Planning …" stands beside the heading.
 On the battery and the loads the line **"Now: …"** shows what Sunflow does with the device, why and since
 when, with errors and warnings below it. **"Planned only"** means that Sunflow does not control the device,
 because control is off or the device still lacks something; the link beside it leads to the right place.
+When a device could not be handed back yet after switching off, "Not handed back yet" stands below it with what
+it still does.
 While the plan limits the PV (e.g. at a negative price), that is shown at the very top.
 
 - **Heat pump**: what it does now, mode (Off, Learning only, Learning + control), room setpoint and the

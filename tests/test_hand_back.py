@@ -185,6 +185,46 @@ async def test_the_watchdogs_calls_are_there_from_the_first_minute(tmp_path: Pat
     assert seen == [[], [{"option": "minpv"}], []]
 
 
+AWAY = {"select.mode": "unavailable", "select.command": "unavailable"}
+
+
+def _battery() -> House:
+    states = {"select.mode": "Self Use", "select.command": "self", "number.limit": "10000", "sensor.output": "0"}
+    return House("x", states, uids={e: e.split(".")[1] for e in states})
+
+
+async def test_a_device_not_handed_back_says_so_after_a_restart_too(tmp_path: Path) -> None:
+    """The new run did not control it, yet it still carries out the last command."""
+    house, config = _battery(), config_of(device_of("box", name="Speicher"))
+    plan = plan_of({"action": "force_charge", "action_power_w": 3000})
+    await house.controller(BATTERY, tmp_path).tick(config, plan, NOW, house.snapshot(), NOW, None)
+    command = house.values["select.command"]
+    house.values.update(AWAY)
+    config.control.devices["dev1"] = False
+
+    restarted = house.controller(BATTERY, tmp_path)
+    await restarted.tick(config, plan, after(1), house.snapshot(), after(1), None)
+
+    assert command == "charge"
+    assert "nicht verfügbar" in (restarted.statuses["dev1"].error or "")
+
+
+async def test_an_error_ends_with_the_control_of_the_device(tmp_path: Path) -> None:
+    """Never taken over and switched off again: nothing is tried any more, so nothing "is tried again in a minute"."""
+    house, config = _battery(), config_of(device_of("box", name="Speicher"))
+    house.values.update(AWAY)
+    plan = plan_of({"action": "force_charge", "action_power_w": 3000})
+    controller = house.controller(BATTERY, tmp_path)
+    await controller.tick(config, plan, NOW, house.snapshot(), NOW, None)
+    failed = controller.statuses["dev1"].error
+    config.control.devices["dev1"] = False
+
+    await controller.tick(config, plan, after(1), house.snapshot(), after(1), None)
+
+    assert failed is not None
+    assert controller.statuses["dev1"].error is None
+
+
 @pytest.fixture
 def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[House, PlanController, SunflowConfig]:
     """Two chargers, stopped by Sunflow; one that does not answer is given up quickly."""

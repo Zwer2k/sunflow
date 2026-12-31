@@ -113,10 +113,19 @@ def test_device_test_picks_a_supported_action(baseline: float, supported: set[st
     assert choose_test(baseline, supported)[0] == action
 
 
-def test_device_test_needs_a_checkable_action() -> None:
-    """A device that can only run on its own cannot be tested."""
-    with pytest.raises(ExecutorError):
-        choose_test(0, {"auto"})
+@pytest.mark.parametrize(
+    ("supported", "answer"),
+    [
+        pytest.param({"auto"}, "keine prüfbare Aktion – Test nicht möglich", id="regulates-itself"),
+        pytest.param({"auto", "hold"}, "mit mehr als 300 W entladen", id="holds"),
+        pytest.param({"auto", "limit_charge"}, "mit mehr als 300 W laden", id="limits-charging"),
+        pytest.param({"auto", "hold", "limit_charge"}, "mit mehr als 300 W laden oder entladen", id="limits-both"),
+    ],
+)
+def test_a_resting_battery_with_nothing_to_check(supported: set[str], answer: str) -> None:
+    """One that can only be limited is tested while it charges or discharges."""
+    with pytest.raises(ExecutorError, match=f"{answer}$"):
+        choose_test(0, supported)
 
 
 class FakeHA:

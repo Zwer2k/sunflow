@@ -34,7 +34,7 @@ export function controlState(haConnected, takeover) {
     return { state: "offline", label: t("Offline"), title: t("Keine Verbindung zu Home Assistant – Werte sind evtl. veraltet.") };
   }
   if (!takeover) return null;
-  const count = takeover.devices.filter((d) => d.enabled).length;
+  const count = takeover.devices.filter((d) => d.enabled && !d.blocked).length;
   if (!takeover.enabled || !count) {
     return { state: "preview", label: t("Vorschau"), title: t("Sunflow steuert nichts – die Planung zeigt, was es tun würde.") };
   }

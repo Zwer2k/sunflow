@@ -21,7 +21,7 @@ from sunflow.devices.site import (
 )
 from sunflow.i18n import N_, t
 
-from .common import _library, _replan, _snapshot
+from .common import _library, _replan, _snapshot, _snapshot_if_connected
 from .heat_pump import heat_pump_notes, link_status
 
 router = APIRouter()
@@ -102,16 +102,6 @@ def _measurements(config: SunflowConfig, profiles: dict[str, dict[str, Any]], sn
             "options": [{"id": d.id, "name": d.name} for d in candidates],
         }
     return result
-
-
-async def _snapshot_if_connected(request: Request) -> Snapshot | None:
-    """The settings also open without Home Assistant; the choice then goes by the profiles alone."""
-    if getattr(request.app.state, "snapshots", None) is None:
-        return None
-    try:
-        return await _snapshot(request)
-    except HTTPException:
-        return None
 
 
 @router.get("/config/measurements")

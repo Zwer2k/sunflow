@@ -996,11 +996,12 @@ class SunflowPlan extends LitElement {
       ? ["auto", "hold"].includes(actual.action)
       : actual.action === "auto" && (!limit || -battery <= limit + Math.max(100, 0.1 * limit)));
     const differs = actual.action && actual.action !== planned && !withinLimit;
-    return html`<div class="small ${differs ? "warn-text" : "muted"}">
+    const controlled = (plan.controlled ?? []).includes(plan.battery_device);
+    return html`<div class="small ${differs && controlled ? "warn-text" : "muted"}">
       ${t("Tatsächlich: Speicher {what}", { what })}${differs
-        ? plan.controlling
+        ? controlled
           ? ` – ${t("weicht seit einigen Minuten vom Plan ab (Sunflow steuert; Grenzen des Wechselrichters oder eine Viertelstunde Verzögerung)")}`
-          : ` – ${t("nicht von Sunflow, eine andere Steuerung ist aktiv (Sunflow plant nur)")}`
+          : ` – ${t("so regelt sich der Speicher selbst oder folgt einer anderen Steuerung (Sunflow plant ihn nur)")}`
         : ""}${differs && actual.recent_grid_w !== null && actual.recent_grid_w !== undefined
         ? ` · ${t("Ø letzte Minuten: Netz {grid}, Speicher {battery}", { grid: formatValue(actual.recent_grid_w, "W"), battery: formatValue(actual.recent_battery_w, "W") })}`
         : ""}
@@ -1012,7 +1013,7 @@ class SunflowPlan extends LitElement {
     const controlled = new Set(plan.controlled ?? []);
     const names = new Map([[plan.battery_device, t("Hausspeicher")], ...(plan.flex ?? []).map((f) => [f.device_id, f.name])]);
     const planned = [...names.keys()].filter((id) => id);
-    if (!controlled.size) return t("Sunflow steuert noch nichts – die Planung zeigt, was es tun würde.");
+    if (!controlled.size) return t("Sunflow setzt den Plan noch nicht um – die Planung zeigt, was es tun würde.");
     if (planned.every((id) => controlled.has(id))) return t("Sunflow setzt den Plan um.");
     const doing = planned.filter((id) => controlled.has(id)).map((id) => names.get(id)).join(", ");
     return t("Sunflow setzt den Plan bei {devices} um; Geräte mit „nur Plan“ zeigen nur, was es tun würde.", { devices: doing });

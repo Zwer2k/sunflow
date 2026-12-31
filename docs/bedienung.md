@@ -198,6 +198,8 @@ rechnet, steht neben der Überschrift „Plant neu …“.
 An Speicher und Verbrauchern zeigt die Zeile **„Jetzt: …“**, was Sunflow gerade damit tut, warum und seit
 wann, darunter Fehler und Warnungen. Steht dort **„Nur geplant“**, steuert Sunflow das Gerät nicht: weil die
 Steuerung ausgeschaltet ist oder dem Gerät noch etwas fehlt; der Link daneben führt zur richtigen Stelle.
+Ließ sich ein Gerät nach dem Ausschalten noch nicht zurückgeben, steht darunter „Noch nicht zurückgegeben“ mit
+dem, was es noch tut.
 Begrenzt der Plan gerade die PV (z. B. bei negativem Strompreis), steht das ganz oben.
 
 - **Wärmepumpe**: was sie gerade tut, Modus (Aus, Nur Lernen, Lernen + Regeln), Raum-Soll und der Verlauf

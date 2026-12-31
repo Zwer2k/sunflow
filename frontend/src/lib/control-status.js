@@ -59,17 +59,32 @@ export function renderProblems(status) {
     ${status?.note ? html`<span class="small muted">${status.note}</span>` : nothing}`;
 }
 
-/** Why Sunflow only plans a device: the text and where to change it; null while it controls it. */
-function onlyPlanned(takeover, device) {
-  if (device.blocked) {
-    return { text: t("Nur geplant: {reason}.", { reason: device.blocked }), link: t("Zum Gerät"), to: { view: "setup", step: "devices", item: device.device_id } };
-  }
+/** A link to another page of Sunflow; to: {view, step, item}, host: the element asking the shell for it. */
+export function pageLink(host, text, to) {
+  return html`<button class="link inline" @click=${() => host.dispatchEvent(new CustomEvent("sf-navigate", { detail: to, bubbles: true, composed: true }))}>${text}</button>`;
+}
+
+/** To the device test, without which Sunflow controls no battery. */
+export function testLink(host) {
+  return pageLink(host, t("Zum Gerätetest"), { view: "setup", step: "test" });
+}
+
+/** Why Sunflow only plans a device, with the way to change it; null while it controls it. */
+function onlyPlanned(takeover, device, host) {
+  if (device.blocked) return html`${t("Nur geplant: {reason}.", { reason: device.blocked })} ${testLink(host)}`;
   if (takeover.enabled && device.enabled) return null;
-  return {
-    text: takeover.enabled ? t("Nur geplant: Sunflow steuert dieses Gerät nicht.") : t("Nur geplant: Die Steuerung ist ausgeschaltet."),
-    link: t("Steuerung einschalten"),
-    to: { view: "control", step: "takeover" },
-  };
+  return html`${takeover.enabled ? t("Nur geplant: Sunflow steuert dieses Gerät nicht.") : t("Nur geplant: Die Steuerung ist ausgeschaltet.")}
+    ${pageLink(host, t("Steuerung einschalten"), { view: "control", step: "takeover" })}`;
+}
+
+/** What a device no longer controlled still does because it could not be handed back yet; null otherwise. */
+export function notHandedBack(takeover, device) {
+  const { status } = device;
+  if ((takeover.enabled && device.enabled && !device.blocked) || !(status?.active || status?.error)) return null;
+  const still = status.active
+    ? [doing(device), status.limit_w !== null ? t("PV begrenzt auf {power}", { power: formatValue(status.limit_w, "W") }) : null].filter(Boolean).join(" · ")
+    : "";
+  return still ? t("Noch nicht zurückgegeben: {still}", { still }) : t("Noch nicht zurückgegeben");
 }
 
 /**
@@ -80,12 +95,13 @@ function onlyPlanned(takeover, device) {
 export function renderNow(takeover, deviceId, host) {
   const device = takeover?.devices.find((d) => d.device_id === deviceId);
   if (!device) return nothing;
-  const plansOnly = onlyPlanned(takeover, device);
-  if (plansOnly) {
-    return html`<span class="small muted">${plansOnly.text}
-      <button class="link inline" @click=${() => host.dispatchEvent(new CustomEvent("sf-navigate", { detail: plansOnly.to, bubbles: true, composed: true }))}>${plansOnly.link}</button></span>`;
-  }
   const status = device.status;
+  const plansOnly = onlyPlanned(takeover, device, host);
+  if (plansOnly) {
+    const held = notHandedBack(takeover, device);
+    return html`<span class="small muted">${plansOnly}</span>
+      ${held ? html`<span class="small warn-text">${held}</span>${renderProblems(status)}` : nothing}`;
+  }
   const text = status?.active ? doing(device) : null;
   return html`<span class="small">${t("Jetzt:")} ${text ? html`<strong>${text}</strong> ` : nothing}<span class="muted">${text && status.reason ? "· " : ""}${status?.reason ?? t("beginnt gleich")}${text && status.since
     ? ` · ${t("seit {time}", { time: when(status.since) })}`
