@@ -378,3 +378,30 @@ def test_a_canopy_keeps_the_summer_sun_out() -> None:
     now, planned = js("const { glass } = await scene.roomSun(objects, 'room-1'); return [glass[0], glass[1]];", objects=[_house(BEDROOM, [_window()], pv=CANOPY)])
     assert planned[5] < 0.5 * now[5]
     assert planned[11] > 0.6 * now[11]
+
+
+@pytest.mark.parametrize(
+    ("darker", "brighter"),
+    [
+        pytest.param(0.28, 0.44, id="behind a glass door"),
+        pytest.param(0.32, 0.65, id="within dim"),
+        pytest.param(0.75, 1.4, id="within bright"),
+        pytest.param(2, 5, id="within very bright"),
+    ],
+)
+def test_colours_tell_brightness_apart_within_a_step(darker: float, brighter: float) -> None:
+    found = js("return values.map(palette.brightnessColor)", values=[darker, brighter])
+    dark, light = (sum(int(colour[at : at + 2], 16) for at in (1, 3, 5)) for colour in found)
+    assert light - dark > 30
+
+
+@pytest.mark.parametrize("edge", [0.3, 0.7, 1.5])
+def test_no_jump_in_colour_where_a_step_ends(edge: float) -> None:
+    found = js("return values.map(palette.brightnessColor)", values=[edge * 0.99, edge * 1.01])
+    below, above = ([int(colour[at : at + 2], 16) for at in (1, 3, 5)] for colour in found)
+    assert max(abs(one - other) for one, other in zip(below, above, strict=True)) <= 4
+
+
+def test_colours_end_where_the_scale_does() -> None:
+    dark, darkest, lightest, light = js("return [0, ...palette.BRIGHTNESS_SCALE, 500].map(palette.brightnessColor)")
+    assert (dark, light) == (darkest, lightest)

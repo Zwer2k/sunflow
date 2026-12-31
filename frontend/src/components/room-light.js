@@ -4,7 +4,7 @@ import { UNLIT, litBuildings } from "./window-light.js";
 import { LEVELS, level } from "../lib/site/daylight.js";
 import { icon } from "../lib/site/icons.js";
 import { storeys } from "../lib/site/openings.js";
-import { lightColor } from "../lib/site/palette.js";
+import { BRIGHTNESS_SCALE, brightnessColor } from "../lib/site/palette.js";
 import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { AWNING, PLANNED, awningsIn, caseIn } from "../lib/site/window-light.js";
@@ -12,7 +12,6 @@ import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
 
 const WORDS = [t("dunkel"), t("gedämpft"), t("hell"), t("sehr hell")];
-const COLOURS = WORDS.map((_, step) => lightColor(step / (WORDS.length - 1)));
 const MEANING = [
   t("An trüben Tagen brauchst du hier auch mittags Licht. Für Flur, Bad oder Abstellraum ist das normal."),
   t("Zum Schlafen und Durchgehen reicht es. Zum Lesen und Arbeiten brauchst du an trüben Tagen Licht, außer direkt am Fenster."),
@@ -34,6 +33,13 @@ const WAIT_MS = 300;
 const [LOW, HIGH] = [0.1, 5];
 const PIXEL = 0.05;
 const NAMES = 3;
+// The colours between the darkest and the lightest, close enough that no step shows, and where each step of LEVELS lies among them
+const [DARKEST, SPAN] = [BRIGHTNESS_SCALE[0], Math.log(BRIGHTNESS_SCALE[1] / BRIGHTNESS_SCALE[0])];
+const TONES = Array.from({ length: 256 }, (_, at) => brightnessColor(DARKEST * Math.exp((at / 255) * SPAN)));
+const placed = (value) => Math.min(Math.max(Math.log(value / DARKEST) / SPAN, 0), 1);
+const tone = (value) => TONES[Math.round(placed(value) * 255)];
+const RAMP = `linear-gradient(90deg, ${TONES.filter((_, at) => at % 15 === 0).join(", ")})`;
+const ENDS = [0, ...LEVELS.map(placed), 1];
 const number = (value, digits = 0) => value.toLocaleString(locale(), { maximumFractionDigits: digits });
 const along = (value) => (Math.log(Math.min(Math.max(value, LOW), HIGH) / LOW) / Math.log(HIGH / LOW)) * 100;
 const kept = ({ median: [before, after] }) => (before >= LEVELS[0] ? after / before : 1);
@@ -66,7 +72,7 @@ export function roomLightKey(site, location) {
     (key, value) => ((UNLIT.has(key) && !COUNTS.has(key)) || key.endsWith("color") ? undefined : value));
 }
 
-/** A room's brightness as a picture: canvas pixels of PIXEL metres, coloured by step, with a line where it was very bright before. */
+/** A room's brightness as a picture: canvas pixels of PIXEL metres, coloured by its light, with a line where it was very bright before. */
 function paintRoom(context, room, which, line, [left, top], sunny) {
   const { x0, z0, nx, nz, dx, dz } = room.grid;
   // Places outside the room get the value of a neighbour, so the picture reaches up to its walls
@@ -100,7 +106,7 @@ function paintRoom(context, room, which, line, [left, top], sunny) {
       const here = [x0 + (column + 0.5) * PIXEL, z0 + (row + 0.5) * PIXEL];
       const edge = line && bright(column, row) !== bright(column + 1, row) || line && bright(column, row) !== bright(column, row + 1);
       const value = at(filled[which], ...here);
-      context.fillStyle = edge ? "#1b1f24" : sunny && value >= SUNLIT ? PATCH : COLOURS[level(value)];
+      context.fillStyle = edge ? "#1b1f24" : sunny && value >= SUNLIT ? PATCH : tone(value);
       context.fillRect(Math.round((x0 - left) / PIXEL) + column, Math.round((z0 - top) / PIXEL) + row, 1, 1);
     }
   }
@@ -152,6 +158,10 @@ class SunflowRoomLight extends LitElement {
     .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 11px; color: var(--sf-muted); }
     .legend span { display: inline-flex; align-items: center; gap: 4px; }
     .legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; box-shadow: inset 0 0 0 1px var(--sf-border); }
+    .legend .ramp { position: relative; flex: 1 0 100%; height: 28px; }
+    .legend .ramp i { display: block; position: relative; width: 100%; height: 10px; }
+    .legend .ramp b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sf-surface); }
+    .legend .ramp span { position: absolute; top: 13px; transform: translateX(-50%); white-space: nowrap; }
     .rooms { display: flex; flex-direction: column; }
     .room { border-top: 1px solid var(--sf-border); }
     .room > button { width: 100%; min-height: 44px; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; padding: 6px 2px; border: 0; background: none; color: var(--sf-text); font: inherit; text-align: left; cursor: pointer; }
@@ -509,13 +519,14 @@ class SunflowRoomLight extends LitElement {
       ${result.floors.length > 1 ? html`<div class="seg">${result.floors.map((entry) => html`<button aria-pressed=${String(entry.floor === floor.floor)} @click=${() => this._keep({ floor: entry.floor })}>${floorShort(entry.floor)}</button>`)}</div>` : nothing}
       <div class="plans ${shown.length === 1 ? "one" : ""} ${this._stale ? "old" : ""}">${shown.map((which) => html`<button class="plan" aria-pressed=${String(large === which)}
         title=${line ? (large === null ? t("Groß zeigen") : t("Beide zeigen")) : building.name ?? ""} @click=${() => { if (line) set(which); }}>${this._drawPlan(floor, which, line)}<span>${caption(which)}</span></button>`)}</div>
-      <div class="legend">${WORDS.map((word, step) => html`<span><i style="background: ${COLOURS[step]}"></i>${word}</span>`)}${this._timed?.sky === "clear" ? html`<span><i style="background: ${PATCH}"></i>${t("Sonnenfleck")}</span>` : nothing}</div>
+      <div class="legend"><div class="ramp"><i style="background: ${RAMP}">${ENDS.slice(1, -1).map((at) => html`<b style="left: ${at * 100}%"></b>`)}</i>
+        ${WORDS.map((word, step) => html`<span style="left: ${(ENDS[step] + ENDS[step + 1]) * 50}%">${word}</span>`)}</div>${this._timed?.sky === "clear" ? html`<span><i style="background: ${PATCH}"></i>${t("Sonnenfleck")}</span>` : nothing}</div>
       ${this._renderShown(line)}`;
   }
 
   _renderBar({ median: [before, after] }) {
     const [a, b] = [along(before), along(after)];
-    return html`<span class="bar"><i style="width: ${b}%; background: ${COLOURS[level(after)]}"></i>${a - b > 0.5 ? html`<i class="lost" style="left: ${b}%; width: ${a - b}%"></i>` : nothing}
+    return html`<span class="bar"><i style="width: ${b}%; background: ${tone(after)}"></i>${a - b > 0.5 ? html`<i class="lost" style="left: ${b}%; width: ${a - b}%"></i>` : nothing}
       ${LEVELS.map((from) => html`<i class="tick" style="left: ${along(from)}%"></i>`)}</span>`;
   }
 
@@ -598,7 +609,7 @@ class SunflowRoomLight extends LitElement {
     const at = slot && then[slot.month][slot.at];
     return html`<p>${sky === "grey" ? t("An trüben Tagen:") : t("An sonnigen Tagen, neben dem Sonnenfleck:")}</p>
       <ul><li>${said(summer)}</li><li>${said(winter)}</li></ul>
-      ${this._renderCalendar((month, half) => (then[month][half] > 0 ? ["", COLOURS[level(then[month][half])]] : ["none", null]), t("Helligkeit des Raums nach Monat und Uhrzeit"), (month, half) => this._pick(month, half, { sky }))}
+      ${this._renderCalendar((month, half) => (then[month][half] > 0 ? ["", tone(then[month][half])] : ["none", null]), t("Helligkeit des Raums nach Monat und Uhrzeit"), (month, half) => this._pick(month, half, { sky }))}
       <p aria-live="polite">${slot ? `${t("{month}, {time} Uhr", { month: monthName(slot.month), time: clock(slot.at) })}: ${at > 0 ? WORDS[level(at)] : t("Nacht")}` : t("Farben wie im Plan. Tippe auf eine Stelle, dann zeigt der Plan diese Zeit.")}</p>`;
   }
 
