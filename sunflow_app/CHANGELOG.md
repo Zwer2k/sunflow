@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.84.28
+
+### Fixed
+
+Light in the rooms: rooms without a wall between them, such as an open kitchen, no longer change their brightness at
+the line where the wall was. Behind a glass door or a passage it is brighter near the door than farther into the room.
+
+### Documentation
+
+The guide to the property is brought up to date: windows and doors, the building plan and looking into the
+house have sections of their own, with new pictures of the editor, the floor plan and the light in the rooms.
+
 ## 0.84.27
 
 ### New
