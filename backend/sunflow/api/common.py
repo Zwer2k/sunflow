@@ -76,6 +76,16 @@ async def _snapshot(request: Request, fresh: bool = False) -> Snapshot:
         raise HTTPException(status_code=502, detail=str(err)) from err
 
 
+async def _snapshot_if_connected(request: Request) -> Snapshot | None:
+    """The settings also open without Home Assistant; what they show then goes by the profiles alone."""
+    if getattr(request.app.state, "snapshots", None) is None:
+        return None
+    try:
+        return await _snapshot(request)
+    except HTTPException:
+        return None
+
+
 def _library(request: Request) -> ProfileLibrary:
     return request.app.state.profiles
 
@@ -117,6 +127,12 @@ async def _local_tz(request: Request) -> ZoneInfo:
 def _slot_start() -> datetime:
     now = datetime.now(UTC)
     return now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+
+
+def _carry_out(request: Request) -> None:
+    """Switched on or off, a device follows right away instead of with the next minute."""
+    if (runner := getattr(request.app.state, "runner", None)) is not None:
+        runner.request_control()
 
 
 def _replan(request: Request) -> None:

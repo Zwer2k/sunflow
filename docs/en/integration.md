@@ -167,6 +167,10 @@ Sunflow looks for a continuous run time in which the energy costs least: planned
 ## Watchdog
 
 If Sunflow controls devices and the App does not respond for ten minutes, the integration hands
-the devices back itself: battery to self-consumption, wallboxes and loads to their own logic, PV
-limit removed. The App keeps the necessary Home Assistant calls ready for this. A notice appears
-under "Repairs" until the App responds again; after that it continues controlling as before.
+the devices back itself: batteries to self-consumption and their previous mode, wallboxes to their own
+logic with their previous current and phase mode, own loads off, PV limit removed. A heat pump that Sunflow
+switched off heats again. The App keeps the necessary Home Assistant calls ready for this. What does not arrive the
+integration repeats, at most hourly. Devices Sunflow
+talks to directly (Modbus, HTTP) are out of the integration's reach; wallboxes with a heartbeat then go
+back to their own current by themselves. A notice appears under "Repairs" until the App responds again;
+after that it continues controlling as before.

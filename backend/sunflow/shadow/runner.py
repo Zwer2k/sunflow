@@ -28,7 +28,8 @@ from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.site import Places, plane_places
 from sunflow.config.store import ConfigStore
 from sunflow.control.charger import ChargerWatch
-from sunflow.control.controller import PlanController
+from sunflow.control.controller import MAX_PLAN_AGE, PlanController
+from sunflow.control.pv_limit import AT_LIMIT_SHARE
 from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
 from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
@@ -91,14 +92,18 @@ from .store import (
     PLAN_AHEAD,
     Sample,
     ShadowStore,
+    uncut,
     SlotRecorder,
     actual_action,
+    consumed_wh,
     slot_start,
 )
 
 _LOGGER = logging.getLogger(__name__)
 # Sources the runner makes do without: logged when they fail and when they work again
 CONDITIONS = Conditions(_LOGGER)
+# Without the battery's values the consumers follow the last plan this long
+LAST_PLAN_FOLLOWED = timedelta(hours=6)
 
 SAMPLE_SECONDS = 60
 
@@ -164,6 +169,8 @@ PV_RECENT_SAMPLES = 10
 PV_NOWCAST_MIN_SAMPLES = 5
 # How the day went so far: measured against raw forecast PV over this time
 PV_RECENT = timedelta(hours=3)
+# What a consumer already took of its daily need: a day, an hour longer when the clock changes, and a slot
+CONSUMED_BACK = timedelta(hours=25, minutes=15)
 
 
 PLUG_ROLES = ("connected", "transaction")
@@ -184,14 +191,6 @@ def plug_states(
     return result
 
 
-def unplugged(previous: dict[str, tuple[str | None, str | None]], current: dict[str, tuple[str | None, str | None]]) -> set[str]:
-    """Wallboxes whose car was plugged in before and is unplugged now."""
-    return {
-        device_id for device_id, (connected, _) in current.items()
-        if connected == "off" and (previous.get(device_id) or (None, None))[0] == "on"
-    }
-
-
 def plugs_differ(previous: dict[str, tuple[str | None, str | None]], current: dict[str, tuple[str | None, str | None]]) -> bool:
     """A wallbox known before shows another connection or card; unavailable states are no change."""
     for device_id, states in current.items():
@@ -202,6 +201,10 @@ def plugs_differ(previous: dict[str, tuple[str | None, str | None]], current: di
             if old != new and old not in UNAVAILABLE_STATES and new not in UNAVAILABLE_STATES:
                 return True
     return False
+
+
+def _runs(task: asyncio.Task[Any] | None) -> bool:
+    return task is not None and not task.done()
 
 
 async def current_plan(
@@ -223,6 +226,9 @@ async def current_plan(
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
     day_context: DayContext = NOTHING,
+    consumed: Callable[[str, datetime], float] | None = None,
+    promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -249,6 +255,9 @@ async def current_plan(
         pv_spread,
         snow_past,
         day_context,
+        consumed,
+        promised,
+        due,
     )
 
 
@@ -283,10 +292,14 @@ def expected_pv_w(
 
 
 async def take_sample(
-    client: HAClient, store: ConfigStore, library: ProfileLibrary, snapshots: SnapshotCache | None = None
+    client: HAClient,
+    store: ConfigStore,
+    library: ProfileLibrary,
+    snapshots: SnapshotCache | None = None,
+    commanded: dict[str, float] | None = None,
 ) -> Sample | None:
     """Read SoC, battery, grid and load of the battery inverter and the site PV; without a battery the rest (the
-    recording of PV, grid, load and consumers does not depend on one)."""
+    recording of PV, grid, load and consumers does not depend on one). commanded: see consumer_powers."""
     config = store.load()
     profiles = library.profiles
     device = planned_battery(config.devices, profiles)
@@ -303,10 +316,12 @@ async def take_sample(
                 source.ha_device_id,
                 {k: o.model_dump() for k, o in source.role_overrides.items()},
             )
+            # A role without an entity is not measured, unlike one whose entity has no value right now
+            if r.entity_id is not None or r.value is not None
         }
 
     missing: set[str] = set()
-    consumers = consumer_powers(config, profiles, values, missing)
+    consumers = consumer_powers(config, profiles, values, missing, commanded)
     # Also without a battery: the cars' SoC between their reports
     charging, plugged = vehicle_charging(config, profiles, snapshot, consumers)
     estimator.observe(config.vehicles, snapshot.states, charging, datetime.now(UTC), plugged)
@@ -342,6 +357,7 @@ async def take_sample(
         persons=persons_home(snapshot.states, PresenceSettings(persons=config.day_context.persons)) if config.day_context.persons else None,
         battery_socs=socs,
         battery_powers=powers,
+        at=datetime.now(UTC),
     )
 
 
@@ -388,15 +404,22 @@ def consumer_levels(config: SunflowConfig, profiles: dict[str, Any], snapshot: A
 
 
 def consumer_powers(
-    config: SunflowConfig, profiles: dict[str, Any], values: Any, missing: set[str] | None = None
+    config: SunflowConfig, profiles: dict[str, Any], values: Any, missing: set[str] | None = None,
+    commanded: dict[str, float] | None = None,
 ) -> dict[str, float]:
-    """Power of every controllable consumer by device id; missing collects those without a value (0 W)."""
+    """Power of every controllable consumer by device id; missing collects those without a value (0 W).
+
+    commanded: what Sunflow switched them on with, which counts for a load without a power sensor.
+    """
     powers = {}
     for device in config.devices:
         capabilities = profiles[device.profile]["capabilities"]
         if "loadpoint" in capabilities or "load" in capabilities:
             readings = values(device)
             power = readings.get("charge_power") if "loadpoint" in capabilities else readings.get("power")
+            if "loadpoint" not in capabilities and "power" not in readings:
+                # Not for a charger: the car may take less than it is given
+                power = (commanded or {}).get(device.id)
             powers[device.id] = max(power or 0.0, 0.0)
             if missing is not None and power is None:
                 missing.add(device.id)
@@ -432,6 +455,8 @@ class ShadowRunner:
         self.snapshots = snapshots
         # Set by the app; carries out the plan where the user switched control on
         self.controller: PlanController | None = None
+        # Last control step, or when the directly connected devices were given back without one
+        self._controlled_at = datetime.now(UTC)
         self.status = RunnerStatus()
         self.latest: PlanResult | None = None
         # Latest live reading, to show what the battery really does next to the plan
@@ -482,6 +507,9 @@ class ShadowRunner:
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
         self._replan_task: asyncio.Task[None] | None = None
+        # The control step after a requested replan or a switch of the control
+        self._control_task: asyncio.Task[None] | None = None
+        self._control_again = False
         self.plan_timings: deque[PlanTiming] = deque(maxlen=PLAN_TIMINGS)
         self._slow_plan = False
         # Slot of the last successful plan; a failed replan is retried on the next tick
@@ -491,6 +519,8 @@ class ShadowRunner:
         self._replan_retry_at = datetime.min.replace(tzinfo=UTC)
         # The last minutes, for the nowcast and to notice deviations from the plan
         self._recent: deque[Sample] = deque(maxlen=RECENT_SAMPLES)
+        # The last plan with slots, when it was made and what was plugged in
+        self._last_planned: tuple[PlanResult, datetime, dict[str, tuple[str | None, str | None]] | None] | None = None
         self._recent_pv: deque[float] = deque(maxlen=PV_RECENT_SAMPLES)
         self._replan_failures = 0
         # Plan warnings and status already in the log: logged when they come and go, not every plan
@@ -513,11 +543,15 @@ class ShadowRunner:
                 await asyncio.sleep(SAMPLE_SECONDS - datetime.now(UTC).second % SAMPLE_SECONDS)
         finally:
             self.status.running = False
+            # Under way still, it would hold up giving the devices back
+            if self._control_task is not None:
+                self._control_task.cancel()
 
     async def _tick(self) -> None:
-        if not self._client.connected:
-            return
         now = datetime.now(UTC)
+        if not self._client.connected:
+            await self._without_ha(now)
+            return
         start = slot_start(now)
         if self._recorder is None or self._recorder.start != start:
             try:
@@ -542,10 +576,13 @@ class ShadowRunner:
                 self.status.last_error = f"Plan: {err}"
                 self._replan_retry_at = now + pause
         try:
-            if (sample := await take_sample(self._client, self._store, self._library, self.snapshots)) is not None:
+            if (sample := await take_sample(self._client, self._store, self._library, self.snapshots, self._commanded())) is not None:
+                sample.pv_cut = self._pv_cut(sample)
                 self._recorder.samples.append(sample)
                 self._recent.append(sample)
-                if sample.pv_w is not None:
+                if sample.pv_cut:
+                    self._recent_pv.clear()
+                elif sample.pv_w is not None:
                     self._recent_pv.append(sample.pv_w)
                 self.last_sample = sample
                 self.last_sample_at = datetime.now(UTC)
@@ -588,18 +625,59 @@ class ShadowRunner:
                     # Plugged in, unplugged or a card scanned: the car is planned now, not at the next quarter hour
                     _LOGGER.info("Replanning early: wallbox plugged, unplugged or card changed")
                     self.request_replan()
-                if self.controller is not None:
-                    # Old live values (samples failing) would steer by what was, not what is
-                    fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
-                    await self.controller.tick(
-                        self._store.load(), self.latest, self.status.last_plan, snapshot, now, self.last_sample if fresh else None
-                    )
-                    # A charger became ready (test) or full: the plan follows right away
-                    if self.controller.chargers.changed:
-                        self.controller.chargers.changed = False
-                        self.request_replan()
+                # Old live values (samples failing) would steer by what was, not what is
+                fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
+                await self._control(snapshot, now, self.last_sample if fresh else None)
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    def followed(self) -> PlanResult | None:
+        """The plan the control follows: without the battery's values the consumers go on with the last one that had them."""
+        if self.latest is None or self._last_planned is None or self.latest.plan.slots or self.latest.plan.status != "no battery data":
+            return self.latest
+        result, at, plugs = self._last_planned
+        if datetime.now(UTC) - at > LAST_PLAN_FOLLOWED or plugs_differ(plugs or {}, self._plugs or {}):
+            # A car that came or left since is not in it
+            return self.latest
+        slots = [replace(slot, action="auto", action_power_w=None, batteries={}) for slot in result.plan.slots]
+        return replace(result, plan=replace(result.plan, slots=slots))
+
+    async def _control(self, snapshot: Snapshot, now: datetime, live: Sample | None) -> None:
+        """Carry the plan out where the user switched control on."""
+        if self.controller is None:
+            return
+        self._controlled_at = now
+        CONDITIONS.ok("ha_away")
+        await self.controller.tick(self._store.load(), self.followed(), self.status.last_plan, snapshot, now, live)
+        # A charger became ready (test) or full: the plan follows right away
+        if self.controller.chargers.changed:
+            self.controller.chargers.changed = False
+            self.request_replan()
+
+    async def _control_now(self) -> None:
+        """What the user changed, or a car plugged in, takes effect with its plan instead of with the next minute."""
+        while True:
+            self._control_again = False
+            if self.controller is None or self.snapshots is None or not self._client.connected:
+                return
+            try:
+                live = await take_sample(self._client, self._store, self._library, self.snapshots, self._commanded())
+                snapshot = await self.snapshots.get()
+                # Not while the App stops: the devices are given back
+                if self.status.running:
+                    await self._control(snapshot, datetime.now(UTC), live)
+            except Exception as err:
+                _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+            if not self._control_again:
+                return
+
+    async def _without_ha(self, now: datetime) -> None:
+        """Directly connected devices would go on with the last command: they get back to their own logic, as with an old plan."""
+        if self.controller is None or now - self._controlled_at < MAX_PLAN_AGE:
+            return
+        self._controlled_at = now
+        if await self.controller.release_direct(self._store.load()):
+            CONDITIONS.failed("ha_away", "Home Assistant stays away, directly connected devices are given back to their own control")
 
     async def _home_place(self) -> tuple[float, float] | None:
         """Where Home Assistant is, asked once."""
@@ -633,18 +711,25 @@ class ShadowRunner:
         """Whether a wallbox was plugged in or unplugged or its card changed since the last step."""
         current = plug_states(self._store.load(), self._library.profiles, snapshot)
         previous, self._plugs = self._plugs, current
+        self._follow_sessions(current)
         if previous is None:
             return False
-        self._end_sessions(unplugged(previous, current))
         return plugs_differ(previous, current)
 
-    def _end_sessions(self, wallboxes: set[str]) -> None:
-        """Changes meant for one charging session end when its car is unplugged."""
+    def _follow_sessions(self, plugs: dict[str, tuple[str | None, str | None]]) -> None:
+        """Changes meant for one charging session end once its car is gone; made before it came, they wait for it."""
         config = self._store.load()
-        ended = [d for d in wallboxes if (o := config.overrides.get(d)) is not None and o.until_done]
-        for device_id in ended:
-            del config.overrides[device_id]
-        if ended:
+        changed = False
+        for device_id, override in list(config.overrides.items()):
+            plug = plugs.get(device_id, (None, None))[0]
+            if not override.until_done:
+                continue
+            if plug == "on" and not override.car_seen:
+                override.car_seen = changed = True
+            elif plug == "off" and override.car_seen:
+                del config.overrides[device_id]
+                changed = True
+        if changed:
             self._store.save(config)
 
     def _end_vehicle_choices(self, snapshot: Snapshot) -> None:
@@ -670,6 +755,22 @@ class ShadowRunner:
             for wallbox_id in ended:
                 config.selected_vehicles.pop(wallbox_id)
             self._store.save(config)
+
+    def _commanded(self) -> dict[str, float]:
+        return self.controller.commanded() if self.controller is not None else {}
+
+    def _pv_cut(self, sample: Sample) -> bool:
+        """The PV sits at Sunflow's limit or at the inverter's fixed feed-in limit."""
+        if self.controller is not None and self.controller.pv_at_limit():
+            return True
+        cap = self._store.load().optimizer.export_cap_w
+        return cap is not None and sample.grid_w is not None and -sample.grid_w >= AT_LIMIT_SHARE * cap
+
+    def consumed(self) -> Callable[[str, datetime], float]:
+        """What a consumer took since a moment of the last day (Wh)."""
+        now, running = datetime.now(UTC), self._recorder
+        rows = self.shadow.rows(now - CONSUMED_BACK)
+        return lambda device_id, since: consumed_wh(rows, running, device_id, since, now)
 
     def live_pv(self) -> float | None:
         """Mean PV of the last minutes."""
@@ -702,7 +803,7 @@ class ShadowRunner:
             return sum(deviations) / len(deviations) if all(d > 0 for d in deviations) or all(d < 0 for d in deviations) else None
 
         pv_limit = max(EARLY_REPLAN_PV_W, EARLY_REPLAN_PV_SHARE * slot.pv_w)
-        if (d := lasting(lambda s: None if s.pv_w is None else s.pv_w - slot.pv_w, pv_limit)) is not None:
+        if (d := lasting(lambda s: None if s.pv_w is None or s.pv_cut else s.pv_w - slot.pv_w, pv_limit)) is not None:
             return f"PV {d:+.0f} W gegenüber Plan"
         # The heat pump planned with the house is part of the load ("Lernen + Regeln")
         planned_load = slot.load_w + sum((slot.flex_w or {}).values()) + sum((getattr(slot, "heat_w", None) or {}).values())
@@ -750,7 +851,7 @@ class ShadowRunner:
 
     def request_replan(self) -> None:
         """Replan right away (after a change in the control tab), in the background."""
-        if self._replan_task is not None and not self._replan_task.done():
+        if self.replanning:
             self._replan_again = True
             return
         self._replan_task = asyncio.create_task(self._replan_now())
@@ -776,7 +877,12 @@ class ShadowRunner:
     @property
     def replanning(self) -> bool:
         """A requested replan runs: the latest plan is from before the change."""
-        return self._replan_task is not None and not self._replan_task.done()
+        return _runs(self._replan_task)
+
+    @property
+    def pending(self) -> bool:
+        """A change is still being planned or carried out."""
+        return self.replanning or _runs(self._control_task)
 
     async def _replan_now(self) -> None:
         while True:
@@ -793,7 +899,15 @@ class ShadowRunner:
                 _LOGGER.warning("Replan failed: %s", err)
                 self.status.last_error = f"Plan: {err}"
             if not self._replan_again:
-                return
+                break
+        self.request_control()
+
+    def request_control(self) -> None:
+        """Carry the plan out right away (the control was switched), in the background."""
+        if _runs(self._control_task):
+            self._control_again = True
+            return
+        self._control_task = asyncio.create_task(self._control_now())
 
     def recent_means(self) -> tuple[float, float] | None:
         """Mean grid and battery power of the last minutes, None while too few samples.
@@ -850,7 +964,7 @@ class ShadowRunner:
             tz = await local_timezone(self._client)
             await refresh_levels(
                 self._client, config, self._library.profiles, snapshot, self.sun_planes, tz,
-                power_by_string(config, self._library, snapshot), await self._frost_days(tz),
+                power_by_string(config, self._library, snapshot), await self._frost_days(tz), await asyncio.to_thread(self.shadow.cut_hours),
             )
             self.snow_ahead = await self._snow_ahead(config, snapshot)
         except (HAError, KeyError, TypeError, ValueError) as err:
@@ -871,6 +985,7 @@ class ShadowRunner:
             self.sun_planes, self.soiling = await learn_sun_planes(
                 self._client, config, self._library.profiles, snapshot, tz, self.plane_states,
                 power_by_string(config, self._library, snapshot), await self._frost_days(tz), scene,
+                await asyncio.to_thread(self.shadow.cut_hours),
             )
             self.seasons = season_profile(self.soiling, datetime.now(tz).date())
             location = await self._client.command("get_config")
@@ -925,7 +1040,7 @@ class ShadowRunner:
                 CONDITIONS.ok("snow_conditions")
             except HAError as err:
                 CONDITIONS.failed("snow_conditions", "Recorded weather of %s unavailable for the snow on the modules: %s", entity_id, err)
-        return recorded_hours(rows, strings, conditions)
+        return recorded_hours(uncut(rows), strings, conditions)
 
     def _log_snow(self, snow: dict[str, Any] | None) -> None:
         """Snow on the modules as it starts and ends (a lasting condition, not every plan)."""
@@ -941,7 +1056,7 @@ class ShadowRunner:
 
     def pv_recent(self, tz: tzinfo) -> tuple[float, float, float] | None:
         """Measured, raw forecast and expected PV energy (Wh) of the last hours, for how the day goes."""
-        rows = self.shadow.rows(datetime.now(UTC) - PV_RECENT)
+        rows = uncut(self.shadow.rows(datetime.now(UTC) - PV_RECENT))
         rows = [r for r in rows if r["actual_pv_w"] is not None and r["forecast_pv_w"] is not None]
         if not rows:
             return None
@@ -973,14 +1088,15 @@ class ShadowRunner:
         if self._correction is None or now - self._correction_at > CORRECTION_REFRESH:
             rows = await asyncio.to_thread(self.shadow.rows, now - LEARNING_WINDOW)
             tz = await local_timezone(self._client)
-            self._correction = learn(rows, tz)
-            self.pv_spread = learn_spread(rows, tz, now.astimezone(tz).date())
+            sun_rows = uncut(rows)
+            self._correction = learn(sun_rows, tz)
+            self.pv_spread = learn_spread(sun_rows, tz, now.astimezone(tz).date())
             config = self._store.load()
             strings = {plane.key: plane.strings for plane in config.forecast_planes if plane.strings}
-            self.plane_states = plane_states(rows, strings, tz, self._plane_expected())
+            self.plane_states = plane_states(sun_rows, strings, tz, self._plane_expected())
             self._store_soiling_ahead(tz)
             self.plane_corrections = learn_planes(
-                rows,
+                sun_rows,
                 strings,
                 tz,
                 {plane.key: plane.learn_since for plane in config.forecast_planes if plane.learn_since},
@@ -1119,7 +1235,7 @@ class ShadowRunner:
         stored = await asyncio.to_thread(self.shadow.soiling_ahead, since)
         if not stored:
             return {}
-        rows = await asyncio.to_thread(self.shadow.rows, datetime.now(UTC) - LEARNING_WINDOW)
+        rows = uncut(await asyncio.to_thread(self.shadow.rows, datetime.now(UTC) - LEARNING_WINDOW))
         strings = {plane.key: plane.strings for plane in self._store.load().forecast_planes if plane.strings}
         expected = self._plane_expected()
         energy = daily_energy(rows, strings, tz, expected)
@@ -1241,6 +1357,8 @@ class ShadowRunner:
                 continue
             if (value := battery_standby.standby_of(estimate)) is not None:
                 values[device.id] = value
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         if battery_standby.store_learned(config, values):
             _LOGGER.info("Learned battery standby draw: %s", values)
             self._store.save(config)
@@ -1276,6 +1394,8 @@ class ShadowRunner:
                 continue
             if (value := battery_measured.measured_capacity(history["months"])) is not None:
                 values[device.id] = value
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         if changed := battery_measured.store_learned(config, values):
             for name, before, value in changed:
                 _LOGGER.info(
@@ -1295,9 +1415,14 @@ class ShadowRunner:
         if not batteries:
             return
         rows = await asyncio.to_thread(self.shadow.rows, now - battery_overhead.HISTORY)
+        results = {
+            d.id: await asyncio.to_thread(battery_overhead.learn, battery_overhead.battery_series(rows, d.id)) for d in batteries
+        }
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         changed = False
-        for device in batteries:
-            result = await asyncio.to_thread(battery_overhead.learn, battery_overhead.battery_series(rows, device.id))
+        for device in config.devices:
+            result = results.get(device.id)
             if result is not None and battery_overhead.store_learned(device.learned, result):
                 changed = True
                 _LOGGER.info(
@@ -1341,6 +1466,7 @@ class ShadowRunner:
         with phase("own_data"):
             own = await asyncio.to_thread(self.own_hours)
             recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
+            consumed = await asyncio.to_thread(self.consumed)
         with phase("snow_history"):
             snow_past = await self._snow_past()
         result = await current_plan(
@@ -1361,8 +1487,13 @@ class ShadowRunner:
             pv_spread=self.pv_spread,
             snow_past=snow_past,
             day_context=self.day_context.seen_from(start, self.last_sample.persons if self.last_sample else None),
+            consumed=consumed,
+            promised={i.device_id: (i.vehicle_id, i.promised) for i in self.latest.flex if i.promised} if self.latest else None,
+            due={i.device_id: (i.vehicle_id, i.due, i.due_since) for i in self.latest.flex if i.due} if self.latest else None,
         )
         self.latest = result
+        if result.plan.slots:
+            self._last_planned = (result, datetime.now(UTC), self._plugs)
         self._log_snow(result.snow)
         self.status.last_plan = datetime.now(UTC)
         self._planned_slot = start

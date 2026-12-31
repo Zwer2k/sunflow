@@ -37,7 +37,7 @@ from .shadow import FlowShadow
 from .entities import EntityInfo, role_infos
 from .link import HeatPumpLinks, links_heat_pump
 from .presence import guests, persons_home
-from .states import UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, compressor_on, read
+from .states import BYPASS, HEATING, PROGRAM, UNKNOWN, Evaluation, HeatingTracker, Reading, StateSettings, canonical, compressor_on, read
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -138,6 +138,8 @@ class Minute:
     heat_source: str | None
     outside_c: float | None
     rooms: dict[str, float]
+    # Where the outside temperature comes from (house.outside_source)
+    outside_entity: str | None = None
     # Rooms changing fast in this minute, and rooms not reported for real (6): the control does not count them
     ventilation: tuple[str, ...] = ()
     stale: tuple[str, ...] = ()
@@ -168,6 +170,8 @@ class Recording:
     # By interval start: highest tv_max published in it, compressor starts and stops
     peaks: dict[datetime, float] = field(default_factory=dict)
     events: dict[datetime, list[dict[str, Any]]] = field(default_factory=dict)
+    # The interval in which something other than heating began last
+    left_heating: datetime | None = None
     # Latest values of the followed roles, for the events
     current: dict[str, float] = field(default_factory=dict)
     last: Minute | None = None
@@ -266,6 +270,8 @@ class HeatPumpRecorder:
         after = canonical(recording.profile, "activity", info.state_key(new) if info else None)
         if UNKNOWN not in (before, after):
             recording.tracker.activity_changed(before, after, at)
+            if before == HEATING and after != HEATING:
+                recording.left_heating = interval_start(at)
 
     # Sampling
 
@@ -475,6 +481,7 @@ class HeatPumpRecorder:
             heat_w=heat_w,
             heat_source=source,
             outside_c=_number(snapshot.states.get(recording.outside_entity)) if recording.outside_entity else None,
+            outside_entity=recording.outside_entity,
             rooms=rooms,
             ventilation=aired,
             stale=stale,
@@ -545,8 +552,8 @@ class HeatPumpRecorder:
             "pv": {key: mean([m.pv.get(key) for m in minutes]) for key in sorted({k for m in minutes for k in m.pv})} or None,
             "events": sorted(recording.events.get(interval, []), key=lambda e: e["at"]),
             "flags": {
-                # Valid only when every minute was
-                "valid": all(m.evaluation.valid for m in minutes),
+                # Valid only when every minute was, and nothing else began after the last one: the peak has that already
+                "valid": all(m.evaluation.valid for m in minutes) and recording.left_heating != interval,
                 "frozen": sorted({r for m in minutes for r in m.evaluation.frozen}),
                 "after_run": sorted({r for m in minutes for r in m.evaluation.after_run}),
                 "blocked": any(m.reading.blocked for m in minutes),
@@ -610,7 +617,8 @@ class HeatPumpRecorder:
             reading, evaluation = last.reading, last.evaluation
             result[device_id] = {
                 "at": last.at.isoformat(),
-                "program": reading.program,
+                # None: this heat pump has no program (bypass valve) Sunflow can read
+                "program": None if PROGRAM in reading.absent else reading.program,
                 "program_key": reading.program_key,
                 "activity": reading.activity,
                 "strategy": reading.strategy,
@@ -618,7 +626,8 @@ class HeatPumpRecorder:
                 "error": reading.error,
                 "fault": reading.fault,
                 "compressor": reading.compressor,
-                "bypass_pct": reading.bypass,
+                "bypass_pct": reading.values.get(BYPASS),
+                "bypass_absent": BYPASS in reading.absent,
                 "valid": evaluation.valid,
                 "frozen": list(evaluation.frozen),
                 "after_run": list(evaluation.after_run),

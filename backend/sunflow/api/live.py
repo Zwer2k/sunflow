@@ -13,9 +13,10 @@ from pydantic import ValidationError
 
 from sunflow import i18n, pvgis
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
+from sunflow.config.plan_hints import plan_hints
 from sunflow.config.plan_pictures import PlanPictures
 from sunflow.config.shading import SHADING_FILE, SiteShading, shading_key, summary as shading_summary
-from sunflow.config.site import SiteScene, deviation, orientations, placed
+from sunflow.config.site import STORED, SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.optimizers import optimizers as optimizer_list
@@ -403,6 +404,8 @@ async def get_site_scene(request: Request, id: str | None = None) -> dict[str, A
         "scenes": [{"id": other.id, "name": other.name} for other in config.display.sites],
         # What each property shows already: a further one proposes the rest
         "placed": {other.id: placed(other) for other in config.display.sites},
+        # Rooms that do not fit their building, as the check of a scene tells them
+        "hints": plan_hints(site) if site else [],
         "site": site.model_dump() if site else None,
         "orientations": _scene_orientations(site, planes),
         # The shading of the modules as last computed, and the key of the scene as it is: another key in the shading means it is stale
@@ -418,14 +421,15 @@ async def get_site_scene(request: Request, id: str | None = None) -> dict[str, A
 
 @router.post("/scene/check")
 async def check_site_scene(request: Request, body: dict[str, Any]) -> dict[str, Any]:
-    """Check a scene without keeping it: the scene as it would be stored, or what is wrong where."""
+    """Check a scene without keeping it: the scene as it would be stored with hints on rooms that do not fit their building, or what is wrong where."""
     try:
         site = SiteScene.model_validate(body)
     except ValidationError as err:
         return {"errors": [{"loc": list(error["loc"]), "message": error["msg"]} for error in err.errors()]}
     planes = _scene_planes(request, request.app.state.store.load(), await _snapshot(request))
     key = shading_key(site, _scene_location(site, await _home_location(request)))
-    return {"site": site.model_dump(), "orientations": _scene_orientations(site, planes), "shading_key": key, "errors": []}
+    # Errors and hints first: an assistant's client may cut a long answer
+    return {"errors": [], "hints": plan_hints(site), "site": site.model_dump(), "orientations": _scene_orientations(site, planes), "shading_key": key}
 
 
 def _site_history(request: Request) -> tuple[Path, dict[str, list[dict[str, Any]]]]:
@@ -503,7 +507,7 @@ async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, 
     earlier = history.get(site_id, [])
     if not earlier:
         raise HTTPException(status_code=409, detail="No earlier scene stored")
-    site = SiteScene.model_validate(earlier.pop())
+    site = SiteScene.model_validate(earlier.pop(), context=STORED)
     current = config.display.site(site_id)
     if current is None:
         config.display.sites.append(site)
@@ -511,7 +515,7 @@ async def undo_site_scene(request: Request, id: str | None = None) -> dict[str, 
         config.display.sites[config.display.sites.index(current)] = site
     store.save(config)
     path.write_text(json.dumps(history))
-    return {"site": site.model_dump(), "earlier": len(earlier)}
+    return {"hints": plan_hints(site), "site": site.model_dump(), "earlier": len(earlier)}
 
 
 def _shading_file(request: Request) -> tuple[Path, dict[str, Any]]:

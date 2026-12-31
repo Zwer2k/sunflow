@@ -37,7 +37,8 @@ Sunflow plant neu, sobald neue Preise oder Prognosen vorliegen, jede Viertelstun
 | Im Plan | Kosten, Puffer für 4 von 5 Tagen | jede eingespeiste kWh zählt 5 ct weniger | jede kWh aus dem Netz zählt 1 € extra | Netzbezug in teuren Phasen zählt 10 ct extra, Puffer für 19 von 20 Tagen |
 | Passt zu | dynamischen Tarifen und Zeittarifen | viel PV, wenig Speicher | festem Preis, Unabhängigkeit | Zeittarifen, schwankendem Verbrauch |
 
-- **Ausgewogen** hält Energie für teure Stunden zurück und entlädt dort.
+- **Ausgewogen** hält Energie für teure Stunden zurück und entlädt dort. Bei gleichem Preis deckt der
+  Speicher den Bedarf sofort, statt ihn für später aufzuheben.
 - **PV aufnehmen** unterscheidet sich von „Ausgewogen“ nur, wenn eingespeist würde, im Winter
   also kaum. Eine Einspeisebegrenzung kennt sie nicht; dafür gibt es „Netzdienlich“.
 - **Autark** deckt jeden Bedarf sofort aus dem Speicher und gibt Verbrauchern bevorzugt
@@ -121,7 +122,9 @@ Preisunterschieden nicht aus dem Netz. Das ist Absicht und kein Fehler.
 
 ## Speicher schonen
 
-- **Ladegrenze im Alltag**: Höher als die Grenze lädt Sunflow nur für eine fällige Vollladung.
+- **Ladegrenze im Alltag**: Höher als die Grenze lädt Sunflow nur für eine fällige Vollladung. Manche
+  Speicher können das Laden nicht begrenzen: Dort gilt die Grenze nur für das Laden aus dem Netz, PV
+  füllt sie weiter. Der Plan rechnet so und sagt es.
 - **Voll laden alle … Tage**: zum Ausgleichen der Zellen, bevorzugt mit PV. Reicht die PV nicht,
   wartet die Vollladung auf den nächsten günstigen Tarif (z. B. Nachtstrom), nach dem am Folgetag
   nichts eingespeist würde. Zum normalen Preis lädt Sunflow dafür nie aus dem Netz.
@@ -176,6 +179,9 @@ Wallboxen, Warmwasser und eigene Verbraucher plant Sunflow im selben Rechenschri
 Speicher. Je Verbraucher gilt eine Betriebsart:
 
 - **Kostenoptimal**: PV-Überschuss oder günstige Zeiten, sodass das Ziel rechtzeitig erreicht wird.
+  Ohne Uhrzeit („Fertig bis“ leer und keine Abfahrt oder Nutzung gelernt) heißt das: ein Auto
+  spätestens zwei Tage nach dem Anstecken, Warmwasser und Akkus innerhalb von 24 Stunden, und bei fast
+  gleichem Preis lieber früher als später.
 - **Nur PV-Überschuss**: nie aus dem Netz oder dem Hausspeicher.
 - **Schnellstmöglich** (in der Steuerung „Sofort“): sofort mit voller Leistung, bis das Ziel erreicht
   ist, auch wenn später ein günstigerer Tarif kommt. Nur Grenzen wie die Netzleistung bremsen.
@@ -242,6 +248,9 @@ oder günstigem Strom heizt Sunflow vor, bei teurem lässt es das Haus etwas aus
   mehr (Halbwertszeit 30 Tage). „Neu lernen ab heute“ verwirft alte Werte einer Fläche.
   Das geht auch ohne Batterie: Sunflow erstellt dann keinen Plan, zeichnet aber Prognose, Wetter
   und Strompreis je Viertelstunde neben den Messwerten auf.
+  Solange die PV an einer Grenze steht (von Sunflow abgeregelt oder an der festen Einspeisegrenze), sagt
+  ihre Leistung nichts über die Sonne: Sunflow plant dann mit der Prognose weiter und lernt aus diesen
+  Viertelstunden nichts. Liefert sie weniger als die Grenze, zählt die Messung wieder.
 - **Schnee auf den Modulen**: Schnee ist keine Verschmutzung: Er kommt mit einem Schneefall und ist
   nach Stunden wieder weg. Sunflow verfolgt ihn je Fläche Stunde für Stunde, rückblickend
   (36 Stunden) und über die Wetterprognose voraus:

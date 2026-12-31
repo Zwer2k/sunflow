@@ -426,6 +426,44 @@ def test_stairs_stay_where_no_floor_is_above() -> None:
     assert [len(plan.stairs) for plan in plans] == [0, 1]
 
 
+@pytest.mark.parametrize(
+    "points",
+    [
+        pytest.param([[0, 0], [2, 0], [2, 3], [0, 3], [0, 0]], id="closed-by-the-first"),
+        pytest.param([[0, 0], [2, 0], [2, 0], [2, 3], [0, 3]], id="twice-on-the-way"),
+        pytest.param([[0, 0], [0, 0], [2, 0], [2, 3], [2, 3], [2, 3], [0, 3], [0, 0]], id="several-times"),
+        pytest.param([[0, 0], [2, 0], [2, 3], [0, 3], [0.003, 0.003]], id="nearer-than-the-page-keeps"),
+        pytest.param([[0, 0], [0, 3], [2, 3], [2, 0], [0, 0]], id="the-other-way-round"),
+    ],
+)
+def test_each_corner_of_a_room_once(points: list[list[float]]) -> None:
+    """A corner given again would be a wall of no length, and the page would measure the room wrongly."""
+    house = SiteScene.model_validate({"objects": [{"id": "h", "kind": "building", "plans": [{"rooms": [{"id": "a", "points": points}]}]}]}).objects[0]
+
+    assert sorted(house.plans[0].rooms[0].points) == [(0, 0), (0, 3), (2, 0), (2, 3)]
+
+
+def test_rooms_left_behind_are_told_not_refused(tmp_path: Path) -> None:
+    """A house one metre wider than its rooms: the check, the scene read and one taken back say so. What is stored stays a plain scene that can be checked and saved again."""
+    client = _site_client(tmp_path)
+    rooms = [{"id": "hall", "points": [[-5, -4], [0, -4], [0, 4], [-5, 4]]}, {"id": "kitchen", "points": [[0, -4], [5, -4], [5, 4], [0, 4]]}]
+    house = {"id": "h", "kind": "building", "width": 11, "plans": [{"rooms": rooms}]}
+
+    checked = client.post("/api/v1/scene/check", json={"objects": [house]}).json()
+    stored = client.put("/api/v1/scene", json={"objects": [house]}).json()
+    again = client.post("/api/v1/scene/check", json=stored).json()
+    read = client.get("/api/v1/scene").json()
+    client.put("/api/v1/scene", json={"objects": [house | {"width": 10}]})
+    right = client.get("/api/v1/scene").json()
+    undone = client.post("/api/v1/scene/undo").json()
+
+    assert checked["errors"] == again["errors"] == []
+    assert [(hint["kind"], hint["loc"], hint["area_m2"]) for hint in checked["hints"]] == [("open", ["objects", 0, "building", "plans", 0], 8.0)]
+    assert again["hints"] == read["hints"] == undone["hints"] == checked["hints"]
+    assert right["hints"] == []
+    assert "hints" not in stored
+
+
 def test_shading_key_ignores_windows() -> None:
     """Windows, doors and rooms: changing them leaves the modules' shading as computed."""
     house = {"id": "h", "kind": "building", "x": 0, "z": 0}
@@ -564,11 +602,15 @@ def test_check_tells_what_is_wrong_where(tmp_path: Path, change: dict[str, objec
         pytest.param({"kind": "building", "plans": [{"floor": 1}, {"floor": 1}]}, False, id="two-plans-of-a-floor"),
         pytest.param({"kind": "building", "plans": [{"rooms": [{"id": "x", "points": [[0, 0], [2, 2], [2, 0], [0, 2]]}]}]}, False, id="room-crossing-itself"),
         pytest.param({"kind": "building", "plans": [{"rooms": [{"id": "x", "points": [[0, 0], [2, 0], [4, 0]]}]}]}, False, id="room-without-area"),
+        pytest.param({"kind": "building", "plans": [{"rooms": [{"id": "x", "points": [[0, 0], [2, 0], [2, 0], [0, 0]]}]}]}, False, id="room-of-two-corners-given-twice"),
         pytest.param({"kind": "building", "openings": [{"facade": "top"}]}, False, id="opening-not-on-a-facade"),
         pytest.param({"kind": "building", "openings": [{"shape": "arch", "columns": 2, "rows": 2}]}, True, id="opening-arch"),
         pytest.param({"kind": "building", "openings": [{"shape": "gable", "height": 1.5, "rise": 1.5}]}, True, id="opening-triangle"),
         pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.7, 1], [0, 0.6]]}]}, True, id="opening-own-outline"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.5, 1], [0, 0]]}]}, True, id="opening-closed-by-its-first-corner"),
         pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0]]}]}, False, id="opening-of-two-corners"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0, 0]]}]}, False, id="opening-of-two-corners-closed"),
+        pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.5, 0]]}]}, False, id="opening-without-area"),
         pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1.2, 0], [0, 1]]}]}, False, id="opening-corner-outside-its-size"),
         pytest.param({"kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 1], [1, 0], [0, 1]]}]}, False, id="opening-crossing-itself"),
         pytest.param({"kind": "building", "wings": [{"openings": [{"facade": "front", "shape": "round"}]}]}, True, id="wing-window"),

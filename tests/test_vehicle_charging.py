@@ -1,5 +1,6 @@
 """Charging a car by the vehicle standard: car limit, minimum SoC, current limits, commands and waking."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from sunflow.control.wake import CAR, GIVE_UP, WAKE_ATTEMPTS, WALLBOX, WakeState
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard
 from sunflow.devices.profiles import ProfileLibrary
-from sunflow.planning.plan import FAST_URGENCY, flex_loads
+from sunflow.planning.plan import FAST_URGENCY, WAIT_URGENCY, flex_loads
 from sunflow.planning.vehicle_soc import Learned, estimator
 from sunflow.planning.vehicles import vehicle_current_limits
 
@@ -67,7 +68,7 @@ def test_target_of_the_car(library: ProfileLibrary, vehicle: Vehicle, car_states
     load, info = _plan(library, vehicle, car_states)
 
     assert (info.target, info.car_limit, info.min_soc_charge) == expected
-    assert load.urgency == (FAST_URGENCY if expected[2] else 0.0)
+    assert load.urgency == (FAST_URGENCY if expected[2] else WAIT_URGENCY)
 
 
 def test_unknown_soc_counts_as_empty_below_a_minimum(library: ProfileLibrary) -> None:
@@ -220,6 +221,25 @@ async def test_commands_are_paced(library: ProfileLibrary, tmp_path: Path, comma
 
     assert sent == sends
     assert client.calls == [("number", "set_value", {"value": 80}, {"entity_id": "number.m3_limit"})] * sends.count(True)
+
+
+async def test_a_command_that_reached_nobody_is_not_counted(
+    library: ProfileLibrary, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The car's entity is unavailable: tried again the next minute, not after the interval; logged once."""
+    client = FakeClient()
+    car = Vehicle(id="m3", name="Model 3", capacity_wh=60000, ha_device_id="tesla", profile="tesla_fleet/vehicle", commands=True)
+    commander = VehicleCommander(client, lambda: library.vehicles, tmp_path, EepromGuard(tmp_path, 10))
+    away = replace(TESLA, states={"number.m3_limit": {"entity_id": "number.m3_limit", "state": "unavailable", "attributes": {}}})
+
+    sent = [
+        await commander.send(car, "set_charge_limit", snapshot, START + timedelta(minutes=minute), {"limit_pct": 80})
+        for minute, snapshot in ((0, away), (1, away), (2, TESLA))
+    ]
+
+    assert sent == [False, False, True]
+    assert len(client.calls) == 1
+    assert caplog.text.count("nicht verfügbar") == 1
 
 
 async def test_uconnect_commands_are_actions_with_the_car(library: ProfileLibrary, tmp_path: Path) -> None:

@@ -1,12 +1,24 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
+import { OPENING_NAMES, floorShort, toldApart } from "./facade-editor.js";
 import { icon } from "../lib/site/icons.js";
+import { autoOpenings, facing, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
 import { AWNING, PLANNED } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
 
 const SIDES = { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") };
-const TYPES = { window: t("Fenster"), french_door: t("Terrassentür"), skylight: t("Dachfenster"), dormer: t("Gaube") };
+// What of the openings lets light in; doors do not
+const GLASS = new Set(["window", "french_door"]);
+const ROOF_NAMES = { skylight: t("Dachfenster"), dormer: t("Gaube") };
+// How deep the glass sits where a window does not say (REVEAL in lib/site/build.js)
+const REVEAL = 0.15;
+// Settings that change nothing about the light: how things look and are called, what they are wired to, what the yield is worked out from and
+// what is inside; an awning is worked out rolled in and out. The windows count apart, by where they are
+const UNLIT = new Set([
+  "name", "labels", "plans", "inner_wall", "outer_wall", "openings", "windows", "blank", "wall_material", "stripes", "entity", "device", "hub", "control", "extension", "route", "port", "entry",
+  "plane", "strings", "optimizers", "foreign", "installed", "ref", "power_wp", "current_a", "temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality",
+]);
 const [SUMMER, WINTER] = [[5, 6, 7], [11, 0, 1]];
 const total = (values) => values.reduce((sum, value) => sum + value, 0);
 const number = (value, digits = 0) => value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -18,6 +30,26 @@ export function litBuildings(site) {
   const rank = (object) => (object.hub ? 0 : (object.pv ?? []).length ? 1 : 2);
   return (site?.objects ?? []).filter((object) => object.kind === "building").sort((a, b) => rank(a) - rank(b));
 }
+
+/** Where a window is and how it is formed: the same for one of Sunflow's before and after it became the user's own. */
+const placeOf = (wing, opening) => JSON.stringify([
+  wing, opening.facade ?? "front", opening.floor ?? 0, opening.offset ?? 0, openingSize(opening).sill, openingOutline(opening), opening.reveal ?? REVEAL,
+]);
+
+/** The windows in the facades of a building and its wings as they are now, by their place: {key, opening}, the key as the scene gives it to their glass. */
+function windowsNow(object) {
+  const found = new Map();
+  for (const wing of [null, ...(object.wings ?? []).keys()]) {
+    const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
+    const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening }));
+    const auto = Object.keys(SIDES).flatMap((side) => autoOpenings(owner, side, wing !== null).map((opening, index) => ({ key: `${side}-${index}`, opening })));
+    for (const entry of [...own, ...auto]) if (GLASS.has(entry.opening.type ?? "window")) found.set(placeOf(wing, entry.opening), entry);
+  }
+  return found;
+}
+
+/** Whether something stands right in front of a window, a garage built onto the wall for example: none of the sky is left. */
+const isCovered = (window) => window.sky[0] < 0.005;
 
 /**
  * The light on a building's windows: hours of sun and light of a usual year for each, and what planned
@@ -86,6 +118,7 @@ class SunflowWindowLight extends LitElement {
     this._tinted = true;
     this._shows = "light";
     this._month = null;
+    this._shown = null;
   }
 
   disconnectedCallback() {
@@ -99,9 +132,29 @@ class SunflowWindowLight extends LitElement {
   }
 
   /** What the light depends on: a change of it makes the numbers old. */
-  _key() {
-    const { objects, terrain, north, borders, horizon, ground, width, depth, outline } = this.site;
-    return JSON.stringify([objects, terrain, north, borders, horizon, ground, width, depth, outline, this.location]);
+  _key(windows = windowsNow(this._building)) {
+    const { objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share } = this.site;
+    return JSON.stringify([objects, [...windows.keys()].sort(), terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, this.location],
+      (key, value) => (UNLIT.has(key) || key.endsWith("color") ? undefined : value));
+  }
+
+  /** What of the ticked there is in the scene: planned modules, awnings. */
+  get _which() {
+    const { planned, awnings } = this._result;
+    return this._case & ((planned ? PLANNED : 0) | (awnings ? AWNING : 0));
+  }
+
+  /** The result with its windows as they are called by now, and whether the scene has changed since. */
+  willUpdate(changed) {
+    if (!["site", "location", "_id", "_result"].some((key) => changed.has(key))) return;
+    this._shown = null;
+    const result = this._result;
+    const building = this.site && this._building;
+    if (!result || building?.id !== result.id) return;
+    const now = windowsNow(building);
+    const old = result.key !== this._key(now);
+    const windows = result.windows.map((window) => ({ ...window, ...(window.opening && now.get(placeOf(window.wing, window.opening))) }));
+    this._shown = { ...result, old, windows, names: this._names(windows, (old ? result : building).wings) };
   }
 
   _tell(detail) {
@@ -109,14 +162,14 @@ class SunflowWindowLight extends LitElement {
   }
 
   async _compute() {
-    const id = this._building.id;
+    const { id, wings } = this._building;
     const key = this._key();
     this._progress = 0;
     this._error = null;
     try {
       const result = await this.scene.computeWindowLight(id, (share) => { this._progress = share; });
       if (!result) throw new Error(t("ohne Standort ist der Lauf der Sonne unbekannt"));
-      this._result = { ...result, id, key, names: this._names(result.windows) };
+      this._result = { ...result, id, key, wings };
       this._chosen = this._darkest();
     } catch (err) {
       this._error = err.message;
@@ -127,48 +180,44 @@ class SunflowWindowLight extends LitElement {
 
   /** The window that loses most light in the case shown: the one to look at first. */
   _darkest() {
-    const loss = this._result.windows.map((window) => total(window.light[0]) - total(window.light[this._case]));
+    const loss = this._result.windows.map((window) => (isCovered(window) ? -1 : total(window.light[0]) - total(window.light[this._which])));
     return Math.max(0, loss.indexOf(Math.max(...loss)));
   }
 
-  /** What each window is called: its own name, else its kind and place, counted from the left where several are alike. */
-  _names(windows) {
-    const plain = windows.map(({ opening, part, wing }) => {
-      const where = opening
-        ? `${TYPES[opening.type ?? "window"]} ${SIDES[opening.facade ?? "front"]}, ${opening.floor ? t("{number}. OG", { number: opening.floor }) : t("EG")}`
-        : part.name || TYPES[part.type ?? "dormer"];
-      return opening?.name || (wing === null ? where : `${t("Anbau {number}", { number: wing + 1 })}: ${where}`);
-    });
-    const place = ({ opening, part }) => (opening ?? part).offset ?? 0;
-    return plain.map((name, at) => {
-      const alike = windows.filter((_, other) => plain[other] === name);
-      if (alike.length < 2) return name;
-      return `${name} (${t("{number}. von links", { number: [...alike].sort((a, b) => place(a) - place(b)).indexOf(windows[at]) + 1 })})`;
-    });
+  /** What each window is called: its own name, else its kind and where it looks (a wing's by the building's sides), counted from the left where several are alike. */
+  _names(windows, wings) {
+    return toldApart(windows.map(({ opening, part, wing }) => {
+      // A flat roof has one surface only
+      if (part) return [ROOF_NAMES[part.type ?? "dormer"], SIDES[(part.surface ?? "roof_front").replace("roof_", "")]].filter(Boolean).join(" ");
+      const side = opening.facade ?? "front";
+      const where = `${OPENING_NAMES[opening.type ?? "window"]} ${SIDES[wing === null ? side : facing(wings[wing], side)]}, ${floorShort(opening.floor)}`;
+      return opening.name || (wing === null ? where : `${wings[wing].name || t("Anbau {number}", { number: wing + 1 })}: ${where}`);
+    }), (at) => (windows[at].opening ?? windows[at].part).offset ?? 0);
   }
 
   updated(changed) {
-    if (["_result", "_case", "_tinted", "site"].some((key) => changed.has(key))) {
-      const result = this._result;
+    if (["_result", "_id", "_case", "_tinted", "site"].some((key) => changed.has(key))) {
+      const result = this._shown;
       if (!result || !this._tinted) this._tell(null);
       else {
         // Against the most light a window of the house gets with nothing planned in front
         const most = Math.max(...result.windows.map((window) => total(window.light[0])), 1);
-        this._tell({ id: result.id, values: new Map(result.windows.map((window) => [`${window.wing ?? ""}/${window.key}`, total(window.light[this._case]) / most])) });
+        this._tell({ id: result.id, values: new Map(result.windows.map((window) => [`${window.wing ?? ""}/${window.key}`, total(window.light[this._which]) / most])) });
       }
     }
   }
 
   /** In words, what the case shown takes from the chosen window. */
   _renderFinding(window) {
-    if (!this._case) return nothing;
-    const [before, after] = [window.light[0], window.light[this._case]];
+    const which = this._which;
+    if (!which) return nothing;
+    const [before, after] = [window.light[0], window.light[which]];
     const part = (months) => less(total(months.map((month) => before[month])), total(months.map((month) => after[month])));
-    const hours = (which, months) => number(total(months.map((month) => window.sun[which][month])) / months.length, 1);
+    const hours = (index, months) => number(total(months.map((month) => window.sun[index][month])) / months.length, 1);
     const year = less(total(before), total(after));
     if (!year) return html`<p class="finding">${t("An diesem Fenster ändert sich nichts Nennenswertes.")}</p>`;
     return html`<p class="finding">${t("Dieses Fenster verliert {year} % seines Lichts im Jahr: im Sommer {summer} %, im Winter {winter} %. Sonne bei klarem Himmel im Sommer {sun0} → {sun1} Stunden am Tag, im Winter {win0} → {win1}.", {
-      year, summer: part(SUMMER), winter: part(WINTER), sun0: hours(0, SUMMER), sun1: hours(this._case, SUMMER), win0: hours(0, WINTER), win1: hours(this._case, WINTER),
+      year, summer: part(SUMMER), winter: part(WINTER), sun0: hours(0, SUMMER), sun1: hours(which, SUMMER), win0: hours(0, WINTER), win1: hours(which, WINTER),
     })}</p>`;
   }
 
@@ -176,13 +225,13 @@ class SunflowWindowLight extends LitElement {
   _renderMonths(window) {
     const sun = this._shows === "sun";
     const values = sun ? window.sun : window.light;
-    const [before, after] = [values[0], values[this._case]];
+    const [before, after] = [values[0], values[this._which]];
     const top = Math.max(...before, 0.001);
     const names = Array.from({ length: 12 }, (_, month) => new Date(2026, month, 15).toLocaleString(locale(), { month: "short" }));
     const [width, height, bar] = [300, 90, 16];
     const y = (value) => (value / top) * (height - 6);
     const unit = sun ? t("Stunden am Tag") : "kWh/m²";
-    const said = (month) => (this._case
+    const said = (month) => (this._which
       ? t("{month}: {after} von {before} {unit}", { month: names[month], after: number(after[month], sun ? 1 : 0), before: number(before[month], sun ? 1 : 0), unit })
       : `${names[month]}: ${number(after[month], sun ? 1 : 0)} ${unit}`);
     return html`<figure>
@@ -199,7 +248,7 @@ class SunflowWindowLight extends LitElement {
             ${b > 0.5 ? svg`<rect class="taken" x=${x} y=${height - a - b} width=${bar} height=${Math.max(b - 1, 0.5)}></rect>` : nothing}
             <text x=${x + bar / 2} y=${height + 11}>${name.slice(0, 1)}</text></g>`;
         })}</svg>
-      ${this._case ? html`<div class="legend"><i class="stays"></i>${t("bleibt")} <i class="taken"></i>${t("fällt weg")}</div>` : nothing}
+      ${this._which ? html`<div class="legend"><i class="stays"></i>${t("bleibt")} <i class="taken"></i>${t("fällt weg")}</div>` : nothing}
     </figure>`;
   }
 
@@ -208,8 +257,8 @@ class SunflowWindowLight extends LitElement {
     const buildings = litBuildings(this.site);
     const building = this._building;
     if (!building) return html`<p>${t("Noch kein Gebäude in der Szene.")}</p>`;
-    const result = this._result?.id === building.id ? this._result : null;
-    const old = result && result.key !== this._key();
+    const result = this._shown;
+    const old = result?.old;
     const chosen = result?.windows[Math.min(this._chosen, result.windows.length - 1)];
     const flip = (bit) => (event) => { this._case = event.target.checked ? this._case | bit : this._case & ~bit; };
     // Kept while nothing planned stands there, but then without meaning
@@ -231,25 +280,26 @@ class SunflowWindowLight extends LitElement {
             ${result.planned ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & PLANNED)} @change=${flip(PLANNED)} /> ${t("mit den geplanten Modulen")}</label>` : nothing}
             ${result.awnings ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & AWNING)} @change=${flip(AWNING)} /> ${t("mit ausgefahrener Markise")}</label>` : nothing}
             <label class="check"><input type="checkbox" .checked=${this._tinted} @change=${(event) => { this._tinted = event.target.checked; }} /> ${t("Fenster einfärben")}</label>
-            ${this._renderFinding(chosen)}
-            ${this._renderMonths(chosen)}
+            ${isCovered(chosen)
+              ? html`<p class="finding">${t("Direkt vor diesem Fenster steht etwas, zum Beispiel eine angebaute Garage. Es bekommt kein Licht.")}</p>`
+              : html`${this._renderFinding(chosen)}${this._renderMonths(chosen)}`}
             ${this._renderTable(result)}
-            <p>${t("Sonne: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, nach dem besonnten Teil des Glases. Himmel: wie viel vom Himmelslicht ankommt gegenüber einem freien Fenster. Licht: in einem üblichen Jahr mit Wolken. Zum Vergleichen gedacht: Licht, das Nachbarwände oder die Unterseite eines Vordachs zurückwerfen, fehlt darin.")}</p>`
+            <p>${t("Sonne: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, nach dem besonnten Teil des Glases. Himmel: wie viel vom Himmelslicht ankommt; 100 % bekäme das gleiche Fenster, wenn nichts davor stünde. Licht: in einem üblichen Jahr mit Wolken. Zum Vergleichen gedacht: Licht, das Nachbarwände oder die Unterseite eines Vordachs zurückwerfen, fehlt darin.")}</p>`
         : nothing}`;
   }
 
   _renderTable({ windows, names }) {
     const most = Math.max(...windows.map((window) => total(window.light[0])), 1);
-    const which = this._case;
+    const which = this._which;
     return html`<table>
-      <thead><tr><th>${t("Fenster")}</th><th title=${t("Stunden am Tag bei klarem Himmel, im Mittel des Jahres")}>${t("Sonne")}</th><th title=${t("Anteil des Himmelslichts gegenüber einem freien Fenster")}>${t("Himmel")}</th>
+      <thead><tr><th>${t("Fenster")}</th><th title=${t("Stunden am Tag bei klarem Himmel, im Mittel des Jahres")}>${t("Sonne")}</th><th title=${t("So viel vom Himmelslicht kommt an. 100 %: Vor dem Fenster steht nichts.")}>${t("Himmel")}</th>
         ${which ? html`<th title=${t("Verlust an Licht im Jahr durch das Angehakte")}>${t("Licht")}</th>` : nothing}</tr></thead>
       <tbody>${windows.map((window, index) => {
         const lost = less(total(window.light[0]), total(window.light[which]));
         return html`<tr class=${index === this._chosen ? "chosen" : ""} @click=${() => { this._chosen = index; }}>
           <td><button class="link" aria-pressed=${index === this._chosen}><i class="dot" style="background: ${lightColor(total(window.light[which]) / most)}"></i>${names[index]}</button></td>
-          <td>${number(total(window.sun[which]) / 12, 1)} h</td><td>${Math.round(window.sky[which] * 100)} %</td>
-          ${which ? html`<td>${lost ? `−${lost} %` : "–"}</td>` : nothing}</tr>`;
+          ${isCovered(window) ? html`<td colspan=${which ? 3 : 2}>${t("verdeckt")}</td>` : html`<td>${number(total(window.sun[which]) / 12, 1)} h</td><td>${Math.round(window.sky[which] * 100)} %</td>
+            ${which ? html`<td>${lost ? `−${lost} %` : "–"}</td>` : nothing}`}</tr>`;
       })}</tbody></table>`;
   }
 }

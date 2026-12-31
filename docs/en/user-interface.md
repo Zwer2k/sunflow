@@ -149,10 +149,12 @@ as they take at most 60 % of the screen:
 - **Weather**: current conditions and forecast, switchable between **Hours** and **Days**;
   swipe or use the arrows. It can be hidden under [Settings → Display](settings.md#display).
 - **Quick controls** (on a PC to the right of the energy flow, which takes 60 % of the width on the left; on a phone below it): one row per load you pinned under Control, with
-  power, state of charge and next charging window, and the modes as small buttons: € Cost-optimal,
+  power, state of charge and charging window (start of the next one, end of the current one), and the modes as small buttons: € Cost-optimal,
   PV PV only, ⚡ Now, ⏸ Pause. Each load takes one line; if the buttons do not fit for one of
   them (e.g. on a phone), one button per load shows the current mode and opens the choice. These buttons have the same
-  width in every row, as do the target buttons; the entries of a choice stay on one line. A change applies until midnight. For "Charge battery" without a plug
+  width in every row, as do the target buttons; the entries of a choice stay on one line. A change applies until midnight.
+  A ⚠ shows an error or a warning of the control (text on hover, in full under Control), "planned only" a device
+  Sunflow does not control. For "Charge battery" without a plug
   sensor, 🔌 switches "plugged in now". At the wallbox a button with a car symbol shows the choice – "detect" or the chosen vehicle – and
   opens the list; 🎯 shows the target (state of charge or
   temperature) and opens a knob for any value up to the
@@ -181,13 +183,20 @@ midnight, 4 hours or until further notice. A consumer shows a small selection of
 its frame once something was changed. At a wallbox a change first lasts **until charging ends**,
 i.e. until the car is unplugged, otherwise until midnight. The switches under "Sunflow
 controls", the priority and a chosen vehicle (until it is unplugged) stay until you change them.
-Sunflow replans immediately after every change.
+Sunflow replans immediately after every change and carries the new plan out right away; while it
+calculates, "Planning …" stands beside the heading.
+
+On the battery and the loads the line **"Now: …"** shows what Sunflow does with the device, why and since
+when, with errors and warnings below it. **"Planned only"** means that Sunflow does not control the device,
+because control is off or the device still lacks something; the link beside it leads to the right place.
+When a device could not be handed back yet after switching off, "Not handed back yet" stands below it with what
+it still does.
+While the plan limits the PV (e.g. at a negative price), that is shown at the very top.
 
 - **Heat pump**: what it does now, mode (Off, Learning only, Learning + control), room setpoint and the
   history of rooms and flow; its writes are in the log (see [Settings](settings.md#heat-pump)).
 - **Sunflow controls** (under Settings → Sunflow controls, on request also here): main switch and one switch per device, with each
-  device's state. Collapsed, it shows how many devices are controlled and whether one has a
-  problem. Details in [Handing over control](control.md).
+  device's state. Details in [Handing over control](control.md).
 - **Home battery**: strategy for the period (Balanced, Absorb PV, Self-sufficiency, Battery use;
   short on a phone: Balanced, PV, Self-suff., Battery).
   "What does … do?" expands the explanation of the strategy.
@@ -207,6 +216,8 @@ Sunflow replans immediately after every change.
   charge limit (e.g. 100 % at 98 %) counts as met once it reaches the charge limit – otherwise it
   would hardly ever be met. A car only holds back while plugged in, not on the way or only
   expected. A car plugged in but not recognized yet (level unknown) holds waiting loads back.
+- **A guest at the wallbox:** choose "Another car (guest)" in the car selection. The wallbox then
+  regulates itself until the car is unplugged; "Pause" stops this car as well.
 - **Log**: what Sunflow wrote to devices, with reason and errors, and changes made by
   others with their trigger. Filters by device, period, "only external changes" and "only errors
   and warnings".
@@ -448,8 +459,8 @@ plugging in to unplugging, pauses included; the recognized vehicle and card are 
 - **Share of the energy** as rings per load and per vehicle, tables per load and per vehicle, and
   the list of sessions with vehicle, card and state of charge before/after.
 - **Heating** (with a heat pump): per day and month the heat (room heating, hot water, defrosting), the
-  electricity, the **coefficient of performance** (heat ÷ electricity over everything, defrosting and starts
-  included; also per room heating and hot water), solar share, cost and saving as for the charging sessions
+  electricity, the **coefficient of performance** (heat ÷ electricity over all times both are known, defrosting and
+  starts included; also per room heating and hot water), solar share, cost and saving as for the charging sessions
   (the heat pump gets its share of the PV surplus by its power), compressor starts and writes. Sunflow takes
   the electricity as Daikin Heat Pump Control does: a measurement of your own chosen in the heat pump's setup
   under "Advanced" at "Electric power", else the inverter power of the UART device (estimated, without fan,

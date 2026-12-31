@@ -90,7 +90,7 @@ def _number_call(entity: str | None, value: float, storage: str) -> PlannedCall 
     if entity is None:
         return None
     return PlannedCall(
-        domain=entity.split(".", 1)[0], service="set_value", data={"value": value}, entity_id=entity, storage=storage, write="always",
+        domain=entity.split(".", 1)[0], service="set_value", data={"value": value}, entity_id=entity, storage=storage, write="if_differs",
     )
 
 
@@ -232,6 +232,8 @@ class AdoptCheck:
             return None
         return {
             "value_c": self.value_c, "written_at": _iso(self.at), "state": self.state,
+            # Writes do not arrive: from the first one the heat pump did not show until one arrives
+            "missing": MISSING in self._noted,
             "checked_at": _iso(self.checked_at) if self.checked_at else None, "effective_c": self.effective_c,
             "slope": self.written.value if self.written is not None and self.written.curve else None,
         }

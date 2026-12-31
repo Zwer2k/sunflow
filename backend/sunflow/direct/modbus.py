@@ -19,6 +19,10 @@ class ModbusError(Exception):
     """A request failed: no connection, timeout or an exception response."""
 
 
+class ModbusUnreachable(ModbusError):
+    """Nobody answers: no connection or a timeout."""
+
+
 class ModbusTcpClient:
     """One connection to a device; requests are serialized.
 
@@ -80,7 +84,7 @@ class ModbusTcpClient:
                 return await asyncio.wait_for(self._exchange(pdu), self._timeout)
             except (TimeoutError, OSError, asyncio.IncompleteReadError) as err:
                 await self.close()
-                raise ModbusError(f"{self.host}:{self.port}: {err or type(err).__name__}") from err
+                raise ModbusUnreachable(f"{self.host}:{self.port}: {err or type(err).__name__}") from err
 
     async def _exchange(self, pdu: bytes) -> bytes:
         if self._writer is None:

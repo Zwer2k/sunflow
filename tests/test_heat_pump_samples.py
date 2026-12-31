@@ -9,10 +9,11 @@ from types import SimpleNamespace
 
 from heat_pump_node import Node, snapshot
 import pytest
-from sunflow.config.models import DeviceConfig, HouseSettings, PresenceSettings, Room, SunflowConfig
+from sunflow.config.models import DeviceConfig, HouseSettings, PresenceSettings, RoleOverride, Room, SunflowConfig
 from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
+from sunflow.heat_pump.curve import Knowledge
 from sunflow.heat_pump.samples import HeatPumpRecorder
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
@@ -264,6 +265,24 @@ async def test_no_row_without_values(pump: Pump) -> None:
 
     assert pump.rows() == []
     assert pump.recorder.status() == {}
+
+
+async def test_minutes_without_the_heat_pump_teach_the_hold_curve_nothing(pump: Pump) -> None:
+    """The bridge is away for hours while an electricity meter and an outside sensor of their own go on: rows are
+    recorded, but whether the heating circuit was served is unknown, not "no"."""
+    pump.config.devices[0].role_overrides = {"electric_power": RoleOverride(entity_id="sensor.wp_strom", unit="W")}
+    pump.config.learning_sources.outdoor_temperature = "sensor.aussen"
+    pump.extra |= {"sensor.wp_strom": pump._state("900", "W"), "sensor.aussen": pump._state("3.0", "°C")}
+    pump.states, pump.base = {}, "unavailable"
+    await pump.minutes(NOW, 6)
+    [row] = pump.rows()
+    outage = [row | {"start": (NOW + i * timedelta(minutes=5)).isoformat()} for i in range(12 * 12)]
+
+    knowledge = Knowledge(key="k", since=NOW)
+    knowledge.take(outage, {"sensor.wohnzimmer": 1.0}, NOW + timedelta(hours=12))
+
+    assert (row["activity"], row["electric_w"], row["outside_c"]) == ("unknown", 900.0, 3.0)
+    assert (knowledge.ranges, knowledge.served, knowledge.share) == ({}, [], 1.0)
 
 
 async def test_journal_on_changes_only(pump: Pump) -> None:

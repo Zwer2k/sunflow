@@ -155,11 +155,13 @@ stehen, solange sie höchstens 60 % des Bildschirms brauchen:
   wischen oder mit den Pfeilen blättern. Unter [Einstellungen → Anzeige](einstellungen.md#anzeige)
   lässt es sich ausblenden.
 - **Schnellsteuerung** (am PC rechts neben dem Energiefluss, der links 60 % der Breite nimmt; auf dem Handy darunter): je Verbraucher, den du unter Steuerung mit der
-  Stecknadel angeheftet hast, eine Zeile mit Leistung, Ladestand und nächstem Ladefenster und den
+  Stecknadel angeheftet hast, eine Zeile mit Leistung, Ladestand und Ladefenster (Beginn des nächsten, Ende des laufenden) und den
   Betriebsarten als kleine Knöpfe: € Kostenoptimal, PV Nur PV, ⚡ Sofort, ⏸ Pause. Jeder
   Verbraucher steht in einer Zeile; passen die Knöpfe bei einem nicht hinein (z. B. auf dem Handy),
   zeigt bei allen ein Knopf die aktuelle Betriebsart und öffnet die Auswahl. Diese Knöpfe sind in
-  allen Zeilen gleich breit, ebenso die Ziel-Knöpfe; die Einträge einer Auswahl stehen in einer Zeile. Ein Wechsel gilt bis Mitternacht. Bei „Akku laden“ ohne Steckersensor schaltet 🔌 „jetzt eingesteckt“. An der
+  allen Zeilen gleich breit, ebenso die Ziel-Knöpfe; die Einträge einer Auswahl stehen in einer Zeile. Ein Wechsel gilt bis Mitternacht.
+  Ein ⚠ zeigt einen Fehler oder eine Warnung der Steuerung (Text beim Darüberfahren, ausführlich unter Steuerung),
+  „nur geplant“ ein Gerät, das Sunflow nicht steuert. Bei „Akku laden“ ohne Steckersensor schaltet 🔌 „jetzt eingesteckt“. An der
   Wallbox zeigt ein Knopf mit Auto-Symbol die Auswahl – „erkennen“ oder das gewählte Fahrzeug –
   und öffnet die Liste; 🎯 zeigt das Ziel (Ladestand oder Temperatur) und öffnet einen
   Drehregler für einen beliebigen Wert bis zum
@@ -190,13 +192,20 @@ wie lange: bis Mitternacht, 4 Stunden oder bis auf Weiteres. Bei einem Verbrauch
 einer Änderung oben im Rahmen eine eigene kleine Auswahl. An einer Wallbox gilt eine Änderung
 zunächst **bis Ladeende**, also bis das Auto abgesteckt wird, sonst bis Mitternacht. Die Schalter
 unter „Sunflow steuert“, die Priorität und ein ausgewähltes Fahrzeug (bis zum Abstecken) gelten
-dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
+dauerhaft. Nach jeder Änderung plant Sunflow sofort neu und setzt den neuen Plan gleich um; solange es
+rechnet, steht neben der Überschrift „Plant neu …“.
+
+An Speicher und Verbrauchern zeigt die Zeile **„Jetzt: …“**, was Sunflow gerade damit tut, warum und seit
+wann, darunter Fehler und Warnungen. Steht dort **„Nur geplant“**, steuert Sunflow das Gerät nicht: weil die
+Steuerung ausgeschaltet ist oder dem Gerät noch etwas fehlt; der Link daneben führt zur richtigen Stelle.
+Ließ sich ein Gerät nach dem Ausschalten noch nicht zurückgeben, steht darunter „Noch nicht zurückgegeben“ mit
+dem, was es noch tut.
+Begrenzt der Plan gerade die PV (z. B. bei negativem Strompreis), steht das ganz oben.
 
 - **Wärmepumpe**: was sie gerade tut, Modus (Aus, Nur Lernen, Lernen + Regeln), Raum-Soll und der Verlauf
   von Räumen und Vorlauf; ihre Schreibvorgänge stehen im Protokoll (siehe
   [Einstellungen](einstellungen.md#wärmepumpe)).
 - **Sunflow steuert** (unter Einstellungen → Sunflow steuert, auf Wunsch auch hier): Hauptschalter und Schalter je Gerät, dazu der Zustand jedes Geräts.
-  Zugeklappt zeigt der Abschnitt, wie viele Geräte gesteuert werden und ob eines ein Problem hat.
   Ausführlich unter [Steuerung übernehmen](steuerung.md).
 - **Hausspeicher**: Strategie für den Zeitraum (Ausgewogen, PV aufnehmen, Autarkie,
   Speichernutzung; auf dem Handy kurz: Ausgewogen, PV, Autark, Speicher).
@@ -219,6 +228,8 @@ dauerhaft. Nach jeder Änderung plant Sunflow sofort neu.
   erreicht, sobald er die Ladegrenze erreicht – sonst wäre sie fast nie erfüllt. Ein Auto hält nur
   zurück, solange es angesteckt ist, nicht unterwegs oder nur erwartet. Ein Auto, das angesteckt,
   aber noch nicht erkannt ist (Ladestand unbekannt), hält wartende Verbraucher zurück.
+- **Gast an der Wallbox:** In der Fahrzeugauswahl „Anderes Auto (Gast)“ wählen. Die Wallbox regelt dann
+  selbst, bis das Auto abgesteckt wird; „Pause“ hält auch dieses Auto an.
 - **Protokoll**: was Sunflow an Geräte geschrieben hat, mit Grund und Fehlern, und Änderungen
   von anderer Seite mit ihrem Auslöser. Filter nach Gerät, Zeitraum, „nur fremde Änderungen“
   und „nur Fehler und Warnungen“.
@@ -471,8 +482,8 @@ nach einer Stunde ohne Leistung.
   Verbraucher und je Fahrzeug und die Liste der Ladevorgänge mit Fahrzeug, Karte und Ladestand
   vorher/nachher.
 - **Heizen** (mit Wärmepumpe): je Tag und Monat die Wärme (Raumheizung, Warmwasser, Abtauen), der Strom, die
-  **Arbeitszahl** (Wärme ÷ Strom über alles, Abtauen und Starts eingeschlossen; dazu je Raumheizung und
-  Warmwasser), Sonnenanteil, Kosten und Ersparnis wie bei den Ladevorgängen (die Wärmepumpe bekommt ihren
+  **Arbeitszahl** (Wärme ÷ Strom über alle Zeiten, in denen beides bekannt ist, Abtauen und Starts eingeschlossen;
+  dazu je Raumheizung und Warmwasser), Sonnenanteil, Kosten und Ersparnis wie bei den Ladevorgängen (die Wärmepumpe bekommt ihren
   Anteil am PV-Überschuss nach ihrer Leistung), Kompressorstarts und Schreibvorgänge. Den Strom nimmt Sunflow
   wie Daikin Heat Pump Control: eine eigene Messung, die du in der Einrichtung der Wärmepumpe unter „Erweitert“
   bei „Stromaufnahme“ wählst, sonst die Inverter-Leistung des UART-Geräts (geschätzt, ohne Lüfter, Pumpe und

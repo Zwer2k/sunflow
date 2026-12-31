@@ -46,7 +46,8 @@ Was das Auto ist, unabhängig von der Wallbox:
 - **Ohne Sensor mitrechnen**: für Autos ohne Integration. Hört das Auto an der von Sunflow gesteuerten
   Wallbox von selbst auf zu laden (10 Minuten ohne Leistung trotz Freigabe), gilt es als voll. Von dort
   zählt Sunflow, was geladen wird. Den Verbrauch je Stunde unterwegs lernt es von voll zu voll; nach
-  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt.
+  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt
+  und zählt beim nächsten Anstecken von leer (das Auto lädt dann bis voll).
   Mit **Ladestand jetzt eintragen** setzt du ihn selbst. Lade ab und zu ganz voll, damit die Rechnung
   stimmt.
 - **Angesteckt / zuhause** (optional, z. B. ein `device_tracker`): Damit lernt Sunflow, wann das
@@ -77,7 +78,9 @@ Je Wallbox:
 - Je Fahrzeug **Ziel-Ladestand**, **Fertig bis (täglich)**, **Laden** (Kostenoptimal, Nur
   PV-Überschuss oder Schnellstmöglich) und ob der **Hausspeicher ins Auto entladen** darf (aus:
   das Auto lädt nur aus PV-Überschuss oder dem Netz). Diese Werte gelten, wenn das Auto ohne
-  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug).
+  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug). Ohne „Fertig bis“ gilt
+  die gelernte Abfahrt; ist keine gelernt, lädt Sunflow spätestens zwei Tage nach dem Anstecken
+  („Nur PV-Überschuss“ wartet auf die Sonne).
 - **Karten** (bei Wallboxen mit RFID): Einem Fahrzeug lassen sich mehrere Karten zuordnen, jede
   mit eigener Nummer, eigenem Namen und eigenen Werten wie oben. Wird eine Karte gescannt, gelten
   ihre Werte, z. B. eine Karte „Urlaub“ mit 100 % bis 7:00 und eine Karte „Alltag“ mit 80 %. Ihr
@@ -139,9 +142,10 @@ diesen; offen oder zu merkt sich der Browser.
   nichts an die Wärmepumpe.
 - **Lernen + Regeln:** Sunflow schreibt den Stellwert (im EEPROM der Wärmepumpe, im Budget) und die
   Raumthermostat-Sperre an die Wärmepumpe – bei HK-Funktion „Fest“ als Max T-Vorlauf, bei „Witterungsgeführt“
-  über die Heizkurve der Wärmepumpe (siehe unten). Geschrieben wird nur, solange **Sunflow steuert** (der
-  Hauptschalter unter Steuerung) an ist und keine zweite Sunflow-App läuft; sonst pausiert es (Journal). Ein
-  Import mit Konfiguration stellt jede Wärmepumpe auf Nur Lernen.
+  über die Heizkurve der Wärmepumpe (siehe unten). Geschrieben wird nur, solange der Hauptschalter unter
+  Einstellungen → **Sunflow steuert** an ist und keine zweite Sunflow-App läuft; sonst pausiert es, und der
+  Grund steht auf der Seite der Wärmepumpe und im Protokoll. Ein Import mit Konfiguration stellt jede
+  Wärmepumpe auf Nur Lernen.
 
 Dasselbe Thermostat „Haus“ in Home Assistant kennt nur Heizen/Aus: Aus dort ist **Aus**, Heizen dort kehrt
 zu der Stufe zurück, die zuletzt galt (Nur Lernen oder Lernen + Regeln). **Lernen + Regeln** wird nur in
@@ -161,7 +165,8 @@ T-Vorlauf Tag) – dann die Obergrenze des Stellwerts höchstens auf diesen Wert
 Journal). Nach **Aus** übernimmt Sunflow wieder wie beim Einschalten. **Zurückschalten** stellt nichts
 zurück: Was zuletzt geschrieben wurde, bleibt. Nur wenn Sunflow die Wärmepumpe selbst ausgeschaltet hatte,
 gibt es sie wieder frei (Sperre aufgehoben bzw. Vorlauf-Ziel geschrieben) – ebenso bei Modus Aus, einer
-Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird.
+Störung, „Sunflow steuert“ aus, beim Beenden der App und wenn die Wärmepumpe entfernt wird. Antwortet die App
+nicht mehr, gibt die Sunflow-Integration sie nach zehn Minuten frei ([mehr](integration.md#watchdog)).
 
 **HK-Funktion „Witterungsgeführt“:** Die Wärmepumpe rechnet ihren Vorlauf-Soll selbst aus ihrer Heizkurve und
 ihrer Außentemperatur. Sunflow stellt diese Kurve so, dass ihr Vorlauf-Soll dem Stellwert entspricht: Raumsoll 1
@@ -179,7 +184,8 @@ eine solche Änderung meldet Sunflow als fremden Schreiber). Alle drei Werte zä
 wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
 zählt nicht, wenn sein Sensor nicht verfügbar ist oder sein Gerät seit über 2 Stunden nichts gemeldet hat – es
 zählt auch eine andere Messung desselben Geräts, z. B. die Luftfeuchte, weil manche Integrationen eine
-unveränderte Temperatur nicht neu melden). Kommt ein Raum aus „nicht verfügbar“ mit seinem alten Wert zurück,
+unveränderte Temperatur nicht neu melden – oder er unter 5 °C bzw. über 40 °C zeigt, was nur ein defekter Sensor
+oder ein Ersatzwert tut). Kommt ein Raum aus „nicht verfügbar“ mit seinem alten Wert zurück,
 zählt er erst ab der ersten echten Meldung (mehr als 5 Minuten später oder ein anderer Wert): Beim Neustart z. B. von
 Zigbee2MQTT kommt sonst der zuletzt gespeicherte Wert, nicht gemessen. Räume, die so nicht zählen, lassen
 auch Heizkurve, Hausmodell und Verlauf weg, wie beim Lüften.
@@ -226,7 +232,8 @@ Raums ergibt sich, welcher Vorlauf ihn gehalten hätte. Dabei lernt Sunflow auch
 (Stunden, die der Raum je Kelvin Vorlauf braucht). Das Wissen wird **je Bereich der Außentemperatur** gehalten
 (3 K breit): Eine Messung verdrängt nur ältere aus ihrem eigenen Bereich. Was bei Frost gelernt wurde, bleibt
 über milde Wochen erhalten und umgekehrt. Bereiche ohne Messungen folgen den Nachbarn und den **Startwerten**
-– einer Geraden Vorlauf = Raum-Soll + Steilheit × (Raum-Soll − Außen) + Verschiebung, die wie 24 Stunden zählt;
+– einer Geraden Vorlauf = Raum-Soll + (Steilheit × (Raum-Soll − Außen) + Verschiebung) ÷ Anteil der Zeit, in der
+geheizt wird; sie zählt wie 24 Stunden;
 angezeigt wird, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist. Gelernt wird ab dem ersten Messwert mit dieser Regelung bzw. ab
 „Lernen neu beginnen“; was vorher aufgezeichnet wurde, zählt nicht. Die ersten Beobachtungen gibt es nach
 sechs Stunden.
@@ -235,7 +242,8 @@ Unter **Gelernt** zeigt ein Diagramm die Kurve über der Außentemperatur, die S
 Stunden und je Bereich einen **Griff**: Wird es bei einem Wetter zu kalt oder zu warm, ziehst du den Griff
 dort nach oben oder unten (auch mit den Pfeiltasten) und übernimmst ihn. Ein gesetzter Punkt ersetzt, was sein
 Bereich wusste, wirkt sofort und gilt, bis neue Messungen aus diesem Bereich ihn ablösen (er zählt wie 24
-gemessene Stunden). „Eigene Punkte entfernen“ nimmt sie zurück, „Lernen neu beginnen“ verwirft alles Gelernte
+gemessene Stunden). Der Vorlauf, den du setzt, bleibt auch, wenn die Wärmepumpe später länger am Tag heizt. „Eigene
+Punkte entfernen“ nimmt sie zurück, „Lernen neu beginnen“ verwirft alles Gelernte
 samt Punkten; die Aufzeichnung bleibt. Die Kachel „Raum zuletzt“ sagt, wie der Raum in den letzten 12 Stunden
 gedriftet ist und wie weit der Vorlauf über oder unter dem lag, was ihn hält.
 
@@ -293,7 +301,7 @@ Minuten) vom Raum-Soll wirkt sofort (Verstärkung, je nach Haus 1–6 K Vorlauf 
 Anteil stellt nach, was dauerhaft bleibt (höchstens ± 6 K). Beide Stärken ergeben sich aus der gelernten
 Trägheit des Hauses, anfangs aus dem Heizflächentyp: Das Raum-Ist soll sich dem Soll in einem Sechstel der
 Trägheit nähern (6 bis 24 Stunden). Ist der Raum zu warm, fällt das Vorlauf-Ziel ab 0,2 K über dem Raum-Soll
-bis zur Untergrenze des Stellwerts bei 0,5 K. Der langsame Anteil ruht, wenn Sunflow nicht heizen kann oder
+bis zur Untergrenze des Stellwerts bei 0,5 K. Einen neuen Raum-Soll erreichen die Räume in Stunden; was dabei noch fehlt, zählt nicht für den langsamen Anteil. Er ruht, wenn Sunflow nicht heizen kann oder
 soll (Sperre, Störung, Programm nicht Heizen, Modus Aus, Gerät nicht erreichbar, kein Raum zählt) – nicht
 während Warmwasser, Abtauen oder Pausen des Kompressors. Er gilt für beide HK-Funktionen gemeinsam. Im Modus
 „Nur Lernen“ wirkt die Korrektur nicht zurück und kann bis an ihre Grenze laufen.
@@ -303,7 +311,8 @@ den es schreiben würde, und die Raumthermostat-Sperre – angezeigt mit „wür
 geht an die Wärmepumpe. Der Stellwert bleibt in den **Grenzen des Stellwerts**, die je Wärmepumpe
 einstellbar sind (Mindestens/Höchstens; Höchstens ist zugleich der höchste Vorlauf für Estrich bzw.
 Heizflächen). Leer gilt der Startwert des Heizflächentyps (Fußboden 25–40 °C, gemischt 25–50 °C,
-Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein.
+Heizkörper 30–55 °C); der Bereich der Entity engt immer weiter ein, bei „Witterungsgeführt“ auch das, was die
+Heizkurve der Wärmepumpe bei der jetzigen Außentemperatur hergibt.
 Erreicht das Vorlauf-Ziel eine Grenze oder hält der Schutz den Stellwert über dem Vorlauf-Ziel, läuft der
 langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der Wärmepumpe ist keine Grenze:
 Was sie leisten kann, hängt vom Wetter ab und ist nicht bekannt.
@@ -328,7 +337,7 @@ im Geräteprofil: Sunflow misst es an Ihrer Anlage.
   Vorlauf-Ziel schreibt es nur bei gültigem Heizbetrieb (nicht im Nachlauf nach Warmwasser oder Abtauen und
   nicht, solange das Bypass-Ventil noch keine 10 Minuten zu ist).
 
-Solange noch nichts gemessen ist (etwa eine Stunde Dauerlauf), schreibt Sunflow nichts („lernt noch“) – auch
+Solange noch nichts gemessen ist (etwa eine Stunde Dauerlauf), schreibt Sunflow keinen Stellwert („lernt noch“; nur die Raumthermostat-Sperre folgt schon den Räumen) – auch
 wenn „Lernen + Regeln“ schon eingeschaltet ist; danach beginnt es von selbst. Was gemessen ist, veraltet nicht
 nach dem Kalender; nur neue Beobachtungen ersetzen es. Der Abschnitt **Gelernt** zeigt die Werte (Schwankung,
 Überstanden, Gestoppt bei, erlaubter Abstand, Einschaltabstand, Wartezeit vor dem Wiederanlauf) und die Tabelle
@@ -364,7 +373,8 @@ normaler Wert („ausstehend … wartet: Tagesbudget erschöpft“) bis zum näc
 auch ein Schutzschritt (Warnung im Journal). Das Journal vermerkt jede Art
 der Erschöpfung einmal am Tag. Die Kachel **Budget heute** (bei „Nur Lernen“ gezählt, was Sunflow schreiben würde) zeigt den Verbrauch des Tages, das
 übrige Notkontingent und die letzte Stunde. Die Taste **Jetzt schreiben** überspringt den Mindestabstand
-für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nicht angeboten. Die
+für den ausstehenden Wert (nicht das Budget) und wird bei „Nur Lernen“ nicht angeboten; geht der Wert nicht durch,
+steht das darunter und im Journal. Die
 Raumthermostat-Sperre zählt nicht ins Budget und nicht zum Mindestabstand: Die HPSU legt diesen Eingang
 nicht im EEPROM ab; gegen Takten gilt ihre Mindestdauer.
 
@@ -383,7 +393,8 @@ Startwert der Heizkurve (solange keine Startwerte gesetzt sind und die Wärmepum
 Startwert für die Trägheit des Hauses (100, 60 bzw. 30 Stunden je Kelvin) und wie weit die Regelung in der
 Wetterprognose vorausschaut (3, 2 bzw. 1 Stunde) vor; die gemessenen Daten bleiben erhalten. Die **Außentemperatur** ist wählbar: automatisch (eigener Sensor unter Lernquellen, sonst
 der Sensor der Wärmepumpe), der Außentemperatur-Sensor der Wärmepumpe, der Fühler ihres Außengeräts
-(HPSU: TA2) oder nur der eigene Sensor. Sunflow lernt daraus ein einfaches Wärmemodell des Hauses aus den
+(HPSU: TA2) oder nur der eigene Sensor. Liefert der gewählte Sensor nichts mehr, steht das oben auf der Seite und im
+Journal: Sunflow berechnet dann kein Vorlauf-Ziel und lässt den Stellwert stehen. Sunflow lernt daraus ein einfaches Wärmemodell des Hauses aus den
 Stundenwerten der letzten vier Wochen. Stunden, in denen die Wärmepumpe Warmwasser bereitet oder
 abgetaut hat, lässt es aus – deren Wärme ging nicht ins Haus. Die Stundenwerte kommen zuerst aus den
 Stundenmitteln von Home Assistant; sobald die Aufzeichnung der Wärmepumpe mindestens 7 Tage mit
@@ -418,10 +429,15 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
 - **Höchstes Ziel von Hand**: bis zu diesem Wert lässt sich das Ziel in Steuerung und Live
   wählen, auch mit dem Drehregler; Sunflow lehnt höhere Werte ab. Leer: 60 °C beim Warmwasser
   (darüber Verbrühungsgefahr am Wasserhahn), 100 % beim Auto.
-- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h.
+- **Auto nicht rechtzeitig fertig:** War es mindestens zwei Stunden vorher angesteckt und steht es zur
+  Uhrzeit noch da, lädt es bis zu zwei Stunden so schnell wie möglich weiter; danach gilt die Uhrzeit des
+  nächsten Tages. „Nur PV“ lädt auch dann nur mit Sonne.
+- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h, bei eigenen
+  Verbrauchern mit einem Energiebedarf pro Tag bis Mitternacht.
 - **Strom aus dem Hausspeicher**: ob der Speicher in diesen Verbraucher entladen darf.
 - **Alternative Wärmequelle** (Warmwasser): Preis je kWh Wärme aus Fernwärme, Gas o. Ä.
-  Elektrisch geheizt wird nur, wenn es günstiger ist.
+  Elektrisch geheizt wird nur, wenn es günstiger ist. Ausnahme: „Sofort“ in der Steuerung heizt trotzdem,
+  bis das Ziel erreicht ist.
 
 Sunflow lernt, wann und wie viel Warmwasser verbraucht wird (je Stunde, Werktag und Wochenende
 getrennt, ab einer Woche Daten), und heizt ohne eingestellte Bereitzeit bis zur gewohnten
@@ -445,7 +461,7 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 | Einstellung | Bedeutung |
 |---|---|
 | Strategie | Ausgewogen, Möglichst viel PV aufnehmen, Möglichst autark oder Speichernutzung. „Was macht …?“ klappt die Erklärung auf. |
-| Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. |
+| Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. Speicher, die das Laden nicht begrenzen können, nennt die Seite darunter: Dort gilt sie nur für das Laden aus dem Netz. |
 | Ladegrenze gilt | „immer“ oder „außer vor Schlechtwetter-Tagen“: Ist in der Vorschau (morgen bis 5 Tage) ein Tag mit weniger PV als Verbrauch, darf kostenloser PV-Strom den Speicher über die Grenze füllen. Aus dem Netz lädt er nur dann darüber, wenn an dem Tag mehr fehlt, als der Speicher zwischen Reserve und Grenze hält. Liegt er abends schon über der Grenze, lädt er in dieser Nacht nicht aus dem Netz. |
 | Voll laden alle … Tage | Zum Ausgleichen und Kalibrieren der Zellen, bevorzugt mit PV; reicht sie nicht, im nächsten günstigen Tarif, nach dem am Folgetag nichts eingespeist würde. Leer = nie gezielt. |
 | Spätestens nach … aus dem Netz | War der Speicher so lange nicht voll (z. B. im Winter), lädt Sunflow ihn zur günstigsten Zeit aus dem Netz voll. |

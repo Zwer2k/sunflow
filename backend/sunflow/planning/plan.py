@@ -96,6 +96,7 @@ from .vehicles import (
     PHASE_VOLTS,
     Recognized,
     car_limit,
+    car_phases,
     recognize,
     soc_of,
     syncs_limit,
@@ -147,6 +148,9 @@ PRIORITY_STEP = 0.001
 MUST_HAVE_COST = 2.0
 # €/kWh per quarter hour of delay for "Sofort": more than any tariff step, so it starts at once
 FAST_URGENCY = 0.5
+# €/kWh per quarter hour of delay without a time to be ready by: 0.4 ct/kWh a day, so a new plan does not put it off
+# again and again for (nearly) the same price
+WAIT_URGENCY = 4e-5
 CHARGE_RESERVE = 1.25
 # € per start of a battery charger: well above the solver's tolerance and small price steps
 CHARGER_START_COST = 0.05
@@ -166,6 +170,8 @@ MIN_CHARGE_W = 100.0
 SLOT_HOURS = 0.25
 # A car without a departure (set or learned) is charged within this time
 VEHICLE_DEADLINE = timedelta(hours=48)
+# A car not ready at its time charges on this long; one plugged in less than this before had no chance to be ready
+LATE = timedelta(hours=2)
 # The learned main usage counts as deadline only this long ahead, so there is time to heat
 HEATER_MIN_LEAD = timedelta(hours=3)
 # Reason of a consumer without a daily need (a recommendation asks for it)
@@ -191,10 +197,20 @@ class FlexInfo:
     max_power_w: float
     # Need in every following 24 h window (hot water used, daily consumption)
     daily_wh: float = 0.0
+    # Own consumers: what of the daily need was already taken today
+    taken_wh: float = 0.0
     # May draw from the home battery (the user's setting; "only PV surplus" never does)
     uses_battery: bool = True
+    # At once with full power ("Sofort", "Schnellstmöglich", below the minimum SoC): no waiting for sun or conditions
+    fast: bool = False
     # The deadline is the departure learned from the history
     learned_departure: bool = False
+    # A plugged-in car without a time: until when the first plan promised to charge it; the next ones keep to it
+    promised: datetime | None = None
+    # A plugged-in car's ready time and since when the plans know of it; not ready then: that time, it charges on at once
+    due: datetime | None = None
+    due_since: datetime | None = None
+    late: datetime | None = None
     # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
     trip: Trip | None = None
     # Hours charging takes longer than at full power, as the car takes less near full (learned)
@@ -229,8 +245,9 @@ class FlexInfo:
     at_home: bool = False
     # Vehicles: the charge limit set in the car, when it lowers the target
     car_limit: float | None = None
-    # Below its minimum SoC: charged at once up to it; its SoC unknown and counted as empty
+    # Below its minimum SoC: charged at once up to it
     min_soc_charge: bool = False
+    # Its SoC is unknown: current counts from empty when it was plugged in
     soc_assumed: bool = False
 
 
@@ -314,7 +331,7 @@ def hot_water_need(
 
 def expected_levels(info: FlexInfo, slots: list[Any]) -> list[float]:
     """Level at the end of every slot (vehicle %, tank °C) from the planned power and the losses."""
-    if info.current is None or not info.wh_per_unit:
+    if info.current is None or info.soc_assumed or not info.wh_per_unit:
         return []
     level, result = info.current, []
     for index, slot in enumerate(slots):
@@ -337,6 +354,16 @@ def _number(states: dict[str, dict[str, Any]], entity_id: str | None) -> float |
         return float(states[entity_id]["state"]) if entity_id else None
     except KeyError, TypeError, ValueError:
         return None
+
+
+def leave_to_wallbox(info: FlexInfo, reason: str | None, paused: bool, unknown: set[str]) -> None:
+    """A car plugged in whose need nobody can tell: the wallbox regulates itself, unless it is paused."""
+    if paused:
+        info.reason = t("pausiert")
+        return
+    info.reason = t("{reason} – Wallbox regelt selbst", reason=reason)
+    info.unknown_vehicle = True
+    unknown.add(info.device_id)
 
 
 def charger_need(
@@ -374,9 +401,14 @@ def flex_loads(
     chargers: dict[str, ChargerReady] | None = None,
     trips: dict[str, list[Trip]] | None = None,
     days_off: frozenset[date] = frozenset(),
+    consumed: Callable[[str, datetime], float] | None = None,
+    promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> tuple[list[FlexLoad], list[FlexInfo], list[str], tuple[tuple[str, float], ...]]:
     """Derive the energy need of every flexible consumer from live values and its settings.
 
+    consumed: what a consumer (device id) took since then, in Wh; promised: per wallbox the car and the time of
+    FlexInfo.promised in the plan before; due: per wallbox the car, its ready time and since when it is known.
     Also returns the storages (name, Wh) the home battery waits for before charging from PV.
     """
     loads: list[FlexLoad] = []
@@ -400,6 +432,8 @@ def flex_loads(
             continue
         settings, paused = config.effective_flex(device, slot_starts[0])
         ready_by = next_time(settings.ready_by, slot_starts[0], tz) if settings.ready_by else None
+        # Whether there is a time it has to be ready by (set, learned or its day's end)
+        has_time = ready_by is not None
         roles = {
             r.role: r
             for r in preview(
@@ -447,6 +481,7 @@ def flex_loads(
                 continue
             info.need_wh = max(target - current, 0) * litres * WATER_WH_PER_LITRE_KELVIN
             hot_water_need(info, (hot_water or {}).get(device.id), ready_by, params, slot_starts, tz)
+            has_time = has_time or device.id in (hot_water or {})
             storages[device.id] = (current, target, litres * WATER_WH_PER_LITRE_KELVIN)
             # Shown as share between cold water and the target
             info.level_range = (COLD_WATER_C, max(target, COLD_WATER_C + 1))
@@ -468,9 +503,14 @@ def flex_loads(
             if not daily:
                 info.reason = t(NO_DAILY_NEED)
                 continue
-            info.need_wh = daily
-            info.deadline = min(ready_by or slot_starts[0] + HEATER_DEADLINE, horizon_end)
+            # Its day ends when it has to be done, else at midnight
+            day_end = ready_by or next_time("00:00", slot_starts[0], tz)
+            if consumed is not None:
+                info.taken_wh = consumed(device.id, day_end.astimezone(tz) - timedelta(days=1))
+            info.need_wh = max(daily - info.taken_wh, 0.0)
+            info.deadline = min(day_end, horizon_end)
             info.daily_wh = daily
+            has_time = True
         else:
             connected = roles.get("connected") is not None and roles["connected"].raw_state == "on"
             vehicle = None
@@ -479,9 +519,7 @@ def flex_loads(
                 vehicle, method = coming_back(recognized, assigned, connected)
                 if vehicle is None:
                     if connected:
-                        info.reason = t("{reason} – Wallbox regelt selbst", reason=recognized.reason)
-                        info.unknown_vehicle = True
-                        unknown.add(device.id)
+                        leave_to_wallbox(info, recognized.reason, paused, unknown)
                     else:
                         info.reason = t("Fahrzeug nicht angesteckt")
                     continue
@@ -491,7 +529,7 @@ def flex_loads(
                 wear_full = vehicle.fast_wear_ct / 100
                 limits = vehicle_current_limits(params, vehicle)
                 # With phase switching it can go down to one phase
-                phases = 1 if "phase_switch" in profile else limits["phases"]
+                phases = 1 if "phase_switch" in profile and params.get("phase_mode") != 3 else limits["phases"]
                 min_power = limits["min_current_a"] * PHASE_VOLTS * phases
                 card = recognized.card if method == "card" else None
                 if card is not None:
@@ -499,9 +537,9 @@ def flex_loads(
                 if (limit := vehicle_max_power(vehicle)) is not None and max_power:
                     # The car's own charger may take less than the wallbox gives
                     max_power = info.max_power_w = min(max_power, limit)
-                if vehicle.phases and max_power:
+                if (on_phases := car_phases(vehicle)) and max_power:
                     # A charger on fewer phases than the wallbox draws only on those (plug-in hybrids)
-                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * vehicle.phases)
+                    max_power = info.max_power_w = min(max_power, (params.get("max_current_a") or 16) * PHASE_VOLTS * on_phases)
                 params = params | {"vehicle_capacity_wh": vehicle.capacity_wh, "charge_efficiency_pct": charge_share * 100}
                 # The car's own sensor first; without one what the wallbox reports (EEBUS, OCPP, evcc)
                 own = soc_of(vehicle, snapshot.states)
@@ -529,17 +567,15 @@ def flex_loads(
             current = info.arrival_soc = max(info.current - sum(used), 0.0) if used else current
             capacity = params.get("vehicle_capacity_wh")
             if not capacity:
-                info.reason = t("Akkukapazität fehlt in den Kenndaten")
+                leave_to_wallbox(info, t("Akkukapazität fehlt in den Kenndaten"), paused, unknown)
                 warnings.append(t("{name}: Akkukapazität des Fahrzeugs fehlt – Laden wird nicht eingeplant.", name=device.name))
                 continue
-            if current is None and connected and vehicle is not None and vehicle.min_soc_pct:
-                # Safety first (as evcc): an unknown SoC counts as empty until the car reports
-                current = info.current = 0.0
+            if current is None and connected and vehicle is not None:
+                # Safety first (as evcc): counts as empty plus what it got here, until the car reports or takes no more
+                current = info.current = estimator.assumed(vehicle)
                 info.soc_assumed = True
             if current is None:
-                info.reason = t("Ladestand des Fahrzeugs unbekannt")
-                if connected:
-                    unknown.add(device.id)
+                leave_to_wallbox(info, t("Ladestand des Fahrzeugs unbekannt"), paused, unknown)
                 continue
             if connected and vehicle is not None and vehicle.min_soc_pct and current < vehicle.min_soc_pct:
                 # Up to the minimum at once, from the grid or the battery as well; then the strategy again
@@ -547,24 +583,25 @@ def flex_loads(
                 settings = settings.model_copy(update={"strategy": "fast", "uses_battery": True})
                 info.min_soc_charge = True
             learned = (departures or {}).get(device.id)
+            has_time = ready_by is not None
             if ready_by:
                 info.deadline = min(ready_by, horizon_end)
             elif learned and (departure := learned.next_after(info.expected_arrival or slot_starts[0], tz, days_off)) is not None:
                 # No departure set: the car usually leaves at this time
                 info.deadline = min(departure, horizon_end)
-                info.learned_departure = True
+                info.learned_departure = has_time = True
             else:
                 # A longer plan must not put charging off for days
                 info.deadline = min(slot_starts[0] + VEHICLE_DEADLINE, horizon_end)
-            known = ready_by or info.learned_departure
             trip = next_trip(
-                (trips or {}).get(info.vehicle_id or "", []), info.deadline if known else None,
+                (trips or {}).get(info.vehicle_id or "", []), info.deadline if has_time else None,
                 info.expected_arrival or slot_starts[0], horizon_end, tz,
             )  # fmt: skip
             if trip is not None:
                 info.trip = trip
-                if trip.departure < info.deadline or not known:
+                if trip.departure < info.deadline or not has_time:
                     info.deadline, info.learned_departure = trip.departure, False
+                has_time = True
                 if trip.soc_pct is not None and target is not None and not info.min_soc_charge:
                     # Never below the usual target, nor above what the car itself allows
                     target = info.target = max(target, min(trip.soc_pct, info.car_limit or 100.0))
@@ -575,10 +612,29 @@ def flex_loads(
                 try:
                     info.deadline = min(datetime.fromisoformat(plan_time), horizon_end)
                     target = info.target = plan_soc
+                    has_time = True
                 except ValueError:
                     pass
             efficiency = (params.get("charge_efficiency_pct") or 90) / 100
             info.need_wh = max((target or 100) - current, 0) / 100 * capacity / efficiency
+            if not has_time and connected and info.need_wh > 0 and settings.strategy != "pv_only":
+                car, by = (promised or {}).get(device.id, (None, None))
+                # Another car, or the time has passed (e.g. paused meanwhile): counted anew
+                info.promised = by if by is not None and car == info.vehicle_id and by > slot_starts[0] else slot_starts[0] + VEHICLE_DEADLINE
+                info.deadline = min(info.promised, horizon_end)
+            if connected and has_time:
+                car, by, since = (due or {}).get(device.id, (None, None, None))
+                known = by is not None and since is not None and car == info.vehicle_id
+                if (
+                    known and by <= slot_starts[0] < by + LATE and by - since >= LATE
+                    and info.need_wh > 0 and settings.strategy != "pv_only"
+                ):
+                    # Not ready in time and still here: on as fast as possible instead of waiting for tomorrow's time
+                    info.late, info.due, info.due_since = by, by, since
+                    info.deadline, info.learned_departure = min(by + LATE, horizon_end), False
+                    settings = settings.model_copy(update={"strategy": "fast"})
+                else:
+                    info.due, info.due_since = info.deadline, since if known and by == info.deadline else slot_starts[0]
             if vehicle is not None and info.need_wh > 0:
                 info.slower_h = estimator.extra_hours(vehicle, current, target or 100, max_power, efficiency)
             info.wh_per_unit, info.level_range = capacity / 100 / efficiency, (0.0, 100.0)
@@ -587,9 +643,17 @@ def flex_loads(
             info.drawn_wh = [pct * info.wh_per_unit for pct in used]
             storages[device.id] = (current, target or 100, capacity / efficiency / 100)
 
-        later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh else []
+        # "Sofort" pressed by hand: until the target is reached it heats at any price, and nothing beyond that is a must
+        override = config.overrides.get(device.id)
+        at_once = override is not None and override.strategy == "fast" and override.active(datetime.now(UTC))
+        must_now = at_once and settings.alternative_cost_ct is not None
+        later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh and not must_now else []
         if info.need_wh <= 0 and not later_needs:
-            info.reason = t("Ziel bereits erreicht")
+            info.reason = (
+                t("Tagesbedarf für heute gedeckt") if info.taken_wh
+                else t("Das Auto nimmt nichts mehr und gilt als voll") if info.soc_assumed and (info.current or 0.0) >= 100
+                else t("Ziel bereits erreicht")
+            )
             continue
         if paused:
             info.reason = t("pausiert")
@@ -600,6 +664,7 @@ def flex_loads(
             # Done earlier by what the last percent take longer
             end = max(end - timedelta(hours=info.slower_h), (info.expected_arrival or slot_starts[0]) + SLOT)
         info.uses_battery = settings.uses_battery and settings.strategy != "pv_only"
+        info.fast = settings.strategy == "fast"
         by_device[device.id] = load = (
             FlexLoad(
                 name=device.name,
@@ -609,10 +674,10 @@ def flex_loads(
                 available=[start < end and (info.expected_arrival is None or start >= info.expected_arrival) for start in slot_starts],
                 # With an alternative heat source the need is optional at that price
                 unmet_cost=settings.alternative_cost_ct / 100
-                if settings.alternative_cost_ct is not None
+                if settings.alternative_cost_ct is not None and not at_once
                 else MUST_HAVE_COST,
                 pv_only=settings.strategy == "pv_only",
-                urgency=FAST_URGENCY if settings.strategy == "fast" else 0.0,
+                urgency=FAST_URGENCY if info.fast else 0.0 if has_time else WAIT_URGENCY,
                 # "Only PV surplus" excludes the home battery as a source
                 uses_battery=info.uses_battery,
                 # 0.1 ct/kWh per rank: decides only when loads compete for the same energy
@@ -631,7 +696,8 @@ def flex_loads(
             )
         )
         loads.append(load)
-    loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, slot_starts[0], unknown).values())
+    fast = {i.device_id for i in infos if i.fast}
+    loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, unknown, fast).values())
     return loads, infos, warnings, storage_gates(config, BATTERY_PRIORITY_ID, by_device, storages)
 
 
@@ -665,18 +731,17 @@ def with_conditions(
     by_device: dict[str, FlexLoad],
     storages: dict[str, tuple[float, float, float]],
     battery_capacity_wh: float | None,
-    now: datetime,
     unknown: set[str] | frozenset[str] = frozenset(),
+    fast: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, FlexLoad]:
     """Apply the priority conditions as gates; storages map to (current, target, Wh per unit).
 
-    A condition on a vehicle that is plugged in with an unknown level keeps the gate closed.
+    A condition on a vehicle that is plugged in with an unknown level keeps the gate closed. Those in fast ("Sofort")
+    ignore their conditions.
     """
     result = {}
     for device_id, load in by_device.items():
-        # "Sofort" ignores the conditions
-        device = config.device(device_id)
-        if device is None or config.effective_flex(device, now)[0].strategy == "fast":
+        if config.device(device_id) is None or device_id in fast:
             result[device_id] = load
             continue
         battery_wh: float | None = None
@@ -1646,10 +1711,18 @@ def further_battery(config: SunflowConfig, battery: BatterySpec, limit_share: fl
 def restrict_to_device(
     battery: BatterySpec, actions: set[str], settings: Settings, warnings: list[str], name: str
 ) -> BatterySpec:
-    """Only plan what the battery can be told: grid charging needs force_charge, export force_discharge."""
+    """Only plan what the battery can be told: grid charging needs force_charge, export force_discharge, a charge limit limit_charge."""
     if "force_charge" not in actions and settings.allow_grid_charge:
         warnings.append(t("{name} kann nicht zum Laden gezwungen werden – kein Laden aus dem Netz eingeplant.", name=name))
-    return replace(battery, force_charge="force_charge" in actions, force_discharge="force_discharge" in actions)
+    limit_wh = battery.soc_limit_wh if battery.soc_limit_wh is not None else settings.soc_limit_wh
+    limits_charge = "limit_charge" in actions
+    if not limits_charge and limit_wh is not None and limit_wh < battery.capacity_wh:
+        warnings.append(t("{name} kann das Laden nicht begrenzen: PV füllt ihn auch über die Ladegrenze, das Netz nicht.", name=name))
+    if not actions & {"hold", "limit_discharge"}:
+        warnings.append(t("{name} lässt sich nicht halten: Er deckt den Verbrauch auch dann, wenn der Plan seine Energie für später aufhebt.", name=name))
+    return replace(
+        battery, force_charge="force_charge" in actions, force_discharge="force_discharge" in actions, limits_charge=limits_charge
+    )
 
 
 def device_actions(plan: Plan, profile: dict[str, Any], key: str | None = None) -> None:
@@ -2238,6 +2311,9 @@ async def compute_plan(
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
     day_context: DayContext = NOTHING,
+    consumed: Callable[[str, datetime], float] | None = None,
+    promised: dict[str, tuple[str | None, datetime]] | None = None,
+    due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2248,7 +2324,7 @@ async def compute_plan(
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
     heat pump with the house model and the room temperature, planned with the house (14); snow_past:
     the last hours (weather, measured planes) to follow snow on the modules from; day_context: days off,
-    home office and times nobody is at home.
+    home office and times nobody is at home; consumed, promised and due: see flex_loads.
     """
     snow_past = snow_past or []
     warnings: list[str] = []
@@ -2589,6 +2665,9 @@ async def compute_plan(
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
         trips=trips,
         days_off=day_context.days_off,
+        consumed=consumed,
+        promised=promised,
+        due=due,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")
@@ -2644,7 +2723,7 @@ async def compute_plan(
     limit_share = care.limit_wh / battery.capacity_wh if care.limit_wh is not None else 1.0
     lead = batteries[0]
     headrooms = pv_headrooms(
-        inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
+        inputs, band, share, sum(b.capacity_wh * (limit_share if b.limits_charge else 1.0) for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
         pv_spread,
         hold_cost(

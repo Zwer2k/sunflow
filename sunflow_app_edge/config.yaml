@@ -1,6 +1,6 @@
 name: Sunflow Edge
 # Bump with every change on main: a new version makes the Supervisor rebuild from main
-version: "0.84.20"
+version: "0.84.21"
 slug: sunflow_edge
 description: Development version of Sunflow (main branch) for testing; run either this or Sunflow
 url: https://github.com/Zwer2k/sunflow
@@ -9,6 +9,8 @@ arch:
   - aarch64
   - amd64
 init: false
+# Seconds for the shutdown before the App is killed (default 10): it hands the controlled devices back first
+timeout: 40
 homeassistant_api: true
 # Only to see whether the stable Sunflow runs as well (info of that App)
 hassio_api: true

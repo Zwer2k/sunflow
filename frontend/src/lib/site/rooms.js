@@ -114,6 +114,7 @@ function sound(ring, least = 0) {
       if (next) continue;
       const side = (p, q, r) => cross(minus(q, p), minus(r, p));
       if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return false;
+      if (isOn(c, a, b) || isOn(d, a, b) || isOn(a, c, d) || isOn(b, c, d)) return false;
       // Edges running back beside each other leave a sliver between them, or nothing at all
       const way = heading(a, b);
       if (dot(way, heading(c, d)) > -0.99) continue;
@@ -245,15 +246,15 @@ function traced(xs, zs, passes) {
  * frame and the building's. A wing's own frame has x to the right seen from outside and z away from the house.
  */
 function partOf(object, wing) {
-  if (wing === null) return { wing, owner: object, half: [object.width / 2, object.depth / 2], out: (p) => p, back: (p) => p };
-  const { side = "right", offset = 0 } = object.wings[wing];
+  if (wing === null) return { wing, name: null, owner: object, half: [object.width / 2, object.depth / 2], out: (p) => p, back: (p) => p };
+  const { side = "right", offset = 0, name = null } = object.wings[wing];
   const owner = wingOwner(object, object.wings[wing]);
   const away = WING_AWAY[side];
   const right = [away[1], -away[0]];
   const far = ((side === "left" || side === "right" ? object.width : object.depth) + owner.depth) / 2;
   const centre = along(along([0, 0], away, far), right, offset);
   return {
-    wing, owner, half: [owner.width / 2, owner.depth / 2],
+    wing, name, owner, half: [owner.width / 2, owner.depth / 2],
     out: ([x, z]) => along(along(centre, right, x), away, z),
     back: (p) => [dot(minus(p, centre), right), dot(minus(p, centre), away)],
   };
@@ -461,7 +462,7 @@ export function moveWall(plan, shell, wall, by) {
     const on = [face.from, face.to].map((at) => (face.axis ? [at, face.wall] : [face.wall, at])).every((p) => isOn(p, line.a, line.b));
     return { ...face, by: on ? normal[face.axis] * by : 0 };
   });
-  return seated({ ...plan, rooms, doors, ...(plan.stairs?.length && { stairs: plan.stairs.map((stairs) => following(stairs, faces)) }) }, shell);
+  return seated({ ...plan, rooms, doors, ...(plan.stairs?.length && { stairs: plan.stairs.map((stairs) => following(stairs, faces)) }) }, shell, plan);
 }
 
 /** The faces of a plan's walls that run straight across or deep, each a line {axis, at, from, to} with its wall's own line and which way the room lies. */
@@ -537,7 +538,7 @@ export function divide(plan, shell, index, path) {
   if (!parts.every((points) => fits(points, shell))) return null;
   parts.sort((a, b) => area(b) - area(a));
   const rooms = plan.rooms.map((entry, at) => (at === index ? { ...entry, points: parts[0] } : entry));
-  return seated({ ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] }, shell);
+  return seated({ ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] }, shell, plan);
 }
 
 /** The plan with the wall between two rooms taken out; the named (else the larger) one stays. Null where the room would run all round another one. */
@@ -556,27 +557,38 @@ export function doorWall(walls, door) {
   return walls.find(({ a, b }) => isOn(door.at, a, b)) ?? null;
 }
 
+/** How much of a wall another one takes at its end: an outer wall all of its thickness, one between rooms half of it. */
+export const takenAt = (end, { outline, outer, inner }) => (onRing(end, outline) ? outer : inner / 2);
+
 /** A door's place in a wall, clear of the walls at its ends and narrower where it has to be: {at, width}; null where none fits. */
-export function doorIn({ a, b }, place, width, inner = INNER_WALL) {
+export function doorIn({ a, b }, place, width, shell) {
   const way = heading(a, b);
   const long = distance(a, b);
-  const free = Math.min(width, long - inner - 2 * DOOR_CLEAR);
+  const [from, to] = [a, b].map((end) => takenAt(end, shell) + DOOR_CLEAR);
+  const free = Math.min(width, long - from - to);
   if (free < DOOR_LEAST) return null;
-  const edge = (free + inner) / 2 + DOOR_CLEAR;
-  return { at: point(along(a, way, Math.min(Math.max(dot(minus(place, a), way), edge), long - edge))), width: Math.floor(free * 100 + 1e-6) / 100 };
+  return { at: point(along(a, way, Math.min(Math.max(dot(minus(place, a), way), from + free / 2), long - to - free / 2))), width: Math.floor(free * 100 + 1e-6) / 100 };
 }
 
-/** The plan with its doors where they can be: those another wall now stands in pushed aside, those whose wall is gone left out. */
-function seated(plan, { outline, inner }) {
-  const walls = innerWalls(plan, outline);
-  const doors = (plan.doors ?? []).flatMap((door) => {
-    const wall = doorWall(walls, door);
-    if (!wall) return [];
+const closest = (spots, place) => spots.reduce((best, spot) => (distance(spot.at, place) < distance(best.at, place) ? spot : best));
+
+/** The stretches a door's wall consists of now: in its line, and beside what it was. */
+function stillOf({ a, b }, at, walls) {
+  const way = heading(a, b);
+  const share = (p) => Math.min(Math.max(dot(minus(p, a), way), 0), distance(a, b));
+  return walls.filter((wall) => [wall.a, wall.b].every((p) => Math.abs(cross(way, minus(p, at))) < NEAR) && Math.abs(share(wall.a) - share(wall.b)) > NEAR);
+}
+
+/** The plan with its doors where they can be: pushed along their wall where another one now stands or it got shorter, those whose wall is gone left out. */
+function seated(plan, shell, before = plan) {
+  const [walls, were] = [plan, before].map((one) => innerWalls(one, shell.outline));
+  const doors = (plan.doors ?? []).flatMap((door, index) => {
     const width = door.width ?? 0.9;
-    const at = dot(minus(door.at, wall.a), heading(wall.a, wall.b));
-    const clear = Math.min(at, distance(wall.a, wall.b) - at) - width / 2 - inner / 2;
-    const place = clear > -NEAR ? {} : doorIn(wall, door.at, width, inner);
-    return place ? [{ ...door, ...place }] : [];
+    const clear = ({ a, b }) => isOn(door.at, a, b) && [a, b].every((end) => distance(door.at, end) - takenAt(end, shell) - width / 2 > -NEAR);
+    if (walls.some(clear)) return [door];
+    const was = doorWall(were, before.doors[index]);
+    const spots = was ? stillOf(was, door.at, walls).map((wall) => doorIn(wall, door.at, width, shell)).filter(Boolean) : [];
+    return spots.length ? [{ ...door, ...closest(spots, door.at) }] : [];
   });
   return { ...plan, doors };
 }
@@ -714,9 +726,9 @@ function gaps(rooms, outline) {
 }
 
 /** Rooms that wings now standing in each other's way would put on top of each other: the larger one keeps the place. */
-function apart(rooms, outline) {
+function apart(rooms) {
   const all = rooms.flatMap((entry) => entry.rings.map((ring, index) => ({ entry, ring, index })));
-  if (!all.every(({ ring }) => upright(ring)) || all.reduce((sum, { ring }) => sum + area(ring), 0) < area(outline) + 0.001) return rooms;
+  if (!all.every(({ ring }) => upright(ring))) return rooms;
   // What was split off a room comes last
   all.sort((one, other) => (one.index > 0) - (other.index > 0) || area(other.ring) - area(one.ring));
   const placed = [];
@@ -732,7 +744,7 @@ function apart(rooms, outline) {
 function refitted(plan, pairs, added, frame, shell, stretch) {
   const { rooms: gone, doors } = carried(plan, pairs, frame, stretch);
   const taken = plan.rooms.map(({ id }) => ({ id }));
-  const rooms = apart(gone, shell.outline).flatMap(({ room, rings }) => rings.map((points, index) => {
+  const rooms = apart(gone).flatMap(({ room, rings }) => rings.map((points, index) => {
     if (index === 0) return { ...room, points };
     const part = { id: freeId(taken), name: null, points };
     taken.push(part);
@@ -744,7 +756,7 @@ function refitted(plan, pairs, added, frame, shell, stretch) {
   for (const points of open) {
     const wing = added.find((part) => inside(rectangle(part), labelPlace(points)));
     if (wing || fits(points, shell)) {
-      const room = { id: freeId(taken), name: wing?.owner.name ?? null, points };
+      const room = { id: freeId(taken), name: wing?.name ?? null, points };
       taken.push(room);
       rooms.push(room);
       continue;
@@ -759,12 +771,12 @@ function refitted(plan, pairs, added, frame, shell, stretch) {
   }
   const walls = innerWalls({ rooms }, shell.outline);
   const kept = doors.flatMap(({ door, between, places }) => {
-    const at = places.find((place) => doorWall(walls, { at: place }));
+    const spot = (wall) => wall && doorIn(wall, places[0], door.width ?? 0.9, shell);
+    const at = places.find((place) => spot(doorWall(walls, { at: place })));
     if (at || !places.length) return at ? [{ ...door, at }] : [];
-    // Its stretch of the wall is gone: the nearest place between the same two rooms
-    const spots = walls.filter((wall) => between.every((id) => wall.rooms.some((index) => rooms[index]?.id === id)))
-      .map((wall) => doorIn(wall, places[0], door.width ?? 0.9, shell.inner)).filter(Boolean);
-    return spots.length ? [{ ...door, ...spots.reduce((best, spot) => (distance(spot.at, places[0]) < distance(best.at, places[0]) ? spot : best)) }] : [];
+    // Its stretch of the wall is gone, or too short by now: the nearest place between the same two rooms
+    const spots = walls.filter((wall) => between.every((id) => wall.rooms.some((index) => rooms[index]?.id === id))).map(spot).filter(Boolean);
+    return spots.length ? [{ ...door, ...closest(spots, places[0]) }] : [];
   });
   return seated({ ...plan, rooms, doors: kept }, shell);
 }

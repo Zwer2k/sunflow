@@ -52,6 +52,15 @@ def test_trigger_starts_a_test_charge(tmp_path: Path, power: float, ready: bool,
     assert watch.changed is ready
 
 
+def test_state_of_a_newer_version_keeps_what_is_known(tmp_path: Path) -> None:
+    """After a downgrade the App starts and the charges learned are still there."""
+    (tmp_path / "chargers.json").write_text('{"bike": {"ready": true, "from_the_future": 1, "charges": [300.0]}}')
+
+    state = ChargerWatch(tmp_path)._state("bike")
+
+    assert (state.ready, state.charges) == (True, [300.0])
+
+
 def test_other_trigger_states_do_not_test(tmp_path: Path) -> None:
     """Only the chosen state of the trigger starts a test (unlocking does not)."""
     watch, bike = ChargerWatch(tmp_path), _bike()

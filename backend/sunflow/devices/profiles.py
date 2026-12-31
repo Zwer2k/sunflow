@@ -68,6 +68,12 @@ def battery_refresh(profile: dict[str, Any]) -> str | None:
     return None
 
 
+def charges_by_current(profile: dict[str, Any]) -> bool:
+    """The charger is told a current or the power it gives; others take a step, a number or only on and off."""
+    steps = str(profile.get("charge_control", {}).get("charge"))
+    return "current_a" in steps or "power_w" in steps
+
+
 def supported_action(profile: dict[str, Any], action: str, power: float | None = None) -> tuple[str, float | None]:
     """The action and its power, or the closest action the device supports."""
     supported = battery_actions(profile)

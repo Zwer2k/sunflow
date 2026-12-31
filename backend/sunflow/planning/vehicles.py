@@ -30,6 +30,10 @@ METHODS = {
 }
 
 
+# Chosen by hand: none of the assigned cars (a guest's), the wallbox regulates itself until it is unplugged
+OTHER_CAR = "other"
+
+
 @dataclass(frozen=True, kw_only=True)
 class Recognized:
     """The vehicle at a wallbox and how it was recognized; vehicle None when unknown."""
@@ -62,6 +66,8 @@ def recognize(
             return Recognized(vehicle=None, method=None, reason=t("Karte {card} gehört zu keinem Fahrzeug dieser Wallbox", card=number))
         return Recognized(vehicle=vehicle, method="card", card=found[1])
     if detection.manual and (chosen := config.selected_vehicles.get(wallbox.id)):
+        if chosen == OTHER_CAR:
+            return Recognized(vehicle=None, method="manual", reason=t("Anderes Auto gewählt"))
         if (vehicle := next((v for v in assigned if v.id == chosen), None)) is not None:
             return Recognized(vehicle=vehicle, method="manual")
     if detection.sensor:
@@ -84,9 +90,14 @@ def vehicle_max_current(vehicle: Vehicle | None, phases: int) -> int | None:
     return round(limit / (PHASE_VOLTS * phases)) if limit else None
 
 
+def car_phases(vehicle: Vehicle) -> int | None:
+    """Phases the car charges on: as entered, else as measured; None while unknown."""
+    return vehicle.phases or estimator.phases(vehicle)
+
+
 def vehicle_current_limits(params: dict[str, Any], vehicle: Vehicle) -> dict[str, Any]:
     """Current limits and phases of wallbox and car together: the larger minimum, the smaller maximum, the fewer phases."""
-    phases = min(int(params.get("phases") or 3), vehicle.phases or 3)
+    phases = min(int(params.get("phases") or 3), car_phases(vehicle) or 3)
     low = max(params.get("min_current_a") or 6, vehicle.min_current_a or 0)
     high = params.get("max_current_a") or 16
     if (car_max := vehicle_max_current(vehicle, phases)) is not None:

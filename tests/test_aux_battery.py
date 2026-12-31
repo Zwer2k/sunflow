@@ -90,7 +90,7 @@ class PhaseCharger(FakeCharger):
                 return
             await base.run(calls, states)
 
-        return DeviceAccess(plan=plan, run=run, ensure_mode=base.ensure_mode, set_mode=base.set_mode, release=base.release)
+        return DeviceAccess(plan=plan, run=run, current_mode=base.current_mode, set_mode=base.set_mode, release=base.release)
 
 
 def _config(profile: str) -> SunflowConfig:

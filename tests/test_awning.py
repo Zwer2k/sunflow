@@ -7,6 +7,7 @@ import pytest
 from sunflow.config.models import ControlSettings, DisplaySettings, OptimizerConfig, SunflowConfig
 from sunflow.config.site import AwningControl, SiteScene
 from sunflow.control.awning import AwningController, AwningState, Weather, decide, read_weather
+from sunflow.ha import HACommandError
 
 COVER = "cover.markise"
 WEATHER = "weather.home"
@@ -71,6 +72,11 @@ def test_moved_by_hand_is_left_alone_but_rain_still_counts() -> None:
         pytest.param({"binary_sensor.rain": {"state": "on"}, "sensor.wind": {"state": "20", "attributes": {"unit_of_measurement": "km/h"}}},
                      {"rain_sensor": "binary_sensor.rain", "wind_sensor": "sensor.wind"}, pytest.approx(20.0), True, id="own-sensors"),
         pytest.param({"sensor.rain_rate": {"state": "0.0"}}, {"rain_sensor": "sensor.rain_rate"}, None, False, id="rain-rate-zero"),
+        # An empty battery, the radio gone: the weather entity instead
+        pytest.param({WEATHER: {"state": "pouring", "attributes": {"wind_speed": 45, "wind_gust_speed": 70}},
+                      "binary_sensor.rain": {"state": "unavailable"}, "sensor.wind": {"state": "unknown"}},
+                     {"rain_sensor": "binary_sensor.rain", "wind_sensor": "sensor.wind"}, 70.0, True, id="own-sensors-silent"),
+        pytest.param({WEATHER: {"state": "unavailable", "attributes": {}}}, {}, None, None, id="weather-silent"),
     ],
 )
 def test_reads_wind_and_rain(states: dict[str, Any], settings: dict[str, str], wind: object, rain: bool | None) -> None:
@@ -123,6 +129,52 @@ async def test_moves_only_when_on_and_controlling(mode: str, enabled: bool, call
     assert controller.status()[0]["reason"] == "rain"
 
 
+def test_without_any_wind_value_it_does_not_stay_out() -> None:
+    """The user chose a wind sensor as protection: blind for a while it comes in, and the sun does not get it out."""
+    state, sunny = AwningState(), Weather(condition="sunny", rain=False)
+    late = NOW + timedelta(minutes=16)
+
+    assert _decide(sunny, position=100, state=state, wind_sensor="sensor.wind") == (None, "no_wind")
+    assert _decide(sunny, position=100, state=state, now=late, wind_sensor="sensor.wind") == (0, "no_wind")
+    assert _decide(sunny, position=0, state=state, now=late, wind_sensor="sensor.wind") == (0, "no_wind")
+
+
+async def test_an_awning_that_does_not_answer_leaves_no_other_out(caplog: pytest.LogCaptureFixture) -> None:
+    """In the rain the first cover refuses: the second one comes in, the first is tried again, the log tells it once."""
+
+    class Broken(_Client):
+        async def call_service(self, domain: str, service: str, data: Any = None, target: Any = None) -> None:
+            await super().call_service(domain, service, data, target)
+            if target["entity_id"] == COVER:
+                raise HACommandError("Device did not answer")
+
+    config, client = _config("on", True), Broken()
+    config.display.sites[0].objects.append(config.display.sites[0].objects[0].model_copy(update={"id": "second", "entity": "cover.second"}))
+    controller = AwningController(client)
+
+    for minute in range(2):
+        await controller.tick(config, OPEN | {"cover.second": OPEN[COVER]}, None, NOW + timedelta(minutes=minute))
+
+    assert [target["entity_id"] for _, _, _, target in client.calls] == [COVER, "cover.second"] * 2
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == ["Awning awning not moved: Device did not answer"]
+
+
+async def test_a_cover_without_positions_is_not_moved_by_hand() -> None:
+    """Out to 80 % was chosen, but it only opens and closes: standing at 100 % is what Sunflow did."""
+    client, config = _Client(), _config("on", True)
+    config.display.sites[0].objects[0].control.out_position = 80
+    controller = AwningController(client)
+    closed, opened = ({COVER: {"state": s, "attributes": {"supported_features": 3}}} for s in ("closed", "open"))
+    sunny, cloudy = ({WEATHER: {"state": s, "attributes": {"wind_speed": 0}}} for s in ("sunny", "cloudy"))
+
+    for minute in (0, 11):
+        await controller.tick(config, closed | sunny, None, NOW + timedelta(minutes=minute))
+    for minute in (20, 36):
+        await controller.tick(config, opened | cloudy, None, NOW + timedelta(minutes=minute))
+
+    assert [service for _, service, _, _ in client.calls] == ["open_cover", "close_cover"]
+
+
 async def test_a_move_by_hand_starts_the_hold() -> None:
     """Rolled in by Sunflow, then opened by hand: Sunflow notices and leaves it for the set hours."""
     client = _Client()
@@ -135,3 +187,52 @@ async def test_a_move_by_hand_starts_the_hold() -> None:
 
     assert controller.status()[0]["reason"] == "manual"
     assert len(client.calls) == 1
+
+
+def _cover(position: int) -> dict[str, Any]:
+    return {COVER: {"state": "open" if position else "closed", "attributes": {"current_position": position, "supported_features": 15}}}
+
+
+CALM = {WEATHER: {"state": "sunny", "attributes": {"wind_speed": 5, "wind_speed_unit": "km/h"}}}
+
+
+async def _moved_out() -> tuple[AwningController, _Client]:
+    client = _Client()
+    controller = AwningController(client)
+    for minute in range(12):
+        await controller.tick(_config("on", True), _cover(0) | CALM, None, SUNNY_NOON + timedelta(minutes=minute))
+    return controller, client
+
+
+SUNNY_NOON = datetime(2026, 6, 21, 11, 20, tzinfo=UTC)
+ROLLED_IN = ("cover", "set_cover_position", {"position": 0}, {"entity_id": COVER})
+
+
+@pytest.mark.parametrize(
+    "config", [pytest.param(("on", False), id="main-switch-off"), pytest.param(("dry_run", True), id="dry-run"), pytest.param(("off", True), id="awning-off")]
+)
+async def test_rolls_in_once_when_control_ends(config: tuple[str, bool]) -> None:
+    """Nobody watches the wind any more; moved out again by hand afterwards it is the user's."""
+    controller, client = await _moved_out()
+    before = len(client.calls)
+    for minute in range(20, 40):
+        await controller.tick(_config(*config), _cover(100) | CALM, None, SUNNY_NOON + timedelta(minutes=minute))
+    assert [tuple(call) for call in client.calls[before:]] == [ROLLED_IN]
+
+
+async def test_rolls_in_when_the_app_stops() -> None:
+    """The same when Sunflow is stopped or updated."""
+    controller, client = await _moved_out()
+    before = len(client.calls)
+    await controller.roll_in(_cover(100))
+    await controller.roll_in(_cover(100))
+    assert [tuple(call) for call in client.calls[before:]] == [ROLLED_IN]
+
+
+async def test_an_awning_moved_by_hand_stays_when_control_ends() -> None:
+    """Moved since by the user: it is no longer Sunflow's to roll in."""
+    controller, client = await _moved_out()
+    await controller.tick(_config("on", True), _cover(40) | CALM, None, SUNNY_NOON + timedelta(minutes=20))
+    before = len(client.calls)
+    await controller.tick(_config("on", False), _cover(40) | CALM, None, SUNNY_NOON + timedelta(minutes=30))
+    assert client.calls[before:] == []

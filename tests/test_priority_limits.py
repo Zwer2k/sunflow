@@ -18,7 +18,7 @@ ARRIVAL = datetime(2026, 11, 9, 17, 0, tzinfo=UTC)
 def car(expected_arrival: datetime | None) -> SimpleNamespace:
     """The wallbox's plan info: a car at 59 % with target 80 %."""
     return SimpleNamespace(
-        device_id="wb", name="Wallbox", unknown_vehicle=False, reason=None, current=59.0, vehicle_id=None,
+        device_id="wb", name="Wallbox", unknown_vehicle=False, fast=False, reason=None, current=59.0, vehicle_id=None,
         target=80.0, unit="%", expected_arrival=expected_arrival,
     )  # fmt: skip
 

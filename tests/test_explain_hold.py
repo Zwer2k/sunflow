@@ -42,13 +42,13 @@ def test_dearer_hours_later_explain_the_hold() -> None:
     reasons = _reasons(plan, battery)
     berlin = ZoneInfo("Europe/Berlin")
     assert [(r.start, r.end, r.kind, round(r.price, 2)) for r in reasons] == [
-        (START, datetime(2026, 10, 27, 0, 0, tzinfo=berlin), "dearer", 0.32),
+        (datetime(2026, 10, 26, 21, 45, tzinfo=berlin), datetime(2026, 10, 27, 0, 0, tzinfo=berlin), "dearer", 0.32),
         (datetime(2026, 10, 27, 0, 0, tzinfo=berlin), datetime(2026, 10, 27, 5, 0, tzinfo=berlin), "dearer", 0.2),
     ]
-    # In the evening the battery still covers part, in the cheap night nothing
+    # The battery covers the early evening, then part of one slot, in the cheap night nothing
     assert [r.partly for r in reasons] == [True, False]
-    assert [r.kept_wh for r in reasons] == [pytest.approx(1400, abs=100), pytest.approx(2684, abs=100)]
-    assert all(r.later_wh == pytest.approx(2550, abs=100) and r.later_price == pytest.approx(0.395, abs=0.01) for r in reasons)
+    assert [r.kept_wh for r in reasons] == [pytest.approx(1250, abs=100), pytest.approx(2526, abs=100)]
+    assert all(r.later_wh == pytest.approx(2400, abs=100) and r.later_price == pytest.approx(0.4, abs=0.01) for r in reasons)
     assert all(r.consumers == [] for r in reasons)
 
 
@@ -56,8 +56,8 @@ def test_dearer_hours_later_explain_the_hold() -> None:
     ("battery", "kind", "kept_wh", "tolerance"),
     [
         pytest.param(BIG_BATTERY, "consumer", 8000, 100, id="big_battery_the_car_alone_is_the_cause"),
-        # The battery cannot cover the house through the night either, at the same price all along
-        pytest.param(BATTERY, "same", 3615, 150, id="small_battery_cannot_cover_the_house_anyway"),
+        # Empty before the car is full: only what it holds until then is kept from the car
+        pytest.param(BATTERY, "consumer", 2758, 100, id="small_battery_only_what_it_holds"),
     ],
 )
 def test_car_apart_from_the_battery(battery: BatterySpec, kind: str, kept_wh: float, tolerance: float) -> None:

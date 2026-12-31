@@ -51,7 +51,7 @@ The port is reachable in the home network without encryption (HTTP). Do not expo
 | `get_pv_sun` | PV correction by sun position per plane with backtest, soiling in the history, expectation by season with comparison, snow on the modules now or ahead (as planning follows it) and in the weather forecast, direction from Solcast; `horizon`: a proposal for the property scene's horizon from the measurements; `scene`: how well the shading from the 3D scene predicts sun positions without measurements, against the plane's usual factor (shadow mode) |
 | `get_appliances` | consumers that are only measured: energy per day, active days, usual hours |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | configuration |
-| `get_site_scene`, `check_site_scene` | a property as a 3D scene (with `id` when there are several) with the schema of all settings; check a scene without saving it |
+| `get_site_scene`, `check_site_scene` | a property as a 3D scene (with `id` when there are several), the buildings' windows and rooms included, with the schema of all settings; check a scene without saving it |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | prices and PV forecast |
 | `get_device_parameters`, `get_device_efficiency`, `get_battery_capacity`, `get_direct_status` | single devices |
 | `get_recommendations`, `get_integration_state` | recommendations, data for the integration |
@@ -88,11 +88,20 @@ second property for the garden":
    strings and optimizers (`planes`), each PV array's orientation against its forecast plane
    (`orientations`) and per property which planes and devices already stand there (`placed`).
 2. `check_site_scene` checks a changed scene without saving it and names errors with their path
-   (`loc`), e.g. `objects.0.building.pv.1.surface`.
-3. `set_site_scene` saves it (always the whole scene). A scene with a new `id` adds a further
-   property (12 at most). The previous version is kept; `undo_site_scene` brings back up to 20
-   versions, as does the button in the editor.
-4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back.
+   (`loc`), e.g. `objects.0.building.pv.1.surface`. `hints` names what can be saved but does not
+   fit together (see "Rooms").
+3. `set_site_scene` saves it (always the whole scene) and answers with the scene as saved
+   (`site`) and its `hints`. A scene with a new `id` adds a further property (12 at most). The
+   previous version is kept; `undo_site_scene` brings back up to 20 versions, as does the button
+   in the editor.
+4. `delete_site_scene` deletes a property; `undo_site_scene` with the same `id` brings it back, but without the photos of its building plans.
+
+**Rooms:** the rooms of a floor fill it together, in the wings too. In the editor they move along
+when the house or a wing gets larger, smaller or is moved. An assistant that changes these sizes
+has to move the rooms' corners too. `hints` tells it what does not fit yet and where: area
+without a room (`open`) or in several rooms (`double`), rooms reaching over the outer walls
+(`outside`), doors that are not between two rooms (`door`), and plans for a floor that does not
+exist (`no_floor`; they are kept).
 
 The **shading** is computed by the browser on the page "Property" from the scene (a button in the
 toolbar): from every module rays to the sun for each place it reaches over the year, against
@@ -124,7 +133,8 @@ the street) and `rotation` clockwise; `north` is the compass direction the back 
 faces. PV arrays lie on a surface of their object (`roof_front`, `roof_left`, `facade_back` …),
 several per surface; their modules are counted row by row from the lower left and split over
 `strings`. With `tilt` above 0 they stand on racks (first row at `offset_up`, further ones `row_spacing` apart) facing `facing` (degrees clockwise from the
-object's front), on any roof surface.
+object's front), on any roof surface; on a facade or fence they then stand out like a canopy. The
+corners of rooms count from the middle of their building, `[x, z]` with `z` to its front.
 
 Everything that can be set is in the schema; the most important parts:
 
@@ -132,7 +142,7 @@ Everything that can be set is in the schema; the most important parts:
 |---|---|
 | Plot | `width` × `depth` as a rectangle with `borders` per side, or `outline` as corners in order, each with the border to the next corner; `terrain` (an even slope in percent and where it falls to, or free terrain by `points`: places of known height the ground runs smoothly through, and `lines`: height lines `{points: [[x, z], …], height}` for banks and walls of earth, with which it runs straight; `form: "linear"` makes it straight without lines too); `ground` (the cover where no area lies) |
 | Location | `latitude`, `longitude` (GPS in degrees, north and east positive) and `altitude` for the sun's position; without them Home Assistant's location applies. `get_site_scene` names the one in force (`location`), Home Assistant's (`home`) and its zones with coordinates (`zones`) |
-| `building` | walls, floors (`floor_height`, `wall_height` up to the eaves or `floor_heights` per floor), `roof` (gable, hip, shed, flat with a `parapet`; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors), `pv` |
+| `building` | walls, floors (`floor_height`, `wall_height` up to the eaves or `floor_heights` per floor), `roof` (gable, hip, shed, flat with a `parapet`; roofing), `wings` (with their own roof and PV), `roof_parts` (dormers, roof windows, chimneys), `openings` (windows, doors; on wings too), `windows` (whether Sunflow gives the other facades windows) and `blank` (facades that stay without), `plans` (floor plan per floor: rooms with name and corners, doors between them), `outer_wall` and `inner_wall` (thickness of the outer and inner walls), `pv` |
 | `garage`, `carport`, `fence` | like small buildings; a fence carries modules on its sides as a PV fence |
 | every object | `entity`: a Home Assistant entity whose state its label shows; for an awning a `cover` entity whose position it is drawn out to |
 | Yield | `inverter.ac_power_kw` (clipping of the PV arrays of its forecast planes), `pv[].installed` (year) with the property's `degradation` (percent a year); the shading result names `clipped_kwh` and `aged_kwh` per array and `inverters` |

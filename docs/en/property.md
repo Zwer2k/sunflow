@@ -89,6 +89,9 @@ left and the settings on the right.
 | Alt while dragging | places freely instead of on the grid |
 | Esc | cancels |
 
+In a facade the keys are for the chosen window: the arrow keys move it by 5 cm (Alt: 1 cm), Del removes
+it, Esc ends the choice.
+
 ### Objects
 
 | Group | What there is |
@@ -112,10 +115,13 @@ Under **"Control by Sunflow"** Sunflow moves a bound awning itself, off by defau
 - **dry run**: Sunflow decides and only tells what it would do (in the editor and the App's log),
   without moving it. So the control can be watched first.
 - **on**: Sunflow moves it through the `cover` entity, but only while Sunflow controls at all.
+  If Sunflow moved it out and the control ends (switched off, App stopped or updated), it rolls it in
+  once: nobody watches the wind after that.
 
 Wind and rain come first: from the set wind speed (wind or gusts) or with rain it rolls in and stays
 in a while after wind. The values come from the weather entity (without one of its own, planning's)
-or from an own wind and rain sensor. By the sun it goes out when the sun stands high enough in front
+or from an own wind and rain sensor; while that one says nothing, the weather entity counts. If it has
+no wind value either, the awning rolls in after a quarter of an hour and stays in. By the sun it goes out when the sun stands high enough in front
 of it (the awning's front shows its direction) and the weather is sunny or partly cloudy, if wanted
 only from a temperature on; once the sun is gone it rolls in. Both only after a few minutes, so
 passing clouds move nothing. Moved by hand, Sunflow leaves it alone for a few hours – wind and rain
@@ -155,12 +161,15 @@ An object's settings are in folding sections:
   empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
   glazing bars, arch, round, gable triangle, roof slope, front door, garage door) places it at the next
   free spot. Dragging moves a window and catches at the edges of the others (Alt: without), the dots on
-  its edges size it, "Closer" zooms in. Its **shape** is a rectangle, an arch, round, pointed (up to a
+  its edges size it, "Closer" zooms in. A window stays in its wall and leaps over
+  places a wing stands in front of (drawn grey). By keyboard, Tab goes from window to window and Enter
+  chooses. Sizes may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit
+  the wall becomes the nearest possible value. Its **shape** is a rectangle, an arch, round, pointed (up to a
   triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
   sets how high the shaped top is. Casements and panes divide the glass. A window can be copied beside
   itself or to the other floors. A name ("Kitchen", say) helps in the list of the
   [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
-  their own.
+  their own; their sides, roof surfaces and pitches are called by where they look (the front is the street).
 - **Wings**, **Dormers, roof windows, chimneys**: parts of a building with
   their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
   windows and chimneys.
@@ -486,9 +495,15 @@ horizon from PVGIS into the scene.
 dormers too) how much light it gets and what planned modules and awnings take from it:
 
 - **Sun**: hours a day under a clear sky, averaged over the year, counted by the sunlit part of the glass.
-- **Sky**: how much of the sky's light arrives, against a window with nothing in front.
+- **Sky**: how much of the sky's light arrives. The same window would get 100 % with nothing in front of
+  it.
 - **Light**: the loss over the year to what is ticked above: "with the planned modules" (all PV arrays
-  marked as planned, also on a fence) and "with the awning out".
+  marked as planned, also on a fence) and "with the awning out". The column only shows where something
+  is planned or there is an awning, and one of them is ticked.
+
+"covered" stands at windows with something right in front of them, a garage built onto the wall for
+example. Windows behind a wing are not in the list. Roof windows and dormers are called by their side of
+the roof. Names, colours and rooms can be changed afterwards without computing again.
 
 A click on a window shows it month by month, as light of a usual year or as hours of sun, and tells the
 difference between summer and winter. "Colour the windows" shows the light in the scene, dark for

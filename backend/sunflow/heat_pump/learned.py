@@ -286,6 +286,10 @@ def start_margins(rows: list[dict[str, Any]], stops: list[dict[str, Any]], swing
             continue
         effective, written = _float(event.get("setpoint_c")), _set_value(event)
         cold = min((v for v in (_float(event.get("tv_c")), _float(event.get("tr_c"))) if v is not None), default=None)
+        following = by_start.get(start + INTERVAL) if start is not None else None
+        if HOT_WATER in (row.get("activity"), (following or {}).get("activity")):
+            # It started for hot water: the event has the activity of the minute before
+            continue
         if effective is None or written is None or cold is None or abs(effective - written) > (swing_k or 0.0) or written <= cold:
             continue
         found.append(round(written - cold, 2))

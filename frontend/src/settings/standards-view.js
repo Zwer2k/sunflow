@@ -26,6 +26,7 @@ class SunflowStandards extends LitElement {
     _exportCap: { state: true },
     _daily: { state: true },
     _largeLoad: { state: true },
+    _unlimited: { state: true },
     _agingThreshold: { state: true },
     _agingCost: { state: true },
     _saving: { state: true },
@@ -49,6 +50,9 @@ class SunflowStandards extends LitElement {
       this._settings = (await api.config()).optimizer;
       this._error = null;
       api.weatherEntities().then((list) => (this._weather = list)).catch(() => (this._weather = []));
+      api.control()
+        .then((data) => (this._unlimited = (data.batteries ?? []).filter((b) => b.can_limit_charge === false).map((b) => b.name)))
+        .catch(() => {});
       api.latestPlan().then((plan) => (this._historyKwh = plan.load_history_daily_kwh)).catch(() => {});
     } catch (err) {
       this._error = t("Einstellungen konnten nicht geladen werden: {error}", { error: err.message });
@@ -229,6 +233,9 @@ class SunflowStandards extends LitElement {
             <span class="small muted help">${settings.max_soc_mode === "unless_poor_days"
               ? t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung, vor Tagen mit wenig PV mit kostenlosem PV-Strom, aus dem Netz nur, wenn der Speicher unter der Grenze den Tag nicht abdeckt. 100 % = keine Grenze.")
               : t("Schont die Zellen: höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze.")}</span>
+            ${this._unlimited?.length
+              ? html`<span class="small muted help">${t("{names}: Das Laden lässt sich nicht begrenzen. Die Grenze gilt hier nur für das Laden aus dem Netz, PV füllt den Speicher weiter.", { names: this._unlimited.join(", ") })}</span>`
+              : nothing}
           </label>
           ${settings.max_soc_pct < 100
             ? html`<label class="field">
@@ -410,7 +417,7 @@ class SunflowStandards extends LitElement {
                       .value=${this._importLimit ?? toDisplay(settings.import_limit_w === null ? null : settings.import_limit_w / 1000, "kW")}
                       @input=${(e) => (this._importLimit = e.target.value)}
                 @change=${() => this._saveNumbers(this._settings)}><span class="muted">kW</span></span>
-                    <span class="small muted help">${t("Wallbox, Heizstab und Laden aus dem Netz laufen dann eher nacheinander als gleichzeitig, z. B. damit der Hausanschluss nicht überlastet wird.")}</span>
+                    <span class="small muted help">${t("Wallbox, Heizstab und Laden aus dem Netz plant Sunflow dann eher nacheinander als gleichzeitig. Zieht das Haus mehr als erwartet, kann der Bezug trotzdem höher sein: Den Hausanschluss schützt nur ein Lastmanagement, z. B. in der Wallbox.")}</span>
                   </label>
                   <label class="field wide">
                     <span class="inline">

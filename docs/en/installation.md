@@ -140,12 +140,14 @@ the signs are right:
 
 1. Measure the initial state for 20 s (read only).
 2. If needed, switch the inverter into its control mode (a single flash write).
-3. Limit charging or discharging to 300 W, or charge 500 W from the grid, for 60 s.
+3. For 60 s limit or block charging or discharging, or charge or discharge with 500 W – depending on what
+   the battery does right now and what it can do (without an adjustable power at full power).
 4. Check that the battery follows in the expected direction.
 5. Back to self-consumption and the previous mode, then observe for 30 s.
 
 On abort or error Sunflow resets immediately. Pause automations of other systems that write the
-same values first. Only after a passed test can [control](control.md) be enabled for the device.
+same values first. Some batteries can only be tested while they charge or discharge; the test then says so.
+Only after a passed test can [control](control.md) be enabled for the device.
 Pure PV inverters need no test.
 
 ### 4. Balance check
