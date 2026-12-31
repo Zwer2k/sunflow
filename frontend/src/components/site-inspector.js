@@ -1,6 +1,6 @@
 import { LitElement, html, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
-import { floorName, keepInWall, openingThumb } from "./facade-editor.js";
+import { floorName, keepInWall, meant, openingThumb } from "./facade-editor.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
@@ -594,7 +594,7 @@ export class SfSiteInspector extends LitElement {
       const whole = type.type === "integer" || UNITS[key] === "°";
       const input = html`<span class="num"><input type="number" step=${whole ? 1 : STEPS[key] ?? 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
         placeholder=${nullable(prop) ? t("automatisch") : ""} .value=${value === null || value === undefined ? "" : String(value)} aria-label=${label}
-        @change=${(event) => { event.target.value = this._set(path, this._number(event.target.value, prop, type)) ?? ""; }} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
+        @change=${(event) => { event.target.value = this._set(path, this._number(event.target.value, prop, type, path)) ?? ""; }} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
       const angle = ANGLES[key];
       if (angle) {
         return html`<div class="field"><span>${label}</span><div class="angle">
@@ -606,10 +606,16 @@ export class SfSiteInspector extends LitElement {
     return html`<label class="field"><span>${label}</span><input type="text" .value=${value ?? ""} @change=${(event) => this._set(path, event.target.value || null)} /></label>`;
   }
 
-  _number(text, prop, type) {
+  /** The number typed, or the nearest the model takes, instead of a scene that cannot be saved. */
+  _number(text, prop, type, path) {
     if (text === "") return nullable(prop) ? null : prop.default;
-    // The nearest the model takes, instead of a scene that cannot be saved
-    return Math.min(Math.max(type.type === "integer" ? Math.round(Number(text)) : Number(text), type.minimum ?? -Infinity), type.maximum ?? Infinity);
+    const whole = type.type === "integer";
+    const number = whole ? Math.round(Number(text)) : Number(text);
+    const least = type.minimum ?? (type.exclusiveMinimum ?? -Infinity) + (whole ? 1 : 0.01);
+    const most = type.maximum ?? Infinity;
+    // A window's place and size are kept by its wall (keepInWall)
+    if (PLACED.test(path) && !whole) return number;
+    return Math.min(Math.max(path.includes("openings.") ? meant(number, most) : number, least), most);
   }
 
   /** A slider changes the scene while it moves; the owner remembers the state before once and checks at the end. */

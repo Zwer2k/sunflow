@@ -13,6 +13,7 @@ const SMALLEST = 0.3;
 // The largest the model takes, in metres
 const WIDEST = 20;
 const HIGHEST = 10;
+const HIGHEST_SILL = 8;
 // What the picture shows round the chosen opening when zoomed in
 const NEAR = 6;
 // A press that moves less than this many pixels only chooses
@@ -66,23 +67,36 @@ function standing(owner, opening, x, y) {
   return [offset, bottom];
 }
 
+/** A length as typed, in metres: building plans give windows in centimetres or millimetres, so what is too large in metres was meant in those. */
+export function meant(length, most) {
+  const size = Math.abs(length);
+  const units = size < 10 ? [1] : size < 1000 ? [1, 100, 1000] : [1000];
+  return length / (units.find((unit) => size / unit <= most) ?? 1);
+}
+
 /** Keeps an opening in its wall after one of its settings was typed: that one takes the nearest value that can be, and its place follows. */
 export function keepInWall(owner, opening, key) {
   const side = opening.facade ?? "front";
   const floors = storeys(owner).length;
+  const half = facadeLength(owner, side) / 2;
   const within = (value, least, most) => round(Math.min(Math.max(value, least), Math.max(most, least)));
   if (key === "floor") opening.floor = Math.min(opening.floor, floors);
   const free = stretches(owner, side, opening.floor ?? 0).map(([from, to]) => to - from);
-  if (key === "width" && opening.width !== null) opening.width = within(opening.width, SMALLEST, Math.min(free.length ? Math.max(...free) : facadeLength(owner, side), WIDEST));
+  const widest = Math.min(free.length ? Math.max(...free) : half * 2, WIDEST);
+  const tallest = Math.min(wallTop(owner, side, -half, half), HIGHEST);
+  const most = { offset: half, width: widest, height: tallest, sill: Math.min(tallest, HIGHEST_SILL) }[key];
+  if (most && Number.isFinite(opening[key])) opening[key] = meant(opening[key], most);
+  if (key === "width" && Number.isFinite(opening.width)) opening.width = within(opening.width, SMALLEST, widest);
   const { width, height } = openingSize(opening);
   const offset = placeOn(owner, side, opening.floor ?? 0, width, opening.offset ?? 0);
   if (Math.abs(offset - (opening.offset ?? 0)) > 0.005) opening.offset = round(offset);
   const top = wallTop(owner, side, offset - width / 2, offset + width / 2);
   // Above the last floor only a gable has room
   if (opening.floor === floors && floorBase(owner, floors) + height > top) opening.floor -= 1;
-  const highest = Math.max(top - height - floorBase(owner, opening.floor ?? 0), 0);
-  if (key === "height" && opening.height !== null) opening.height = within(opening.height, SMALLEST, Math.min(top - openingBottom(owner, opening), HIGHEST));
-  else if (openingSize(opening).sill > highest) opening.sill = round(highest);
+  const highest = Math.min(Math.max(top - height - floorBase(owner, opening.floor ?? 0), 0), HIGHEST_SILL);
+  const { sill } = openingSize(opening);
+  if (key === "height" && Number.isFinite(opening.height)) opening.height = within(opening.height, SMALLEST, Math.min(top - openingBottom(owner, opening), HIGHEST));
+  else if (sill < 0 || sill > highest) opening.sill = within(sill, 0, highest);
 }
 
 /** Whether corners make an outline: none of its edges meets another one, and it encloses something. */
