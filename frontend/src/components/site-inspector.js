@@ -1,11 +1,11 @@
 import { LitElement, html, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
-import { openingThumb } from "./facade-editor.js";
+import { floorName, keepInWall, openingThumb } from "./facade-editor.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
-import { RISING, autoOpenings, freePlace, hasRoom, openingBottom, openingOutline, openingSize, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
+import { RISING, autoOpenings, facing, freePlace, hasRoom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { area, clearOutline, isPlanned, planOf, planOutline } from "../lib/site/rooms.js";
 import { arrayFor } from "../lib/site/propose.js";
@@ -229,6 +229,19 @@ const BORDERS = ["none", "hedge", "wood", "picket", "metal", "chain_link", "wall
 // The rectangle's sides by the corner they start at, as plotCorners (lib/site/build.js) orders them
 const EDGES = { back: 0, right: 1, front: 2, left: 3 };
 const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t("links")], ["right", t("rechts")]];
+/** A wing's sides by where they look, as the building's are called and in their order; its back stands against the building. */
+const wingSides = (wing) => SIDES.flatMap(([look, label]) => ["front", "left", "right"].filter((side) => facing(wing, side) === look).map((side) => [side, label]));
+/** The same for the surfaces modules lie on. */
+const wingSurfaces = (wing) => Object.fromEntries(["roof", "facade"].flatMap((part) => Object.keys(EDGES).map((side) => [`${part}_${side}`, OPTIONS.surface[`${part}_${facing(wing, side)}`]])));
+/** And for the slopes of its roof: with the ridge along its depth the front one is its left one (roofFor in lib/site/build.js). */
+function wingPitches(wing) {
+  const { shape, ridge } = wing.roof ?? { ridge: "depth" };
+  const across = ridge === "depth" && shape !== "shed";
+  const label = (side) => t("Neigung {side}", { side: OPTIONS.side[facing(wing, side)] });
+  return { pitch_front: label(across ? "left" : "front"), pitch_back: label(across ? "right" : "back") };
+}
+// The settings of a window that can lead it out of its wall
+const PLACED = /^(?:wings\.(\d+)\.)?openings\.\d+\.(type|floor|offset|width|height|sill)$/;
 
 /** The schema's own definition behind a property ($ref, or one of anyOf with null). */
 function resolve(schema, prop) {
@@ -465,6 +478,8 @@ export class SfSiteInspector extends LitElement {
       target = target[key];
     }
     target[keys.at(-1)] = value;
+    const [placed, wing, setting] = path.match(PLACED) ?? [];
+    if (placed) keepInWall(wing === undefined ? this._target(site) : wingOwner(this._target(site), this._target(site).wings[wing]), target, setting);
     // A polygon or a line needs its points: they start from the rectangle it was
     if (path === "shape" && target.kind === "path") {
       const w = (target.width ?? 2) / 2;
@@ -476,10 +491,14 @@ export class SfSiteInspector extends LitElement {
     if (path === "hub" && value) {
       for (const other of site.objects) if (other.kind === "building" && other.id !== this.selected) other.hub = false;
     }
+    return target[keys.at(-1)];
   }
 
+  /** Sets a path and tells what it became. */
   _set(path, value) {
-    this._edit((site) => this._assign(site, path, value));
+    let taken;
+    this._edit((site) => { taken = this._assign(site, path, value); });
+    return taken;
   }
 
   render() {
@@ -503,8 +522,8 @@ export class SfSiteInspector extends LitElement {
   }
 
   /** A folding section with its symbol; it stays as the user left it, also for the next object. */
-  _section(key, symbol, title, content, { badge, open = false, force = false } = {}) {
-    return html`<details class="section" ?open=${force || (this._open[key] ?? open)} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
+  _section(key, symbol, title, content, { badge, open = false, force = false, keys } = {}) {
+    return html`<details class="section" data-keys=${keys ?? nothing} ?open=${force || (this._open[key] ?? open)} @toggle=${(event) => { this._open = { ...this._open, [key]: event.target.open }; }}>
       <summary>${icon(symbol, 18)}<span class="grow">${title}</span>${badge !== undefined ? html`<span class="badge">${badge}</span>` : nothing}${icon("chevron", 16)}</summary>
       <div class="body">${content}</div>
     </details>`;
@@ -515,15 +534,15 @@ export class SfSiteInspector extends LitElement {
     return Object.values(this.schema?.$defs ?? {}).find((definition) => definition.properties?.kind?.const === kind);
   }
 
-  /** The basic settings of a definition as controls, in schema order; nested objects are left to their own sections. */
-  _fields(definition, value, path = "", filter = () => true, labels = {}) {
+  /** The basic settings of a definition as controls, in schema order; nested objects are left to their own sections. options: other names for the choices of a setting. */
+  _fields(definition, value, path = "", filter = () => true, labels = {}, options = {}) {
     return Object.entries(definition?.properties ?? {})
       .filter(([key, prop]) => !SKIP.has(key) && prop.level === "basic" && !resolve(this.schema, prop)?.properties && base(prop).type !== "array" && filter(key))
-      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`, labels[key]));
+      .map(([key, prop]) => this._control(key, prop, value?.[key], `${path}${key}`, labels[key], options[key]));
   }
 
   /** One control by the setting's type and hint (colour, slider, plane, device). */
-  _control(key, prop, value, path, label = FIELDS[key] ?? key) {
+  _control(key, prop, value, path, label = FIELDS[key] ?? key, names = OPTIONS[key]) {
     const type = base(prop);
     const ui = prop.ui ?? "";
     if (ui === "color") return this._color(key, label, value ?? prop.default, path);
@@ -556,13 +575,13 @@ export class SfSiteInspector extends LitElement {
       const drawn = DRAWN[key] ?? (key === "type" && values.includes("conifer") ? DRAWN_TYPES : null);
       if (drawn && values.length <= 4) {
         return html`<div class="field"><span>${label}</span><div class="seg">
-          ${values.map((option) => html`<button aria-pressed=${option === current} title=${OPTIONS[key]?.[option] ?? option} @click=${() => this._set(path, option)}>
-            ${icon(drawn[option], 22)}<span>${OPTIONS[key]?.[option] ?? option}</span></button>`)}
+          ${values.map((option) => html`<button aria-pressed=${option === current} title=${names?.[option] ?? option} @click=${() => this._set(path, option)}>
+            ${icon(drawn[option], 22)}<span>${names?.[option] ?? option}</span></button>`)}
         </div></div>`;
       }
       return html`<label class="field ${values.length <= 6 ? "half" : ""}"><span>${label}</span>
         <select @change=${(event) => this._set(path, event.target.value)}>
-          ${values.map((option) => html`<option value=${option} .selected=${option === current}>${OPTIONS[key]?.[option] ?? option}</option>`)}
+          ${values.map((option) => html`<option value=${option} .selected=${option === current}>${names?.[option] ?? option}</option>`)}
         </select></label>`;
     }
     if (type.type === "boolean") {
@@ -572,7 +591,7 @@ export class SfSiteInspector extends LitElement {
       const whole = type.type === "integer" || UNITS[key] === "°";
       const input = html`<span class="num"><input type="number" step=${whole ? 1 : STEPS[key] ?? 0.1} min=${type.minimum ?? type.exclusiveMinimum ?? ""} max=${type.maximum ?? ""}
         placeholder=${nullable(prop) ? t("automatisch") : ""} .value=${value === null || value === undefined ? "" : String(value)} aria-label=${label}
-        @change=${(event) => this._set(path, this._number(event.target.value, prop, type))} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
+        @change=${(event) => { event.target.value = this._set(path, this._number(event.target.value, prop, type)) ?? ""; }} />${UNITS[key] ? html`<span class="unit">${UNITS[key]}</span>` : nothing}</span>`;
       const angle = ANGLES[key];
       if (angle) {
         return html`<div class="field"><span>${label}</span><div class="angle">
@@ -586,7 +605,8 @@ export class SfSiteInspector extends LitElement {
 
   _number(text, prop, type) {
     if (text === "") return nullable(prop) ? null : prop.default;
-    return type.type === "integer" ? Math.round(Number(text)) : Number(text);
+    // The nearest the model takes, instead of a scene that cannot be saved
+    return Math.min(Math.max(type.type === "integer" ? Math.round(Number(text)) : Number(text), type.minimum ?? -Infinity), type.maximum ?? Infinity);
   }
 
   /** A slider changes the scene while it moves; the owner remembers the state before once and checks at the end. */
@@ -680,7 +700,7 @@ export class SfSiteInspector extends LitElement {
         { open: (object.control?.mode ?? "off") !== "off" }) : nothing}
       ${props.pv ? this._section("pv", "pv", t("PV-Felder"), this._renderArrays(object), { badge: arrays }) : nothing}
       ${props.plans ? this._section("plans", "rooms", t("Räume"), this._renderRooms(object), { open: true }) : nothing}
-      ${props.openings ? this._section("openings", "window", t("Fenster und Türen"), this._renderOpenings(object), { badge: (object.openings ?? []).length || undefined }) : nothing}
+      ${props.openings ? this._section("openings", "window", t("Fenster und Türen"), this._renderOpenings(object), { badge: (object.openings ?? []).length || undefined, keys: "own" }) : nothing}
       ${Object.keys(PARTS).filter((key) => props[key]).map((key) => this._renderParts(object, key))}
       ${this._section("label", "tag", t("Schild"), this._fields(resolve(this.schema, props.labels), object.labels ?? {}, "labels."))}
       ${this._section("json", "code", t("Erweitert (alle Einstellungen)"), this._renderJson(object))}
@@ -693,12 +713,12 @@ export class SfSiteInspector extends LitElement {
     const definition = this.schema?.$defs?.[part.def];
     const items = object[key] ?? [];
     return this._section(key, part.icon, part.title, html`
-      ${items.map((item, index) => html`<div class="card">
+      ${items.map((item, index) => html`<div class="card" data-keys=${key === "wings" ? "own" : nothing}>
         <div class="card-head">${icon(part.icon, 16)}<span class="grow">${item.name || t(part.item, { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => this._target(site)[key].splice(index, 1))}>${icon("trash", 15)}</button></div>
         ${this._fields(definition, item, `${key}.${index}.`)}
-        ${key === "wings" ? html`<h4>${t("Dach")}</h4>${this._fields(resolve(this.schema, definition.properties.roof), item.roof ?? {}, `${key}.${index}.roof.`)}
+        ${key === "wings" ? html`<h4>${t("Dach")}</h4>${this._fields(resolve(this.schema, definition.properties.roof), item.roof ?? {}, `${key}.${index}.roof.`, undefined, wingPitches(item))}
           <h4>${t("Fenster und Türen")}</h4>${this._renderOpenings(object, index)}
           <h4>${t("PV-Felder")}</h4>${this._renderArrays(object, index)}` : nothing}
       </div>`)}
@@ -710,13 +730,14 @@ export class SfSiteInspector extends LitElement {
 
   /**
    * Windows and doors of a building or one of its wings: a facade seen from outside to drag them in,
-   * ready ones to add, and the settings of the chosen one.
+   * ready ones to add, and the settings of the chosen one. The keys pressed here are the windows'
+   * (data-keys="own" on what is round it): the page then neither moves nor removes the building.
    */
   _renderOpenings(object, wing = null) {
     const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
     const key = `${object.id}/${wing ?? ""}`;
-    const sides = SIDES.filter(([side]) => wing === null || side !== "back");
-    const { side = "front", chosen: at = null } = this._facade[key] ?? {};
+    const sides = wing === null ? SIDES : wingSides(object.wings[wing]);
+    const { side = sides[0][0], chosen: at = null } = this._facade[key] ?? {};
     const list = owner.openings ?? [];
     const chosen = (list[at]?.facade ?? "front") === side ? list[at] : undefined;
     const show = (values) => { this._facade = { ...this._facade, [key]: { side, chosen: at, ...values } }; };
@@ -725,57 +746,70 @@ export class SfSiteInspector extends LitElement {
       target.openings ??= [];
       mutate(target);
     });
+    // A step by a button that may be gone afterwards: the facade gets the keys
+    const step = (mutate, values = {}) => {
+      change(mutate);
+      show(values);
+      this._toFacade(wing);
+    };
     const auto = autoOpenings(owner, side, wing !== null);
     const blank = (owner.blank ?? []).includes(side);
     // The windows Sunflow placed by itself become the user's own before the first change, so none disappears
     const adopted = [...list, ...auto];
     const add = (opening) => {
-      const floor = chosen?.floor ?? 0;
-      const placed = freePlace({ ...owner, openings: adopted }, { ...structuredClone(opening), facade: side, floor });
-      change((target) => {
+      const all = { ...owner, openings: adopted };
+      // On the chosen one's floor, else on one with room
+      const places = [chosen?.floor ?? 0, ...storeys(owner).keys()].map((floor) => freePlace(all, { ...structuredClone(opening), facade: side, floor }));
+      const placed = places.find((place) => hasRoom(all, place)) ?? places[0];
+      keepInWall(all, placed);
+      step((target) => {
         target.openings = [...structuredClone(adopted), placed];
         target.blank = (target.blank ?? []).filter((entry) => entry !== side);
-      });
-      show({ chosen: adopted.length });
+      }, { chosen: adopted.length });
     };
-    const remove = (index) => {
-      change((target) => {
-        target.openings.splice(index, 1);
-        // The last one gone: the wall stays empty instead of getting windows by itself again
-        if (!target.openings.some((entry) => (entry.facade ?? "front") === side)) target.blank = [...new Set([...(target.blank ?? []), side])];
-      });
-      show({ chosen: null });
-    };
+    const remove = (index) => step((target) => {
+      target.openings.splice(index, 1);
+      // The last one gone: the wall stays empty instead of getting windows by itself again
+      if (!target.openings.some((entry) => (entry.facade ?? "front") === side)) target.blank = [...new Set([...(target.blank ?? []), side])];
+    }, { chosen: null });
     const adopt = ({ near: [x, y] }) => {
-      change((target) => { target.openings = structuredClone(adopted); });
       const index = adopted.findIndex((entry, place) => place >= list.length && Math.abs(entry.offset - x) < 0.01 && Math.abs(openingBottom(owner, entry) - y) < 0.01);
-      show({ chosen: index < 0 ? null : index });
+      step((target) => { target.openings = structuredClone(adopted); }, { chosen: index < 0 ? null : index });
     };
     return html`
       <div class="seg text">${sides.map(([value, label]) => html`<button aria-pressed=${value === side} @click=${() => show({ side: value, chosen: null })}>${label}</button>`)}</div>
-      <sf-facade-editor .owner=${owner} .side=${side} .chosen=${chosen ? at : null} ?attached=${wing !== null}
+      <sf-facade-editor data-wing=${wing ?? ""} .owner=${owner} .side=${side} .chosen=${chosen ? at : null} ?attached=${wing !== null}
         @choose=${(event) => show({ chosen: event.detail.index })} @adopt=${(event) => adopt(event.detail)} @remove=${(event) => remove(event.detail.index)}
         @change=${(event) => change((target) => Object.assign(target.openings[event.detail.index], event.detail.values))}></sf-facade-editor>
       ${auto.length
         ? html`<p>${t("Diese Fenster hat Sunflow verteilt. Ein Klick darauf macht sie bearbeitbar.")}</p>
-            <button class="secondary wide" @click=${() => change((target) => { target.blank = [...new Set([...(target.blank ?? []), side])]; })}>${t("Wand ohne Fenster")}</button>`
+            <button class="secondary wide" @click=${() => step((target) => { target.blank = [...new Set([...(target.blank ?? []), side])]; })}>${t("Wand ohne Fenster")}</button>`
         : blank && !list.some((entry) => (entry.facade ?? "front") === side)
           ? html`<p>${t("Diese Wand bleibt ohne Fenster.")}</p>
-              <button class="secondary wide" @click=${() => change((target) => { target.blank = target.blank.filter((entry) => entry !== side); })}>${t("Fenster von Sunflow verteilen lassen")}</button>`
+              <button class="secondary wide" @click=${() => step((target) => { target.blank = target.blank.filter((entry) => entry !== side); })}>${t("Fenster von Sunflow verteilen lassen")}</button>`
           : nothing}
       <div class="field"><span>${t("Hinzufügen")}</span><div class="thumbs">
         ${OPENINGS.map((entry) => html`<button title=${entry.label} aria-label=${entry.label} ?disabled=${adopted.length >= 300} @click=${() => add(entry.opening)}>${openingThumb(entry.opening)}</button>`)}</div></div>
       ${chosen
         // Fields of its own for each window: nothing typed for one stays when another is chosen
-        ? keyed(`${key}/${at}`, this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, remove, show))
+        ? keyed(`${key}/${at}`, this._renderOpening(owner, chosen, at, `${wing === null ? "" : `wings.${wing}.`}openings.${at}.`, change, step, remove))
         : nothing}`;
   }
 
+  /** Gives the keys to the facade of the building (wing null) or of a wing, on its chosen window. */
+  async _toFacade(wing) {
+    await this.updateComplete;
+    const editor = this.renderRoot.querySelector(`sf-facade-editor[data-wing="${wing ?? ""}"]`);
+    await editor?.updateComplete;
+    editor?.focusOn();
+    return editor;
+  }
+
   /** Shows a window's settings in its facade (asked for from the floor plan). */
-  showOpening(id, wing, side, index) {
+  async showOpening(id, wing, side, index) {
     this._facade = { ...this._facade, [`${id}/${wing ?? ""}`]: { side, chosen: index } };
     this._open = { ...this._open, [wing === null ? "openings" : "wings"]: true };
-    this.updateComplete.then(() => this.renderRoot.querySelector(wing === null ? "sf-facade-editor" : `.card:nth-of-type(${wing + 1}) sf-facade-editor`)?.scrollIntoView({ block: "center" }));
+    (await this._toFacade(wing))?.scrollIntoView({ block: "center" });
   }
 
   /** The way into the floor plan, and what each floor has so far. */
@@ -788,15 +822,17 @@ export class SfSiteInspector extends LitElement {
           const outline = planOutline(object, floor);
           const { rooms } = planOf(object, floor);
           const size = rooms.reduce((sum, room) => sum + area(clearOutline(room.points, outline, object.outer_wall, object.inner_wall)), 0);
-          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floor ? t("{number}. OG", { number: floor }) : t("EG")}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
+          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorName(floor)}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
         })
         : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}`;
   }
 
   /** The settings of one window or door, and what copies or removes it. */
-  _renderOpening(owner, opening, index, path, change, remove, show) {
+  _renderOpening(owner, opening, index, path, change, step, remove) {
     const definition = this.schema?.$defs?.Opening;
     const shape = opening.shape ?? "rectangle";
+    const place = opening.offset ?? 0;
+    const strays = Math.abs(placeOn(owner, opening.facade ?? "front", opening.floor ?? 0, openingSize(opening).width, place) - place) > 0.02;
     const example = { type: "window", width: 1, height: 1.2, points: OWN_OUTLINE };
     // The same window on the other floors, where there is room for it
     const others = storeys(owner).map((_, floor) => ({ ...structuredClone(opening), floor })).filter((copy) => copy.floor !== (opening.floor ?? 0) && hasRoom(owner, copy));
@@ -815,19 +851,20 @@ export class SfSiteInspector extends LitElement {
           @change=${(event) => change((target) => { target.openings[index].name = event.target.value || null; })} />
         <button class="icon-button small" title=${t("Daneben noch eins")} aria-label=${t("Daneben noch eins")} ?disabled=${(owner.openings ?? []).length >= 300} @click=${() => {
           const { width } = openingSize(opening);
-          const copy = freePlace(owner, { ...structuredClone(opening), facade: opening.facade ?? "front", offset: Math.round(((opening.offset ?? 0) + width + 0.4) * 100) / 100 });
-          change((target) => target.openings.push(copy));
-          show({ chosen: owner.openings.length });
+          const copy = freePlace(owner, { ...structuredClone(opening), facade: opening.facade ?? "front", offset: Math.round((place + width + 0.4) * 100) / 100 });
+          keepInWall(owner, copy);
+          step((target) => target.openings.push(copy), { chosen: owner.openings.length });
         }}>${icon("duplicate", 15)}</button>
         <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")} @click=${() => remove(index)}>${icon("trash", 15)}</button></div>
-      ${sticksOut(owner, opening) ? html`<div class="orientation warn">${t("Ragt über die Wand hinaus.")}</div>` : nothing}
+      ${sticksOut(owner, opening) ? html`<div class="orientation warn">${t("Ragt über die Wand hinaus.")}</div>`
+        : strays ? html`<div class="orientation warn">${t("Liegt hinter einem Anbau und ist von außen nicht zu sehen.")}</div>` : nothing}
       <div class="field"><span>${t("Form")}</span><div class="thumbs">
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${() => pick(value)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
         { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
       ${others.length
-        ? html`<button class="secondary wide" @click=${() => change((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`
+        ? html`<button class="secondary wide" @click=${() => step((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`
         : nothing}
     </div>`;
   }
@@ -858,6 +895,7 @@ export class SfSiteInspector extends LitElement {
     const owner = wing === null ? object : object.wings[wing];
     const prefix = wing === null ? "" : `wings.${wing}.`;
     const ownerIn = (site) => (wing === null ? this._target(site) : this._target(site).wings[wing]);
+    const options = wing === null ? {} : { surface: wingSurfaces(owner) };
     return html`
       ${(owner.pv ?? []).map((array, index) => html`<div class="card">
         <div class="card-head">${icon("pv", 16)}<span class="grow">${t("Feld {number}", { number: index + 1 })}</span>
@@ -875,7 +913,7 @@ export class SfSiteInspector extends LitElement {
             ? { tilt: t("Vordach: Neigung (0: flach am Zaun)"), ...(array.tilt > 0 && { offset_up: t("Befestigung am Zaun über dessen Unterkante") }) }
             : array.surface?.startsWith("facade_")
               ? { tilt: t("Vordach: Neigung (0: flach an der Wand)"), ...(array.tilt > 0 && { offset_up: t("Befestigung über der Unterkante der Fassade (leer: an der Dachkante)"), rising: t("steigt von der Wand weg an (sonst fällt es nach außen ab)") }) }
-              : {})}
+              : {}, options)}
         ${this._renderModuleType(array, (site) => ownerIn(site).pv[index])}
         ${this._fields(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
         ${this._renderSheet(moduleDef, array.module ?? {}, `${prefix}pv.${index}.module.`)}
