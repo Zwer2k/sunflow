@@ -8,8 +8,8 @@ import { icon } from "../lib/site/icons.js";
 import { metres, typed } from "../lib/site/lengths.js";
 import { autoOpenings, facing, freePlace, isSpread, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
-  DOOR_LEAST, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
-  middle, moveWall, nearest, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellOf, takenAt, wallFaces, wholeWall,
+  DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
+  middle, moveWall, nearest, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellOf, takenAt, thickAt, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
 import { uiSheet } from "../lib/ui.js";
@@ -51,6 +51,8 @@ const DOOR_TYPES = { door: t("Tür"), glass: t("Glastür"), open: t("Durchgang")
 const OPENING_TYPES = { window: t("Fenster"), french_door: t("Terrassentür"), door: t("Haustür"), garage_door: t("Tor") };
 const SIDES = { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") };
 const round = (value, step = FINE) => Math.round(Math.round(value / step) * step * 100) / 100;
+/** A length in metres told in centimetres. */
+const centimetres = (value) => metres(value * 100, Math.abs(value * 100 - Math.round(value * 100)) < 0.05 ? 0 : 1);
 const drawn = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -310,6 +312,7 @@ class SunflowFloorPlan extends LitElement {
     this._derive();
     // What is chosen may be gone (taken back, or its wall removed)
     if (this._chosen?.type === "wall" && !this._chosenWall()) this._chosen = null;
+    if (this._chosen?.type === "facade" && !this._chosenFacade()) this._chosen = null;
     if (this._chosen?.type === "room" && !this._plan.rooms.some((room) => room.id === this._chosen.id)) this._chosen = null;
     if (this._chosen?.type === "door" && !this._plan.doors[this._chosen.index]) this._chosen = null;
     if (this._chosen?.type === "stairs" && !this._stairs[this._chosen.index]) this._chosen = null;
@@ -541,7 +544,7 @@ class SunflowFloorPlan extends LitElement {
       const way = heading(a, b);
       const deep = this._deep({ a, b });
       const [on, into] = [dot(minus(p, a), way), dot(minus(p, a), deep)];
-      return on >= -near / 2 && on <= dot(minus(b, a), way) + near / 2 && into >= -near && into <= this._outer + near / 2;
+      return on >= -near / 2 && on <= dot(minus(b, a), way) + near / 2 && into >= -near && into <= this._thick(middle(a, b)) + near / 2;
     });
     if (opening) return { type: "window", opening };
     let best = null;
@@ -550,7 +553,17 @@ class SunflowFloorPlan extends LitElement {
       if (away <= this._inner / 2 + near && (!best || away < best.away)) best = { away, wall };
     }
     if (best) return { type: "wall", wall: best.wall };
+    if (this._tool === "pick" && !stairs) {
+      const outside = facadeAt(this.object, this.floor, p);
+      // Outside only right beside it: that is where the view is moved
+      if (outside && outside.away <= (room >= 0 ? this._thick(outside.place) : near / 2)) return { type: "facade", wing: outside.wing, side: outside.side };
+    }
     return stairs ?? (room >= 0 ? { type: "room", index: room } : null);
+  }
+
+  /** How thick the outer wall is at a place on the outside. */
+  _thick(p) {
+    return thickAt(this._outer, p);
   }
 
   /** The direction into the building from an opening's outside. */
@@ -565,6 +578,11 @@ class SunflowFloorPlan extends LitElement {
     return entry.wing === wing && entry.side === side && (index === null ? entry.index === null && entry.opening.offset === offset : entry.index === index);
   }
 
+  _chosenFacade() {
+    const { wing, side } = this._chosen;
+    return outerFacades(this.object, this.floor).find((facade) => facade.wing === wing && facade.side === side) ?? null;
+  }
+
   _chosenWall() {
     const { at } = this._chosen;
     return this._walls.find(({ a, b }) => nearest(at, a, b).away < 0.02) ?? null;
@@ -576,6 +594,7 @@ class SunflowFloorPlan extends LitElement {
     this._chosen = !hit ? null
       : hit.type === "room" ? { type: "room", id: this._plan.rooms[hit.index].id }
       : hit.type === "wall" ? { type: "wall", at: middle(hit.wall.a, hit.wall.b) }
+      : hit.type === "facade" ? { type: "facade", wing: hit.wing, side: hit.side }
       : ["door", "stairs", "opening"].includes(hit.type) ? { type: hit.type, index: hit.index }
       : { type: "window", wing: hit.opening.wing, index: hit.opening.index, side: hit.opening.side, offset: hit.opening.opening.offset };
   }
@@ -631,7 +650,7 @@ class SunflowFloorPlan extends LitElement {
       .reduce((best, entry) => (entry.away < best.away ? entry : best));
     const n = left(heading(side.a, side.b));
     // From inside the wall's face on
-    return this._wallThrough(index, along(side.place, n, Math.max(side.away, this._outer + 0.02)), n, null, fine);
+    return this._wallThrough(index, along(side.place, n, Math.max(side.away, this._thick(side.place) + 0.02)), n, null, fine);
   }
 
   /** The wall drawn from where the pointer went down along a direction. It goes a little to the side with the hand; led further it turns round a corner. */
@@ -646,7 +665,7 @@ class SunflowFloorPlan extends LitElement {
     const on = turns ? start : along(start, left(n), over);
     const behind = reach(this._plan.rooms[index].points, on, n);
     if (!behind) return null;
-    const base = along(on, n, this._outer + 0.02 - behind[0]);
+    const base = along(on, n, this._thick(along(on, n, -behind[0])) + 0.02 - behind[0]);
     return this._wallThrough(index, inside(this._clear[index], base) ? base : on, n, turns ? p : null, fine);
   }
 
@@ -690,7 +709,7 @@ class SunflowFloorPlan extends LitElement {
     const inner = this._walls.filter((wall) => wall.rooms[1] !== null).map((wall) => ({ wall, ...nearest(p, wall.a, wall.b) }))
       .reduce((best, entry) => (!best || entry.away < best.away ? entry : best), null);
     const facade = facadeAt(this.object, this.floor, p);
-    const [toInner, toOuter] = [inner ? Math.max(inner.away - this._inner / 2, 0) : Infinity, facade ? Math.max(facade.away - (inside(this._outline, p) ? this._outer : 0), 0) : Infinity];
+    const [toInner, toOuter] = [inner ? Math.max(inner.away - this._inner / 2, 0) : Infinity, facade ? Math.max(facade.away - (inside(this._outline, p) ? this._thick(facade.place) : 0), 0) : Infinity];
     if (toOuter < toInner) return this._openingGhost(p, "door");
     return toInner <= most ? this._doorAt(inner.wall, inner.place, DOOR) : null;
   }
@@ -714,7 +733,7 @@ class SunflowFloorPlan extends LitElement {
     const usual = openingSize({ type }).width;
     const width = Math.min(usual, Math.floor((to - from - 0.1) * 100) / 100);
     if (width < LEAST_OPENING) return null;
-    const [centre, edge] = [(from + to) / 2, Math.max((to - from - width) / 2 - this._outer, 0)];
+    const [centre, edge] = [(from + to) / 2, Math.max((to - from - width) / 2 - Math.max(this._thick(found.a), this._thick(found.b)), 0)];
     const offset = round(Math.min(Math.max(round(found.offset, STEP), centre - edge), centre + edge));
     const opening = freePlace({ ...this._owner(wing), openings: this._adopted(wing, side) }, { facade: side, type, floor: this.floor, offset, ...(width < usual && { width }) });
     const way = heading(found.a, found.b);
@@ -725,7 +744,7 @@ class SunflowFloorPlan extends LitElement {
   /** The places people need at doors, on both sides of the wall: [x0, z0, x1, z1]. */
   _doorways() {
     const between = this._plan.doors.map((door) => [door.at, door.width ?? 0.9, this._inner / 2, doorWall(this._walls, door)]).filter(([, , , wall]) => wall);
-    const outer = this._openings.filter(({ opening }) => openingSize(opening).sill === 0).map((entry) => [middle(entry.a, entry.b), distance(entry.a, entry.b), this._outer, entry]);
+    const outer = this._openings.filter(({ opening }) => openingSize(opening).sill === 0).map((entry) => [middle(entry.a, entry.b), distance(entry.a, entry.b), this._thick(middle(entry.a, entry.b)), entry]);
     return [...between, ...outer].map(([at, width, thick, { a, b }]) => {
       const way = heading(a, b);
       const half = [0, 1].map((axis) => (Math.abs(way[axis]) * width) / 2 + Math.abs(way[1 - axis]) * (thick + Math.min(width, DOORWAY)));
@@ -1115,7 +1134,7 @@ class SunflowFloorPlan extends LitElement {
     const thing = hit && hit.type !== "room" && !(hit.type === "wall" && this._tool === "door") ? hit : null;
     if (thing) this._ghost = null;
     else this._aim(p, event.altKey);
-    const pulls = thing && thing.type !== "opening" && (this._tool !== "wall" || (thing.type === "wall" && this._isMine(thing.wall)));
+    const pulls = thing && !["opening", "facade"].includes(thing.type) && (this._tool !== "wall" || (thing.type === "wall" && this._isMine(thing.wall)));
     const upright = thing?.type === "ring" ? EDGES[thing.side][0] === 1 : thing?.type === "wall" ? Math.abs(heading(thing.wall.a, thing.wall.b)[0]) > 0.7 : null;
     event.currentTarget.style.cursor = !thing ? "" : !pulls ? "pointer" : upright === null ? "grab" : upright ? "ns-resize" : "ew-resize";
   }
@@ -1232,10 +1251,11 @@ class SunflowFloorPlan extends LitElement {
   _drawOpening(entry, ghost = false) {
     const { a, b, opening, index } = entry;
     const into = this._deep(entry);
-    const [c, d] = [along(b, into, this._outer), along(a, into, this._outer)];
+    const thick = this._thick(middle(a, b));
+    const [c, d] = [along(b, into, thick), along(a, into, thick)];
     const chosen = this._chosen?.type === "window" && this._isChosen(entry);
     const door = opening.type === "door" || opening.type === "garage_door";
-    const [g0, g1] = [along(a, into, this._outer / 2), along(b, into, this._outer / 2)];
+    const [g0, g1] = [along(a, into, thick / 2), along(b, into, thick / 2)];
     const width = dot(minus(b, a), heading(a, b));
     const leaf = along(d, into, width);
     return svg`<g class=${index === null ? "auto" : ""}>
@@ -1369,6 +1389,10 @@ class SunflowFloorPlan extends LitElement {
       <g class="walls" clip-path="url(#outside)">${this._walls.map((wall) => svg`<line class="inner ${line?.pieces.includes(wall) ? "warm" : ""}" stroke-width=${this._inner} x1=${wall.a[0]} y1=${wall.a[1]} x2=${wall.b[0]} y2=${wall.b[1]}></line>`)}</g>
       <path class="outer" d="${drawn(this._outline)}${drawn(clearOutline(this._outline, this._outline, this._outer, this._inner))}"></path>
       ${this._openings.map((entry) => this._drawOpening(entry))}
+      ${this._chosen?.type === "facade" ? this._chosenFacade().pieces.map(({ a, b }) => {
+        const [into, thick] = [this._deep({ a, b }), this._thick(middle(a, b))];
+        return svg`<path class="halo" d=${drawn([a, b, along(b, into, thick), along(a, into, thick)])}></path>`;
+      }) : nothing}
       ${plan.doors.map((door, index) => this._drawDoor(door, this._chosen?.type === "door" && this._chosen.index === index))}
       ${chosenRoom ? svg`<path class="room chosen" fill="none" d=${drawn(this._clear[plan.rooms.findIndex((room) => room.id === chosenRoom)])}></path>` : nothing}
       ${this._ghost?.type === "wall" || traced ? nothing : plan.rooms.map((room, index) => this._drawLabel(room, index, pixel))}
@@ -1403,7 +1427,7 @@ class SunflowFloorPlan extends LitElement {
     }
     if (this._tool === "window") return t("Auf eine Außenwand klicken, dort kommt ein Fenster hin.");
     if (this._tool === "stairs") return t("Von der untersten Stufe aus über die Treppe ziehen. Ein Klick in den Raum setzt eine, die passt.");
-    return this._chosen ? null : t("Raum, Wand, Tür, Fenster oder Treppe anklicken. Alles außer den Räumen lässt sich ziehen.");
+    return this._chosen ? null : t("Raum, Wand, Tür, Fenster oder Treppe anklicken. Alles außer Räumen und Außenwänden lässt sich ziehen.");
   }
 
   /** A field for a length as building plans give it. What cannot be is given back with the reason, unless the change itself explains it. */
@@ -1446,7 +1470,7 @@ class SunflowFloorPlan extends LitElement {
 
   /** The room behind a window or door in an outer wall. */
   _roomBehind(entry) {
-    const p = along(middle(entry.a, entry.b), this._deep(entry), this._outer + 0.05);
+    const p = along(middle(entry.a, entry.b), this._deep(entry), this._thick(middle(entry.a, entry.b)) + 0.05);
     return this._plan.rooms.findIndex((room) => inside(room.points, p));
   }
 
@@ -1628,6 +1652,31 @@ class SunflowFloorPlan extends LitElement {
       <button class="secondary wide danger" @click=${() => this._remove()}>${icon("trash", 16)}${t("Entfernen")}</button>`;
   }
 
+  _facadeName({ wing, side }) {
+    const own = wing === null ? null : this.object.wings[wing];
+    return own ? `${SIDES[facing(own, side)]} (${own.name || t("Anbau {number}", { number: wing + 1 })})` : SIDES[side];
+  }
+
+  /** How thick one facade's wall is: its own thickness, or that of all outer walls. */
+  _facadeThick({ wing, side }) {
+    return (wing === null ? this.object : this.object.wings[wing]).outer_walls?.[side] ?? this.object.outer_wall ?? OUTER_WALL;
+  }
+
+  _renderFacade() {
+    const { wing, side } = this._chosen;
+    const usual = this.object.outer_wall ?? OUTER_WALL;
+    const own = (wing === null ? this.object : this.object.wings[wing]).outer_walls?.[side];
+    const change = (thick) => this._edit((object) => {
+      const target = wing === null ? object : object.wings[wing];
+      const { [side]: _, ...others } = target.outer_walls ?? {};
+      target.outer_walls = thick === null ? others : { ...others, [side]: thick };
+    });
+    return html`${this._panelHead(`${t("Außenwand")} ${this._facadeName(this._chosen)}`)}
+      ${this._number(t("Dicke"), this._facadeThick(this._chosen) * 100, (next) => change(Math.round(next * 10) / 1000), { unit: "cm", min: OUTER_CM[0], max: OUTER_CM[1] })}
+      <p>${t("Steht hier ein anderes Haus direkt an, hat die Wand meist keine Dämmung und ist dünner. Die Außenmaße bleiben, nur die Räume dahinter werden größer oder kleiner. Gilt für alle Etagen.")}</p>
+      ${own === undefined ? nothing : html`<button class="secondary wide" @click=${() => change(null)}>${icon("undo", 16)}${t("Wie die anderen Außenwände ({size} cm)", { size: centimetres(usual) })}</button>`}`;
+  }
+
   _renderFloor() {
     const plan = this._plan;
     const planned = isPlanned(this.object, this.floor);
@@ -1665,7 +1714,9 @@ class SunflowFloorPlan extends LitElement {
           this._tool = "pick";
         }}>${icon("duplicate", 16)}${t("Wände von „{floor}“ übernehmen", { floor: floorName(floor) })}</button>`)
         : nothing}
-      <div class="pair">${thick(t("Außenwand"), "outer_wall", this._outer, OUTER_CM)}${thick(t("Innenwand"), "inner_wall", this._inner, INNER_CM)}</div>
+      <div class="pair">${thick(t("Außenwand"), "outer_wall", this.object.outer_wall ?? OUTER_WALL, OUTER_CM)}${thick(t("Innenwand"), "inner_wall", this._inner, INNER_CM)}</div>
+      <div class="field"><span>${t("Außenwände einzeln (cm)")}</span><div class="chips">${outerFacades(this.object, this.floor).map((facade) => html`<button
+        @click=${() => { this._tool = "pick"; this._choose({ type: "facade", ...facade }); }}>${this._facadeName(facade)} · ${centimetres(this._facadeThick(facade))}</button>`)}</div></div>
       ${first ? nothing : picture}
       ${planned ? html`<button class="secondary wide danger" @click=${() => {
         this._tool = "wall";
@@ -1713,6 +1764,7 @@ class SunflowFloorPlan extends LitElement {
         ${trouble ? html`<div class="alert warn" role="alert">${trouble}</div>` : nothing}
         ${keyed(this._choice, chosen?.type === "room" ? this._renderRoom(this._plan.rooms.findIndex((room) => room.id === chosen.id))
           : chosen?.type === "wall" ? this._renderWall()
+          : chosen?.type === "facade" ? this._renderFacade()
           : chosen?.type === "door" ? this._renderDoor()
           : chosen?.type === "window" ? this._renderWindow()
           : chosen?.type === "stairs" ? this._renderStairs()

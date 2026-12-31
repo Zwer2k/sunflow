@@ -20,17 +20,20 @@ export function chance(seed, fine = 20) {
   const next = numbers(seed);
   const length = (from, to) => Math.round((from + next() * (to - from)) * fine) / fine;
   const one = (list) => list[Math.floor(next() * list.length)];
+  // Drawn apart, so the houses stay the ones they were
+  const own = numbers(seed + 1e6);
+  const thick = (sides) => Object.fromEntries(sides.filter(() => own() < 0.3).map((side) => [side, [0.175, 0.24, 0.5][Math.floor(own() * 3)]]));
   const wing = (house, side) => {
     const long = side === "left" || side === "right" ? house.depth : house.width;
     const width = length(1.5, long * 1.1);
     // Room for a door between it and the house; one in four is flush with a corner
     const most = (long + width) / 2 - 1.4;
-    return { side, width, depth: length(1.5, 6), floors: one([1, 2]), offset: next() < 0.25 ? (long - width) / 2 : length(-most, most) };
+    return { side, width, depth: length(1.5, 6), floors: one([1, 2]), offset: next() < 0.25 ? (long - width) / 2 : length(-most, most), outer_walls: thick(["front", "left", "right"]) };
   };
   return {
     one,
     house() {
-      const walls = { width: length(5, 14), depth: length(5, 12), floors: 2, outer_wall: one([0.24, 0.36, 0.425]), inner_wall: one([0.1, 0.115, 0.24]) };
+      const walls = { width: length(5, 14), depth: length(5, 12), floors: 2, outer_wall: one([0.24, 0.36, 0.425]), inner_wall: one([0.1, 0.115, 0.24]), outer_walls: thick(SIDES) };
       return { ...walls, wings: SIDES.filter(() => next() < 0.4).map((side) => wing(walls, side)) };
     },
     step(house, floor) {

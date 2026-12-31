@@ -202,7 +202,7 @@ TOOLS = [
         description=(
             "Ein Grundstück als 3D-Szene: Umriss und Gefälle, Gebäude mit Dächern, Anbauten, Gauben und PV-Feldern, "
             "mit Fenstern und Türen (openings, auch an Anbauten; windows: ob Sunflow die übrigen verteilt; blank: Fassaden, die ohne bleiben) "
-            "und Grundrissen (plans: Räume und Türen dazwischen je Geschoss; outer_wall, inner_wall: Dicke der Wände), "
+            "und Grundrissen (plans: Räume und Türen dazwischen je Geschoss; outer_wall, inner_wall: Dicke der Wände, outer_walls: einzelner Fassaden), "
             "Zäune, Bäume, Wege, Straße, Hindernisse, Geräte. Es kann mehrere Grundstücke geben (scenes: id und Name aller); "
             "ohne id kommt das erste. Mit location (Standort für den Sonnenstand: der eigene des Grundstücks aus latitude/longitude, "
             "sonst der von Home Assistant, home), zones (Zonen aus Home Assistant mit Koordinaten), "

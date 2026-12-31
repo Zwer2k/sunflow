@@ -202,6 +202,9 @@ It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it doe
 much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
 With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
+**Every outer wall can have its own thickness**: click it (tool "Select") or its name in that list. Where another
+house stands right against it, it mostly has no insulation and is thinner. The outer size stays, only the rooms
+behind it change theirs.
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
 a size that fits it is back. Attic and basement cannot be divided yet.

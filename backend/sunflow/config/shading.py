@@ -40,7 +40,7 @@ _LOOKS = frozenset({
     # Windows and doors lie flush in the walls: the modules' shade does not change with them
     "openings", "windows", "blank",
     # Nor with what is inside a building
-    "plans", "outer_wall", "inner_wall",
+    "plans", "outer_wall", "outer_walls", "inner_wall",
     # Whether Sunflow moves an awning changes nothing it shades by itself
     "control",
     # Whether a carport is built already only sorts its shade in the light on windows and in rooms

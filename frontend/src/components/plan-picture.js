@@ -6,7 +6,7 @@ import { poll } from "../lib/poll.js";
 import { homography, matrix3d, pinned, proportion, roundabout, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { metres, typed } from "../lib/site/lengths.js";
-import { along, clearOutline, heading, houseCorners, inside, middle, planCorners, planOpenings, shellOf } from "../lib/site/rooms.js";
+import { along, clearOutline, heading, houseCorners, inside, middle, planCorners, planOpenings, shellOf, thickAt } from "../lib/site/rooms.js";
 import { uiSheet } from "../lib/ui.js";
 
 // A photo sent with the phone shows on the computer after this at the latest
@@ -631,7 +631,8 @@ class SunflowPlanPicture extends LitElement {
     const windows = planOpenings(this.object, this.floor).filter(({ index }) => index !== null).map(({ a, b }) => {
       const way = heading(a, b);
       const into = inside(outline, along(middle(a, b), [-way[1], way[0]], 0.1)) ? [-way[1], way[0]] : [way[1], -way[0]];
-      return path([a, b, along(b, into, outer), along(a, into, outer)]);
+      const thick = thickAt(outer, middle(a, b));
+      return path([a, b, along(b, into, thick), along(a, into, thick)]);
     });
     const front = this._seen([0, this.object.depth / 2 + 0.7], laid);
     return svg`<path class="walls" d="${path(outline)}${path(clearOutline(outline, outline, outer, inner))}"></path>
