@@ -1,0 +1,153 @@
+/**
+ * Daylight in a room on an evenly grey day (the CIE's overcast sky), as the share of the light outside that
+ * arrives at the height of a table: the daylight factor in percent. Plain geometry without three.js; what
+ * stands outside is asked by the caller, ray by ray (room-light.js).
+ *
+ * A window's frame: x to the right seen from outside, y up from the floor, both on the wall's outside, and out.
+ */
+import { crossings } from "./openings.js";
+import { distance, heading } from "./rooms.js";
+
+// Height of a table (metres); everything about brightness is meant there
+export const TABLE = 0.85;
+// What the glass lets through, and what dirt leaves of it
+const GLASS = 0.7;
+const DIRT = 0.92;
+// Frames: both sides of a window together, a post between panes, a bar between small ones (metres)
+const RIM = 0.24;
+const POST = 0.12;
+const BAR = 0.03;
+const PANE = 0.5;
+// How bright what stands outside is against the sky's middle, and the dark underside of modules
+const STANDS = 0.1;
+const UNDERSIDE = 0.02;
+// Glass cells for the light at one place are at most this large (metres), and share their rays in so many groups
+const CELL = 0.1;
+const ACROSS = 4;
+const UP = 3;
+const INNER_GLASS = 0.6;
+
+/** From where on a room is dim, bright and very bright (percent of the light outside). */
+export const LEVELS = [0.3, 0.7, 1.5];
+/** Enough to read by without a lamp: 300 lux where there are 10 000 outside. */
+export const READING = 3;
+
+/** The step a value belongs to: 0 dark to 3 very bright. */
+export const level = (value) => LEVELS.filter((from) => value >= from).length;
+
+/** What glass lets through at an angle, against light falling on it straight (c: the cosine). */
+export const angled = (c) => 1.018 * c * (1 + Math.max(1 - c * c, 0) ** 1.5);
+/** How bright the grey sky is at a height (its sine), against a white surface outside. */
+export const greySky = (sine) => (3 / 7) * (1 + 2 * sine);
+
+/** The share of a window's light its frame and its glass leave. */
+export function throughWindow({ width, height, columns = 1, rows = 1 }) {
+  const clear = (size, count) => size - RIM - (count - 1) * (size / count >= PANE ? POST : BAR);
+  return GLASS * DIRT * Math.max((clear(width, columns) * clear(height, rows)) / (width * height), 0.2);
+}
+
+/**
+ * What a direction brings as it stands and with the planned modules: [now, planned]. bright: its light if the sky were free,
+ * all: the same with a sky of 1; free: the share of the sky left by what stands there, modules: what the planned ones leave of it.
+ */
+export function brightness(bright, all, free, modules) {
+  const stands = all * STANDS * (1 - free);
+  return [bright * free + stands, bright * free * modules + stands + all * UNDERSIDE * free * (1 - modules)];
+}
+
+/**
+ * The parts of a window a place inside sees, each {sky, all, x, y, dir, at}: the light it brings with the grey sky and with one
+ * of 1, its middle on the glass, the direction [across, up, out] there and where the ray leaves the wall [x, y].
+ * px, py: the place in the window's frame, deep: its distance to the wall's outside.
+ */
+export function glassParts({ outline, x0, x1, y0, y1, reveal }, outer, px, py, deep) {
+  if (deep <= outer) return [];
+  const dz = deep - reveal;
+  // The wall's inner and outer edge cut the glass, as seen from the place
+  const [near, far] = [(outer - reveal) / dz, reveal / dz];
+  const from = (edge, p) => Math.max(edge, (edge - p * near) / (1 - near), (edge + p * far) / (1 + far));
+  const to = (edge, p) => Math.min(edge, (edge - p * near) / (1 - near), (edge + p * far) / (1 + far));
+  const [ax, bx, ay, by] = [from(x0, px), to(x1, px), Math.max(from(y0, py), py), to(y1, py)];
+  if (bx - ax < 1e-4 || by - ay < 1e-4) return [];
+  const on = (value, a, b) => Math.abs(value - a) < 1e-6 || Math.abs(value - b) < 1e-6;
+  const plain = outline.length === 4 && outline.every(([x, y]) => on(x, x0, x1) && on(y, y0, y1));
+  const open = (x, y) => plain || crossings(outline, 1, y).some(([a, b]) => x >= a && x <= b);
+  const [columns, rows] = [Math.max(ACROSS, Math.ceil((bx - ax) / CELL)), Math.max(UP, Math.ceil((by - ay) / CELL))];
+  const cell = ((bx - ax) * (by - ay)) / columns / rows;
+  const sums = Array.from({ length: ACROSS * UP }, () => ({ sky: 0, all: 0 }));
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const [x, y] = [ax + ((bx - ax) * (column + 0.5)) / columns, ay + ((by - ay) * (row + 0.5)) / rows];
+      const [dx, dy] = [x - px, y - py];
+      if (!open(x, y) || !open(x - dx * near, y - dy * near) || !open(x + dx * far, y + dy * far)) continue;
+      const square = dx * dx + dy * dy + dz * dz;
+      const long = Math.sqrt(square);
+      const light = ((dy / long) * (dz / long) * cell * angled(dz / long)) / square / Math.PI;
+      const sum = sums[Math.floor((row * UP) / rows) * ACROSS + Math.floor((column * ACROSS) / columns)];
+      sum.sky += light * greySky(dy / long);
+      sum.all += light;
+    }
+  }
+  return sums.flatMap((sum, index) => {
+    if (!sum.all) return [];
+    const [column, row] = [index % ACROSS, Math.floor(index / ACROSS)];
+    // Every ray at a height and a side of its own, so an edge outside does not fall on several at once
+    const x = ax + ((bx - ax) * (column + (((2 * row) % UP) + 0.5) / UP)) / ACROSS;
+    const y = ay + ((by - ay) * (row + (((3 * column) % ACROSS) + 0.5) / ACROSS)) / UP;
+    const [dx, dy] = [x - px, y - py];
+    const long = Math.hypot(dx, dy, dz);
+    return [{ ...sum, x, y, dir: [dx / long, dy / long, dz / long], at: [x + dx * far, y + dy * far] }];
+  });
+}
+
+/**
+ * How much light gets from p to q ([x, height, z] in the building's frame) through a floor's inner walls: 1, less in a glass
+ * door, 0 where a wall or a closed door is in the way. walls: as innerWalls gives them, each with its doors.
+ */
+export function throughWalls(walls, inner, p, q) {
+  let share = 1;
+  for (const { a, b, doors } of walls) {
+    const way = heading(a, b);
+    const off = ([x, , z]) => (z - a[1]) * way[0] - (x - a[0]) * way[1];
+    const [from, to] = [off(p), off(q)];
+    if ((from > 0) === (to > 0)) continue;
+    const place = (side) => {
+      const at = (from - side) / (from - to);
+      return [(p[0] + (q[0] - p[0]) * at - a[0]) * way[0] + (p[2] + (q[2] - p[2]) * at - a[1]) * way[1], p[1] + (q[1] - p[1]) * at];
+    };
+    const [at] = place(0);
+    if (at < 0 || at > distance(a, b)) continue;
+    const faces = [place(inner / 2), place(-inner / 2)];
+    const door = doors.find((entry) => {
+      const middle = (entry.at[0] - a[0]) * way[0] + (entry.at[1] - a[1]) * way[1];
+      return doorLight(entry) > 0 && faces.every(([x, y]) => Math.abs(x - middle) < (entry.width ?? 0.9) / 2 && y < (entry.height ?? 2.05));
+    });
+    if (!door) return 0;
+    share *= doorLight(door);
+  }
+  return share;
+}
+
+/** What a door inside lets through. */
+export const doorLight = (door) => ({ door: 0, glass: INNER_GLASS, open: 1 })[door.type ?? "door"];
+
+/** Solves linear equations (Gauss with pivots): matrix times x is right. */
+export function solved(matrix, right) {
+  const rows = matrix.map((row, index) => [...row, right[index]]);
+  for (let column = 0; column < rows.length; column++) {
+    const best = rows.slice(column).reduce((found, row, index) => (Math.abs(row[column]) > Math.abs(rows[found][column]) ? column + index : found), column);
+    [rows[column], rows[best]] = [rows[best], rows[column]];
+    rows.forEach((row, index) => {
+      if (index === column) return;
+      const times = row[column] / rows[column][column];
+      for (let at = column; at < row.length; at++) row[at] -= times * rows[column][at];
+    });
+  }
+  return rows.map((row, index) => row.at(-1) / row[index]);
+}
+
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = sorted.length / 2;
+  return sorted.length % 2 ? sorted[Math.floor(half)] : (sorted[half - 1] + sorted[half]) / 2;
+}

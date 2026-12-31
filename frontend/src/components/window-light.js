@@ -15,7 +15,7 @@ const ROOF_NAMES = { skylight: t("Dachfenster"), dormer: t("Gaube") };
 const REVEAL = 0.15;
 // Settings that change nothing about the light: how things look and are called, what they are wired to, what the yield is worked out from and
 // what is inside; an awning is worked out rolled in and out. The windows count apart, by where they are
-const UNLIT = new Set([
+export const UNLIT = new Set([
   "name", "labels", "plans", "inner_wall", "outer_wall", "openings", "windows", "blank", "wall_material", "stripes", "entity", "device", "hub", "control", "extension", "route", "port", "entry",
   "plane", "strings", "optimizers", "foreign", "installed", "ref", "power_wp", "current_a", "temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality",
 ]);
@@ -278,13 +278,14 @@ class SunflowWindowLight extends LitElement {
       ${chosen
         ? html`
             ${result.planned ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & PLANNED)} @change=${flip(PLANNED)} /> ${t("mit den geplanten Modulen")}</label>` : nothing}
+            ${result.assumed.length ? html`<p>${t("Als geplant gerechnet: {names}. Steht es schon, stell das beim Carport um.", { names: result.assumed.map((id) => this.site.objects.find((object) => object.id === id)?.name || t("Carport")).join(", ") })}</p>` : nothing}
             ${result.awnings ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & AWNING)} @change=${flip(AWNING)} /> ${t("mit ausgefahrener Markise")}</label>` : nothing}
             <label class="check"><input type="checkbox" .checked=${this._tinted} @change=${(event) => { this._tinted = event.target.checked; }} /> ${t("Fenster einfärben")}</label>
             ${isCovered(chosen)
               ? html`<p class="finding">${t("Direkt vor diesem Fenster steht etwas, zum Beispiel eine angebaute Garage. Es bekommt kein Licht.")}</p>`
               : html`${this._renderFinding(chosen)}${this._renderMonths(chosen)}`}
             ${this._renderTable(result)}
-            <p>${t("Sonne: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, nach dem besonnten Teil des Glases. Himmel: wie viel vom Himmelslicht ankommt; 100 % bekäme das gleiche Fenster, wenn nichts davor stünde. Licht: in einem üblichen Jahr mit Wolken. Zum Vergleichen gedacht: Licht, das Nachbarwände oder die Unterseite eines Vordachs zurückwerfen, fehlt darin.")}</p>`
+            <p>${t("Sonne: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, nach dem besonnten Teil des Glases. Himmel: wie viel vom Himmelslicht ankommt; 100 % bekäme das gleiche Fenster, wenn nichts davor stünde. Licht: in einem üblichen Jahr mit Wolken. Zum Vergleichen gedacht: Licht, das Nachbarwände oder die Unterseite eines Vordachs zurückwerfen, fehlt darin.")} ${t("Hier zählt auch die Sonne mit, unter „Räume“ nur ein trüber Tag.")}</p>`
         : nothing}`;
   }
 

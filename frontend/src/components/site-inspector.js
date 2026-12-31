@@ -72,6 +72,7 @@ const FIELDS = {
   ac_power_kw: t("Höchste AC-Leistung"),
   installed: t("Eingebaut im Jahr"),
   extension: t("Ausgefahren"),
+  stands: t("Steht schon"),
   stripes: t("Gestreift"),
   crown_base: t("Kronenansatz"),
   crown_shape: t("Kronenform"),
@@ -180,6 +181,7 @@ export const OPTIONS = {
   markings: { none: t("keine"), dashed: t("gestrichelt"), solid: t("durchgezogen") },
   ground: COVERS,
   form: { steps: t("Stufen"), ramp: t("Rampe") },
+  stands: { auto: t("automatisch (geplant, wenn alle Module darauf geplant sind)"), yes: t("ja"), no: t("nein, auch geplant") },
   railing: { none: t("keins"), left: t("links"), right: t("rechts"), both: t("beidseitig") },
 };
 // Choices shown as buttons with a drawing instead of a list

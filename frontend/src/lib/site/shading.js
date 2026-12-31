@@ -670,7 +670,7 @@ export async function computeShading({ site, groups, ground, location, planes = 
 
 /**
  * A clear year at a place every ten minutes, four days apart (as sunCells): for each moment with the
- * sun up, its month (0 January), the index of its cell, the sun's direction in the scene, the direct
+ * sun up, its month (0 January), hour and minute of the day on the clock, the index of its cell, the sun's direction in the scene, the direct
  * light of a clear sky (W/m²) and whether deciduous trees carry leaves.
  */
 function clearYear(site, location, cells, visit) {
@@ -686,7 +686,7 @@ function clearYear(site, location, cells, visit) {
       const sun = new THREE.Vector3(flat.x, Math.tan(elevation * RAD), flat.z).normalize();
       const air = 1 / (Math.sin(elevation * RAD) + 0.50572 * (elevation + 6.07995) ** -1.6364);
       const season = (moment.getUTCMonth() + (location.latitude < 0 ? 6 : 0)) % 12;
-      visit({ day, month: moment.getUTCMonth(), hour: moment.getHours(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
+      visit({ day, month: moment.getUTCMonth(), hour: moment.getHours(), minute: moment.getHours() * 60 + moment.getMinutes(), at, sun, direct: SOLAR_CONSTANT * 0.7 ** (air ** 0.678), leaves: season >= 4 && season <= 9 });
     }
   }
 }

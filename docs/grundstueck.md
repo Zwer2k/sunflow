@@ -47,7 +47,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Objekte, Eigenschaften, Schilder (nur im Editor) | blendet die Palette links und die Eigenschaften rechts aus und ein, für mehr Platz in der Szene; die Schilder sind im Editor zunächst aus und lassen sich hier zeigen. Jeder Browser merkt sich die Wahl |
 | Raster (nur beim Bearbeiten) | Objekte rasten auf 25 cm; Strg beim Ziehen auf 2,5 cm, Alt setzt frei |
 | Sonnenstand: Tag und Uhrzeit | zeigt Licht und Schatten für einen beliebigen Tag und eine Uhrzeit |
-| Verschattung und Licht | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) und wie viel Licht die Fenster bekommen (siehe [Licht an den Fenstern](#licht-an-den-fenstern)) |
+| Verschattung und Licht | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) und wie viel Licht die Fenster (siehe [Licht an den Fenstern](#licht-an-den-fenstern)) und die Räume bekommen (siehe [Licht in den Räumen](#licht-in-den-räumen)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
 
 ### Sonnenstand an einem anderen Tag
@@ -553,6 +553,32 @@ Licht in der Szene, dunkel für wenig, gelb für viel. Gerechnet wird im Browser
 
 Die Werte sind zum Vergleichen gedacht, nicht als Nachweis: Licht, das Nachbarwände oder die Unterseite
 eines Vordachs zurückwerfen, fehlt darin, ebenso, was das Glas selbst schluckt.
+
+### Licht in den Räumen
+
+„Verschattung und Licht“ → „Räume“ zeigt, wie hell es im Haus ist und was geplante Module daran ändern.
+Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird von selbst, auch nach jeder
+Änderung.
+
+- **Zwei Pläne**, „bisher“ und „mit Modulen“, färben die Räume in vier Stufen: dunkel, gedämpft, hell, sehr
+  hell. Gemeint ist ein gleichmäßig grauer Tag ohne Lampe, in Tischhöhe. Die Linie zeigt, bis wohin es ohne
+  die Module sehr hell ist. Ein Klick vergrößert einen Plan. Ist nichts geplant, gibt es nur einen.
+- **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
+- **Ein geöffneter Raum** zeigt im Kalender, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint
+  und wann die Module sie wegnehmen. Ein Klick auf eine Stelle stellt diesen Tag ein, „Im Haus ansehen“ zeigt
+  ihn räumlich. Dafür braucht das Grundstück einen Standort.
+- **„Fenster ausprobieren“** öffnet den Grundriss mit dem Werkzeug „Fenster“. „Zurück zum Haus“ führt wieder
+  hierher, neu gerechnet.
+
+Als geplant zählen PV-Felder mit dem Häkchen „geplant“, und ein Carport oder Terrassendach, wenn alle Module
+darauf geplant sind. Steht das Dach schon, stellst du beim Carport „Steht schon“ auf „ja“.
+
+Die Werte sind eine **Näherung**: Möbel, Vorhänge, Licht aus einem anderen Geschoss und Dachfenster fehlen,
+Glas und Wandfarben sind angenommen. Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein, der
+Unterschied zwischen beiden Plänen ist verlässlicher. Zum Nachprüfen misst du an einem gleichmäßig grauen Tag
+die Beleuchtungsstärke auf dem Tisch und kurz danach draußen unter freiem Himmel: innen geteilt durch außen,
+in Prozent, ist der Tageslichtquotient. Dunkel heißt unter 0,3 %, gedämpft bis 0,7 %, hell bis 1,5 %. Ein
+Nachweis, etwa nach DIN EN 17037, ist das nicht.
 
 ### Vergleich mit den Messwerten
 

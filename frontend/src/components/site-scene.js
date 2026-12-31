@@ -6,6 +6,7 @@ import {
 import { computeShading } from "../lib/site/shading.js";
 import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js";
 import { inside as insideRoom } from "../lib/site/rooms.js";
+import { roomLight, roomSun } from "../lib/site/room-light.js";
 import { windowLight } from "../lib/site/window-light.js";
 import { lightColor, shadeColor } from "../lib/site/palette.js";
 import { daylight, moonPosition, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
@@ -1084,13 +1085,30 @@ export class SfSiteScene extends LitElement {
   /** The light on the windows of a building (lib/site/window-light.js), with its awnings rolled in and out; null without a place on earth. */
   async computeWindowLight(id, progress) {
     if (!this.site || !this.location || !this._objects.has(id)) return null;
+    return this._closed(() => windowLight(this._lightScene(id), progress));
+  }
+
+  /** The brightness of a building's rooms on a grey day (lib/site/room-light.js); null once alive says nobody waits for it. */
+  async computeRoomLight(id, progress, alive) {
+    if (!this.site || !this._objects.has(id)) return null;
+    return this._closed(() => roomLight(this._lightScene(id), progress, alive));
+  }
+
+  /** When the sun comes into a room; null without a place on earth, or once nobody waits for it. */
+  async computeRoomSun(id, floor, room, progress, alive) {
+    if (!this.site || !this.location || !this._objects.has(id)) return null;
+    return this._closed(() => roomSun(this._lightScene(id), floor, room, progress, alive));
+  }
+
+  /** The scene as light is worked out in it, for a building's windows and rooms. */
+  _lightScene(id) {
     this._scene.updateMatrixWorld(true);
     const rolled = (extension) => this.site.objects.filter((object) => object.kind === "awning").map((object) => {
       const group = buildObject({ ...object, extension }, this._look(), this.site);
       group.userData.object = object;
       return group;
     });
-    return this._closed(() => windowLight({ site: this.site, groups: this._objects, ground: this._ground, location: this.location, id, awnings: { in: rolled(0), out: rolled(1) } }, progress));
+    return { site: this.site, groups: this._objects, ground: this._ground, location: this.location, id, awnings: { in: rolled(0), out: rolled(1) } };
   }
 
   /** The windows in the colour of their light where it is asked for, else their glass. */

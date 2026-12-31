@@ -314,8 +314,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        ein Bild vom Bauplan zum Nachzeichnen darunter; die Etage räumlich, mit der Sonne auf dem Boden.
        Offen: Dachgeschoss und Keller.*
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
-       Sonnenstunden je Raum; dafür Lichtdurchlass des Glases und Rollladen. Eine Näherung zum
-       Vergleichen, kein Nachweis.
+       Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
+       *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum. Offen: Prüfung
+       an einem echten Haus, Helligkeit auf dem Boden der 3D-Ansicht, Lichtdurchlass des Glases und der
+       Module, Rollladen, Licht aus anderen Geschossen, Dachfenster.*
     5. **Später**: Räume mit Bereichen aus Home Assistant verbinden (Temperatur, Licht, Rollläden,
        Fensterkontakte), zuletzt Möbel.
 

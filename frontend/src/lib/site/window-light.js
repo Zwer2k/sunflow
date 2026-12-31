@@ -68,29 +68,57 @@ export function throughReveal(outline, [x, y], [across, up, out], reveal) {
   return crossings(outline, 1, at[1]).some(([from, to]) => at[0] >= from && at[0] <= to) ? at : null;
 }
 
+/** Whether a carport is not built yet: said so, or because all the modules on it are planned. */
+export const isAhead = (object) => object.kind === "carport" && ((object.stands ?? "auto") === "auto"
+  ? (object.pv ?? []).length > 0 && object.pv.every((array) => array.planned) : object.stands === "no");
+
+/**
+ * What stands around, apart for the light's cases: now, later (the planned modules, and carports only planned) and out (the awnings
+ * rolled out), the last two null where there are none; assumed: the carports taken for planned, footprints(group): the outlines
+ * of what is planned as rectangles [x0, z0, x1, z1] in a building's frame.
+ * awnings: groups of the scene's awnings rolled in and out, {in, out}.
+ */
+export function surroundings({ site, groups, ground, awnings }) {
+  const planned = new Set();
+  const assumed = [];
+  const kept = new Map([...groups].filter(([, group]) => group.userData.object.kind !== "awning"));
+  for (const group of kept.values()) {
+    const { object } = group.userData;
+    if (object.shading?.casts === false) continue;
+    const ahead = isAhead(object);
+    if (ahead) assumed.push(object);
+    group.traverseVisible((child) => { if (child.isMesh && child.castShadow && (ahead || child.userData.planned)) planned.add(child); });
+  }
+  awnings.in.forEach((group, index) => kept.set(`awning-${index}`, group));
+  const now = occluders(site, kept, ground, (mesh) => planned.has(mesh));
+  const cloth = [];
+  for (const group of awnings.out) {
+    group.updateMatrixWorld(true);
+    group.traverseVisible((child) => { if (child.isMesh && child.castShadow) cloth.push(child); });
+  }
+  const footprints = (house) => {
+    const back = house.matrixWorld.clone().invert();
+    return [...planned].map((mesh) => {
+      const holder = mesh.isInstancedMesh ? mesh : mesh.geometry;
+      if (!holder.boundingBox) holder.computeBoundingBox();
+      const { min, max } = holder.boundingBox.clone().applyMatrix4(back.clone().multiply(mesh.matrixWorld));
+      return [min.x, min.z, max.x, max.z];
+    });
+  };
+  return { now, later: only([...planned]), out: only(cloth), assumed, footprints };
+}
+
 /**
  * The light on every window of an object: a list of {key, wing, opening or part, area, sun, light, sky}. For each
  * case (index 0 to 3, see PLANNED and AWNING): sun, per month the hours a day the sun reaches the window
  * under a clear sky, counted by the lit share of the glass; light, per month the light of a usual year
  * (kWh/m²); sky, the share of the sky's light that arrives against the same window with nothing in front.
  * Left out are windows a wing stands in front of: they cannot be seen from outside.
- * awnings: groups of the scene's awnings rolled in and out, {in, out}.
+ * scene: {site, groups, ground, location, id, awnings}, see surroundings.
  */
-export async function windowLight({ site, groups, ground, location, id, awnings }, progress = () => {}) {
-  const planned = [];
-  const kept = new Map([...groups].filter(([, group]) => group.userData.object.kind !== "awning"));
-  for (const group of kept.values()) {
-    if (group.userData.object.shading?.casts === false) continue;
-    group.traverseVisible((child) => { if (child.isMesh && child.castShadow && child.userData.planned) planned.push(child); });
-  }
-  awnings.in.forEach((group, index) => kept.set(`awning-${index}`, group));
-  const now = occluders(site, kept, ground, (mesh) => Boolean(mesh.userData.planned));
-  const cloth = [];
-  for (const group of awnings.out) {
-    group.updateMatrixWorld(true);
-    group.traverseVisible((child) => { if (child.isMesh && child.castShadow) cloth.push(child); });
-  }
-  const [later, out] = [only(planned), only(cloth)];
+export async function windowLight(scene, progress = () => {}) {
+  const { site, groups, location, id } = scene;
+  const { now, later, out, assumed } = surroundings(scene);
   /** What arrives from a direction in each case, with leaves on the trees and without: [on, off] per case. */
   const arriving = (point, direction, into) => {
     const free = light(point, direction, now);
@@ -197,5 +225,5 @@ export async function windowLight({ site, groups, ground, location, id, awnings 
     result.push({ key, wing, opening, part, area, sun, light: got, sky: seen });
   }
   progress(1);
-  return { windows: result, planned: planned.length > 0, awnings: awnings.out.length > 0 };
+  return { windows: result, planned: Boolean(later), awnings: Boolean(out), assumed: assumed.map((object) => object.id) };
 }
