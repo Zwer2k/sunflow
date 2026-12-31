@@ -16,12 +16,14 @@ import itertools
 import math
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 from pydantic_core import PydanticUndefined
 
 from .device_ref import DeviceRef
 
 SITE_VERSION = 2
+# Validation context for what was stored already: a rule added since must not refuse it, or Sunflow would lose its whole configuration over a window
+STORED = {"stored": True}
 Level = Literal["basic", "advanced"]
 
 
@@ -277,6 +279,16 @@ class RoofPart(Strict):
 OpeningShape = Literal["rectangle", "arch", "gable", "slant_left", "slant_right", "round", "polygon"]
 
 
+def _corners(points: list[tuple[float, float]], near: float = 1e-6) -> list[tuple[float, float]]:
+    """A closed outline's corners, each once: one given again (the first at the end, as in GeoJSON) would be a wall of no length."""
+    return [point for point, after in zip(points, [*points[1:], *points[:1]], strict=True) if math.dist(point, after) > near]
+
+
+def outline_area(points: list[tuple[float, float]]) -> float:
+    """Area of a closed outline; below 0 when it runs the other way round."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, [*points[1:], *points[:1]], strict=True)) / 2
+
+
 def _crosses_itself(points: list[tuple[float, float]]) -> bool:
     """Whether two edges of a closed outline that share no corner meet."""
 
@@ -289,6 +301,10 @@ def _crosses_itself(points: list[tuple[float, float]]) -> bool:
         for index, (a, b) in enumerate(edges)
         for c, d in edges[index + 2 :]
     )
+
+
+# An outline covering less of a window's width times height is a line
+LEAST_SHARE = 0.001
 
 
 class Opening(Strict):
@@ -313,7 +329,7 @@ class Opening(Strict):
     )
     points: list[tuple[float, float]] = setting(
         default_factory=list,
-        description="Polygon: its corners in order as [across, up], shares from 0 to 1 of width and height, seen from outside from the lower left; so it keeps its form when sized.",
+        description="Polygon: its corners in order as [across, up], shares from 0 to 1 of width and height, seen from outside from the lower left, each once; so it keeps its form when sized. They must enclose an area.",
         max_length=16,
     )
     reveal: float = setting(0.15, description="How deep the glass sits behind the wall's outside, in metres: a deep one takes light that comes in at an angle.", level="basic", ge=0, le=1)
@@ -321,17 +337,24 @@ class Opening(Strict):
     rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
 
     @model_validator(mode="after")
-    def _outline(self) -> Opening:
-        if self.shape == "polygon" and len(self.points) < 3:
-            raise ValueError("points: a polygon needs at least three corners")
+    def _outline(self, info: ValidationInfo) -> Opening:
         if any(not 0 <= value <= 1 for point in self.points for value in point):
             raise ValueError("points: shares of width and height between 0 and 1")
-        if self.shape == "polygon" and _crosses_itself(self.points):
+        if self.shape != "polygon":
+            return self
+        self.points = _corners(self.points)
+        if len(self.points) < 3:
+            raise ValueError("points: a polygon needs at least three corners")
+        if _crosses_itself(self.points):
             raise ValueError("points: the outline crosses itself")
+        if abs(outline_area(self.points)) < LEAST_SHARE and info.context != STORED:
+            raise ValueError("points: the outline has no area")
         return self
 
 
 Place = tuple[Annotated[float, Field(ge=-200, le=200)], Annotated[float, Field(ge=-200, le=200)]]
+# Corners of rooms nearer than this are one, as on the page (lib/site/rooms.js)
+SAME_CORNER = 0.0045
 
 
 class PlanRoom(Strict):
@@ -341,18 +364,25 @@ class PlanRoom(Strict):
     name: str | None = setting(None, description="Name of the room (e.g. Kitchen).", level="basic", max_length=60)
     points: list[Place] = Field(
         min_length=3, max_length=64,
-        description="Corners in order as [x, z] in metres in the building's frame (from its middle, x to the right, z to its front). Rooms share walls: the outline runs along the middle of the walls between rooms and along the outside of the outer walls, so all rooms of a floor together fill the building.",
+        description=(
+            "Corners in order as [x, z] in metres in the building's frame (from its middle, x to the right, z to its front), each once: the first is not repeated at the end. "
+            "Rooms share walls: the outline runs along the middle of the walls between rooms and along the outside of the outer walls, so all rooms of a floor together fill the building. "
+            "Neighbours have the same corners along their wall; the page keeps corners to 5 mm."
+        ),
     )
 
     @model_validator(mode="after")
     def _outline(self) -> PlanRoom:
+        self.points = _corners(self.points, SAME_CORNER)
+        if len(self.points) < 3:
+            raise ValueError("points: a room needs at least three corners")
         if _crosses_itself(self.points):
             raise ValueError("points: the outline crosses itself")
-        # All run the same way round, so neighbours meet along their shared walls
-        turns = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(self.points, [*self.points[1:], self.points[0]], strict=True))
-        if abs(turns) < 0.1:
+        area = outline_area(self.points)
+        if abs(area) < 0.05:
             raise ValueError("points: the room has no area")
-        if turns < 0:
+        # All run the same way round, so neighbours meet along their shared walls
+        if area < 0:
             self.points.reverse()
         return self
 
@@ -364,13 +394,20 @@ class PlanDoor(Strict):
     type: Literal["door", "glass", "open"] = setting("door", description="A door, a glass door (light passes) or an open passage without a door.", level="basic")
     width: float = setting(0.9, description="Width in metres.", level="basic", ge=0.4, le=12)
     height: float = setting(2.05, description="Height in metres.", ge=1, le=6)
-    swing: int = setting(0, description="Which way it opens, one of four: 0 and 1 to one side, 2 and 3 to the other, hinged at either end.", ge=0, le=3)
+    swing: int = setting(
+        0,
+        description=(
+            "Which way it opens: 0 and 1 towards the front, 2 and 3 towards the back; in a wall along the depth 0 and 1 towards the left, 2 and 3 towards the right. "
+            "With 0 and 2 it is hinged at its left end, in a wall along the depth at its back end; with 1 and 3 at the other end."
+        ),
+        ge=0, le=3,
+    )
 
 
 class FloorPlan(Strict):
     """The rooms of one floor of a building."""
 
-    floor: int = setting(0, description="Floor, 0 the ground floor.", ge=0, le=20)
+    floor: int = setting(0, description="Floor, 0 the ground floor. A plan for a floor the building does not have is kept, but not shown.", ge=0, le=20)
     rooms: list[PlanRoom] = setting(default_factory=list, description="The rooms; none: not divided yet.", max_length=60)
     doors: list[PlanDoor] = setting(default_factory=list, description="Doors and passages between the rooms.", max_length=120)
 
@@ -457,12 +494,16 @@ class WithPv(ObjectBase):
         return self
 
 
+# Said at every size the rooms depend on
+ROOMS_STAY = "Rooms in plans do not move by themselves when this is changed (only the page's editor moves them): move their corners too, so that they fill the floor again."
+
+
 class Building(WithPv):
     """A house or other building: walls, floors, a roof, PV."""
 
     kind: Literal["building"] = "building"
-    width: float = setting(10.0, description="Outer width of the walls in metres.", level="basic", gt=1, le=200)
-    depth: float = setting(8.0, description="Outer depth of the walls in metres.", level="basic", gt=1, le=200)
+    width: float = setting(10.0, description=f"Outer width of the walls in metres. {ROOMS_STAY}", level="basic", gt=1, le=200)
+    depth: float = setting(8.0, description=f"Outer depth of the walls in metres. {ROOMS_STAY}", level="basic", gt=1, le=200)
     floors: int = setting(2, description="Full floors under the roof.", level="basic", ge=1, le=20)
     floor_height: float = setting(2.8, description="Height of one floor in metres (all floors alike, unless wall_height or floor_heights say otherwise).", level="basic", ge=2, le=6)
     wall_height: float | None = setting(
@@ -480,7 +521,11 @@ class Building(WithPv):
     wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
     roof: Roof = setting(default_factory=Roof, description="Its roof.")
     windows: Literal["auto", "none"] = setting(
-        "auto", description="Windows spread over the facades that have neither PV nor openings set by hand, or none."
+        "auto",
+        description=(
+            "auto: windows spread over the facades that have neither openings set by hand nor modules lying flat on the wall (those of wings too), and a door in the front; "
+            "modules standing out from a wall as a canopy (tilt above 0) leave it its windows. none: only that door and what is set by hand."
+        ),
     )
     blank: list[Side] = setting(default_factory=list, description="Facades that stay without windows and door, whatever windows says (e.g. the wall to a neighbour).", max_length=4)
     chimney: bool = setting(True, description="A chimney in a standard place; for one placed by hand use roof_parts.")
@@ -490,12 +535,26 @@ class Building(WithPv):
     )
     openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=300)
     plans: list[FloorPlan] = setting(
-        default_factory=list, description="Floor plans: the rooms of each floor, wings included. A floor without one is not divided into rooms.", max_length=21
+        default_factory=list,
+        description=(
+            "Floor plans: the rooms of each floor, those in wings included; together they fill the floor. A floor without one is not divided into rooms. "
+            "Rooms do not move by themselves when width, depth or wings are changed (only the page's editor moves them): move their corners too."
+        ),
+        max_length=21,
     )
-    outer_wall: float = setting(0.36, description="Thickness of the outer walls in metres, for the rooms inside.", ge=0.05, le=1.2)
-    inner_wall: float = setting(0.12, description="Thickness of the walls between rooms in metres.", ge=0.03, le=0.6)
+    outer_wall: float = setting(
+        0.36, description="Thickness of the outer walls in metres. A room's outline runs along their outside, so inside it is smaller by this at every outer wall.", ge=0.05, le=1.2
+    )
+    inner_wall: float = setting(
+        0.12, description="Thickness of the walls between rooms in metres. A room's outline runs along their middle, so inside it is smaller by half of this at every such wall.", ge=0.03, le=0.6
+    )
     wings: list[Wing] = setting(
-        default_factory=list, description="Wings built onto a side (L- or T-shaped houses, annexes), moving with the building.", level="basic", max_length=8
+        default_factory=list,
+        description=(
+            "Wings built onto a side (L- or T-shaped houses, annexes), moving with the building. Their rooms are in the building's plans, on every floor the wing reaches. "
+            f"{ROOMS_STAY}"
+        ),
+        level="basic", max_length=8,
     )
 
     def roof_shape(self) -> Roof:

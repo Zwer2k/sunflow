@@ -13,6 +13,8 @@ import pytest
 from sunflow.api import create_app, mcp
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
+from sunflow.devices.discovery import Snapshot
+from sunflow.devices.profiles import ProfileLibrary
 from sunflow.log_buffer import LogBuffer
 from sunflow.mcp_key import McpKey
 from sunflow.settings import Settings
@@ -242,11 +244,31 @@ def test_assistant_edits_the_scene(app: FastAPI, client: TestClient) -> None:
     for north in (180.0, 90.0):
         stored = _rpc(client, "tools/call", {"name": "set_site_scene", "arguments": {"site": SCENE | {"north": north}}})["result"]
         assert "isError" not in stored
-    assert json.loads(stored["content"][0]["text"])["objects"][0]["roof"]["shape"] == "gable"
+    assert json.loads(stored["content"][0]["text"])["site"]["objects"][0]["roof"]["shape"] == "gable"
 
     undone = _rpc(client, "tools/call", {"name": "undo_site_scene", "arguments": {}})["result"]
     assert json.loads(undone["content"][0]["text"])["site"]["north"] == 180.0
     assert app.state.store.load().display.site().north == 180.0
+
+
+def test_assistant_is_told_of_rooms_left_behind(app: FastAPI, client: TestClient) -> None:
+    """The house made wider without its rooms: checked and stored without an error, but with what belongs to no room now and where."""
+    ingress = TestClient(app, client=("172.30.32.2", 50000))
+    ingress.put("/api/v1/config/mcp", json={"areas": ["config", "site_edit"]})
+    app.state.ha, app.state.snapshots, app.state.profiles = AsyncMock(), AsyncMock(), ProfileLibrary(profiles={})
+    app.state.ha.command.return_value = {"latitude": 50.1, "longitude": 8.7}
+    app.state.snapshots.get.return_value = Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
+    house = {"id": "h", "kind": "building", "width": 11, "plans": [{"rooms": [{"id": "hall", "points": [[-5, -4], [5, -4], [5, 4], [-5, 4]]}]}]}
+
+    checked, stored = (
+        json.loads(_rpc(client, "tools/call", {"name": name, "arguments": {"site": {"objects": [house]}}})["result"]["content"][0]["text"])
+        for name in ("check_site_scene", "set_site_scene")
+    )
+
+    assert checked["errors"] == []
+    assert [(hint["kind"], hint["area_m2"], hint["places"]) for hint in checked["hints"]] == [("open", 8.0, [[-5.5, -4.0, -5.0, 4.0], [5.0, -4.0, 5.5, 4.0]])]
+    assert stored["hints"] == checked["hints"]
+    assert stored["site"] == app.state.store.load().display.site().model_dump(mode="json")
 
 
 def test_assistant_handles_several_properties(app: FastAPI, client: TestClient) -> None:

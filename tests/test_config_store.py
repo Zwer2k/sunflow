@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+from pydantic import ValidationError
 import pytest
 from sunflow.config.models import DeviceConfig, RoleOverride, SunflowConfig
+from sunflow.config.site import SiteScene
 from sunflow.config.store import ConfigStore
 
 
@@ -73,6 +75,21 @@ def test_invalid_config_raises_config_error(tmp_path: Path) -> None:
     (tmp_path / "config.json").write_text('{"devices": "broken"}')
     with pytest.raises(ConfigError, match="ungültig"):
         ConfigStore(tmp_path).load()
+
+
+def test_a_rule_added_since_does_not_refuse_what_is_stored(tmp_path: Path) -> None:
+    """A window outline without area could be stored once. Sunflow still starts with it; only a scene given anew is refused."""
+    import json
+
+    scene = {"objects": [{"id": "h", "kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.5, 0]]}]}]}
+    raw = SunflowConfig().model_dump(mode="json") | {"display": {"sites": [scene]}}
+    (tmp_path / "config.json").write_text(json.dumps(raw))
+
+    loaded = ConfigStore(tmp_path).load().display.site()
+
+    assert len(loaded.objects[0].openings[0].points) == 3
+    with pytest.raises(ValidationError, match="the outline has no area"):
+        SiteScene.model_validate(scene)
 
 
 def test_wear_from_purchase_price() -> None:
