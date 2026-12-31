@@ -1,0 +1,1 @@
+Property: "Done" asks what to do with changes that are not saved yet: save, discard or keep editing. Before, the editor closed without a word, the map kept showing the changes, and they were gone after a reload.

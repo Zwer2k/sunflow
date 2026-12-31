@@ -76,7 +76,7 @@ left and the settings on the right.
 4. **Details**: the settings on the right belong to the selected object, or to the property
    itself when nothing is selected.
 5. **Save**: "Save" stores the scene, "Discard" returns to the stored one, "Done" closes the
-   editor. "Earlier version" brings back the version before the one last saved; Sunflow keeps up
+   editor and asks first when changes are still open: save, discard or keep editing. "Earlier version" brings back the version before the one last saved; Sunflow keeps up
    to 20. When something cannot be saved as it is, the reason stands beside it.
 
 | Key | Effect |
