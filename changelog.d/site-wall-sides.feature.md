@@ -1,1 +1,0 @@
-Property: every outer wall can have its own thickness, on wings too. Click an outer wall in the floor plan: a wall against a neighbour's house, for example, mostly has no insulation and is thinner. Room sizes, the view inside and the light in the rooms follow.

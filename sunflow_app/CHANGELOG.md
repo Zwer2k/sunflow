@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.84.24
+
+### New
+
+Property: every outer wall can have its own thickness, on wings too. Click an outer wall in the floor plan: a wall against a neighbour's house, for example, mostly has no insulation and is thinner. Room sizes, the view inside and the light in the rooms follow.
+
+### Fixed
+
+Property: "Done" asks what to do with changes that are not saved yet: save, discard or keep editing. Before, the editor closed without a word, the map kept showing the changes, and they were gone after a reload.
+
+Property: the light in the rooms ("Rooms") is worked out from the rooms and walls as they are now. Before, it could use the floor plan from before the last changes until the page was loaded again.
+
 ## 0.84.23
 
 ### New
