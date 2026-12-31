@@ -1,12 +1,13 @@
 /**
  * One floor of a building seen from inside, as three.js meshes in the building's frame: the rooms'
- * floors, outer walls with their windows, walls between rooms with doors. Walls towards the viewer are
+ * floors, outer walls with their windows, walls between rooms with doors, stairs. Walls towards the viewer are
  * cut low like in a doll's house, only to the eye: they shade as high as they are, and so does what is
  * above the floor, so the sun falls in as it would.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerWalls, labelPlace, middle, nearest, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerWalls, inside, labelPlace, middle, nearest, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy, without } from "./rooms.js";
+import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
 // Height the walls are cut at, over the floor
 const CUT = 1.05;
@@ -19,6 +20,8 @@ const POST = 0.02;
 const LEAST = 0.1;
 // Rooms give back a little light of their own, so they can be told apart in the shade and at night
 const GLOW = 0.2;
+// Steps overlap by this, so no light comes through between them
+const LAP = 0.03;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 
@@ -33,6 +36,44 @@ function slab(outline, y, thick, material) {
   const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false }), material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = y;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Flat pieces over an outline with rectangles left open. */
+function sheets(ring, boxes, y, material) {
+  return without(ring, boxes).map((piece) => {
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(piece.map(([x, z]) => new THREE.Vector2(x, -z)))), material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    return mesh;
+  });
+}
+
+const edgesOf = (ring) => ring.map((a, index) => [a, ring[(index + 1) % ring.length]]);
+
+/** The edges round rectangles open in a floor, each with the floor to its right; none where they meet each other. */
+function rims(ring, boxes) {
+  return boxes.flatMap(([x0, z0, x1, z1]) => edgesOf([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]).flatMap(([a, b]) => {
+    const way = heading(a, b);
+    const cuts = [...boxes.flatMap(([p, q, r, s]) => [[p, q], [r, s]]), ...ring].map((p) => dot(minus(p, a), way)).filter((at) => at > 0 && at < distance(a, b));
+    return [0, ...cuts.sort((p, q) => p - q), distance(a, b)].flatMap((to, index, all) => {
+      if (!index || to - all[index - 1] < 0.001) return [];
+      const beside = along(along(a, way, (all[index - 1] + to) / 2), [way[1], -way[0]], 0.01);
+      const open = !inside(ring, beside) || boxes.some(([p, q, r, s]) => beside[0] > p && beside[0] < r && beside[1] > q && beside[1] < s);
+      return open ? [] : [[along(a, way, to), along(a, way, all[index - 1])]];
+    });
+  }));
+}
+
+/** Upright faces along edges [a, b], seen from their right. A storey is made of them alone: faces inside it would show as fine lines where they end. */
+function upright(edges, y0, y1, material) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(edges.flatMap(([[ax, az], [bx, bz]]) => [bx, y0, bz, ax, y0, az, ax, y1, az, bx, y0, bz, ax, y1, az, bx, y1, bz]), 3));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
@@ -79,9 +120,9 @@ function wallShape(long, high, gaps) {
  * The inside of a floor. userData: turn(toViewer) shows the walls for a direction [x, z] in the
  * building's frame from it to the viewer (null: from above), level(y) tells the height in the world the
  * building stands at, outline and base are the floor's outside and its height over the ground, labels the
- * rooms' names with their places, dispose() frees what is its own.
+ * rooms' names with their places, dispose() frees what is its own. `shell` leaves out what is below the floor.
  */
-export function buildInterior(object, floor) {
+export function buildInterior(object, floor, shell = false) {
   const group = new THREE.Group();
   const { outline, outer, inner } = shellOf(object, floor);
   const plan = planOf(object, floor);
@@ -191,21 +232,56 @@ export function buildInterior(object, floor) {
     raise(a, b, inner, -inner / 2, gaps, null);
   }
 
-  // The floors, each room's a little of its colour in the plan, and the house below as a block
-  group.add(slab(outline, base - SLAB, SLAB, paint("#cfc6b8")));
+  const treads = ["#c79c6c", "#b98d5e"].map((color) => paint(color));
+  /** Stairs as people walk on them, from the height of the floor they start on. */
+  const climb = (stairs, from, height) => {
+    const { steps, rise } = stairGeometry(stairs, height);
+    steps.forEach(({ ring, top }, index) => {
+      const thick = Math.min(rise + LAP, top);
+      group.add(slab(ring, from + top - thick, thick, treads[index % 2]));
+    });
+  };
+  for (const stairs of stairsOn(object, floor)) climb(stairs, base, stairHeight(object, floor));
+
+  // The floors, each room's a little of its colour in the plan, all of them open where stairs come up, and the house below as a block
+  const below = openingsIn(object, floor);
+  const open = below.flatMap(({ boxes }) => boxes);
+  const ground = paint("#cfc6b8");
+  const [round, shaft] = [edgesOf(outline), rims(outline, open)];
+  const top = sheets(outline, open, base, ground);
+  for (const piece of top) piece.castShadow = true;
+  group.add(...top, upright([...round, ...shaft], base - SLAB, base, ground));
+  const taken = takenOn(object, floor);
   const labels = plan.rooms.map((room, index) => {
     const clear = clearOutline(room.points, outline, outer, inner);
     const color = new THREE.Color("#d8cdbb").lerp(new THREE.Color(roomHue(room)), 0.2);
-    const cover = slab(clear, base, 0.006, paint(color));
-    cover.castShadow = false;
-    group.add(cover);
-    const [x, z] = labelPlace(clear);
+    group.add(...sheets(clear, open, base + 0.006, paint(color)));
+    const [x, z] = labelPlace(clear, taken);
     return { index, name: room.name, at: new THREE.Vector3(x, base + 0.05, z) };
   });
-  if (floor > 0) group.add(slab(outline, object.plinth ?? 0.3, base - SLAB - (object.plinth ?? 0.3), paint(object.wall_color ?? "#b48c64", { emissiveIntensity: 0 })));
+  if (floor > 0 && !shell) {
+    const block = paint(object.wall_color ?? "#b48c64", { emissiveIntensity: 0 });
+    const plinth = object.plinth ?? 0.3;
+    if (base - SLAB - plinth > 0.01) group.add(upright(round, plinth, base - SLAB, block));
+    if (below.length) {
+      // The stairs stand in a shaft through the storey below, with a floor of its own
+      const foot = floorBase(object, floor - 1);
+      group.add(upright(shaft, foot, base - SLAB, block), ...open.map(([x0, z0, x1, z1]) => slab([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], foot - 0.02, 0.025, paint("#8d857a"))));
+      for (const { stairs } of below) climb(stairs, foot, stairHeight(object, floor - 1));
+    }
+  }
   // What is above, for its shadow alone: the ceiling, and on it the house and each wing as high as its own walls stand
-  group.add(slab(outline, base + high - 0.04, SLAB, SHADOW_ONLY));
-  for (const { owner, outline: part } of partOutlines(object, floor)) {
+  const wells = floor + 1 < storeys(object).length ? openingsIn(object, floor + 1).flatMap(({ boxes }) => boxes) : [];
+  for (const piece of without(outline, wells)) group.add(slab(piece, base + high - 0.04, SLAB, SHADOW_ONLY));
+  // Light comes down open stairs: there the next floor stands with its windows, not as a block
+  const upper = wells.length ? buildInterior(object, floor + 1, true) : null;
+  upper?.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    if (mesh.castShadow) mesh.material = SHADOW_ONLY;
+    else mesh.visible = false;
+  });
+  if (upper) group.add(upper);
+  for (const { owner, outline: part } of upper ? [] : partOutlines(object, floor)) {
     const above = floorBase(owner, storeys(owner).length) - base - high;
     if (above > 0.01) group.add(slab(part, base + high, above, SHADOW_ONLY));
   }
@@ -215,6 +291,7 @@ export function buildInterior(object, floor) {
     level: (y) => { plane.constant = y + base + CUT; },
     turn: (viewer) => { for (const { normal, show } of turned) show(!normal || !viewer || dot(normal, viewer) > 0.08); },
     dispose: () => {
+      upper?.userData.dispose();
       group.traverse((child) => child.geometry?.dispose());
       for (const material of made) material.dispose();
     },
