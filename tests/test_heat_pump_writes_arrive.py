@@ -244,6 +244,54 @@ async def test_failed_lowering_leaves_the_steps_before_it(tmp_path: Path) -> Non
 # "Write now"
 
 
+# What the user is told
+
+
+async def test_a_failing_write_says_so_and_when_it_is_tried_again(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _control(plant)
+    plant.target(33.0)
+    plant.ha.fail = True
+
+    guard = (await plant.run(30))["guard"]
+
+    assert (guard["setpoint_c"], guard["desired_c"], guard["wait"]["reason"]) == (31.0, 33.0, "failed")
+    assert datetime.fromisoformat(guard["wait"]["until"]) > plant.now
+
+
+async def test_a_block_that_cannot_be_set_is_no_block(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _control(plant)
+    plant.target(25.0)
+    await plant.run(60)
+    plant.ha.fail = True
+    # Too warm (not fast enough for airing), with the set value as low as it goes
+    plant.room = 21.7
+
+    guard = (await plant.run(30))["guard"]
+
+    assert (guard["block"], guard["phase"], guard["wait"]["reason"]) == (False, "running", "failed")
+
+
+async def test_lost_writes_are_told_until_one_arrives(tmp_path: Path) -> None:
+    plant = Plant(tmp_path)
+    await _control(plant)
+    plant.target(33.0)
+    plant.hpsu.lose_writes = True
+
+    lost = [await plant.minute() for _ in range(20)][5:]
+    plant.hpsu.lose_writes = False
+    arrived = await plant.run(20)
+
+    # Also while the next try is under way
+    assert {s["guard"]["adopt"]["missing"] for s in lost} == {True}
+    # What the heat pump shows is not what Sunflow wrote
+    shown = [s["setpoint"] for s in lost if s["setpoint"]["written_c"] == 31.0]
+    assert shown and {(s["written_at"], s["written_reason"]) for s in shown} == {(None, None)}
+    assert (arrived["guard"]["adopt"]["missing"], arrived["setpoint"]["written_c"]) == (False, 33.0)
+    assert arrived["setpoint"]["written_at"] is not None
+
+
 async def _pending(plant: Plant) -> None:
     """A value waits for the minimum spacing."""
     await _control(plant)

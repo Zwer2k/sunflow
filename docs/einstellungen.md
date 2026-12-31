@@ -181,7 +181,8 @@ eine solche Änderung meldet Sunflow als fremden Schreiber). Alle drei Werte zä
 wie das Thermostat „Haus“ in Home Assistant. Daneben das Raum-Ist (gewichtetes Mittel der Räume; ein Raum
 zählt nicht, wenn sein Sensor nicht verfügbar ist oder sein Gerät seit über 2 Stunden nichts gemeldet hat – es
 zählt auch eine andere Messung desselben Geräts, z. B. die Luftfeuchte, weil manche Integrationen eine
-unveränderte Temperatur nicht neu melden). Kommt ein Raum aus „nicht verfügbar“ mit seinem alten Wert zurück,
+unveränderte Temperatur nicht neu melden – oder er unter 5 °C bzw. über 40 °C zeigt, was nur ein defekter Sensor
+oder ein Ersatzwert tut). Kommt ein Raum aus „nicht verfügbar“ mit seinem alten Wert zurück,
 zählt er erst ab der ersten echten Meldung (mehr als 5 Minuten später oder ein anderer Wert): Beim Neustart z. B. von
 Zigbee2MQTT kommt sonst der zuletzt gespeicherte Wert, nicht gemessen. Räume, die so nicht zählen, lassen
 auch Heizkurve, Hausmodell und Verlauf weg, wie beim Lüften.
@@ -228,7 +229,8 @@ Raums ergibt sich, welcher Vorlauf ihn gehalten hätte. Dabei lernt Sunflow auch
 (Stunden, die der Raum je Kelvin Vorlauf braucht). Das Wissen wird **je Bereich der Außentemperatur** gehalten
 (3 K breit): Eine Messung verdrängt nur ältere aus ihrem eigenen Bereich. Was bei Frost gelernt wurde, bleibt
 über milde Wochen erhalten und umgekehrt. Bereiche ohne Messungen folgen den Nachbarn und den **Startwerten**
-– einer Geraden Vorlauf = Raum-Soll + Steilheit × (Raum-Soll − Außen) + Verschiebung, die wie 24 Stunden zählt;
+– einer Geraden Vorlauf = Raum-Soll + (Steilheit × (Raum-Soll − Außen) + Verschiebung) ÷ Anteil der Zeit, in der
+geheizt wird; sie zählt wie 24 Stunden;
 angezeigt wird, aus wie vielen Stunden und bei welchen Außentemperaturen gelernt ist. Gelernt wird ab dem ersten Messwert mit dieser Regelung bzw. ab
 „Lernen neu beginnen“; was vorher aufgezeichnet wurde, zählt nicht. Die ersten Beobachtungen gibt es nach
 sechs Stunden.
@@ -237,7 +239,8 @@ Unter **Gelernt** zeigt ein Diagramm die Kurve über der Außentemperatur, die S
 Stunden und je Bereich einen **Griff**: Wird es bei einem Wetter zu kalt oder zu warm, ziehst du den Griff
 dort nach oben oder unten (auch mit den Pfeiltasten) und übernimmst ihn. Ein gesetzter Punkt ersetzt, was sein
 Bereich wusste, wirkt sofort und gilt, bis neue Messungen aus diesem Bereich ihn ablösen (er zählt wie 24
-gemessene Stunden). „Eigene Punkte entfernen“ nimmt sie zurück, „Lernen neu beginnen“ verwirft alles Gelernte
+gemessene Stunden). Der Vorlauf, den du setzt, bleibt auch, wenn die Wärmepumpe später länger am Tag heizt. „Eigene
+Punkte entfernen“ nimmt sie zurück, „Lernen neu beginnen“ verwirft alles Gelernte
 samt Punkten; die Aufzeichnung bleibt. Die Kachel „Raum zuletzt“ sagt, wie der Raum in den letzten 12 Stunden
 gedriftet ist und wie weit der Vorlauf über oder unter dem lag, was ihn hält.
 
@@ -387,7 +390,8 @@ Startwert der Heizkurve (solange keine Startwerte gesetzt sind und die Wärmepum
 Startwert für die Trägheit des Hauses (100, 60 bzw. 30 Stunden je Kelvin) und wie weit die Regelung in der
 Wetterprognose vorausschaut (3, 2 bzw. 1 Stunde) vor; die gemessenen Daten bleiben erhalten. Die **Außentemperatur** ist wählbar: automatisch (eigener Sensor unter Lernquellen, sonst
 der Sensor der Wärmepumpe), der Außentemperatur-Sensor der Wärmepumpe, der Fühler ihres Außengeräts
-(HPSU: TA2) oder nur der eigene Sensor. Sunflow lernt daraus ein einfaches Wärmemodell des Hauses aus den
+(HPSU: TA2) oder nur der eigene Sensor. Liefert der gewählte Sensor nichts mehr, steht das oben auf der Seite und im
+Journal: Sunflow berechnet dann kein Vorlauf-Ziel und lässt den Stellwert stehen. Sunflow lernt daraus ein einfaches Wärmemodell des Hauses aus den
 Stundenwerten der letzten vier Wochen. Stunden, in denen die Wärmepumpe Warmwasser bereitet oder
 abgetaut hat, lässt es aus – deren Wärme ging nicht ins Haus. Die Stundenwerte kommen zuerst aus den
 Stundenmitteln von Home Assistant; sobald die Aufzeichnung der Wärmepumpe mindestens 7 Tage mit

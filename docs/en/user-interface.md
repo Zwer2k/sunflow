@@ -457,8 +457,8 @@ plugging in to unplugging, pauses included; the recognized vehicle and card are 
 - **Share of the energy** as rings per load and per vehicle, tables per load and per vehicle, and
   the list of sessions with vehicle, card and state of charge before/after.
 - **Heating** (with a heat pump): per day and month the heat (room heating, hot water, defrosting), the
-  electricity, the **coefficient of performance** (heat ÷ electricity over everything, defrosting and starts
-  included; also per room heating and hot water), solar share, cost and saving as for the charging sessions
+  electricity, the **coefficient of performance** (heat ÷ electricity over all times both are known, defrosting and
+  starts included; also per room heating and hot water), solar share, cost and saving as for the charging sessions
   (the heat pump gets its share of the PV surplus by its power), compressor starts and writes. Sunflow takes
   the electricity as Daikin Heat Pump Control does: a measurement of your own chosen in the heat pump's setup
   under "Advanced" at "Electric power", else the inverter power of the UART device (estimated, without fan,

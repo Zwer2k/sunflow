@@ -90,6 +90,10 @@ const WRITE_REASONS = () => ({
   track: t("Nachführen"),
   block_on: t("Sperre an"),
   block_off: t("Sperre aus"),
+  room_warm: t("ausgeschaltet"),
+  handed_back: t("zurückgegeben"),
+  manual: t("manuell"),
+  foreign: t("von außen geändert"),
 });
 // Why a value waits (write layer, 12) or a "write now" lapsed
 const HELD = () => ({
@@ -193,6 +197,7 @@ const WAITS = () => ({
   self_limited: t("Wärmepumpe begrenzt den Vorlauf selbst"),
   spacing: t("Mindestabstand"),
   budget: t("Budget"),
+  failed: t("Schreiben fehlgeschlagen"),
   deadband: t("Abweichung ≤ Totzone"),
 });
 /** Why the set value waits, with the time it ends (short for the chain, long for the detail). */
@@ -588,6 +593,12 @@ class SunflowHeatPump extends LitElement {
     } else if (device.status !== "compatible") {
       tone = "warn";
       main = t("Wärmepumpe: {state}", { state: LINK()[device.status] ?? device.status });
+    } else if (!shadow && guard?.block && guard.block_reason === "room_warm") {
+      // Normal operation, also without a block of its own (off by the lowest set value)
+      const above = flow.room_c == null ? null : Number(flow.room_c) - Number(house?.setpoint_c);
+      main = above > 0
+        ? t("Von Sunflow ausgeschaltet: Raum {room} °C, {k} K über dem Soll. Wieder an, sobald der Raum fast am Soll ist.", { room: one(flow.room_c), k: one(above) })
+        : t("Von Sunflow ausgeschaltet: Der Raum war zu warm.");
     } else if (state.blocked) {
       tone = "warn";
       main = guard?.block_reason === "foreign"
@@ -596,9 +607,11 @@ class SunflowHeatPump extends LitElement {
     } else if (state.activity === "hot_water") main = t("Warmwasser läuft – die Raumregelung pausiert.");
     else if (state.activity === "defrost") main = t("Abtauen – die Raumregelung pausiert.");
     else if (state.valid) {
+      const blind = flow?.reason === "no_outside";
+      if (blind) tone = "warn";
       main = flow?.target_c != null
         ? t("Heizbetrieb: Vorlauf-Ziel {target} °C.", { target: one(flow.target_c) })
-        : t("Heizbetrieb.");
+        : blind ? t("Heizbetrieb, aber keine Außentemperatur: kein Vorlauf-Ziel, der Stellwert bleibt stehen.") : t("Heizbetrieb.");
     } else main = t("Raumregelung pausiert: {reasons}", { reasons: state.frozen.map(frozenText).join(", ") });
     if (paused && !tone) tone = "warn";
     const time = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -613,26 +626,35 @@ class SunflowHeatPump extends LitElement {
             ? t("Nur Lernen: Sunflow würde die Heizkurve so stellen, dass die Wärmepumpe {value} °C Vorlauf rechnet; ihre Kurve gibt jetzt {real} °C.", { value: one(guard.setpoint_c), real: one(curve.flow_c) })
             : t("Nur Lernen: Sunflow würde {name} {value} °C schreiben; in der Wärmepumpe stehen {real} °C.", { name: label(device), value: one(guard.setpoint_c), real: one(values.max_flow_setpoint) });
       } else if (setpoint?.written_c != null) {
-        const args = {
-          value: one(setpoint.written_c), time: setpoint.written_at ? time(setpoint.written_at) : "–",
-          reason: WRITE_REASONS()[setpoint.written_reason] ?? setpoint.written_reason ?? "–",
-        };
-        sub = curve
-          ? t("Vorlauf-Soll der Wärmepumpe {value} °C (Heizkurve {slope}, Raumsoll {room} °C, außen {outside} °C), geschrieben {time} ({reason}).", {
-            ...args, slope: two(curve.slope), room: one(curve.room_c), outside: one(curve.outside_c),
+        const reason = WRITE_REASONS()[setpoint.written_reason] ?? setpoint.written_reason;
+        const at = setpoint.written_at ? time(setpoint.written_at) : "–";
+        const value = curve
+          ? t("Vorlauf-Soll der Wärmepumpe {value} °C (Heizkurve {slope}, Raumsoll {room} °C, außen {outside} °C)", {
+            value: one(setpoint.written_c), slope: two(curve.slope), room: one(curve.room_c), outside: one(curve.outside_c),
           })
-          : t("{name} {value} °C, geschrieben {time} ({reason}).", { ...args, name: label(device) });
+          : t("{name} {value} °C", { name: label(device), value: one(setpoint.written_c) });
+        sub = !reason
+          ? t("{value} laut Wärmepumpe.", { value })
+          : setpoint.written_reason === "foreign"
+            ? t("{value}, von außen geändert {time}.", { value, time: at })
+            : t("{value}, geschrieben {time} ({reason}).", { value, time: at, reason });
       }
       if (guard.phase === "off" && guard.restart_at) {
         sub = `${sub ?? ""} ${t("Kompressor aus: Wiederanlauf um {time}, falls er nicht selbst startet.", { time: time(guard.restart_at) })}`;
       } else if (guard.phase === "starting" && guard.run_since) {
         sub = `${sub ?? ""} ${t("Nach dem Start: Sunflow senkt ab {time} auf das Vorlauf-Ziel.", { time: time(new Date(Date.parse(guard.run_since) + 10 * 60_000).toISOString()) })}`;
-      } else if (guard.wait && guard.wait.reason !== "deadband" && guard.desired_c != null && guard.setpoint_c != null
+      } else if (guard.wait && guard.wait.reason !== "deadband" && guard.wait.reason !== "failed" && guard.desired_c != null && guard.setpoint_c != null
         && Math.abs(guard.desired_c - guard.setpoint_c) > 1e-6) {
         // Why the set value is not the flow target yet
         sub = `${sub ?? ""} ${t("Vorlauf-Ziel {target} °C: {wait}.", { target: one(guard.desired_c), wait: waitText(guard.wait, time, true) })}`;
       }
     }
+    // Writes that fail or get lost: also when only the block is concerned and the set value is the flow target
+    const trouble = shadow || paused || house?.mode === "off" || !guard ? null
+      : guard.wait?.reason === "failed"
+        ? (guard.wait.until ? t("Schreiben fehlgeschlagen, nächster Versuch um {time}.", { time: time(guard.wait.until) }) : t("Schreiben fehlgeschlagen."))
+        : guard.adopt?.missing ? t("Die Wärmepumpe übernimmt nicht, was Sunflow schreibt (zuletzt {value} °C).", { value: one(guard.adopt.value_c) }) : null;
+    if (trouble && !tone) tone = "warn";
     // Only what needs attention; everything else is in the sections below
     const chips = [
       (flow?.limited ?? []).length ? [flow.limited.map((l) => LIMITS()[l] ?? l).join(", "), "warn"] : null,
@@ -645,6 +667,7 @@ class SunflowHeatPump extends LitElement {
           ? html`<div class="status-sub">⚠ ${t("Pausiert, Sunflow schreibt nichts: {reason}", { reason: paused })}
               ${pageLink(this, t("Zu „Sunflow steuert“"), { view: "control", step: "takeover" })}</div>`
           : nothing}
+        ${trouble ? html`<div class="status-sub">⚠ ${trouble}</div>` : nothing}
         ${sub ? html`<div class="status-sub">${sub}</div>` : nothing}
         ${chips.length ? html`<div class="chips">${chips.map(([text, cls]) => html`<span class="chip ${cls}">${text}</span>`)}</div>` : nothing}
       </div>
@@ -675,6 +698,8 @@ class SunflowHeatPump extends LitElement {
       const clamped = Math.min(Number(house.max_c), Math.max(Number(house.min_c), Math.round(value / step) * step));
       if (clamped !== Number(house.setpoint_c)) this._setClimate({ setpoint_c: clamped });
     };
+    const absurd = house.rooms_implausible ?? [];
+    const silent = [...house.rooms_missing, ...house.rooms_stale.filter((e) => !absurd.includes(e))];
     const total = house.rooms_used.length + house.rooms_missing.length + house.rooms_stale.length + (house.rooms_ventilated ?? []).length;
     const first = this._status.devices?.[0];
     const values = first?.state?.values ?? {};
@@ -708,8 +733,11 @@ class SunflowHeatPump extends LitElement {
             ${first?.state ? this._tile(t("Vorlauf"), `${one(values.flow_temperature)} °C`, t("Rücklauf {value} °C", { value: one(values.return_temperature) })) : nothing}
           </div>
         </div>
-        ${house.rooms_stale.length || house.rooms_missing.length
-          ? html`<p class="small warn-text">${t("Nicht berücksichtigt (nicht verfügbar oder seit über 2 h keine Meldung): {rooms}", { rooms: [...house.rooms_missing, ...house.rooms_stale].map((e) => this._roomName(e)).join(", ") })}</p>`
+        ${silent.length
+          ? html`<p class="small warn-text">${t("Nicht berücksichtigt (nicht verfügbar oder seit über 2 h keine Meldung): {rooms}", { rooms: silent.map((e) => this._roomName(e)).join(", ") })}</p>`
+          : nothing}
+        ${absurd.length
+          ? html`<p class="small warn-text">${t("Nicht berücksichtigt (unplausibler Wert, Sensor prüfen): {rooms}", { rooms: absurd.map((e) => this._roomName(e)).join(", ") })}</p>`
           : nothing}
         ${this._renderFastNow(house)}
       </section>
@@ -1097,10 +1125,12 @@ class SunflowHeatPump extends LitElement {
         const rooms = (this._house?.rooms ?? []).map((r) => r.entity_id);
         const aired = new Set((house.ventilation ?? []).map((e) => e.entity_id));
         const out = new Set([...(house.rooms_missing ?? []), ...(house.rooms_stale ?? [])]);
+        const absurd = new Set(house.rooms_implausible ?? []);
         return {
           help: t("Gewichteter Mittelwert der Raumtemperaturen (Gewicht unter Einstellungen → Wärmepumpe). Ein Raum mit schneller Änderung (Lüften, Kochen …) zählt bis zu ihrem Ende nicht; ein Raum ohne Meldung seit 2 h fällt heraus. Sunflow regelt keine einzelnen Räume."),
           tiles: rooms.map((e) => tile(this._roomName(e), row?.rooms?.[e] != null ? `${one(row.rooms[e])} °C` : "–",
-            aired.has(e) ? t("schnelle Änderung, zählt nicht") : out.has(e) ? t("zählt nicht (keine Meldung)") : t("Mittel der letzten 5 min"),
+            absurd.has(e) ? t("zählt nicht (unplausibler Wert)") : aired.has(e) ? t("schnelle Änderung, zählt nicht")
+              : out.has(e) ? t("zählt nicht (keine Meldung)") : t("Mittel der letzten 5 min"),
             aired.has(e) || out.has(e) ? "warn" : "")),
           notes: this._renderFastRecent(house),
         };
@@ -1363,7 +1393,7 @@ class SunflowHeatPump extends LitElement {
 
   /** Whether the heat pump took the last written value over. */
   _renderAdopt(guard) {
-    if (guard.adopt?.state === "missing") {
+    if (guard.adopt?.missing) {
       return html`<p class="small warn-text">${t("Zuletzt geschriebener Wert {value} °C von der Wärmepumpe nicht übernommen.", { value: one(guard.adopt.value_c) })}</p>`;
     }
     if (guard.adopt?.state === "limited") {
@@ -1634,7 +1664,7 @@ class SunflowHeatPump extends LitElement {
       <div class="group">
         <div class="title-row"><h3>${named ? t("Startwerte der Heizkurve ({name})", { name: device.name }) : t("Startwerte der Heizkurve")}</h3>
           <span class="small muted">${SLOPE_SOURCES()[stored.source ?? curve.start_source] ?? ""}</span></div>
-        <p class="help small">${t("Die Gerade, zu der das Lernen hinzieht: Vorlauf = Raum-Soll + Steilheit · (Raum-Soll − Außen) + Verschiebung. Ohne eigene Werte liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU „Heizkurve“; eine Verschiebung kennt sie nicht, dann 0 K). Eine Änderung wirkt sofort; die beobachteten Stunden bleiben und werden neu verrechnet. „Gelerntes übernehmen“ macht die gelernte Gerade zum Start. Die Kurve selbst verschiebst du im Diagramm darüber.")}</p>
+        <p class="help small">${t("Die Gerade, zu der das Lernen hinzieht: Vorlauf = Raum-Soll + (Steilheit · (Raum-Soll − Außen) + Verschiebung) ÷ Anteil der Zeit, in der geheizt wird. Ohne eigene Werte liest Sunflow die Steilheit einmal aus der Wärmepumpe (HPSU „Heizkurve“; eine Verschiebung kennt sie nicht, dann 0 K). Eine Änderung wirkt sofort; die beobachteten Stunden bleiben und werden neu verrechnet. „Gelerntes übernehmen“ macht die gelernte Gerade zum Start. Die Kurve selbst verschiebst du im Diagramm darüber.")}</p>
         <div class="fields">
           <label class="field narrow">
             <span class="field-label">${t("Steilheit S")}</span>

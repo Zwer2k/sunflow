@@ -113,7 +113,7 @@ async def test_failed_block_leaves_an_unconfirmed_release_open(tmp_path: Path) -
     before = guard.snapshot()
     guard.switching_off()
 
-    guard.undo(guard.last, {"reason": "block_on"}, before)
+    guard.undo(guard.last, {"reason": "block_on", "phase": "running"}, before)
 
     assert (guard.off_real, guard.release_at, guard.release_tries) == (False, plant.now, 2)
 

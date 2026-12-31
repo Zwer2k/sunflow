@@ -480,8 +480,8 @@ nach einer Stunde ohne Leistung.
   Verbraucher und je Fahrzeug und die Liste der Ladevorgänge mit Fahrzeug, Karte und Ladestand
   vorher/nachher.
 - **Heizen** (mit Wärmepumpe): je Tag und Monat die Wärme (Raumheizung, Warmwasser, Abtauen), der Strom, die
-  **Arbeitszahl** (Wärme ÷ Strom über alles, Abtauen und Starts eingeschlossen; dazu je Raumheizung und
-  Warmwasser), Sonnenanteil, Kosten und Ersparnis wie bei den Ladevorgängen (die Wärmepumpe bekommt ihren
+  **Arbeitszahl** (Wärme ÷ Strom über alle Zeiten, in denen beides bekannt ist, Abtauen und Starts eingeschlossen;
+  dazu je Raumheizung und Warmwasser), Sonnenanteil, Kosten und Ersparnis wie bei den Ladevorgängen (die Wärmepumpe bekommt ihren
   Anteil am PV-Überschuss nach ihrer Leistung), Kompressorstarts und Schreibvorgänge. Den Strom nimmt Sunflow
   wie Daikin Heat Pump Control: eine eigene Messung, die du in der Einrichtung der Wärmepumpe unter „Erweitert“
   bei „Stromaufnahme“ wählst, sonst die Inverter-Leistung des UART-Geräts (geschätzt, ohne Lüfter, Pumpe und

@@ -138,6 +138,8 @@ class Minute:
     heat_source: str | None
     outside_c: float | None
     rooms: dict[str, float]
+    # Where the outside temperature comes from (house.outside_source)
+    outside_entity: str | None = None
     # Rooms changing fast in this minute, and rooms not reported for real (6): the control does not count them
     ventilation: tuple[str, ...] = ()
     stale: tuple[str, ...] = ()
@@ -475,6 +477,7 @@ class HeatPumpRecorder:
             heat_w=heat_w,
             heat_source=source,
             outside_c=_number(snapshot.states.get(recording.outside_entity)) if recording.outside_entity else None,
+            outside_entity=recording.outside_entity,
             rooms=rooms,
             ventilation=aired,
             stale=stale,

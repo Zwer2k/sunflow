@@ -177,7 +177,8 @@ change as a foreign writer). All three values count in the same budget.
 the thermostat "Haus" in Home Assistant. Next to it the room temperature (weighted mean of the rooms; a
 room does not count while its sensor is unavailable or its device has not reported for more than 2 hours –
 another reading of the same device counts as well, e.g. the humidity, as some integrations do not report an
-unchanged temperature again). A room back from "unavailable" with its old value counts only from its first real
+unchanged temperature again – or while it shows less than 5 °C or more than 40 °C, which only a broken sensor
+or a substitute value does). A room back from "unavailable" with its old value counts only from its first real
 report (more than 5 minutes later, or another value): when e.g. Zigbee2MQTT restarts, it sends the last value it kept, not a
 measurement. Rooms that do not count this way are left out of the heating curve, the house model and the
 history as well, as when airing.
@@ -220,14 +221,16 @@ follows which flow would have held it. Sunflow also learns the **inertia** of th
 per kelvin of flow). The knowledge is kept **per range of the outside temperature** (3 K wide): a measurement
 displaces only older ones of its own range. What was learned in frost stays through mild weeks and the other
 way round. Ranges without measurements follow their neighbours and the **start values** – a straight line flow
-= room setpoint + slope × (room setpoint − outside) + shift that counts like 24 hours; shown is from how many
+= room setpoint + (slope × (room setpoint − outside) + shift) ÷ share of the time spent heating that counts like
+24 hours; shown is from how many
 hours and at which outside temperatures it was learned. Learning begins with the first measurement under this control, or with "Begin learning anew"; what was
 recorded before does not count. The first observations come after six hours.
 
 Under **Learned** a chart shows the curve over the outside temperature, the start curve, the observed hours and
 a **handle** per range: when it gets too cold or too warm in some weather, drag the handle there up or down
 (also with the arrow keys) and apply it. A point you set replaces what its range knew, acts at once and counts
-until new measurements of that range replace it (it counts like 24 measured hours). "Remove my points" takes
+until new measurements of that range replace it (it counts like 24 measured hours). The flow you set stays even
+when the heat pump later heats for more of the day. "Remove my points" takes
 them back, "Begin learning anew" drops everything learned with the points; the recording stays. The tile "Room
 lately" tells how the room drifted over the last 12 hours and how far the flow was above or below what holds it.
 
@@ -372,7 +375,8 @@ of the inertia of the house (100, 60 or 30 hours per kelvin) and how far the con
 weather forecast (3, 2 or 1 hour); the measured data are kept.
 The **outside temperature** can be chosen: automatic (own sensor under learning sources, else the heat
 pump's sensor), the heat pump's outside temperature sensor, the sensor of its outdoor unit (HPSU: TA2)
-or only the own sensor. From the hourly values of the last four weeks Sunflow learns a simple thermal
+or only the own sensor. When the chosen sensor gives nothing any more, the page says so at the top and the journal
+too: Sunflow then computes no flow target and leaves the set value as it is. From the hourly values of the last four weeks Sunflow learns a simple thermal
 model of the house. Hours in which the heat pump made hot water or defrosted are left out – their heat
 did not go into the house. The hourly values first come from Home Assistant's hourly means; once the
 heat pump's recording holds at least 7 days of valid heating (at least 1 hour each), from its 5 minute
