@@ -61,8 +61,11 @@ ausgeschaltet wird.
   setzen, wie geplant.
 - **PV abregeln**: nur bei freigegebenen Anlagen und nur, wenn Einspeisen kostet (negative
   Vergütung oder über der netzdienlichen Grenze). Eine Grenze, die der Wechselrichter schon hatte
-  (z. B. 70 % vom Netzbetreiber), überschreitet Sunflow nie und stellt sie danach wieder ein. Solange
-  abgeregelt wird, steht das oben auf der Seite „Steuerung“.
+  (z. B. 70 % vom Netzbetreiber), überschreitet Sunflow nie und stellt sie danach wieder ein; solange
+  sie nicht lesbar ist, wartet das Abregeln. Lädt nach Plan auch ein Speicher an einem anderen
+  Wechselrichter, bleibt für ihn genug PV übrig. Nimmt er sie nicht, wird sie nach fünf Minuten
+  abgeregelt und ihm nach einer Stunde wieder angeboten. Solange abgeregelt wird, steht das oben auf der
+  Seite „Steuerung“.
 
 Werte, die das Gerät dauerhaft im Flash speichert (z. B. Betriebsmodus), schreibt Sunflow nur,
 wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
@@ -74,7 +77,8 @@ wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
   ihrem vorherigen Strom und Phasenmodus, evcc in seinen vorherigen Modus, eine PV-Begrenzung wird
   aufgehoben. Eigene Verbraucher ohne eigene Regelung (Heizstab, Steckdose) gehen aus. Antwortet ein
   Gerät gerade nicht, steht bei ihm „Noch nicht zurückgegeben“ mit dem, was es noch tut; Sunflow versucht
-  es jede Minute wieder. Eine Wärmepumpe behält, was zuletzt geschrieben wurde; hatte Sunflow sie
+  es jede Minute wieder. Das gilt auch für ein Gerät, das du entfernst oder abschaltest: Die Einstellungen
+  sagen dann, dass es noch offen ist. Eine Wärmepumpe behält, was zuletzt geschrieben wurde; hatte Sunflow sie
   ausgeschaltet, gibt es sie wieder frei.
 - **Kein aktueller Plan**: Ist der Plan älter als 30 Minuten oder wird die App beendet, stellt
   Sunflow Speicher auf Eigenverbrauch, überlässt Wallboxen ihrer eigenen Logik und schaltet eigene
@@ -84,9 +88,11 @@ wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
 - **Home Assistant nicht erreichbar**: Geräte, die Sunflow direkt anspricht (Modbus, HTTP), bekommen nach
   30 Minuten ihre eigene Regelung zurück.
 - **Befehl kommt nicht an**: Zeigt Home Assistant ein Gerät als nicht verfügbar, sagt Sunflow das am
-  Gerät und versucht es jede Minute wieder. Zieht ein angehaltenes Gerät nach fünf Minuten noch Strom,
+  Gerät und versucht es jede Minute wieder. Wallboxen, die manche Schalter nur mit angestecktem Auto
+  anbieten, melden ohne Auto keinen Fehler. Zieht ein angehaltenes Gerät nach fünf Minuten noch Strom,
   hält Sunflow es noch einmal an und warnt.
-- **Andere Steuerungen**: Steuert evcc gerade selbst den Hausspeicher, pausiert Sunflow. Wird eine
+- **Andere Steuerungen**: Steuert evcc gerade selbst den Hausspeicher (jeder Speichermodus außer
+  „Normal“), pausiert Sunflow, auch beim Beenden der App: evcc behält ihn. Wird eine
   Wallbox auch an anderer Stelle gesteuert (Automation, Zeitplan), schalte das dort aus; fremde
   Änderungen stehen im Protokoll.
 - **Neustart des Wechselrichters**: Beim Sofar liegen die Steuerwerte nur im RAM. Nach einem
@@ -100,8 +106,8 @@ Modbus-Exception). Ein Fehler, der jede Minute wiederkommt, steht nur einmal da.
 an die Wärmepumpe (Aktion „Wärmepumpe“, mit Wert und Grund); auch nach ihr lässt sich filtern.
 
 Ändert jemand anderes einen Stellwert an einem gesteuerten Gerät, z. B. in der App des
-Herstellers, in einer Automation oder in Home Assistant, steht das ebenfalls im Protokoll, mit
-dem, was Home Assistant über den Auslöser weiß. Das Protokoll reicht 14 Tage zurück und ist im
+Herstellers, in einer Automation, einer anderen App (z. B. Node-RED) oder in Home Assistant, steht das
+ebenfalls im Protokoll, mit dem, was Home Assistant über den Auslöser weiß. Das Protokoll reicht 14 Tage zurück und ist im
 Datenexport enthalten.
 
 ## Geänderte Einstellungen

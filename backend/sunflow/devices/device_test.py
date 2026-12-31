@@ -154,10 +154,11 @@ MarkFn = Callable[[dict[str, Any] | None], None]
 class ModeControl:
     """Switch the device into its control mode and back.
 
-    ensure() returns the previous option if it had to switch, else None.
+    current() returns the option to go back to, None when it is the control mode already.
     """
 
-    ensure: Callable[[], Awaitable[str | None]]
+    current: Callable[[], Awaitable[str | None]]
+    ensure: Callable[[], Awaitable[None]]
     set: Callable[[str], Awaitable[None]]
 
 
@@ -212,15 +213,17 @@ async def run_device_test(
             raise ExecutorError(t("Keine Batterieleistung lesbar – Test nicht möglich"))
         action, power, expectation = choose_test(median(baseline), supported)
         state.test_action, state.test_power, state.expectation = action, power, expectation
+        if mode is not None:
+            state.message = t("Prüfe Betriebsmodus …")
+            # Before the switch: one without an answer may have gone through all the same
+            state.previous_mode = await mode.current()
 
         # From here on every exit path restores window and mode; the marker survives a
         # crash of the app so the user can restore later
         commanded = True
         remember()
         if mode is not None:
-            state.message = t("Prüfe Betriebsmodus …")
-            state.previous_mode = await mode.ensure()
-            remember()
+            await mode.ensure()
         state.message = t("Testbefehl aktiv: {expectation}", expectation=expectation)
         calls = await run_action(action, {"P": power})
         state.calls += calls

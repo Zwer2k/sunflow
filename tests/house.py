@@ -52,7 +52,10 @@ class House:
                 }
                 for e in self.values
             ],
-            states={e: {"entity_id": e, "state": v, "attributes": {}} for e, v in self.values.items()},
+            states={
+                e: {"entity_id": e, "state": v, "attributes": {"max": self._maximum[e]} if e in self._maximum else {}}
+                for e, v in self.values.items()
+            },
             energy_prefs=None,
         )
 

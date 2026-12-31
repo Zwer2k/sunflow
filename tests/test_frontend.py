@@ -648,6 +648,42 @@ def test_disable_device_keeps_settings(tmp_path: Path) -> None:
     assert client.put("/api/v1/config/devices/nope/enabled", json={"enabled": True}).status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        pytest.param("PUT", "/api/v1/config/devices/wb/enabled", {"enabled": False}, id="disabled"),
+        pytest.param("DELETE", "/api/v1/config/devices/wb", None, id="removed"),
+    ],
+)
+def test_a_device_that_does_not_take_the_hand_back_says_so(tmp_path: Path, method: str, path: str, body: dict[str, bool] | None) -> None:
+    """The answer tells what to look at; settings saved while the device was given back are kept."""
+    from sunflow.config.models import DeviceConfig, SunflowConfig
+    from sunflow.config.store import ConfigStore
+
+    store = ConfigStore(tmp_path)
+    store.save(SunflowConfig(devices=[
+        DeviceConfig(id="wb", ha_device_id="x", profile="goecharger_mqtt/charger", profile_version=1, name="Wallbox"),
+    ]))
+
+    class Controller:
+        """Its wallbox does not answer; meanwhile somebody saves another setting."""
+
+        async def hand_back_device(self, device: DeviceConfig) -> str:
+            config = store.load()
+            config.control.enabled = True
+            store.save(config)
+            return "switch.wb ist nicht verfügbar"
+
+    app = create_app()
+    app.state.store, app.state.controller = store, Controller()
+    app.state.runner = type("Runner", (), {"request_replan": lambda self: None})()
+
+    answer = TestClient(app).request(method, path, json=body).json()
+
+    assert answer["warning"].startswith("Wallbox ließ sich nicht zurückgeben: switch.wb ist nicht verfügbar.")
+    assert (store.load().devices, store.load().control.enabled) == ([], True)
+
+
 def test_loadpoint_kind_sets_the_category(tmp_path: Path) -> None:
     """An evcc loadpoint is a wallbox or heat; the choice is stored and wins over the SoC unit."""
     from types import SimpleNamespace
