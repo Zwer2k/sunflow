@@ -1,5 +1,154 @@
 # Changelog
 
+## 0.84.22
+
+### New
+
+A guest's car can be chosen at the wallbox ("Another car (guest)"): the wallbox regulates itself until it is unplugged. "Pause" also stops a car Sunflow does not recognize.
+
+A heat pump in "Learning + control" stands among the devices under "Sunflow controls", with what Sunflow does there and a
+link to its mode, and counts for the question before control is switched on. Its own page says when Sunflow writes nothing
+although "Learning + control" is chosen, and why.
+
+Sunflow measures on how many phases a car charges when that is not entered, so a one-phase car is planned with its real power and ready in time.
+
+### Fixed
+
+An awning Sunflow moved out rolls in when the control is switched off or the App stops, because nobody watches the wind for it any more.
+
+An awning stays protected when its wind or rain sensor fails: the weather entity counts meanwhile, and without any wind value
+the awning comes in after a quarter of an hour. One awning that does not answer no longer leaves the others out in a storm, and
+one that only opens and closes is no longer taken for moved by hand.
+
+The plan counts on what each battery can do: one that cannot limit its charging is filled by PV above the everyday charge limit, and one that cannot be held is named instead of offering "Hold". The minimum state of charge says where Sunflow writes it into the inverter.
+
+Batteries do what they are told for as long as planned: a Growatt with solax_modbus 2026.12 may charge from the grid again (its
+permission was renamed), and a SolarEdge with Home Assistant's own integration keeps a command longer than an hour and falls
+back to self-consumption when Sunflow is gone.
+
+A car that is not ready at its time and still plugged in charges on for up to two hours instead of stopping and waiting for the next day.
+
+A car that takes no power although the wallbox lets it is reported after some 12 minutes, also when Sunflow has no way to wake
+it: usually a charge limit or departure time set in the car keeps it from charging. Before, the control showed the planned
+power for hours.
+
+A change "until the end of charging" also ends when the car left while the wallbox was offline or Sunflow restarted.
+
+The estimated state of charge of a car no longer falls back to its last report when Sunflow or Home Assistant restarts.
+
+A charge limit Sunflow wrote into the car is set back to the car's own after unplugging or when Sunflow stops controlling the wallbox.
+
+"Now", "As fast as possible" and charging below the minimum state of charge give the car full power again whatever the sun
+does. When a part of it was planned from the sun, clouds throttled the car or switched it off. What a car's own settings say
+("As fast as possible") now ignores the priority limits as the button does.
+
+A car without a departure time (set or learned) is charged at most two days after it was plugged in, and a hot water tank without a learned use within a day. Every new plan moved that time along and saw later charging without its losses, so with a fixed or a dynamic tariff in the dark season the charge could be put off for days while the control said "not now". At nearly the same price Sunflow now charges sooner rather than later.
+
+The control says what is really going on: a device that could not be handed back yet still shows what it last did, with the
+error; one that is not controlled no longer keeps an old error, and one of the other Sunflow App says so. A refused switch
+says why until you change something again, instead of for a few seconds. The menu bar follows the main switch at once, the
+planning page no longer claims to carry out the battery's plan when the battery is not controlled, and the log names every
+value written to directly connected devices. The device test says what is missing for a check it cannot make right now, is
+green only when it passed, and leads to the setting when a sign is wrong.
+
+An own consumer with an energy demand per day (e.g. a pool pump) gets it once a day. Every new plan asked for the full need again, so it could run all day and draw several times its need. What it already took counts now, without "Ready by" its day ends at midnight, and a consumer without a power measurement counts with its full power while Sunflow has it switched on.
+
+At the same price all day (or for hours) the battery covers the house at once, instead of holding first and changing its mode with every new plan.
+
+A loadpoint of evcc no longer charges with full power from the grid when the plan counts on the sun: evcc got "Now" as soon as
+the plan bought 100 W. Now it follows the sun alone, charges with its smallest power plus the sun when the plan buys a part, and
+with full power only when the plan buys nearly all. On sun the plan did not expect, evcc starts and stops as other wallboxes do
+(a cloud no longer switches it off), and the card says why it charges.
+
+While evcc controls the home battery, Sunflow leaves it alone in every case: also when evcc holds or charges it (Sunflow only
+knew "locked"), and when the App stops or the control is switched off. Before, handing the battery back undid evcc's command,
+which evcc sends only once.
+
+Loadpoints of evcc 0.316 and later work again: evcc replaced the modes "PV" and "Min+PV" by "Smart" with a separate switch
+for charging all the time, so Sunflow could no longer let evcc follow the sun and gave back a mode evcc no longer knows. As
+before, a loadpoint gets back what it was set to, also when evcc was updated in the meantime.
+
+The set value of the heat pump no longer follows slow swings of the flow, and at night Sunflow no longer raises it above the heat pump's own limit.
+
+A heat pump that Sunflow switched off heats again in every case: when the App is stopped or killed while the call is still
+under way, when the call fails although the block arrived, when the App stops beside the other Sunflow App, and – new –
+after ten minutes without an answer from the App (released by the integration's watchdog). The same holds when the
+control is switched off and on again while the heat pump does not show its block. Before, such a block could stay on and
+was then treated as somebody else's.
+
+Hot water no longer counts as heating when Sunflow learns how far the flow may be lowered.
+
+Heat pump: minutes in which only the heat pump's own values were missing no longer count as time without heating for the heating curve and the house model.
+
+After a higher room setpoint, an absence or a limited night the rooms no longer get warmer than wanted. The setpoint is reached a little later.
+
+While the heat pump limits the flow itself (by T-Vorlauf Tag, or by Max T-Vorlauf below its own heating curve), Sunflow now
+lowers the flow from there and goes on learning. Before, it waited for the limit to end: a steep heating curve from mild
+weather kept the heat pump at the upper limit of the flow for good once it got cold.
+
+A block of Sunflow's that was not released yet is released again when the App stops or no longer answers, and the integration repeats what does not arrive. The journal no longer names someone else for Sunflow's own switching.
+
+A heat pump too large for the weather is switched off through its block once the rooms are 0.5 K too warm, also while Sunflow is still learning. Before, it kept cycling and Sunflow never began to control it.
+
+A heat pump without a room thermostat block (Elco) is still switched off in warm rooms after its start margin was learned, and a lost write no longer leaves it off.
+
+A heat pump that shows no program, bypass valve or error code (Elco AEROTOP over ebusd) heats validly for Sunflow all the same; before, nothing the control needs was ever learned from it.
+
+Writing to the heat pump:
+
+- An unavailable entity counts as a failed write, and a value the heat pump already has is not written again.
+- A value that arrived although no answer came is no longer reported as changed by somebody else.
+- With the heat pump's own heating curve, its room setpoint and Max T-Vorlauf are written again when they never arrived.
+  Where that curve cannot give the flow target (mild weather), Sunflow no longer writes the same slope until the day's
+  budget is gone.
+- A lowered upper limit of the set value holds at once, however small the step.
+- "Write now" says so when the value did not go through.
+
+Heat pump: a room sensor that shows an impossible temperature (below 5 or above 40 °C, e.g. 0 or 85 °C of a broken sensor)
+no longer steers the heating; the page names it. When the outside temperature is missing, the page and the journal say so.
+Writes that fail or never arrive show as a warning at the top until one arrives, instead of as written, and a heat pump
+Sunflow switched off says so with the reason. A flow you set in the heating curve stays when the heat pump later heats for
+more of the day. The coefficient of performance no longer drops when only the electricity meter goes on.
+
+"Now" for hot water heats until the target is reached, also when a price for the usual heating is set.
+
+The setting for the grid import says that it is a target for the plan and does not protect the house connection.
+
+PV that sits at a limit no longer counts as bad weather: the limit stays instead of being lifted and set again, no battery energy goes into the grid meanwhile, and the PV forecast does not learn from it.
+
+The control log also shows what another App of Home Assistant (e.g. Node-RED) or somebody with the same access as Sunflow
+changed at a controlled device. Until now these changes counted as Sunflow's own and were left out.
+
+A car that charges on one phase gets the sun planned for it also at a wallbox set to always three phases. It stayed off below
+4.1 kW of sun, although this car only needs 1.4 kW.
+
+While the Supervisor does not answer (e.g. because it restarts), Sunflow no longer takes the other Sunflow App for stopped:
+stable and Edge could control the same devices for a moment.
+
+"Pause" also holds when there is no plan. Without the battery's values the loads follow the last plan for up to six hours, and a heating rod switched on by hand is no longer switched off every minute when there is no plan.
+
+Limiting the PV leaves enough of it for a battery at another inverter that the plan wants to charge; if the battery does not
+take it, the sun is curtailed after five minutes and offered again an hour later. A limit the inverter has of its own is read
+before Sunflow sets one, so a device that is silent at that moment no longer loses it. A Fronius GEN24 needs its rated power
+("Max. AC power") for this: with the value assumed until now, a smaller or larger inverter was limited wrongly.
+
+A device you remove, disable or set up differently while Sunflow controls it is really given back: if it does not answer at that
+moment, Sunflow says so and keeps trying, instead of leaving a battery charging from the grid or a heating rod switched on. A
+device given another entity or profile is handed back with its old setup first.
+
+A setting changed while Sunflow learned a battery value (once a day and after every start) is no longer overwritten, e.g. the main switch or a pause.
+
+A grid meter that reports slowly or stands still no longer drives a car up to full power or the PV limit down to zero.
+
+Taking over and giving back works when an answer gets lost or only part of a device is there: the operating mode a battery had
+before is remembered although Home Assistant reported no success, the remaining settings are given back when one of them fails,
+and a wallbox that offers some switches only with a car plugged in no longer shows an error without one. A Homevolt battery
+passes its device test, whose settings only appear one after the other.
+
+A car whose state of charge is unknown is charged instead of staying locked at the wallbox, also with "At once": it counts from empty since it was plugged in, and as full once it takes no more. Without a battery capacity the wallbox regulates itself, except in a pause.
+
+Wallboxes whose maximum current in Home Assistant is lower than Sunflow's value (OCPP, Mennekes Amtron, NRGkick, Lektrico, V2C) are switched on and given back again. An OCPP wallbox gets a new current every 3 minutes at most, and a Wallbox waiting in a queue counts as plugged in.
+
 ## 0.84.21
 
 ### New

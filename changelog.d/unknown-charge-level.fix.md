@@ -1,1 +1,0 @@
-A car whose state of charge is unknown is charged instead of staying locked at the wallbox, also with "At once": it counts from empty since it was plugged in, and as full once it takes no more. Without a battery capacity the wallbox regulates itself, except in a pause.

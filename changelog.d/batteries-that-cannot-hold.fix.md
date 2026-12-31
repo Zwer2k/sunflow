@@ -1,1 +1,0 @@
-The plan counts on what each battery can do: one that cannot limit its charging is filled by PV above the everyday charge limit, and one that cannot be held is named instead of offering "Hold". The minimum state of charge says where Sunflow writes it into the inverter.
