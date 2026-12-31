@@ -544,6 +544,7 @@ export default {
   "Sunflow rechnet die geplante Leistung linear um: 0 W ist 0, die volle Leistung dieser Wert (z. B. 100 bei Prozent, 3000 bei Watt).": "Sunflow converts the planned power linearly: 0 W is 0, the full power this value (e.g. 100 for percent, 3000 for watts).",
   "Sunflow schaltet das Gerät nie. Es lernt aus der Leistungsmessung, wann und wie viel es läuft (Analyse → Lernen).": "Sunflow never switches the device. It learns from the power measurement when and how much it runs (Analysis → Learning).",
   "Sunflow schaltet so viele Relais ein, wie in die geplante Leistung passen, und wechselt täglich, welches zuerst kommt.": "Sunflow switches on as many relays as fit into the planned power and changes daily which one comes first.",
+  "Sunflow schreibt diesen Wert in das Gerät und ersetzt damit den dort eingestellten.": "Sunflow writes this value into the device and so replaces the one set there.",
   "Sunflow stellt jetzt am Wechselrichter den Eigenverbrauch und den Betriebsmodus „{mode}“ wieder her.": "Sunflow will now restore self-consumption and the operating mode \"{mode}\" on the inverter.",
   "Sunflow stellt jetzt am Wechselrichter den Eigenverbrauch wieder her.": "Sunflow will now restore self-consumption on the inverter.",
   "Sunflow steuert nichts – die Planung zeigt, was es tun würde.": "Sunflow controls nothing – the plan shows what it would do.",

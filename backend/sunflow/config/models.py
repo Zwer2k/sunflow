@@ -846,6 +846,8 @@ class DeviceOverride(BaseModel):
     until: datetime | None = None
     # At a wallbox: ends when the car is unplugged (the charging session is over)
     until_done: bool = False
+    # Its car was plugged in, so a wallbox without one ends it, also when nobody saw the car leave
+    car_seen: bool = False
 
     def active(self, now: datetime) -> bool:
         """Return True while the override applies."""

@@ -18,6 +18,7 @@ from sunflow.devices.device_test import choose_test
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import EepromGuard, ExecutorError, plan_battery
 from sunflow.devices.profiles import ProfileLibrary, battery_actions, supported_action
+from sunflow.devices.site import writes_min_soc
 from sunflow.direct.hub import DirectHub, direct_device_id
 from sunflow.planning.optimizer import BatterySpec, PlanSlot, Settings
 from sunflow.planning.plan import device_actions, restrict_to_device
@@ -266,3 +267,32 @@ async def test_controller_limits_pv_by_the_measured_export(tmp_path: Path) -> No
         assert dummy.writes[-1] == (300, [10000])
         assert TakeoverMarker(tmp_path).get() == {}
         await hub.stop()
+
+
+@pytest.mark.parametrize(
+    ("actions", "limit_wh", "told"),
+    [
+        pytest.param({"auto", "hold", "limit_charge", "force_charge"}, 8000.0, [], id="can-do-both"),
+        pytest.param({"auto", "hold", "force_charge"}, 8000.0, ["kann das Laden nicht begrenzen"], id="no-charge-limit"),
+        pytest.param({"auto", "hold", "force_charge"}, None, [], id="no-limit-wanted"),
+        pytest.param({"auto", "force_charge"}, None, ["lässt sich nicht halten"], id="no-hold"),
+    ],
+)
+def test_the_plan_says_what_a_battery_cannot_do(actions: set[str], limit_wh: float | None, told: list[str]) -> None:
+    """Named beside the plan, so nobody counts on it."""
+    warnings: list[str] = []
+    restrict_to_device(BATTERY_SPEC, actions, Settings(soc_limit_wh=limit_wh), warnings, "Speicher")
+    assert [any(text in warning for warning in warnings) for text in told] == [True] * len(warnings)
+
+
+@pytest.mark.parametrize(
+    ("profile", "written"),
+    [
+        pytest.param("kostal_plenticore/plenticore", True, id="kostal"),
+        pytest.param("modbus/victron_gx", True, id="victron"),
+        pytest.param("solax_modbus/sofar", False, id="sofar"),
+    ],
+)
+def test_minimum_written_into_the_device(library: ProfileLibrary, profile: str, written: bool) -> None:
+    """Where Sunflow replaces the inverter's own minimum, the settings say so."""
+    assert writes_min_soc(library.profiles[profile]) is written

@@ -9,7 +9,7 @@ from sunflow.control.controller import PlanController, TakeoverMarker
 from sunflow.control.pv_limit import export_above_plan, pv_limit_w, shares
 from sunflow.devices.profiles import ProfileLibrary
 
-from tests.house import House, after, config_of, device_of, plan_of
+from tests.house import House, after, config_of, device_of, metered, plan_of
 
 HUAWEI = "huawei_solar/pv_only"
 LIMIT, OUTPUT = "number.active_power_fixed_value_derating", "sensor.active_power"
@@ -55,7 +55,7 @@ class Plant:
             # A limit of 0 or none: the inverter gives what the sun does
             output = min(SUN_W, float(self.house.values.get(LIMIT, 0)) or SUN_W)
             self.house.values[OUTPUT] = str(output)
-            live = SimpleNamespace(grid_w=load - output, pv_w=output, battery_w=0.0, consumers={}, levels={}, soc_wh=None)
+            live = SimpleNamespace(grid_w=metered(load - output, minute), pv_w=output, battery_w=0.0, consumers={}, levels={}, soc_wh=None)
             plan = plan_of({"curtail_w": curtail_w, "pv_w": SUN_W, "export_w": export_w})
             await self.controller.tick(self.config, plan, now, self.house.snapshot(), now, live)
             grid.append(load - output)
@@ -177,7 +177,7 @@ async def next_to_a_battery(
         battery = max(min(pv - load(minute), takes(minute)), -5000.0)
         rows.append(
             SimpleNamespace(
-                grid_w=load(minute) + battery - pv, pv_w=pv, battery_w=battery, battery_powers={"bat": battery}, soc_wh=None,
+                grid_w=metered(load(minute) + battery - pv, minute), pv_w=pv, battery_w=battery, battery_powers={"bat": battery}, soc_wh=None,
                 consumers={}, levels={},
             )
         )

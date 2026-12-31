@@ -100,8 +100,13 @@ async def _hand_back_all(app: FastAPI) -> None:
         if flow is not None:
             await flow.hand_back_all(datetime.now(UTC))
 
+    async def awnings() -> None:
+        runner = app.state.runner
+        if runner.awnings is not None and runner.snapshots is not None:
+            await runner.awnings.roll_in((await runner.snapshots.get()).states)
+
     results = await asyncio.gather(
-        *(asyncio.wait_for(job(), HAND_BACK_TIMEOUT_S) for job in (devices, heat_pump)), return_exceptions=True
+        *(asyncio.wait_for(job(), HAND_BACK_TIMEOUT_S) for job in (devices, heat_pump, awnings)), return_exceptions=True
     )
     for err in (r for r in results if isinstance(r, Exception)):
         _LOGGER.error("Handing back on shutdown failed: %s", str(err) or type(err).__name__, exc_info=err)

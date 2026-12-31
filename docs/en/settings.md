@@ -421,6 +421,7 @@ Defaults for wallboxes without assigned vehicles, hot water and own loads:
   into this load.
 - **Alternative heat source (district heating, gas …)** (hot water): price per kWh of heat from
   district heating, gas or similar. Sunflow only heats electrically when that is cheaper.
+  Exception: "Now" on the control page heats anyway until the target is reached.
 
 Sunflow learns when and how much hot water is used (per hour, weekdays and weekends separately,
 from one week of data) and, without a set ready time, heats up before the usual main usage time.
@@ -444,7 +445,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Setting | Meaning |
 |---|---|
 | Home battery strategy (default) | Balanced, Absorb as much PV as possible, As self-sufficient as possible or Battery use. "What does … do?" expands the explanation. |
-| Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. |
+| Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. Batteries that cannot limit their charging are named below it: there it only applies to charging from the grid. |
 | Charge limit applies | "always" or "except before bad-weather days": if the preview (tomorrow up to 5 days) has a day with less PV than consumption, free PV may fill the battery above the limit. The grid only charges above it when that day lacks more than the battery holds between reserve and limit. Above the limit at dusk already, it does not charge from the grid that night. |
 | Full charge every … days | To balance and calibrate the cells, preferably with PV; if it is not enough, in the next cheap tariff after which nothing would be fed in the next day. Empty = never on purpose. |
 | From the grid at the latest after … days | If the battery has not been full for that long (e.g. in winter), Sunflow fills it from the grid at the cheapest time. |

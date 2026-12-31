@@ -82,7 +82,14 @@ wenn sie sich ändern, und höchstens so oft am Tag, wie das Profil erlaubt.
   ausgeschaltet, gibt es sie wieder frei.
 - **Kein aktueller Plan**: Ist der Plan älter als 30 Minuten oder wird die App beendet, stellt
   Sunflow Speicher auf Eigenverbrauch, überlässt Wallboxen ihrer eigenen Logik und schaltet eigene
-  Verbraucher aus.
+  Verbraucher aus. Von Hand wieder eingeschaltet, bleiben sie an.
+- **Ladestand des Speichers nicht lesbar**: Verbraucher folgen bis zu sechs Stunden lang dem letzten Plan, der
+  Speicher arbeitet im Eigenverbrauch. Kommt oder geht dabei ein Auto, regelt die Wallbox selbst.
+- **Ohne steuerbaren Speicher** gibt es keinen Plan: Wallboxen laden nach ihrer eigenen Logik, eigene
+  Verbraucher lässt Sunflow, wie sie sind. „Pause“ gilt immer, auch ohne Plan.
+- **Netzzähler meldet nichts Neues**: Manche Zähler liefern nur alle paar Minuten einen Wert. So lange ändert
+  Sunflow Ladeleistung und PV-Grenze nicht weiter nach oben oder unten. Zeigt der Zähler zehn Minuten lang
+  genau denselben Wert, gilt er als ausgefallen, und Sunflow richtet sich nur nach dem Plan.
 - **Watchdog**: Antwortet die App zehn Minuten lang nicht, gibt die Sunflow-Integration in Home
   Assistant die Geräte selbst zurück und meldet das unter „Reparaturen“ ([mehr](integration.md#watchdog)).
 - **Home Assistant nicht erreichbar**: Geräte, die Sunflow direkt anspricht (Modbus, HTTP), bekommen nach
@@ -130,3 +137,4 @@ Aktionen `sunflow_ems.set_strategy` und `sunflow_ems.set_consumer`.
 Jeden Speicher kannst du dort für die gewählte Dauer **halten** (er gibt nichts ab, PV darf ihn
 weiter laden) oder **selbst regeln** lassen (Sunflow schickt nur „Automatik“, der Speicher arbeitet
 im eigenen Eigenverbrauch). „Nach Plan“ hebt das wieder auf.
+Speicher, die sich nicht halten lassen (GoodWe, Growatt), bieten „Halten“ nicht an.

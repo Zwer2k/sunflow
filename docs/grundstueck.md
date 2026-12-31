@@ -115,6 +115,8 @@ Unter **„Steuerung durch Sunflow“** fährt Sunflow eine gebundene Markise se
 - **Probelauf**: Sunflow entscheidet und sagt nur, was es täte (im Editor und im Log der App), ohne sie
   zu bewegen. So lässt sich die Steuerung erst einmal beobachten.
 - **an**: Sunflow fährt sie über die `cover`-Entität, aber nur, solange Sunflow überhaupt steuert.
+  Hat Sunflow sie ausgefahren und endet die Steuerung (ausgeschaltet, App beendet oder aktualisiert), fährt es
+  sie einmal ein: Danach achtet niemand mehr auf den Wind.
 
 Wind und Regen gehen vor: ab der eingestellten Windgeschwindigkeit (Wind oder Böen) oder bei Regen fährt
 sie ein und bleibt nach Wind noch eine Weile drin. Die Werte kommen aus der Wetter-Entität (ohne eigene

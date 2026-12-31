@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from sunflow.config.models import DeviceOverride, SunflowConfig
 from sunflow.config.store import ConfigStore
-from sunflow.shadow.runner import ShadowRunner, plugs_differ, unplugged
+from sunflow.shadow.runner import ShadowRunner, plugs_differ
 
 BEFORE = {"wb": ("off", "none")}
 
@@ -27,22 +27,16 @@ def test_plugs_differ(current: dict[str, tuple[str | None, str | None]], changed
 
 
 @pytest.mark.parametrize(
-    ("previous", "current", "ended"),
+    ("plugs", "left"),
     [
-        pytest.param({"wb": ("on", None)}, {"wb": ("off", None)}, {"wb"}, id="unplugged"),
-        pytest.param({"wb": ("off", None)}, {"wb": ("off", None)}, set(), id="never plugged"),
-        pytest.param({"wb": ("on", None)}, {"wb": ("unavailable", None)}, set(), id="charger offline"),
-        pytest.param({}, {"wb": ("off", None)}, set(), id="new wallbox"),
+        pytest.param(["on", "off"], {"wb2"}, id="unplugged"),
+        pytest.param(["on", "unavailable", "off"], {"wb2"}, id="left while the wallbox was offline"),
+        pytest.param(["on", "unavailable"], {"wb", "wb2"}, id="wallbox offline"),
+        pytest.param(["off", "off"], {"wb", "wb2"}, id="made before the car came"),
+        pytest.param(["off", "on", "off"], {"wb2"}, id="car came and left"),
     ],
 )
-def test_unplugged(
-    previous: dict[str, tuple[str | None, str | None]], current: dict[str, tuple[str | None, str | None]], ended: set[str]
-) -> None:
-    """Only a car that was plugged in and is unplugged now ends its charging session."""
-    assert unplugged(previous, current) == ended
-
-
-def test_unplugging_ends_session_changes(tmp_path: Path) -> None:
+def test_unplugging_ends_session_changes(tmp_path: Path, plugs: list[str], left: set[str]) -> None:
     """A change until the end of charging goes with the car; a timed one at another wallbox stays."""
     store = ConfigStore(tmp_path)
     config = SunflowConfig()
@@ -52,6 +46,7 @@ def test_unplugging_ends_session_changes(tmp_path: Path) -> None:
     }
     store.save(config)
 
-    ShadowRunner._end_sessions(SimpleNamespace(_store=store), {"wb", "wb2"})
+    for plug in plugs:
+        ShadowRunner._follow_sessions(SimpleNamespace(_store=store), {"wb": (plug, None), "wb2": (plug, None)})
 
-    assert set(store.load().overrides) == {"wb2"}
+    assert set(store.load().overrides) == left

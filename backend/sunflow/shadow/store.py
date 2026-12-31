@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
@@ -121,6 +121,8 @@ SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     16: ["ALTER TABLE slots ADD COLUMN missing_values TEXT"],
     # How many of the chosen persons were at home (mean), to know when nobody was
     17: ["ALTER TABLE slots ADD COLUMN actual_persons REAL"],
+    # 1 where the PV sat at a limit (Sunflow's or the fixed feed-in limit): less than the sun gave
+    18: ["ALTER TABLE slots ADD COLUMN pv_cut INTEGER"],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -193,6 +195,13 @@ class Sample:
     persons: int | None = None
     # When it was read
     at: datetime | None = None
+    # The PV sits at a limit: it says nothing about the sun
+    pv_cut: bool = False
+
+
+def uncut(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The slots whose measured PV is what the sun gave, to learn and correct the forecast from."""
+    return [row for row in rows if not row.get("pv_cut")]
 
 
 @dataclass(kw_only=True)
@@ -229,6 +238,7 @@ class SlotRecorder:
             "actual_battery_w": mean("battery_w"),
             "actual_grid_w": mean("grid_w"),
             "actual_pv_w": mean("pv_w"),
+            "pv_cut": int(any(s.pv_cut for s in self.samples)),
             "actual_load_w": mean("load_w"),
             # A short dropout must not dilute the power
             "actual_loadpoint_w": sum(consumers.values())
@@ -791,6 +801,12 @@ class ShadowStore:
             hour = datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0)
             sums.setdefault(hour, []).append(price)
         return {hour: sum(values) / len(values) for hour, values in sums.items()}
+
+    def cut_hours(self) -> set[datetime]:
+        """The hours (UTC) in which the PV sat at a limit, to leave out of what is learned from it."""
+        with self._lock:
+            rows = self._db.execute("SELECT start FROM slots WHERE pv_cut = 1").fetchall()
+        return {datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0) for (start,) in rows}
 
     def rows(self, since: datetime) -> list[dict[str, Any]]:
         """Return all slots starting at or after since, oldest first."""

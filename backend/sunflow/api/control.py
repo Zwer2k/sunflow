@@ -21,7 +21,7 @@ from sunflow.config.models import (
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
 from sunflow.control.controller import DeviceControl, PlanController
-from sunflow.devices.profiles import charges_by_current, controls_battery
+from sunflow.devices.profiles import battery_actions, charges_by_current, controls_battery
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_category, device_kind
 from sunflow.heat_pump.link import links_heat_pump
@@ -160,6 +160,8 @@ async def get_control(request: Request) -> dict[str, Any]:
                 "override": override.model_dump(mode="json")
                 if (override := config.battery_overrides.get(d.id)) is not None and override.active(now)
                 else None,
+                "can_hold": bool(battery_actions(profiles[d.profile]) & {"hold", "limit_discharge"}),
+                "can_limit_charge": "limit_charge" in battery_actions(profiles[d.profile]),
             }
             for d in config.devices
             if controls_battery(profiles[d.profile])

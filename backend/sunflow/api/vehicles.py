@@ -34,6 +34,8 @@ async def get_vehicles(request: Request) -> dict[str, Any]:
     library = _library(request)
     profiles = library.profiles
     snapshot = await _snapshot(request)
+    # What was saved while this waited stays
+    config = store.load()
     # A car from an integration follows its profile: entities found anew (e.g. after a rename)
     bound = [bind_vehicle(v, library.vehicles, snapshot) for v in config.vehicles]
     if bound != config.vehicles:
@@ -122,6 +124,8 @@ async def set_vehicles(request: Request, vehicles: list[Vehicle]) -> dict[str, A
     if unknown := [v.profile for v in vehicles if v.profile and v.profile not in library.vehicles]:
         raise HTTPException(status_code=422, detail=f"Unknown vehicle profile: {', '.join(unknown)}")
     snapshot = await _snapshot(request)
+    # What was saved while this waited stays
+    config = store.load()
     config.vehicles = [bind_vehicle(v, library.vehicles, snapshot) for v in vehicles]
     ids = {v.id for v in vehicles}
     config.charging = [c for c in config.charging if c.vehicle_id in ids]

@@ -4033,6 +4033,7 @@ class SunflowApp extends LitElement {
           <span class="muted">${displayUnit(param.unit)}</span>
         </span>
         ${param.name === "efficiency_pct" ? this._renderEfficiencyHint(device, param) : nothing}
+        ${param.written ? html`<span class="small muted">${t("Sunflow schreibt diesen Wert in das Gerät und ersetzt damit den dort eingestellten.")}</span>` : nothing}
         ${paramHint(param.name) ? html`<span class="small muted">${paramHint(param.name)}</span>` : nothing}
         <span class="small">
           ${source}

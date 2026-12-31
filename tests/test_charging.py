@@ -11,7 +11,7 @@ from sunflow.config.models import ChargingProfile, SunflowConfig, Vehicle
 from sunflow.control.controller import DeviceControl, PlanController
 from sunflow.devices.profiles import ProfileLibrary
 
-from tests.house import House, after, config_of, device_of
+from tests.house import House, after, config_of, device_of, metered
 from tests.test_control import NOW
 from tests.test_sun_shares import CHARGER
 
@@ -68,7 +68,7 @@ class Site:
             self.taken.append(taken)
             self.grid.append(taken - surplus)
             live = SimpleNamespace(
-                grid_w=taken - surplus, pv_w=pv(minute), battery_w=None, soc_wh=None, consumers={"dev1": taken}, levels={}, missing=set(),
+                grid_w=metered(taken - surplus, minute), pv_w=pv(minute), battery_w=None, soc_wh=None, consumers={"dev1": taken}, levels={}, missing=set(),
                 at=after(minute),
             )
             await self.controller.tick(self.config, self.plan, after(minute), self.house.snapshot(), after(minute), live)

@@ -643,7 +643,11 @@ def flex_loads(
             info.drawn_wh = [pct * info.wh_per_unit for pct in used]
             storages[device.id] = (current, target or 100, capacity / efficiency / 100)
 
-        later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh else []
+        # "Sofort" pressed by hand: until the target is reached it heats at any price, and nothing beyond that is a must
+        override = config.overrides.get(device.id)
+        at_once = override is not None and override.strategy == "fast" and override.active(datetime.now(UTC))
+        must_now = at_once and settings.alternative_cost_ct is not None
+        later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh and not must_now else []
         if info.need_wh <= 0 and not later_needs:
             info.reason = (
                 t("Tagesbedarf für heute gedeckt") if info.taken_wh
@@ -670,7 +674,7 @@ def flex_loads(
                 available=[start < end and (info.expected_arrival is None or start >= info.expected_arrival) for start in slot_starts],
                 # With an alternative heat source the need is optional at that price
                 unmet_cost=settings.alternative_cost_ct / 100
-                if settings.alternative_cost_ct is not None
+                if settings.alternative_cost_ct is not None and not at_once
                 else MUST_HAVE_COST,
                 pv_only=settings.strategy == "pv_only",
                 urgency=FAST_URGENCY if info.fast else 0.0 if has_time else WAIT_URGENCY,
@@ -1707,10 +1711,18 @@ def further_battery(config: SunflowConfig, battery: BatterySpec, limit_share: fl
 def restrict_to_device(
     battery: BatterySpec, actions: set[str], settings: Settings, warnings: list[str], name: str
 ) -> BatterySpec:
-    """Only plan what the battery can be told: grid charging needs force_charge, export force_discharge."""
+    """Only plan what the battery can be told: grid charging needs force_charge, export force_discharge, a charge limit limit_charge."""
     if "force_charge" not in actions and settings.allow_grid_charge:
         warnings.append(t("{name} kann nicht zum Laden gezwungen werden – kein Laden aus dem Netz eingeplant.", name=name))
-    return replace(battery, force_charge="force_charge" in actions, force_discharge="force_discharge" in actions)
+    limit_wh = battery.soc_limit_wh if battery.soc_limit_wh is not None else settings.soc_limit_wh
+    limits_charge = "limit_charge" in actions
+    if not limits_charge and limit_wh is not None and limit_wh < battery.capacity_wh:
+        warnings.append(t("{name} kann das Laden nicht begrenzen: PV füllt ihn auch über die Ladegrenze, das Netz nicht.", name=name))
+    if not actions & {"hold", "limit_discharge"}:
+        warnings.append(t("{name} lässt sich nicht halten: Er deckt den Verbrauch auch dann, wenn der Plan seine Energie für später aufhebt.", name=name))
+    return replace(
+        battery, force_charge="force_charge" in actions, force_discharge="force_discharge" in actions, limits_charge=limits_charge
+    )
 
 
 def device_actions(plan: Plan, profile: dict[str, Any], key: str | None = None) -> None:
@@ -2711,7 +2723,7 @@ async def compute_plan(
     limit_share = care.limit_wh / battery.capacity_wh if care.limit_wh is not None else 1.0
     lead = batteries[0]
     headrooms = pv_headrooms(
-        inputs, band, share, limit_share * sum(b.capacity_wh for b in batteries),
+        inputs, band, share, sum(b.capacity_wh * (limit_share if b.limits_charge else 1.0) for b in batteries),
         settings.export_penalty_ct_per_kwh / 100,
         pv_spread,
         hold_cost(

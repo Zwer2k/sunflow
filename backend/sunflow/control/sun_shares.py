@@ -100,9 +100,9 @@ class SunShares:
             self._targets[consumer.device_id] += extra
             more -= extra
         # Less is missing in the export first, then for those after the battery, the last one first. The ones before the
-        # battery keep their power as long as the meter shows that much sun.
+        # battery keep their power as long as the meter shows that much sun; without a meter value they do not.
         for consumer in reversed(following) if less > 0 else []:
-            if not consumer.before_battery:
+            if not consumer.before_battery or live.grid_w is None:
                 missing = min(less, consumer.planned_w - self._steady[consumer.device_id])
                 self._targets[consumer.device_id] -= missing
                 less -= missing
