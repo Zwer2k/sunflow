@@ -228,8 +228,8 @@ def test_docs_name_the_tools_and_what_a_building_has(doc: str) -> None:
     building = next(line for line in text.splitlines() if line.startswith("| `building` |"))
 
     assert set(re.findall(r"`((?:get|query|check|set|undo|delete)_\w+)`", text)) == {tool.name for tool in mcp.TOOLS} | set(mcp.LOCAL_TOOLS)
-    # The parapet belongs to the roof named before it
-    settings = set(re.findall(r"`(\w+)`", building)) - {"building", "parapet"}
+    # The parapet belongs to the roof named before it, the glass to the openings
+    settings = set(re.findall(r"`(\w+)`", building)) - {"building", "parapet", "glass"}
     assert {"openings", "windows", "blank", "plans", "outer_wall", "inner_wall", "wings"} <= settings <= set(Building.model_fields)
 
 
