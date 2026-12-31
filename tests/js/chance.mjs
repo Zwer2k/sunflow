@@ -1,0 +1,97 @@
+/** Random houses and what users do with their plans, the same on every run: what does not hold after any step. */
+import * as R from "../../frontend/src/lib/site/rooms.js";
+import { fields, parts, problems, step } from "./plans.mjs";
+
+const SIDES = ["front", "right", "back", "left"];
+
+/** Random numbers from 0 to 1 (mulberry32). */
+function numbers(seed) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** Random houses, steps in their plans and changes of their outside; lengths in steps of 5 cm, or of a metre through so many. */
+export function chance(seed, fine = 20) {
+  const next = numbers(seed);
+  const length = (from, to) => Math.round((from + next() * (to - from)) * fine) / fine;
+  const one = (list) => list[Math.floor(next() * list.length)];
+  const wing = (house, side) => {
+    const long = side === "left" || side === "right" ? house.depth : house.width;
+    const width = length(1.5, long * 1.1);
+    // Room for a door between it and the house; one in four is flush with a corner
+    const most = (long + width) / 2 - 1.4;
+    return { side, width, depth: length(1.5, 6), floors: one([1, 2]), offset: next() < 0.25 ? (long - width) / 2 : length(-most, most) };
+  };
+  return {
+    one,
+    house() {
+      const walls = { width: length(5, 14), depth: length(5, 12), floors: 2, outer_wall: one([0.24, 0.36, 0.425]), inner_wall: one([0.1, 0.115, 0.24]) };
+      return { ...walls, wings: SIDES.filter(() => next() < 0.4).map((side) => wing(walls, side)) };
+    },
+    step(house, floor) {
+      const [[x0, z0], , [x1, z1]] = one(parts(house, floor));
+      const at = [length(x0 + 0.1, x1 - 0.1), length(z0 + 0.1, z1 - 0.1)];
+      const [sideways, deep] = [one(["left", "right"]), one(["front", "back"])];
+      return one([
+        ["wall", at, "x"], ["wall", at, "z"], ["wall", at, "x"], ["wall", at, "z"], ["corner", at, sideways, deep], ["corner", at, deep, sideways],
+        ["move", at, length(-2.5, 2.5)], ["move", at, length(-0.5, 0.5)], ["door", at], ["door", at], ["remove", at],
+      ]);
+    },
+    change(house) {
+      const which = Math.floor(next() * house.wings.length);
+      const changed = (what) => ({ wings: house.wings.map((entry, index) => (index === which ? { ...entry, ...what(entry) } : entry)) });
+      return one([
+        () => ({ width: Math.max(house.width + length(-1.5, 1.5), 4) }), () => ({ depth: Math.max(house.depth + length(-1.5, 1.5), 4) }),
+        () => changed((entry) => ({ width: Math.max(entry.width + length(-1, 1), 1.5) })), () => changed((entry) => ({ depth: Math.max(entry.depth + length(-1, 2), 1.5) })),
+        () => changed((entry) => ({ offset: entry.offset + length(-1, 1) })), () => changed(() => ({ side: one(SIDES) })),
+        () => ({ wings: house.wings.filter((_, index) => index !== which) }), () => ({ wings: [...house.wings, wing(house, one(SIDES))] }),
+      ])();
+    },
+  };
+}
+
+/** Wings in each other's way are left out. */
+const clear = (house, floor) => fields(parts(house, floor)).every(({ count }) => count < 2);
+
+/**
+ * Steps in the plans of random houses, then changes of their outside, each checked: how many did something (done), what
+ * did not hold with all it takes to see it again (found), and the houses as they are in the end.
+ */
+export function run(first, count, { steps = 14, changes = 4, fine } = {}) {
+  const [found, houses] = [[], []];
+  let done = 0;
+  for (let seed = first; seed < first + count; seed++) {
+    const luck = chance(seed, fine);
+    const floor = luck.one([0, 0, 1]);
+    let house = luck.house();
+    let plan = R.planOf(house, floor);
+    let bad = problems(house, floor, plan);
+    for (let index = 0; index < steps && !bad.length; index++) {
+      const what = luck.step(house, floor);
+      const now = step(house, floor, plan, what);
+      if (!now) continue;
+      done += 1;
+      bad = problems(house, floor, now);
+      if (bad.length) found.push({ seed, house, plan, what, bad });
+      plan = now;
+    }
+    for (let index = 0; index < changes && !bad.length; index++) {
+      const what = luck.change(house);
+      const after = { ...house, ...what };
+      if (!clear(after, floor)) continue;
+      const [now] = R.refitPlans({ ...house, plans: [plan] }, { ...after, plans: [plan] });
+      done += 1;
+      // A room may get too narrow for its walls: the user sees that, and chose the size
+      bad = problems(after, floor, now, { faces: false });
+      if (bad.length) found.push({ seed, house, plan, what, bad });
+      [house, plan] = [after, now];
+    }
+    houses.push({ ...house, plans: [plan] });
+  }
+  return { done, found, houses };
+}

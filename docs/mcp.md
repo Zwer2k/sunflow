@@ -52,7 +52,7 @@ Der Port ist im Heimnetz ohne Verschlüsselung (HTTP) erreichbar. Gib ihn nicht 
 | `get_pv_sun` | PV-Korrektur nach Sonnenstand je Fläche mit Backtest, Verschmutzung in der Historie, Erwartung nach Jahreszeit mit Vergleich, Schnee auf den Modulen jetzt oder voraus (wie die Planung ihn verfolgt) und laut Wetterprognose, Ausrichtung aus Solcast; `horizon`: Vorschlag für den Horizont der Grundstücks-Szene aus den Messwerten; `scene`: wie gut die Verschattung aus der 3D-Szene Sonnenstände ohne Messung trifft, gegen den üblichen Faktor der Fläche (Schattenbetrieb) |
 | `get_appliances` | nur gemessene Verbraucher: Verbrauch je Tag, aktive Tage, übliche Stunden |
 | `get_config`, `get_vehicles`, `get_batteries`, `get_site` | Konfiguration |
-| `get_site_scene`, `check_site_scene` | ein Grundstück als 3D-Szene (bei mehreren mit `id`) mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |
+| `get_site_scene`, `check_site_scene` | ein Grundstück als 3D-Szene (bei mehreren mit `id`), Fenster und Räume der Gebäude inbegriffen, mit Schema aller Einstellungen; eine Szene prüfen, ohne sie zu speichern |
 | `get_sources`, `get_tariff_series`, `get_forecast_series`, `get_pv_learning` | Preise und PV-Prognose |
 | `get_device_parameters`, `get_device_efficiency`, `get_battery_capacity`, `get_direct_status` | einzelne Geräte |
 | `get_recommendations`, `get_integration_state` | Empfehlungen, Daten für die Integration |
@@ -88,11 +88,20 @@ Assistent kann dieselben Szenen über MCP bearbeiten, z. B. „setz eine Gaube a
    und Optimierern (`planes`), die Ausrichtung jedes PV-Felds gegen seine Prognosefläche
    (`orientations`) und je Grundstück, welche Flächen und Geräte dort schon stehen (`placed`).
 2. `check_site_scene` prüft eine geänderte Szene, ohne sie zu speichern, und nennt Fehler mit
-   ihrem Pfad (`loc`), z. B. `objects.0.building.pv.1.surface`.
-3. `set_site_scene` speichert sie (immer die ganze Szene). Eine Szene mit neuer `id` legt ein
-   weiteres Grundstück an (höchstens 12). Die vorige Fassung bleibt erhalten;
-   `undo_site_scene` holt bis zu 20 Fassungen zurück, ebenso der Knopf im Editor.
+   ihrem Pfad (`loc`), z. B. `objects.0.building.pv.1.surface`. Unter `hints` steht, was sich
+   speichern lässt, aber nicht zusammenpasst (siehe „Räume“).
+3. `set_site_scene` speichert sie (immer die ganze Szene) und antwortet mit der gespeicherten
+   Szene (`site`) und ihren `hints`. Eine Szene mit neuer `id` legt ein weiteres Grundstück an
+   (höchstens 12). Die vorige Fassung bleibt erhalten; `undo_site_scene` holt bis zu 20
+   Fassungen zurück, ebenso der Knopf im Editor.
 4. `delete_site_scene` löscht ein Grundstück; `undo_site_scene` mit derselben `id` holt es zurück.
+
+**Räume:** Die Räume eines Geschosses füllen es zusammen aus, auch in den Anbauten. Im Editor
+wandern sie mit, wenn das Haus oder ein Anbau größer, kleiner oder verschoben wird. Ändert ein
+Assistent diese Maße, muss er auch die Ecken der Räume anpassen. `hints` sagt ihm, was noch nicht
+passt und wo: Fläche ohne Raum (`open`) oder in mehreren Räumen (`double`), Räume, die über die
+Außenwände ragen (`outside`), Türen, die nicht zwischen zwei Räumen stehen (`door`), und
+Grundrisse für ein Geschoss, das es nicht gibt (`no_floor`; sie bleiben erhalten).
 
 Die **Verschattung** rechnet der Browser auf der Seite „Grundstück“ aus der Szene (Knopf in der
 Werkzeugleiste): von jedem Modul Strahlen zur Sonne für jeden Stand, den sie im Jahr erreicht,
@@ -127,7 +136,9 @@ Straße), `rotation` im Uhrzeigersinn; `north` ist die Himmelsrichtung, in die d
 Grundstücks zeigt. PV-Felder liegen auf einer Fläche ihres Objekts (`roof_front`, `roof_left`,
 `facade_back` …), mehrere je Fläche; ihre Module werden zeilenweise von unten links gezählt und
 über `strings` auf Strings verteilt. Mit `tilt` über 0 stehen sie auf Gestellen (erste Reihe bei `offset_up`, weitere im Abstand `row_spacing`) und zeigen in
-`facing` (Grad im Uhrzeigersinn von der Vorderseite des Objekts), auf jeder Dachfläche.
+`facing` (Grad im Uhrzeigersinn von der Vorderseite des Objekts), auf jeder Dachfläche; an
+Fassade und Zaun ragen sie dann wie ein Vordach heraus. Die Ecken der Räume zählen von der Mitte
+ihres Gebäudes, `[x, z]` mit `z` nach vorn.
 
 Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
 
@@ -135,7 +146,7 @@ Was sich einstellen lässt, steht vollständig im Schema; die wichtigsten Teile:
 |---|---|
 | Grundstück | `width` × `depth` als Rechteck mit `borders` je Seite, oder `outline` als Ecken in Reihenfolge, jede mit dem Rand bis zur nächsten Ecke; `terrain` (gleichmäßiges Gefälle in Prozent und wohin es fällt, oder freies Gelände über `points`: Stellen mit bekannter Höhe, durch die der Boden weich verläuft, und `lines`: Höhenlinien `{points: [[x, z], …], height}` für Böschungen und Wälle, mit denen er geradlinig verläuft; `form: "linear"` macht ihn auch ohne Linien geradlinig); `ground` (Belag, wo keine Fläche liegt) |
 | Standort | `latitude`, `longitude` (GPS in Grad, Nord und Ost positiv) und `altitude` für den Sonnenstand; ohne sie gilt der Standort von Home Assistant. `get_site_scene` nennt den geltenden (`location`), den von Home Assistant (`home`) und dessen Zonen mit Koordinaten (`zones`) |
-| `building` | Wände, Geschosse (`floor_height`, `wall_height` bis zur Traufe oder `floor_heights` je Etage), `roof` (Sattel-, Walm-, Pult-, Flachdach mit `parapet` als Attika, Eindeckung), `wings` (Anbauten mit eigenem Dach und PV), `roof_parts` (Gauben, Dachfenster, Schornsteine), `openings` (Fenster, Türen), `pv` |
+| `building` | Wände, Geschosse (`floor_height`, `wall_height` bis zur Traufe oder `floor_heights` je Etage), `roof` (Sattel-, Walm-, Pult-, Flachdach mit `parapet` als Attika, Eindeckung), `wings` (Anbauten mit eigenem Dach und PV), `roof_parts` (Gauben, Dachfenster, Schornsteine), `openings` (Fenster, Türen; auch an Anbauten), `windows` (ob Sunflow die übrigen Fassaden mit Fenstern versieht) und `blank` (Fassaden, die ohne bleiben), `plans` (Grundriss je Geschoss: Räume mit Namen und Ecken, Türen dazwischen), `outer_wall` und `inner_wall` (Dicke der Außen- und Innenwände), `pv` |
 | `garage`, `carport`, `fence` | wie Gebäude in klein; ein Zaun trägt als PV-Zaun Module auf seinen Seiten |
 | alle Objekte | `entity`: eine Home-Assistant-Entität, deren Zustand das Schild zeigt; bei einer Markise eine `cover`-Entität, nach deren Stellung sie ausgefahren gezeichnet wird |
 | Ertrag | `inverter.ac_power_kw` (Kappung der PV-Felder seiner Prognoseflächen), `pv[].installed` (Einbaujahr) mit `degradation` (Prozent im Jahr) am Grundstück; das Ergebnis der Verschattung nennt je Feld `clipped_kwh` und `aged_kwh` und je Wechselrichter `inverters` |

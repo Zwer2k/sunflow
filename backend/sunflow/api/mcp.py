@@ -9,6 +9,7 @@ restorable; no tool controls a device.
 """
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import json
@@ -23,6 +24,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from sunflow import __version__
+from sunflow.config.plan_hints import plan_hints
+from sunflow.config.site import SiteScene
 from sunflow.log_buffer import LOG_BUFFER
 
 router = APIRouter()
@@ -50,6 +53,12 @@ SITE_ID = {"type": "string", "description": "id des Grundstücks aus scenes von 
 WRITE_AREAS = frozenset({"site_edit"})
 
 
+def _with_hints(text: str) -> str:
+    """A stored scene with the hints on it. Beside the scene, not in it: an assistant sends the scene back, and an unknown field is refused."""
+    site = json.loads(text)
+    return json.dumps({"hints": plan_hints(SiteScene.model_validate(site)), "site": site}, ensure_ascii=False, separators=(",", ":"))
+
+
 @dataclass(frozen=True, kw_only=True)
 class Tool:
     """An MCP tool answered by one endpoint; {name} in the path is taken from the arguments."""
@@ -66,6 +75,8 @@ class Tool:
     body: str | None = None
     # Removes something (restorable or not): clients may ask the user first
     destructive: bool = False
+    # What the assistant gets to read, from the endpoint's answer; None: that answer
+    answer: Callable[[str], str] | None = None
 
     @property
     def writes(self) -> bool:
@@ -190,12 +201,15 @@ TOOLS = [
         name="get_site_scene", area="config",
         description=(
             "Ein Grundstück als 3D-Szene: Umriss und Gefälle, Gebäude mit Dächern, Anbauten, Gauben und PV-Feldern, "
+            "mit Fenstern und Türen (openings, auch an Anbauten; windows: ob Sunflow die übrigen verteilt; blank: Fassaden, die ohne bleiben) "
+            "und Grundrissen (plans: Räume und Türen dazwischen je Geschoss; outer_wall, inner_wall: Dicke der Wände), "
             "Zäune, Bäume, Wege, Straße, Hindernisse, Geräte. Es kann mehrere Grundstücke geben (scenes: id und Name aller); "
             "ohne id kommt das erste. Mit location (Standort für den Sonnenstand: der eigene des Grundstücks aus latitude/longitude, "
             "sonst der von Home Assistant, home), zones (Zonen aus Home Assistant mit Koordinaten), "
             "schema (JSON-Schema aller Einstellungen mit Beschreibung und Ebene basic/advanced), "
             "planes (Prognoseflächen mit Strings, Optimierern, Ausrichtung), orientations (Ausrichtung jedes "
-            "PV-Felds in der Szene und Abweichung zur Prognosefläche) und earlier (Zahl gespeicherter früherer Fassungen). "
+            "PV-Felds in der Szene und Abweichung zur Prognosefläche), hints (Räume, die nicht zu ihrem Gebäude passen, siehe "
+            "check_site_scene) und earlier (Zahl gespeicherter früherer Fassungen). "
             "Maße in Metern; Rahmen eines Objekts: x Breite, z Tiefe mit +z vorn, Drehung im Uhrzeigersinn; "
             "north ist die Himmelsrichtung der Grundstücks-Rückseite."
         ),
@@ -219,7 +233,12 @@ TOOLS = [
         name="check_site_scene", area="config",
         description=(
             "Prüft eine Grundstücks-Szene, ohne sie zu speichern: die Szene mit ergänzten Standardwerten und der "
-            "Ausrichtung ihrer PV-Felder, oder errors mit loc (Pfad zur Einstellung) und message."
+            "Ausrichtung ihrer PV-Felder, oder errors mit loc (Pfad zur Einstellung) und message. "
+            "hints nennt in derselben Form, was sich speichern lässt, aber nicht zusammenpasst: Die Räume eines Geschosses sollen es ohne Lücken füllen. "
+            "Sie wandern nicht mit, wenn Breite, Tiefe oder Anbauten geändert werden; dann auch ihre Ecken anpassen. "
+            "kind: open (Fläche ohne Raum), double (Fläche in mehreren Räumen), outside (Raum ragt über die Außenwände), door (Tür nicht zwischen zwei Räumen), "
+            "no_floor (Geschoss, das es nicht gibt; sein Grundriss wird nur aufbewahrt). places: wo (die größten Stellen), parts: woraus das Geschoss besteht, "
+            "zuerst das Haus, dann Anbauten; beides als [x von, z von, x bis, z bis] in Metern von der Mitte des Gebäudes, wie die Ecken der Räume."
         ),
         path="/scene/check", method="POST", body="site",
         params={"site": SITE}, required=("site",),
@@ -229,10 +248,11 @@ TOOLS = [
         description=(
             "Speichert eine Grundstücks-Szene (ganz, nicht nur Änderungen), geprüft wie im Editor: die mit ihrer id, "
             "eine neue id legt ein weiteres Grundstück an. Vorher check_site_scene verwenden. Die vorige Fassung bleibt "
-            "erhalten (undo_site_scene). Ändert nur die Darstellung des Grundstücks, keine Geräte und keine Planung."
+            "erhalten (undo_site_scene). Ändert nur die Darstellung des Grundstücks, keine Geräte und keine Planung. "
+            "Antwort: site (wie gespeichert) und hints wie bei check_site_scene."
         ),
         path="/scene", method="PUT", body="site",
-        params={"site": SITE}, required=("site",),
+        params={"site": SITE}, required=("site",), answer=_with_hints,
     ),
     Tool(
         name="undo_site_scene", area="site_edit",
@@ -433,7 +453,7 @@ async def call_tool(request: Request, name: str, arguments: dict[str, Any]) -> s
     text = body.decode(errors="replace")
     if status >= 400:
         raise ToolError(f"HTTP {status}: {text}")
-    return text
+    return tool.answer(text) if tool.answer else text
 
 
 def _result(message_id: Any, result: dict[str, Any]) -> dict[str, Any]:
