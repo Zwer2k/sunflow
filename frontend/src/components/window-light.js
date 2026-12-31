@@ -1,5 +1,5 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
-import { OPENING_NAMES, floorName, toldApart } from "./facade-editor.js";
+import { OPENING_NAMES, floorShort, toldApart } from "./facade-editor.js";
 import { icon } from "../lib/site/icons.js";
 import { autoOpenings, facing, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
@@ -13,9 +13,11 @@ const GLASS = new Set(["window", "french_door"]);
 const ROOF_NAMES = { skylight: t("Dachfenster"), dormer: t("Gaube") };
 // How deep the glass sits where a window does not say (REVEAL in lib/site/build.js)
 const REVEAL = 0.15;
-// Settings that change nothing about the light: how things look and are called, what they are wired to and what is inside. The windows count apart, by where they are
+// Settings that change nothing about the light: how things look and are called, what they are wired to, what the yield is worked out from and
+// what is inside; an awning is worked out rolled in and out. The windows count apart, by where they are
 const UNLIT = new Set([
-  "name", "labels", "plans", "inner_wall", "outer_wall", "openings", "windows", "blank", "wall_material", "entity", "device", "hub", "control", "route", "port", "entry", "plane", "strings", "optimizers",
+  "name", "labels", "plans", "inner_wall", "outer_wall", "openings", "windows", "blank", "wall_material", "stripes", "entity", "device", "hub", "control", "extension", "route", "port", "entry",
+  "plane", "strings", "optimizers", "foreign", "installed", "ref", "power_wp", "current_a", "temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality",
 ]);
 const [SUMMER, WINTER] = [[5, 6, 7], [11, 0, 1]];
 const total = (values) => values.reduce((sum, value) => sum + value, 0);
@@ -188,7 +190,7 @@ class SunflowWindowLight extends LitElement {
       // A flat roof has one surface only
       if (part) return [ROOF_NAMES[part.type ?? "dormer"], SIDES[(part.surface ?? "roof_front").replace("roof_", "")]].filter(Boolean).join(" ");
       const side = opening.facade ?? "front";
-      const where = `${OPENING_NAMES[opening.type ?? "window"]} ${SIDES[wing === null ? side : facing(wings[wing], side)]}, ${floorName(opening.floor)}`;
+      const where = `${OPENING_NAMES[opening.type ?? "window"]} ${SIDES[wing === null ? side : facing(wings[wing], side)]}, ${floorShort(opening.floor)}`;
       return opening.name || (wing === null ? where : `${wings[wing].name || t("Anbau {number}", { number: wing + 1 })}: ${where}`);
     }), (at) => (windows[at].opening ?? windows[at].part).offset ?? 0);
   }

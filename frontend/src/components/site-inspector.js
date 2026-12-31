@@ -1,6 +1,6 @@
 import { LitElement, html, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
-import { floorName, keepInWall, meant, openingThumb } from "./facade-editor.js";
+import { floorShort, keepInWall, meant, openingThumb } from "./facade-editor.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
@@ -232,7 +232,7 @@ const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t
 /** A wing's sides by where they look, as the building's are called and in their order; its back stands against the building. */
 const wingSides = (wing) => SIDES.flatMap(([look, label]) => ["front", "left", "right"].filter((side) => facing(wing, side) === look).map((side) => [side, label]));
 /** The same for the surfaces modules lie on. */
-const wingSurfaces = (wing) => ({
+export const wingSurfaces = (wing) => ({
   ...OPTIONS.surface,
   ...Object.fromEntries(["roof", "facade"].flatMap((part) => Object.keys(EDGES).map((side) => [`${part}_${side}`, OPTIONS.surface[`${part}_${facing(wing, side)}`]]))),
 });
@@ -831,7 +831,7 @@ export class SfSiteInspector extends LitElement {
           const outline = planOutline(object, floor);
           const { rooms } = planOf(object, floor);
           const size = rooms.reduce((sum, room) => sum + area(clearOutline(room.points, outline, object.outer_wall, object.inner_wall)), 0);
-          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorName(floor)}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
+          return html`<button class="floor" @click=${() => this._emit("plan", { id: object.id, floor })}><b>${floorShort(floor)}</b><span class="grow">${rooms.map((room, index) => room.name || t("Raum {number}", { number: index + 1 })).join(", ")}</span>${size.toLocaleString(locale(), { maximumFractionDigits: 0 })} m²</button>`;
         })
         : html`<p>${t("Die Etage beginnt als ein Raum, Wände teilen ihn. Fenster und Türen der Fassaden sind schon da.")}</p>`}`;
   }

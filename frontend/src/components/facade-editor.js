@@ -36,7 +36,7 @@ export function openingThumb(opening, size = 34) {
 }
 
 export const OPENING_NAMES = { window: t("Fenster"), door: t("Tür"), french_door: t("Terrassentür"), garage_door: t("Tor") };
-export const floorName = (floor) => (floor ? t("{number}. OG", { number: floor }) : t("EG"));
+export const floorShort = (floor) => (floor ? t("{number}. OG", { number: floor }) : t("EG"));
 
 /** Names told apart where several read the same: counted from the left. place: how far along its facade the one at an index is. */
 export function toldApart(names, place) {
@@ -380,7 +380,7 @@ class SunflowFacadeEditor extends LitElement {
 
   /** What the openings shown are called: their name, else what they are, and their floor. */
   _names(openings) {
-    return toldApart(openings.map((opening) => `${opening.name || OPENING_NAMES[opening.type ?? "window"]}, ${floorName(opening.floor)}`), (at) => openings[at].offset ?? 0);
+    return toldApart(openings.map((opening) => `${opening.name || OPENING_NAMES[opening.type ?? "window"]}, ${floorShort(opening.floor)}`), (at) => openings[at].offset ?? 0);
   }
 
   _renderOpening({ index, opening }, name) {
@@ -466,7 +466,7 @@ class SunflowFacadeEditor extends LitElement {
         ${storeys(this.owner).map((_, floor) => {
           const y = floorBase(this.owner, floor);
           return svg`<line class="floor" x1=${left} x2=${right} y1=${-y} y2=${-y}></line>
-            <text x=${left + pixel * 4} y=${-y - pixel * 4} font-size=${pixel * 10}>${floorName(floor)}</text>`;
+            <text x=${left + pixel * 4} y=${-y - pixel * 4} font-size=${pixel * 10}>${floorShort(floor)}</text>`;
         })}
         ${auto.map((opening, at) => this._renderOpening({ index: null, opening }, autoNames[at]))}
         ${repeat(list, ({ index }) => index, (entry, at) => this._renderOpening(entry, names[at]))}
