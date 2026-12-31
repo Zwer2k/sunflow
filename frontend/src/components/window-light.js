@@ -14,7 +14,7 @@ const REVEAL = 0.15;
 // Settings that change nothing about the light: how things look and are called, what they are wired to, what the yield is worked out from and
 // what is inside; an awning is worked out rolled in and out. The windows count apart, by where they are
 export const UNLIT = new Set([
-  "name", "labels", "plans", "inner_wall", "outer_wall", "outer_walls", "basement", "openings", "windows", "blank", "wall_material", "stripes", "entity", "device", "hub", "control", "extension", "route", "port", "entry",
+  "name", "labels", "plans", "inner_wall", "outer_wall", "outer_walls", "openings", "windows", "blank", "wall_material", "stripes", "entity", "device", "hub", "control", "extension", "route", "port", "entry",
   "plane", "strings", "optimizers", "foreign", "installed", "ref", "power_wp", "current_a", "temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality",
 ]);
 const [SUMMER, WINTER] = [[5, 6, 7], [11, 0, 1]];
@@ -39,7 +39,7 @@ function windowsNow(object) {
   const found = new Map();
   for (const wing of [null, ...(object.wings ?? []).keys()]) {
     const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
-    const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening })).filter(({ opening }) => !inBasement(opening));
+    const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening }));
     const auto = Object.keys(SIDES).flatMap((side) => autoOpenings(owner, side, wing !== null).map((opening, index) => ({ key: `${side}-${index}`, opening })));
     for (const entry of [...own, ...auto]) if (lightOutline(entry.opening)) found.set(placeOf(wing, entry.opening), entry);
   }
@@ -131,8 +131,11 @@ class SunflowWindowLight extends LitElement {
 
   /** What the light depends on: a change of it makes the numbers old. */
   _key(windows = windowsNow(this._building)) {
+    // With their colours: a white light well is brighter
+    const wells = [this._building, ...(this._building.wings ?? [])].map(({ openings }) => (openings ?? []).filter((opening) => inBasement(opening) || opening.well)
+      .map(({ facade, floor, offset, width, height, sill, type, well }) => JSON.stringify([facade, floor, offset, width, height, sill, type, well])));
     const { objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share } = this.site;
-    return JSON.stringify([objects, [...windows.keys()].sort(), terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, this.location],
+    return JSON.stringify([objects, [...windows.keys()].sort(), wells, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, this.location],
       (key, value) => (UNLIT.has(key) || key.endsWith("color") ? undefined : value));
   }
 

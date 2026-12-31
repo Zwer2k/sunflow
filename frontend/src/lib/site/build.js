@@ -8,7 +8,7 @@
 import * as THREE from "../../../vendor/three/three.module.js";
 import { autoFacades, autoOpenings, crossings, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
 import { facadePlace } from "./rooms.js";
-import { WELL_WALL, wellsOn } from "./wells.js";
+import { WELL_COLORS, WELL_WALL, wellsOn } from "./wells.js";
 
 export { storeys };
 
@@ -980,7 +980,7 @@ function wellMesh(well, look) {
   const { bottom, top, levels, foot, exit, steps, cover } = well;
   const outer = wellRim(well);
   const planted = well.walls === "planted" && !look.snow;
-  const wall = planted ? areaMaterial("lawn", look) : well.walls === "stone" ? surfaceMaterial(well.color ?? WALLS.stone[0], WALLS.stone[1]) : material(well.color ?? "#b3b0a8");
+  const wall = planted ? areaMaterial("lawn", look) : well.walls === "stone" ? surfaceMaterial(well.color ?? WELL_COLORS.stone, WALLS.stone[1]) : material(well.color ?? WELL_COLORS.concrete);
   const next = (at) => (at + 1) % top.length;
   // Its edge along the building is the building's own wall
   const walls = top.map((_, at) => at).filter((at) => !well.house.includes(at) && at !== exit);
@@ -1047,7 +1047,7 @@ export function groundAt(site, object, wing, side) {
 
 const FACADE_SIDES = ["front", "back", "left", "right"];
 /** All wells of a building: {wing, side, well}. */
-const wellsOf = (site, object) => [null, ...(object.wings ?? []).keys()].flatMap((wing) => {
+export const wellsOf = (site, object) => [null, ...(object.wings ?? []).keys()].flatMap((wing) => {
   const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
   return (owner.openings ?? []).length ? FACADE_SIDES.flatMap((side) => wellsOn(owner, side, groundAt(site, object, wing, side)).map((well) => ({ wing, side, well }))) : [];
 });

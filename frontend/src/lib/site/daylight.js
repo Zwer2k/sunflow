@@ -60,10 +60,11 @@ export function throughWindow({ width, height, columns = 1, rows = 1 }) {
 
 /**
  * What a direction brings as it stands, with the planned modules, with the awnings out and with both. bright: its light if the sky were free,
- * all: the same with a sky of 1; free: the share of the sky left by what stands there, modules, awning: what the planned ones and the awnings leave of it.
+ * all: the same with a sky of 1; free: the share of the sky left by what stands there, modules, awning: what the planned ones and the awnings leave of it;
+ * standing: how bright what stands there is.
  */
-export function brightness(bright, all, free, modules, awning = 1) {
-  const stands = all * STANDS * (1 - free);
+export function brightness(bright, all, free, modules, awning = 1, standing = STANDS) {
+  const stands = all * standing * (1 - free);
   const under = (above, cloth) => bright * free * above * cloth + stands + all * free * (UNDERSIDE * (1 - above) + CLOTH * above * (1 - cloth));
   return [under(1, 1), under(modules, 1), under(1, awning), under(modules, awning)];
 }

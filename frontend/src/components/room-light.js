@@ -3,7 +3,7 @@ import { floorShort, toldApart } from "./facade-editor.js";
 import { UNLIT, litBuildings } from "./window-light.js";
 import { LEVELS, level } from "../lib/site/daylight.js";
 import { icon } from "../lib/site/icons.js";
-import { storeys } from "../lib/site/openings.js";
+import { BASEMENT, floorsOf } from "../lib/site/openings.js";
 import { BRIGHTNESS_SCALE, brightnessColor } from "../lib/site/palette.js";
 import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
@@ -45,6 +45,8 @@ const along = (value) => (Math.log(Math.min(Math.max(value, LOW), HIGH) / LOW) /
 const kept = ({ median: [before, after] }) => (before >= LEVELS[0] ? after / before : 1);
 const less = (share) => Math.max(10, Math.round((1 - share) * 10) * 10);
 const classOf = (share) => LESS.findIndex(({ from }) => share >= from);
+/** Whether a room of the basement has no light of its own. */
+const isDark = ({ floor, room }) => floor.floor === BASEMENT && !room.windows && room.median[0] < LEVELS[0];
 const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
 const listed = (names) => (names.length > NAMES ? `${names.slice(0, NAMES).join(", ")} ${t("und {count} weitere", { count: names.length - NAMES })}` : names.join(", "));
 const monthName = (month, style = "long") => new Date(2026, month, 15).toLocaleString(locale(), { month: style });
@@ -69,7 +71,8 @@ const clock = (slot) => `${FROM_HOUR + Math.floor(slot / 2)}:${slot % 2 ? "30" :
 export function roomLightKey(site, location) {
   const { objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share } = site;
   return JSON.stringify([objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, location],
-    (key, value) => ((UNLIT.has(key) && !COUNTS.has(key)) || key.endsWith("color") ? undefined : value));
+    // The colour of a light well counts: a white one is brighter
+    (key, value) => (key === "well" && value ? JSON.stringify(value) : (UNLIT.has(key) && !COUNTS.has(key)) || key.endsWith("color") ? undefined : value));
 }
 
 /** A room's brightness as a picture: canvas pixels of PIXEL metres, coloured by its light, with a line where it was very bright before. */
@@ -239,7 +242,7 @@ class SunflowRoomLight extends LitElement {
     if (!this.site || !(changed.has("site") || changed.has("location") || changed.has("scene") || this._again)) return;
     this._again = false;
     const building = this._building;
-    if (!building || !storeys(building).some((_, floor) => isPlanned(building, floor))) return;
+    if (!building || !floorsOf(building).some((floor) => isPlanned(building, floor))) return;
     const key = roomLightKey(this.site, this.location);
     if (this._running === key) return;
     clearTimeout(this._timer);
@@ -364,7 +367,7 @@ class SunflowRoomLight extends LitElement {
     return room ? { floor, room } : null;
   }
 
-  /** All rooms with the names they have by now, told apart: {floor, room, name}, those that lose most first, else the darkest. */
+  /** All rooms with the names they have by now, told apart: {floor, room, name}, those that lose most first, else the darkest; cellars without any window last. */
   _rooms(result) {
     const building = this._building;
     const several = result.floors.length > 1;
@@ -378,10 +381,12 @@ class SunflowRoomLight extends LitElement {
     const names = toldApart(all.map(({ name }) => name), (at) => all[at].room.grid.x0);
     const loses = all.some(({ room }) => kept(room) < LESS[0].from);
     const order = ({ room }) => (loses ? kept(room) : room.median[0]);
-    return all.map((entry, at) => ({ ...entry, name: names[at] })).sort((a, b) => order(a) - order(b));
+    return all.map((entry, at) => ({ ...entry, name: names[at] })).sort((a, b) => isDark(a) - isDark(b) || order(a) - order(b));
   }
 
-  _renderFinding(result, rooms) {
+  _renderFinding(result, all) {
+    // That a cellar without a window is the darkest goes without saying
+    const rooms = all.some((entry) => !isDark(entry)) ? all.filter((entry) => !isDark(entry)) : all;
     if (!result.planned) {
       const [dark, bright] = [rooms[0], rooms.at(-1)].map(({ name }) => name);
       const pv = this.site.objects.some((object) => (object.pv ?? []).length);
@@ -445,6 +450,7 @@ class SunflowRoomLight extends LitElement {
     };
     return html`<svg viewBox="${x0} ${z0} ${x1 - x0} ${z1 - z0}" aria-hidden="true" @pointermove=${point} @pointerleave=${() => { this._pointed = null; }}>
       <image href=${this._picture(floor, which, line, size)} x=${left} y=${top} width=${Math.ceil(size[2] / PIXEL) * PIXEL} height=${Math.ceil(size[3] / PIXEL) * PIXEL} preserveAspectRatio="none"></image>
+      ${planOf(building, floor.floor).rooms.filter((room) => room.undug).map((room) => svg`<path class="hole" d=${ringPath(room.points)}></path>`)}
       ${floor.holes.map(([a, b, c, d]) => svg`<rect class="hole" x=${a} y=${b} width=${c - a} height=${d - b}></rect>`)}
       ${innerWalls(planOf(building, floor.floor), outline).filter(({ a, b }) => !isOpen(inner, a, b)).map(({ a, b }) => svg`<line class="wall" stroke-width=${innerAt(inner, a, b)} x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
       <clipPath id="within-${which}"><path d=${ringPath(outline)}></path></clipPath>
@@ -510,7 +516,7 @@ class SunflowRoomLight extends LitElement {
   _renderPlans(result, first) {
     const building = this._building;
     const floors = this._timed?.floors ?? result.floors;
-    const floor = floors.find((entry) => entry.floor === this.kept.floor) ?? (result.planned ? floors.find((entry) => entry.floor === first.floor) : floors[0]);
+    const floor = floors.find((entry) => entry.floor === this.kept.floor) ?? (result.planned ? floors.find((entry) => entry.floor === first.floor) : floors.find((entry) => entry.floor !== BASEMENT) ?? floors[0]);
     const line = result.planned && floor.rooms.some((room) => kept(room) < 0.97);
     const [large, set] = [line ? this.kept.large ?? null : 0, (which) => this._keep({ large: this.kept.large === which ? null : which })];
     const shown = large === null ? [0, 1] : [large];
@@ -668,7 +674,7 @@ class SunflowRoomLight extends LitElement {
       ? html`<select aria-label=${t("Gebäude")} @change=${(event) => { this._again = true; this._keep({ id: event.target.value, room: null, floor: null }); }}>
           ${this._buildings.map((object) => html`<option value=${object.id} .selected=${object === building}>${object.name || t("Gebäude")}</option>`)}</select>`
       : nothing;
-    const floors = storeys(building).map((_, floor) => floor);
+    const floors = floorsOf(building);
     const undivided = floors.filter((floor) => !isPlanned(building, floor));
     if (undivided.length === floors.length) {
       return html`${choice}<p>${t("Zeichne zuerst die Räume ein, dann zeigt Sunflow, wie hell sie sind.")}</p>

@@ -7,6 +7,8 @@ import { BASEMENT, covered, facadeLength, openingBottom, openingSize } from "./o
 
 /** How thick a well's walls are. */
 export const WELL_WALL = 0.1;
+/** The colours of its walls where none is chosen. */
+export const WELL_COLORS = { concrete: "#b3b0a8", stone: "#8f8a80" };
 // The ground is looked at this far before the wall
 const BEFORE = 0.25;
 // What is less than this under the ground lies free

@@ -41,3 +41,4 @@ export async function groundUnder(object, floor, [x, z]) {
 }
 export const times = () => import("../../frontend/src/lib/site/room-light.js");
 export const windows = () => import("../../frontend/src/lib/site/window-light.js");
+export const wells = () => import("../../frontend/src/lib/site/well-light.js");

@@ -121,12 +121,12 @@ def test_windows_above_stay_spread_over_a_basement_window() -> None:
 
 @needs_node
 def test_a_basement_changes_no_light_above() -> None:
-    """Its windows are not in the list yet, and their wells take nothing from the others."""
+    """Its windows are in the list, and their wells take nothing from the others."""
     above = WINDOW | {"floor": 0, "sill": 0.9}
     code = "return Promise.all([[above], [above, below]].map(async (openings) => (await scene.windowLight([{ ...house, openings, windows: 'none' }])).windows.filter((entry) => entry.key === '0' || entry.opening.floor < 0)))"
     [without, with_one] = js(code, house=HOUSE, above=above, below=WINDOW | {"well": {"rim": 1, "railing": 1}})
-    assert len(without) == 1
-    assert with_one == without
+    assert [window["key"] for window in with_one] == ["0", "1"]
+    assert with_one[:1] == without
 
 
 @needs_node

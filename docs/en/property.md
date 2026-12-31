@@ -253,8 +253,8 @@ thickness of the basement's outer walls, where it differs from those above.
 - **Stairs**: draw them in the basement, the ground floor gets the opening by itself.
 - "3D" shows the basement from inside, without the ground above and around it.
 
-The basement changes nothing about the shade on the modules. "Light in the rooms" and the light on the windows leave it
-out for now. "Remove the basement" takes it away with its rooms, stairs, windows and doors.
+The basement changes nothing about the shade on the modules. How bright it is stands with the rest of
+the house under [Light in the rooms](#light-in-the-rooms). "Remove the basement" takes it away with its rooms, stairs, windows and doors.
 
 ##### Basement windows, light wells, courtyards and outside stairs
 
@@ -269,7 +269,7 @@ With it chosen, everything in front of it can be set:
 - **Shape**: rectangular, half round or with cut corners. "Wider at the top" lets the walls lean outwards, in front and
   at the sides.
 - **Cover**: grating, glass, lid or open.
-- **Walls and floor**: concrete, natural stone or planted; the floor paved, lawn or a bed. Planted and wider at the top
+- **Walls and floor**: concrete, natural stone (both also white or in a colour of your own) or planted; the floor paved, lawn or a bed. Planted and wider at the top
   they become the bank of a courtyard.
 - **Stairs**: to the left, to the right or away from the house, with width, tread depth and number of steps. Without a
   number there are as many as make each about 18 cm high.
@@ -626,7 +626,12 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 - **Open rooms, passages and glass doors** pass light on: rooms without a wall between them count as one for it, behind
   a glass door or a passage it is brightest at the door. Mostly that is less than expected: the room behind often
   stays in the same step, but the colours still show the difference.
-- **The list** names the rooms that lose most first.
+- **In the basement** it counts what the ground, the light well, steps and the cover leave of the light, and what the
+  well's walls throw back. A well that is wider, wider at the top or painted white brings more light, and so
+  does an open one instead of a grating. Even then a usual basement window leaves a room "dark"; it gets bright enough
+  to live in with a courtyard or on a slope.
+- **The list** names the rooms that lose most first. Basement rooms without a window come last and do not count as the
+  darkest room.
 - **An opened room** shows over the year when it is bright enough without a lamp (at least "bright", beside the patch
   of sun). A second calendar shows in which month and at which time the sun comes in, and when the modules
   take it away. A click on a place sets that time, "Look at it in the house" shows it in 3D. The property needs a
