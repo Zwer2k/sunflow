@@ -73,7 +73,7 @@ def diff(old: SunflowConfig, new: SunflowConfig) -> list[dict[str, Any]]:
         changes.append(change)
 
     def walk(path: tuple[str, ...], items: tuple[str, ...], before: Any, after: Any) -> None:
-        if before == after:
+        if before == after or path[-1:] == ("car_seen",):
             return
         if path in WHOLE:
             add(path, items, before, after)

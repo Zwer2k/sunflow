@@ -6,7 +6,8 @@ protection step (restart, tracking); this layer decides when it is written:
 - within the minimum spacing only the latest value is kept (pending), written once the spacing passed,
   if it still differs from the written one - 5 min for normal writes, 2 min for protection steps
   (profile flow_control.writes: min_interval, protect_interval), counted from the last write of either;
-- a normal value only when it differs by more than the deadband, a protection step whenever it raises;
+- a normal value only when it differs by more than the deadband (one outside the range comes back into it
+  however little is missing), a protection step whenever it raises;
 - rounded to the entity's step the safe way (protection steps up, normal values to the nearest step),
   within the limits of the set value;
 - "write now" skips the spacing (not the budget) for one tick; the wish lapses when nothing can be
@@ -39,6 +40,8 @@ NOT_ACTIVE = "not_active"
 NOTHING_PENDING = "nothing_pending"
 INACTIVE = "inactive"
 BUDGET = "budget"
+# (sent, but it did not go through: shadow.py)
+FAILED = "failed"
 # Why a wanted value waits
 SPACING = "spacing"
 # Why the flow target is not written: within the deadband of the written value (status, UI)
@@ -57,6 +60,8 @@ class Request:
     reason: str
     # Protection step (start, tracking): shorter spacing, no deadband, emergency budget (part 4.3)
     protect: bool
+    # The set value lies outside its range: written without a deadband
+    exact: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -198,7 +203,7 @@ class Writer:
             # A protection step only raises; any raise counts (no deadband)
             if value <= written_c + _EPS:
                 return None
-        elif abs(value - written_c) <= settings.deadband + _EPS:
+        elif not request.exact and abs(value - written_c) <= settings.deadband + _EPS:
             return None
         return Request(value_c=value, reason=request.reason, protect=request.protect)
 

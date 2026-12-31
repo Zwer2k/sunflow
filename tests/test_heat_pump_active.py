@@ -121,11 +121,13 @@ class FakeHA:
         self.timeout = False
         # Setting the block arrives, but the answer does not
         self.block_on_unanswered = False
+        self.unavailable: set[str] = set()
         self.attempts = 0
         self.now = NOW
 
     async def get_state(self, entity_id: str) -> dict[str, Any] | None:
-        return None
+        shown = {SETPOINT_ENTITY: str(self.hpsu.max_setpoint), BLOCK_ENTITY: "on" if self.hpsu.blocked else "off"}
+        return {"entity_id": entity_id, "state": "unavailable" if entity_id in self.unavailable else shown[entity_id]}
 
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None,
                            target: dict[str, Any] | None = None, return_response: bool = False) -> None:
@@ -399,7 +401,7 @@ async def test_eeprom_limit_refuses_the_write(tmp_path: Path) -> None:
 
     # The daily counter of EepromGuard is per date: the old writes are of today's file date
     assert plant.ha.calls == []
-    assert any("Max T-Vorlauf nicht geschrieben (EEPROM write limit reached)" in n for n in plant.notes)
+    assert any("Max T-Vorlauf nicht geschrieben" in n and "Schreiblimit für heute erreicht" in n for n in plant.notes)
 
 
 async def test_not_taken_over_the_guard_follows_the_value_shown(tmp_path: Path) -> None:
@@ -434,7 +436,7 @@ def test_adopt_check_limited_while_heating() -> None:
     assert early.notes == [] and hot_water.notes == [] and check.state == LIMITED
     [(message, warn)] = limited.notes or []
     assert warn and "bleibt bei 40,0 °C" in message
-    assert check.status() == {"value_c": 45.0, "written_at": NOW.isoformat(), "state": LIMITED,
+    assert check.status() == {"value_c": 45.0, "written_at": NOW.isoformat(), "state": LIMITED, "missing": False,
                               "checked_at": (NOW + 2 * MIN).isoformat(), "effective_c": 40.0, "slope": None}
 
 
@@ -463,7 +465,7 @@ async def _warm_until_blocked(plant: Plant) -> None:
     plant.device.flow_active = True
     await plant.run(2)
     plant.room = 21.6
-    await plant.run(40)
+    await plant.run(55)
 
 
 async def test_own_block_is_not_foreign_and_goes_to_the_heat_pump(tmp_path: Path) -> None:
@@ -717,6 +719,27 @@ def test_api_refuses_switching_on(tmp_path: Path, library: Any, usable: bool, st
     assert ConfigStore(tmp_path / "config", lambda: library.profiles).load().devices[0].flow_active is False
 
 
+@pytest.mark.parametrize(
+    ("main", "halted", "reason"),
+    [
+        pytest.param(True, None, None, id="writes"),
+        pytest.param(False, None, "„Sunflow steuert“ ist aus.", id="main-switch-off"),
+        pytest.param(True, "Die andere App steuert.", "Die andere App steuert.", id="other-app"),
+    ],
+)
+def test_api_says_why_nothing_is_written(tmp_path: Path, library: Any, main: bool, halted: str | None, reason: str | None) -> None:
+    """Else the user waits for an effect that never comes."""
+    flow = FlowShadow(HeatPumpStateStore(tmp_path))
+    flow.halt = lambda: halted
+    client = _api(tmp_path, library, flow)
+    store = client.app.state.store
+    config = store.load()
+    config.control.enabled = main
+    store.save(config)
+
+    assert client.get("/api/v1/heat_pump/status").json()["paused"] == reason
+
+
 def test_api_switches_on_and_off(tmp_path: Path, library: Any) -> None:
     client = _api(tmp_path, library, FlowShadow(HeatPumpStateStore(tmp_path)))
     store = ConfigStore(tmp_path / "config", lambda: library.profiles)
@@ -788,9 +811,9 @@ async def test_without_a_block_switching_off_writes_the_flow_target_back(tmp_pat
 
 
 async def test_without_a_block_and_a_too_high_lowest_value_sunflow_does_not_switch_off(tmp_path: Path) -> None:
-    """Lowest value 20 °C + restart margin 3.5 K above the room: the heat pump could start by itself, so no off."""
+    """Lowest value above the room: the water may get colder than that and the heat pump start by itself, so no off."""
     plant = Plant(tmp_path, block=False)
-    plant.settings = replace(plant.settings, entity_min=20.0)
+    plant.settings = replace(plant.settings, entity_min=23.0)
     await _warm_until_blocked(plant)
 
     assert not any(r == "block_on" for r, _ in plant.writes()) and not plant.flow.guard("hp").off_real

@@ -16,9 +16,9 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Literal
 
-from sunflow.i18n import t
+from sunflow.i18n import N_, t
 
-from .executor import RELEASE_RUNTIME, ExecutorError, PlannedCall
+from .executor import RELEASE_RUNTIME, ExecutorError, PlannedCall, failure
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,6 +82,15 @@ class DeviceTestState:
 ALL_ACTIONS = frozenset({"hold", "force_charge", "force_discharge", "limit_charge", "limit_discharge"})
 
 
+# Why there is nothing to test now, by whether charging and discharging can be limited
+NOT_NOW = {
+    (True, True): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W laden oder entladen"),
+    (True, False): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W laden"),
+    (False, True): N_("Im Moment nicht prüfbar: Der Speicher muss dafür mit mehr als {power} W entladen"),
+    (False, False): N_("Das Gerät kann keine prüfbare Aktion – Test nicht möglich"),
+}
+
+
 def choose_test(baseline_power: float, supported: frozenset[str] | set[str] = ALL_ACTIONS) -> tuple[str, float, str]:
     """Pick action, power and expectation from the median baseline power (+ = charge).
 
@@ -101,7 +110,9 @@ def choose_test(baseline_power: float, supported: frozenset[str] | set[str] = AL
         return "force_charge", FORCE_CHARGE_W, t("Batterie lädt mit mindestens ~{power} W", power=FORCE_CHARGE_W)
     if "force_discharge" in supported:
         return "force_discharge", FORCE_CHARGE_W, t("Batterie entlädt mit mindestens ~{power} W", power=FORCE_CHARGE_W)
-    raise ExecutorError(t("Das Gerät kann keine prüfbare Aktion – Test nicht möglich"))
+    # Only limits or holding: they show while the battery does what they limit
+    limited = "limit_charge" in supported, "limit_discharge" in supported or "hold" in supported
+    raise ExecutorError(t(NOT_NOW[limited], power=ACTIVE_THRESHOLD_W))
 
 
 def evaluate(action: str, power: float, settled: list[float], baseline: float = 0.0) -> tuple[bool, bool]:
@@ -143,10 +154,11 @@ MarkFn = Callable[[dict[str, Any] | None], None]
 class ModeControl:
     """Switch the device into its control mode and back.
 
-    ensure() returns the previous option if it had to switch, else None.
+    current() returns the option to go back to, None when it is the control mode already.
     """
 
-    ensure: Callable[[], Awaitable[str | None]]
+    current: Callable[[], Awaitable[str | None]]
+    ensure: Callable[[], Awaitable[None]]
     set: Callable[[str], Awaitable[None]]
 
 
@@ -201,17 +213,22 @@ async def run_device_test(
             raise ExecutorError(t("Keine Batterieleistung lesbar – Test nicht möglich"))
         action, power, expectation = choose_test(median(baseline), supported)
         state.test_action, state.test_power, state.expectation = action, power, expectation
+        if mode is not None:
+            state.message = t("Prüfe Betriebsmodus …")
+            # Before the switch: one without an answer may have gone through all the same
+            state.previous_mode = await mode.current()
 
         # From here on every exit path restores window and mode; the marker survives a
         # crash of the app so the user can restore later
         commanded = True
         remember()
         if mode is not None:
-            state.message = t("Prüfe Betriebsmodus …")
-            state.previous_mode = await mode.ensure()
-            remember()
+            await mode.ensure()
         state.message = t("Testbefehl aktiv: {expectation}", expectation=expectation)
-        state.calls += await run_action(action, {"P": power})
+        calls = await run_action(action, {"P": power})
+        state.calls += calls
+        if (failed := next((c for c in calls if c.status not in ("done", "skipped")), None)) is not None:
+            raise ExecutorError(failure(failed))
         await sample_for("command", timings.settle)
         settled = await sample_for("command", timings.hold - timings.settle)
         state.control_works, state.sign_correct = evaluate(action, power, settled, median(baseline))

@@ -126,7 +126,15 @@ PLAN_ACTIONS = [
 ]
 
 # Battery actions, charge actions of loadpoints and "off" (not controlled)
-DEVICE_ACTIONS = [*PLAN_ACTIONS, "charge", "stop", "follow", "release", "off"]
+DEVICE_ACTIONS = [
+    *PLAN_ACTIONS,
+    "charge",
+    "minimum",
+    "stop",
+    "follow",
+    "release",
+    "off",
+]
 
 STATE_SENSORS = (
     SunflowStateSensorDescription(

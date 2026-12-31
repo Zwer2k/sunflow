@@ -875,6 +875,17 @@ async def set_device_kind(request: Request, device_id: str, body: DeviceKind) ->
     return {"device_id": device_id, "kind": body.kind}
 
 
+async def _hand_back(request: Request, device: DeviceConfig) -> str | None:
+    """Give a device under control back before it leaves the configuration; what to tell when it did not take it."""
+    controller: PlanController | None = getattr(request.app.state, "controller", None)
+    if controller is None or (error := await controller.hand_back_device(device)) is None:
+        return None
+    return t(
+        "{name} ließ sich nicht zurückgeben: {error}. Sunflow versucht es weiter; bitte prüfe am Gerät, wie es jetzt läuft.",
+        name=device.name, error=error,
+    )
+
+
 class DeviceEnabled(BaseModel):
     """Switch a configured device on or off."""
 
@@ -890,19 +901,20 @@ async def set_device_enabled(request: Request, device_id: str, body: DeviceEnabl
     disabled = next((d for d in config.disabled_devices if d.id == device_id), None)
     if active is None and disabled is None:
         raise HTTPException(status_code=404, detail="Device not configured")
+    warning = None
     if body.enabled and disabled is not None:
         config.disabled_devices.remove(disabled)
         config.devices.append(disabled)
     elif not body.enabled and active is not None:
-        controller: PlanController | None = getattr(request.app.state, "controller", None)
-        if controller is not None:
-            # A device under control is handed back first (e.g. the wallbox released)
-            await controller.hand_back_device(active)
-        config.devices.remove(active)
-        config.disabled_devices.append(active)
+        warning = await _hand_back(request, active)
+        # What was saved meanwhile stays
+        config = store.load()
+        moved = [d for d in config.devices if d.id == device_id]
+        config.devices = [d for d in config.devices if d.id != device_id]
+        config.disabled_devices.extend(moved)
     store.save(config)
     _replan(request)
-    return {"device_id": device_id, "enabled": body.enabled}
+    return {"device_id": device_id, "enabled": body.enabled, "warning": warning}
 
 
 class DeviceProfile(BaseModel):
@@ -925,15 +937,15 @@ async def set_device_profile(request: Request, device_id: str, body: DeviceProfi
     change = profile_change(library, snapshot, device.ha_device_id, device.profile, found)
     if change is None or change["profile"] != body.profile:
         raise HTTPException(status_code=409, detail=t("Das Profil passt nicht mehr zu dem, was Home Assistant meldet. Bitte die Seite neu laden."))
-    controller: PlanController | None = getattr(request.app.state, "controller", None)
-    if controller is not None and config.device(device_id) is not None:
-        # Handed back with the steps of the old profile
-        await controller.hand_back_device(device)
+    warning = None
+    if config.device(device_id) is not None:
+        # With the steps of the old profile
+        warning = await _hand_back(request, device)
         config = store.load()
     change_profile(config, device_id, library.profiles[body.profile])
     store.save(config)
     _replan(request)
-    return {"device_id": device_id, "profile": body.profile}
+    return {"device_id": device_id, "profile": body.profile, "warning": warning}
 
 
 class DeviceReload(BaseModel):
@@ -1009,16 +1021,15 @@ async def get_integration_reloads(request: Request) -> dict[str, Any]:
 
 
 @router.delete("/config/devices/{device_id}")
-async def remove_device(request: Request, device_id: str) -> None:
+async def remove_device(request: Request, device_id: str) -> dict[str, Any]:
     """Remove a device from the configuration."""
     store: ConfigStore = request.app.state.store
     config = store.load()
     if config.device(device_id) is None and all(d.id != device_id for d in config.disabled_devices):
         raise HTTPException(status_code=404, detail="Device not configured")
-    controller: PlanController | None = getattr(request.app.state, "controller", None)
-    if controller is not None and (active := config.device(device_id)) is not None:
-        # A device under control is handed back first; afterwards nobody could
-        await controller.hand_back_device(active)
+    warning = None
+    if (active := config.device(device_id)) is not None:
+        warning = await _hand_back(request, active)
         config = store.load()
     config.devices = [d for d in config.devices if d.id != device_id]
     config.disabled_devices = [d for d in config.disabled_devices if d.id != device_id]
@@ -1035,6 +1046,7 @@ async def remove_device(request: Request, device_id: str) -> None:
     config.forget_device(device_id)
     store.save(config)
     _replan(request)
+    return {"device_id": device_id, "warning": warning}
 
 
 @router.post("/config/devices/{device_id}/actions/{action}")

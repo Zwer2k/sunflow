@@ -35,7 +35,8 @@ parameters:
   min_soc: {unit: "%", default: 10, min: 0, max: 100}
   max_charge: {unit: W, default: 5000, min: 0}
   max_discharge: {unit: W, default: 5000, min: 0}
-  max_ac_power: {unit: W, default: 10000, min: 0}
+  # The limit counts in percent of it, so it is asked for
+  max_ac_power: {unit: W, min: 0}
   efficiency_pct: {unit: "%", default: 93, min: 40, max: 100}
   inverter_efficiency_pct: {unit: "%", default: 97, min: 80, max: 100}
   # Own draw of BMS and converters, taken from the stored energy also while idle

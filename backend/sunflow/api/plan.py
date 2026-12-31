@@ -196,7 +196,6 @@ async def get_latest_plan(request: Request) -> dict[str, Any]:
     config = request.app.state.store.load()
     profiles = _library(request).profiles
     return response | {
-        "controlling": bool(controller and any(s.active for s in controller.statuses.values())),
         # Which devices carry out the plan; the others only show what Sunflow would do
         "controlled": sorted(d for d, s in controller.statuses.items() if s.active) if controller else [],
         "battery_device": battery.id if (battery := planned_battery(config.devices, profiles)) else None,

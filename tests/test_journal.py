@@ -10,14 +10,19 @@ from sunflow.control.controller import PlanController, TakeoverMarker
 from sunflow.control.journal import ControlJournal
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.executor import PlannedCall
+from sunflow.ha import HAClient
 from test_control import NOW, FakeDevice, _config, _plan
 
-LEVEL = "select.heizstab_stufe"
+LEVEL, LOWEST = "select.heizstab_stufe", "number.passive_mode_battery_power_min"
 SUNFLOW_USER = "sunflow-user"
 
 
 def _state(value: str, context: dict[str, Any] | None = None, entity_id: str = LEVEL, name: str = "Heizstab Stufe") -> dict[str, Any]:
     return {"entity_id": entity_id, "state": value, "attributes": {"friendly_name": name}, "context": context or {}}
+
+
+def _number(value: str) -> dict[str, Any]:
+    return {"entity_id": LOWEST, "state": value, "attributes": {"step": 10}, "context": {"user_id": SUNFLOW_USER}}
 
 
 async def _observe(journal: ControlJournal, *states: dict[str, Any], at: datetime = NOW) -> None:
@@ -67,6 +72,37 @@ async def test_own_and_no_changes_are_not_logged_as_foreign(tmp_path: Path, own_
     await _observe(journal, *states)
 
     assert [e["kind"] for e in journal.entries(NOW - timedelta(hours=1))] == ["sunflow"]
+
+
+@pytest.mark.parametrize(
+    ("value", "noted"),
+    [
+        pytest.param("1004", [], id="what-was-written"),
+        pytest.param("1000", [], id="rounded-by-the-device"),
+        pytest.param("0", [("extern", "0", "eine andere App von Home Assistant")], id="another-app"),
+    ],
+)
+async def test_other_apps_share_the_user_with_sunflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str, noted: list[tuple[str, str, str]]
+) -> None:
+    """Home Assistant knows all Apps (Node-RED, AppDaemon ...) as the one user "Supervisor": what one of them sets is a
+    change by others all the same."""
+    client = HAClient("ws://supervisor/core/websocket", "t")
+
+    async def command(*_args: Any, **_data: Any) -> dict[str, Any]:
+        return {"id": SUNFLOW_USER}
+
+    monkeypatch.setattr(client, "command", command)
+    journal, now = ControlJournal(tmp_path, client), datetime.now(UTC)
+    journal.users = {SUNFLOW_USER: "Supervisor"}
+
+    await journal.observe("bat", "Sofar", [LOWEST], {LOWEST: _number("-20000")}, now)
+    # Outside the plan, e.g. in the device test
+    await client.call_service("number", "set_value", {"value": 1004}, {"entity_id": LOWEST})
+    await journal.observe("bat", "Sofar", [LOWEST], {LOWEST: _number(value)}, now + timedelta(minutes=1))
+
+    entries = journal.entries(now - timedelta(minutes=1))
+    assert [(e["kind"], e["new"], e["source"].split(" oder ")[0]) for e in entries] == noted
 
 
 async def test_entities_sunflow_wrote_are_watched_too(tmp_path: Path) -> None:

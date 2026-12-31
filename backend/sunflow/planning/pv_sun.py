@@ -391,6 +391,10 @@ async def measured_hours(client: HAClient, entities: list[str], start: datetime,
     return {hour: sum(s[hour] for s in per_string) for hour in common}
 
 
+def _without(measured: dict[datetime, float], cut: set[datetime] | None) -> dict[datetime, float]:
+    return {hour: power for hour, power in measured.items() if hour not in cut} if cut else measured
+
+
 def daily_ratios(samples: list[Sample], reference: SunCorrection | None, tz: tzinfo) -> list[tuple[date, float]]:
     """Measured / expected energy per local day; expected is the forecast corrected by the reference."""
     days: dict[date, list[float]] = defaultdict(lambda: [0.0, 0.0])
@@ -605,6 +609,7 @@ async def learn_planes(
     optimizer_power: dict[str, list[str]] | None = None,
     frost: set[date] | None = None,
     scene: dict[str, dict[tuple[int, int], tuple[float, float]]] | None = None,
+    cut: set[datetime] | None = None,
 ) -> tuple[list[PlaneSun], SoilingHistory]:
     """Learn every plane in use from its history (minutes on a Raspberry Pi: run in the background).
 
@@ -612,6 +617,7 @@ async def learn_planes(
     Also returns the soiled periods found in the whole history. optimizer_power: power entities
     of the optimizers by string key, for strings without a power entity of their own. scene: per
     plane key the property scene's shading per sun cell, compared with the learning in shadow mode.
+    cut: hours in which the PV was limited, not learned from.
     """
     # Imported here: pv_scene builds on this module
     from .pv_scene import compare as compare_scene, young as young_scene  # noqa: PLC0415
@@ -638,7 +644,7 @@ async def learn_planes(
             continue
         start = max(now - timedelta(days=HISTORY_DAYS), plane.learn_since or datetime.min.replace(tzinfo=UTC))
         forecast, forecast10 = await solcast_hours(client, plane.ref, start, now)
-        measured = await measured_hours(client, entities, start, now)
+        measured = _without(await measured_hours(client, entities, start, now), cut)
         latitude, longitude = places.of(plane.key)
         samples = await asyncio.to_thread(samples_from, forecast, measured, latitude, longitude, forecast10)
         history[plane.key] = samples
@@ -720,10 +726,11 @@ async def refresh_levels(
     tz: tzinfo,
     optimizer_power: dict[str, list[str]] | None = None,
     frost: set[date] | None = None,
+    cut: set[datetime] | None = None,
 ) -> None:
     """Update the current state of the learned planes from the last days (cheap, every few hours).
 
-    frost: days with frost while the sun was up, left out of the state.
+    frost: days with frost while the sun was up, left out of the state; cut: hours in which the PV was limited.
     """
     ha_config = await client.command("get_config")
     places = plane_places(config.display.sites, (ha_config["latitude"], ha_config["longitude"]))
@@ -737,7 +744,7 @@ async def refresh_levels(
         if not entities:
             continue
         forecast, forecast10 = await solcast_hours(client, forecast_plane.ref, start, now)
-        measured = await measured_hours(client, entities, start, now)
+        measured = _without(await measured_hours(client, entities, start, now), cut)
         samples = samples_from(forecast, measured, *places.of(plane.key), forecast10)
         # Clear or cloudy by the learned clear-sky values, not by these few days
         samples = [

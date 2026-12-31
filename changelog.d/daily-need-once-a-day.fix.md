@@ -1,0 +1,1 @@
+An own consumer with an energy demand per day (e.g. a pool pump) gets it once a day. Every new plan asked for the full need again, so it could run all day and draw several times its need. What it already took counts now, without "Ready by" its day ends at midnight, and a consumer without a power measurement counts with its full power while Sunflow has it switched on.

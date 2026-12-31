@@ -16,7 +16,7 @@ match:
   requires: [storage_control_mode, storage_command_mode, charge_limit, discharge_limit]
 
 capabilities: [pv, battery, grid_meter, battery_control]
-watchdog: none
+watchdog: command
 fallback: auto
 
 roles:
@@ -52,24 +52,36 @@ parameters:
 
 battery_control:
   auto:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: maximize_self_consumption, write: if_differs}
     - number: {key: charge_limit, value: "{{ max_charge }}", write: if_differs, tolerance: 50}
     - number: {key: discharge_limit, value: "{{ max_discharge }}", write: if_differs, tolerance: 50}
   hold:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: maximize_self_consumption, write: if_differs}
     - number: {key: charge_limit, value: "{{ max_charge }}", write: if_differs, tolerance: 50}
     - number: {key: discharge_limit, value: 0, write: if_differs}
   limit_charge:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: maximize_self_consumption, write: if_differs}
     - number: {key: charge_limit, value: "{{ P }}", write: if_differs, tolerance: 100}
     - number: {key: discharge_limit, value: "{{ max_discharge }}", write: if_differs, tolerance: 50}
   limit_discharge:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: maximize_self_consumption, write: if_differs}
     - number: {key: charge_limit, value: "{{ max_charge }}", write: if_differs, tolerance: 50}
     - number: {key: discharge_limit, value: "{{ P }}", write: if_differs, tolerance: 100}
   force_charge:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: charge_from_solar_and_grid, write: if_differs}
     - number: {key: charge_limit, value: "{{ P }}", write: if_differs, tolerance: 100}
   force_discharge:
+    - select: {key: storage_default_mode, option: maximize_self_consumption, storage: eeprom, write: if_differs}
     - select: {key: storage_command_mode, option: discharge_to_maximize_export, write: if_differs}
     - number: {key: discharge_limit, value: "{{ P }}", write: if_differs, tolerance: 100}
+  # The command runs out after the inverter's command timeout (an hour by default; the integration does not offer it),
+  # then the default mode applies
+  refresh: 10min
+
+eeprom_guard:
+  max_writes_per_day: 30

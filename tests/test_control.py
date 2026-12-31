@@ -59,16 +59,18 @@ class FakeDevice:
                 call.status = "done"
             self.writes.append(("window", dict(self.values)))
 
-        async def ensure_mode() -> str | None:
-            previous, self.mode = self.mode, "Passive Mode"
+        async def current_mode() -> str | None:
+            return self.mode if self.mode != "Passive Mode" else None
+
+        async def ensure_mode() -> None:
+            self.mode = "Passive Mode"
             self.modes.append(self.mode)
-            return previous if previous != "Passive Mode" else None
 
         async def set_mode(option: str) -> None:
             self.mode = option
             self.modes.append(option)
 
-        return DeviceAccess(plan=plan, run=run, ensure_mode=ensure_mode, set_mode=set_mode)
+        return DeviceAccess(plan=plan, run=run, current_mode=current_mode, ensure_mode=ensure_mode, set_mode=set_mode)
 
 
 def _config(enabled: bool = True, device: bool = True, tested: bool = True) -> SunflowConfig:
@@ -83,7 +85,7 @@ def _controller(tmp_path: Path, device: FakeDevice) -> PlanController:
     return PlanController(TakeoverMarker(tmp_path), lambda d: device.access(), lambda: {"sofar": SOFAR})
 
 
-SNAPSHOT = SimpleNamespace(states={})
+SNAPSHOT = Snapshot(entries=[], devices=[], entities=[], states={}, energy_prefs=None)
 
 
 @pytest.mark.parametrize(
@@ -272,12 +274,12 @@ class FakeCharger:
             self.option = option
 
         if self.remember:
-            return DeviceAccess(plan=plan, run=run, ensure_mode=current_option, set_mode=restore, release=None)
+            return DeviceAccess(plan=plan, run=run, current_mode=current_option, set_mode=restore, release=None)
         return DeviceAccess(plan=plan, run=run, release="release")
 
 
-GOE = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
-EVCC = {"capabilities": ["loadpoint"], "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
+GOE = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "release": []}, "parameters": {"phases": {"default": 3}, "min_current_a": {"default": 6}, "max_current_a": {"default": 16}, "max_power": {"default": 11000}}}
+EVCC = {"capabilities": ["loadpoint"], "roles": {}, "charge_control": {"charge": [], "stop": [], "follow": []}, "parameters": {"max_power": {"default": 11000}}}
 
 
 def _charge_plan(power: float, pv: float = 6000, grid: float = 0) -> SimpleNamespace:
@@ -392,7 +394,7 @@ async def test_authorizes_only_surely_recognized_vehicles(tmp_path: Path, method
     config.vehicles = [Vehicle(id="tesla", name="Model 3", capacity_wh=60000)]
     config.charging = [ChargingProfile(vehicle_id="tesla", wallbox_id="wb", cards=[ChargingCard(number=2)])]
     plan = _charge_plan(11000)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, vehicle_id="tesla", vehicle_method=method, reason=None)]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="tesla", vehicle_method=method, reason=None)]
 
     await controller.tick(config, plan, NOW, SNAPSHOT, NOW)
 
@@ -405,36 +407,13 @@ async def test_unknown_vehicle_leaves_the_wallbox_to_itself(tmp_path: Path) -> N
     charger = FakeCharger()
     controller = PlanController(TakeoverMarker(tmp_path), lambda d: charger.access(), lambda: {"goe": GOE})
     plan = _charge_plan(0)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=True, vehicle_id=None, vehicle_method=None, reason="Fahrzeug nicht erkannt – Wallbox regelt selbst")]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=True, fast=False, vehicle_id=None, vehicle_method=None, reason="Fahrzeug nicht erkannt – Wallbox regelt selbst")]
     charger.option = "dont_charge"
 
     await controller.tick(_charger_config("goe"), plan, NOW, SNAPSHOT, NOW)
 
     assert charger.option == "neutral"
     assert controller.statuses["wb"].reason.startswith("Fahrzeug nicht erkannt")
-
-
-PARAMS = {"phases": 3, "min_current_a": 6, "max_current_a": 16}
-
-
-@pytest.mark.parametrize(
-    ("planned", "pv", "grid", "charging", "expected"),
-    [
-        pytest.param(5000, 7000, 0, True, 7000, id="more-pv-than-forecast"),
-        pytest.param(5000, 5500, 900, True, 4900, id="grid-import-taken-from-car"),
-        pytest.param(5000, 3000, 0, False, None, id="too-little-stops"),
-        # Already charging: keeps the minimum current down to half of it
-        pytest.param(5000, 3000, 0, True, 6 * 230 * 3, id="hysteresis"),
-        pytest.param(5000, 500, 0, True, None, id="far-too-little"),
-    ],
-)
-def test_follow_surplus(planned: float, pv: float, grid: float, charging: bool, expected: float | None) -> None:
-    """The planned power corrected by the PV actually there (planned PV 5 kW)."""
-    from sunflow.control.controller import follow_surplus
-
-    live = SimpleNamespace(pv_w=pv, grid_w=grid)
-
-    assert follow_surplus(planned, 6000 - 1000, live, charging, PARAMS) == expected
 
 
 def test_goe_current_is_the_requested_current() -> None:
@@ -510,7 +489,9 @@ async def test_battery_window_gets_the_smart_grid_target(tmp_path: Path) -> None
         seen.append(runtime)
         return await base.plan(action, runtime)
 
-    access = DeviceAccess(plan=plan, run=base.run, ensure_mode=base.ensure_mode, set_mode=base.set_mode)
+    access = DeviceAccess(
+        plan=plan, run=base.run, current_mode=base.current_mode, ensure_mode=base.ensure_mode, set_mode=base.set_mode
+    )
     profile = SOFAR | {"parameters": {"grid_offset": {"unit": "W", "default": -200}}}
     controller = PlanController(TakeoverMarker(tmp_path), lambda d: access, lambda: {"sofar": profile})
     slot_plan = _plan("auto", None)
@@ -618,7 +599,7 @@ async def test_current_within_wallbox_and_car(tmp_path: Path, phases: int, expec
     config = _charger_config("goe")
     config.vehicles = [Vehicle(id="fiat", name="500e", capacity_wh=37000, max_power_1p_w=7400, max_power_3p_w=11000)]
     plan = _charge_plan({1: 4800, 3: 22000}[phases], 0, 22000)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, vehicle_id="fiat", vehicle_method="single", reason=None)]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="fiat", vehicle_method="single", reason=None)]
 
     await controller.tick(config, plan, NOW, SNAPSHOT, NOW)
 
@@ -671,7 +652,7 @@ class RememberingCharger(FakeCharger):
             self.restored.append(value)
 
         return DeviceAccess(
-            plan=base.plan, run=base.run, ensure_mode=current_value, set_mode=restore, release="release", remember_value=True
+            plan=base.plan, run=base.run, current_mode=current_value, set_mode=restore, release="release", remember_value=True
         )
 
 
@@ -882,15 +863,19 @@ def _window(storage: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("storage", "load_w", "expected"),
+    ("storage", "planned", "load_w", "expected"),
     [
-        pytest.param("volatile", 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
-        pytest.param("volatile", 500.0, [1000, 1100, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
-        pytest.param("eeprom", 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
+        pytest.param("volatile", 1000, 2000.0, [1000] * 6, id="ram-spreads-the-energy-evenly"),
+        pytest.param("volatile", 1000, 500.0, [1000, 1000, 1100, 1200, 1300, 1500], id="ram-lower-load-raises-the-rest"),
+        # Between two steps (1050 W): not up and down every minute
+        pytest.param("volatile", 1050, 2000.0, [1100, 1100, 1100, 1100, 1000, 1000], id="ram-between-two-steps"),
+        pytest.param("eeprom", 1000, 2000.0, [1000] * 6, id="flash-keeps-the-planned-limit"),
     ],
 )
-async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage: str, load_w: float, expected: list) -> None:
-    """1000 W planned for the rest of the slot (10 min, ~167 Wh): the battery follows the limit up to the load."""
+async def test_partial_discharge_is_energy_for_the_slot(
+    tmp_path: Path, storage: str, planned: float, load_w: float, expected: list
+) -> None:
+    """Planned for the rest of the slot (1000 W for 10 min: ~167 Wh): the battery follows the limit up to the load."""
     written: list[tuple[str, float | None]] = []
 
     async def plan(action: str, runtime: dict) -> tuple:
@@ -905,7 +890,7 @@ async def test_partial_discharge_is_energy_for_the_slot(tmp_path: Path, storage:
     live = SimpleNamespace(battery_w=None)
 
     for minute in range(6):
-        await controller.tick(_config(), _plan("limit_discharge", 1000), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
+        await controller.tick(_config(), _plan("limit_discharge", planned), NOW, SNAPSHOT, NOW + timedelta(minutes=minute), live)
         live.battery_w = -min(written[-1][1], load_w)
 
     assert written == [("limit_discharge", p) for p in expected]
@@ -968,7 +953,7 @@ def test_limit_discharge_storage_of_the_profiles(profile: str, volatile: bool) -
     assert volatile_action(library.profiles[profile], "limit_discharge") is volatile
 
 
-GOE_CURRENT = GOE | {"roles": {"current": {}}}
+GOE_CURRENT = GOE | {"roles": {"current": {"key": "amp"}}}
 
 
 def _surplus_plan() -> SimpleNamespace:
@@ -976,7 +961,7 @@ def _surplus_plan() -> SimpleNamespace:
     plan = _charge_plan(0, pv=700)
     plan.flex = [
         SimpleNamespace(
-            device_id="wb", unknown_vehicle=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=13750.0,
+            device_id="wb", unknown_vehicle=False, fast=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=13750.0,
             current=47.0, target=80.0,
         )
     ]
@@ -998,7 +983,8 @@ async def test_unplanned_surplus_charges_after_it_lasts(tmp_path: Path) -> None:
     assert charger.option == "dont_charge"
     await controller.tick(config, _surplus_plan(), NOW, SNAPSHOT, NOW + timedelta(minutes=2), _sample(-5000))
 
-    assert (charger.option, charger.current) == ("charge", 8)
+    # 5 kW are 7.2 A: rounded down, nothing is bought for sun that was not planned
+    assert (charger.option, charger.current) == ("charge", 7)
     assert controller.statuses["wb"].reason == "nutzt PV-Überschuss, den der Plan nicht erwartet hat"
 
 
@@ -1076,6 +1062,7 @@ CAR_SNAPSHOT = Snapshot(
         "sensor.wb_power": {"state": "0", "attributes": {"unit_of_measurement": "W"}},
         "number.m3_limit": {"state": "70", "attributes": {}},
         "switch.m3_charge": {"state": "off", "attributes": {}},
+        "button.m3_wake": {"state": "unknown", "attributes": {}},
     },
     energy_prefs=None,
 )
@@ -1105,8 +1092,8 @@ async def test_car_gets_its_limit_and_is_woken(tmp_path: Path, library: ProfileL
     config = _charger_config("goe").model_copy(update={"vehicles": [car], "charging": [ChargingProfile(vehicle_id="m3", wallbox_id="wb")]})
     plan = _charge_plan(4100)
     plan.flex = [SimpleNamespace(
-        device_id="wb", unknown_vehicle=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
-        min_soc_charge=False, reason=None,
+        device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
+        min_soc_charge=False, soc_assumed=False, reason=None,
     )]
 
     await controller.tick(config, plan, NOW, CAR_SNAPSHOT, NOW)

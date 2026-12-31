@@ -141,12 +141,14 @@ Vorzeichen stimmen:
 
 1. 20 s den Ausgangszustand messen (nur lesen).
 2. Falls nötig in den Steuermodus des Wechselrichters schalten (einmaliger Flash-Schreibzugriff).
-3. 60 s Laden oder Entladen auf 300 W begrenzen oder mit 500 W aus dem Netz laden.
+3. 60 s Laden oder Entladen begrenzen oder sperren, oder mit 500 W laden bzw. entladen – je nachdem, was
+   der Speicher gerade tut und was er kann (ohne einstellbare Leistung mit voller Leistung).
 4. Prüfen, ob der Speicher in die erwartete Richtung folgt.
 5. Zurück auf Eigenverbrauch und in den vorherigen Modus, 30 s beobachten.
 
 Bei Abbruch oder Fehler setzt Sunflow sofort zurück. Pausiere vorher Automationen anderer
-Systeme, die dieselben Werte schreiben. Erst mit bestandenem Test lässt sich die
+Systeme, die dieselben Werte schreiben. Manche Speicher lassen sich nur prüfen, während sie laden oder
+entladen; der Test sagt es dann. Erst mit bestandenem Test lässt sich die
 [Steuerung](steuerung.md) für das Gerät einschalten. Reine PV-Wechselrichter brauchen keinen Test.
 
 ### 4. Bilanzprüfung

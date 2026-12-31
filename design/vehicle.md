@@ -76,7 +76,7 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 
 | Befehl | Wann |
 |---|---|
-| `set_charge_limit` | nur mit `sync_charge_limit`: das Ziel (auf Schritt und Bereich des Autos gerundet) als Grenze ins Auto, solange es angesteckt ist; nicht für den Mindestladestand |
+| `set_charge_limit` | nur mit `sync_charge_limit`: das Ziel (auf Schritt und Bereich des Autos gerundet) als Grenze ins Auto, solange es angesteckt ist; nicht für den Mindestladestand. Die Grenze von vorher kommt zurück, wenn das Auto abgesteckt oder die Wallbox nicht mehr gesteuert ist, außer jemand hat sie geändert |
 | `wake`, `start_charging` | beim Wecken (siehe unten) |
 | `stop_charging`, `set_charge_current` | noch nicht: erst wenn das Auto selbst der Lader ist (Notladekabel) |
 
@@ -84,12 +84,31 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 
 | Einstellung | Wirkung |
 |---|---|
-| `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie. Unbekannter Ladestand gilt dann als leer |
-| `phases` | Phasen des Bordladers; begrenzt Leistung im Plan und den Strom an der Wallbox |
+| `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie |
+| `phases` | Phasen des Bordladers, leer: gemessen (30 min nahe einer ganzen Zahl unter 70 %); begrenzt Leistung im Plan und den Strom an der Wallbox |
 | `min_current_a` | kleinster Strom des Autos; zusammen mit der Wallbox gilt das größere Minimum und das kleinere Maximum |
 | `commands` | Befehle an das Auto erlauben |
 | `sync_charge_limit` | Ziel als Ladegrenze ins Auto schreiben. Ohne (empfohlen) bleibt die Grenze im Auto, wie sie ist, und begrenzt das Ziel |
 | `wake` | Wecken, wenn das Auto trotz Freigabe nicht lädt |
+
+## Unbekannter Ladestand
+
+Jedes erkannte, angesteckte Auto ohne Wert zählt ab dem Anstecken von leer, was es geladen hat
+(`SocEstimator.assumed`), auch über einen Neustart. Voll ist es, wenn es trotz Freigabe nichts mehr nimmt:
+10 min nach dem Laden, 12 min ohne Start (nach den Weckversuchen). Ohne Kapazität, oder ohne Auto und ohne
+Wert, regelt die Wallbox selbst, außer in einer Pause. Kommt derselbe Wert nach einem Neustart mit neuer
+Zeit, ist es die alte Meldung: was seitdem geladen wurde, zählt weiter.
+
+## Bis wann
+
+„Fertig bis“, sonst die gelernte Abfahrt, sonst zwei Tage ab dem ersten Plan mit dem angesteckten Auto
+(`FlexInfo.promised`). Die nächsten Pläne halten diesen Zeitpunkt ein, sonst schöbe jeder das Laden
+wieder zwei Tage hinaus; er endet mit dem Bedarf oder einem anderen Auto. Eine Fahrt aus dem Kalender
+geht vor. „Nur PV“ hat keinen solchen Zeitpunkt. Wo keine Uhrzeit gilt, kostet Warten im Plan 0,4 ct/kWh
+je Tag (`WAIT_URGENCY`), damit bei gleichem Preis früher geladen wird.
+
+Steht ein Auto zur Uhrzeit (gesetzt, gelernt oder aus dem Kalender) unfertig da, lädt es bis zu 2 h so
+schnell wie möglich weiter (`FlexInfo.late`), wenn der Plan es mindestens 2 h vorher kannte.
 
 ## Wecken
 
@@ -97,7 +116,8 @@ Gibt die Wallbox frei, lädt das Auto nach 30 s aber nicht (unter 200 W) und lie
 min(Ziel, Grenze im Auto), versucht Sunflow es bis zu sechsmal im Abstand von 2 min, abwechselnd
 über die Wallbox (Aktion `wake` im Wallbox-Profil, z. B. eine CP-Unterbrechung) und mit `wake`
 und `start_charging` an das Auto. Danach steht eine Warnung im Log und in der Steuerung, bis das
-Auto lädt, abgesteckt wird oder die Wallbox nicht mehr freigibt. Nach einer Phasenumschaltung
+Auto lädt, abgesteckt wird oder die Wallbox nicht mehr freigibt. Ohne einen Weg zum Wecken (oder mit
+abgeschaltetem Wecken) kommt die Warnung nach derselben Zeit. Nach einer Phasenumschaltung
 bekommt das Auto seine 30 s wieder (`control/wake.py`).
 
 ## Was andere Projekte zeigen
@@ -112,7 +132,7 @@ EMHASS. Daraus folgt für Sunflow:
 | Angesteckt und lädt getrennt halten | ein volles Auto steckt weiter | vorhanden |
 | Ladegrenze im Auto begrenzt den Plan: Ziel = min(Ziel in Sunflow, Grenze im Auto) | sonst plant Sunflow Energie, die das Auto nicht nimmt, und weckt es umsonst | vorhanden |
 | Fahrzeug erkennen: Karte/ID, dann Zustand (genau ein angestecktes Auto passt), dann Standard, dann Wahl von Hand | mehrere Autos an einer Wallbox | vorhanden |
-| Mindestladestand sofort laden, bei unbekanntem Stand als leer annehmen | Sicherheit vor Kosten | vorhanden |
+| Mindestladestand sofort laden; unbekannter Stand gilt als leer plus Geladenes | Sicherheit vor Kosten | vorhanden |
 | Ziel und Abfahrt je Auto und Wallbox | | vorhanden (täglich), Abfahrt zusätzlich gelernt (hat sonst keiner) |
 | Wecken: angesteckt, Wallbox gibt frei, nach 30 s keine Ladung und unter der Grenze, dann wenige Versuche abwechselnd Wallbox (CP-Unterbrechung) und Auto, danach Meldung | manche Autos schlafen ein oder hängen nach einer Phasenumschaltung | vorhanden; noch kein Wallbox-Profil mit `wake` |
 | Befehle sparsam: Abstand, nur wenn nötig (`write: if_differs`) | Kontingente (Kia/Hyundai etwa 200 Anfragen am Tag), Tesla berechnet Befehle | vorhanden |

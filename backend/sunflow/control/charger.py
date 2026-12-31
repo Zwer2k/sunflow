@@ -6,9 +6,8 @@ load is planned (PV surplus or cheap hours) and off until then. Switched on, pow
 threshold for some minutes means full or unplugged: not ready until the next test.
 """
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
-import json
 import logging
 from pathlib import Path
 from statistics import fmean
@@ -17,7 +16,7 @@ from typing import Any
 from sunflow.config.models import DeviceConfig, SunflowConfig
 from sunflow.devices.resolver import UNAVAILABLE_STATES
 from sunflow.i18n import t
-from sunflow.log_state import load_json
+from sunflow.log_state import load_json, save_json
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,7 +79,9 @@ class ChargerWatch:
         """Load the states kept across restarts."""
         self._path = data_dir / STATE_FILE
         data = load_json(self._path, {})
-        self._states = {device_id: _State(**state) for device_id, state in data.items()}
+        known = {f.name for f in fields(_State)}
+        # What a newer version kept as well is left out, not the whole state
+        self._states = {i: _State(**{k: v for k, v in state.items() if k in known}) for i, state in data.items()}
         # Set when readiness changed: the plan has to follow
         self.changed = False
 
@@ -95,7 +96,7 @@ class ChargerWatch:
         return count
 
     def _save(self) -> None:
-        self._path.write_text(json.dumps({k: asdict(s) for k, s in self._states.items()}))
+        save_json(self._path, {k: asdict(s) for k, s in self._states.items()})
 
     def _state(self, device_id: str) -> _State:
         return self._states.setdefault(device_id, _State())

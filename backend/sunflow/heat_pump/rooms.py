@@ -29,6 +29,8 @@ ROOM_STALE_AFTER = timedelta(hours=2)
 # Back from unavailable, what its device reports this soon after is taken as a value an integration kept and sent
 # again when it started (e.g. Zigbee2MQTT), not as measured (design/heat_pump.md, 6)
 RETURN_SETTLE = timedelta(minutes=5)
+# A room outside this range (°C) is a broken sensor or a value standing in for one (0, 85, -127), no room
+PLAUSIBLE_C = (5.0, 40.0)
 
 
 class StateReader(Protocol):
@@ -93,16 +95,22 @@ def celsius(state: dict[str, Any] | None) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
+def plausible(value: float) -> bool:
+    """Whether a room can have this temperature."""
+    return PLAUSIBLE_C[0] <= value <= PLAUSIBLE_C[1]
+
+
 @dataclass(frozen=True, kw_only=True)
 class RoomTemperature:
     """The weighted room temperature (None if no room counts) and which rooms it is made of."""
 
     value_c: float | None
     used: tuple[str, ...] = ()
-    # Rooms left out: unavailable or no number; not reported for too long, or back from unavailable without a
-    # real report yet; being aired
+    # Rooms left out: unavailable or no number; not reported for too long, back from unavailable without a
+    # real report yet or not plausible (also named in implausible); being aired
     missing: tuple[str, ...] = ()
     stale: tuple[str, ...] = ()
+    implausible: tuple[str, ...] = ()
     ventilated: tuple[str, ...] = ()
 
 
@@ -156,16 +164,21 @@ def room_temperature(
     returning: Collection[str] = (),
 ) -> RoomTemperature:
     """Weighted mean of the rooms that are available, reported recently enough (and for real since they came
-    back from unavailable) and are not being aired."""
+    back from unavailable), show a temperature a room can have and are not being aired."""
     total = weight = 0.0
     used: list[str] = []
     missing: list[str] = []
     stale: list[str] = []
+    implausible: list[str] = []
     aired: list[str] = []
     for room in rooms:
         value = celsius(states.get(room.entity_id))
         if value is None:
             missing.append(room.entity_id)
+            continue
+        if not plausible(value):
+            implausible.append(room.entity_id)
+            stale.append(room.entity_id)
             continue
         if room.entity_id in returning or ((at := reported.get(room.entity_id)) is not None and now - at > ROOM_STALE_AFTER):
             stale.append(room.entity_id)
@@ -178,5 +191,5 @@ def room_temperature(
         used.append(room.entity_id)
     return RoomTemperature(
         value_c=total / weight if weight > 0 else None, used=tuple(used), missing=tuple(missing), stale=tuple(stale),
-        ventilated=tuple(aired),
+        implausible=tuple(implausible), ventilated=tuple(aired),
     )

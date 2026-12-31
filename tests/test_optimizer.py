@@ -658,19 +658,19 @@ def test_gate_waits_for_vehicle() -> None:
 
 
 @pytest.mark.parametrize(
-    ("conditions", "strategy", "battery_wh", "after"),
+    ("conditions", "fast", "battery_wh", "after"),
     [
-        pytest.param([("battery", 80.0)], "cost", 16000.0, [], id="battery"),
-        pytest.param([("ev", 90.0)], "cost", None, [("Auto", 20 * 400.0)], id="vehicle"),
-        pytest.param([("ev", 95.0)], "cost", None, [("Auto", 20 * 400.0)], id="vehicle-above-target"),
-        pytest.param([("battery", 80.0), ("ev", 90.0)], "fast", None, [], id="fast-ignores"),
+        pytest.param([("battery", 80.0)], set(), 16000.0, [], id="battery"),
+        pytest.param([("ev", 90.0)], set(), None, [("Auto", 20 * 400.0)], id="vehicle"),
+        pytest.param([("ev", 95.0)], set(), None, [("Auto", 20 * 400.0)], id="vehicle-above-target"),
+        pytest.param([("battery", 80.0), ("ev", 90.0)], {"ww"}, None, [], id="fast-ignores"),
     ],
 )
 def test_with_conditions(
-    conditions: list[tuple[str, float]], strategy: str, battery_wh: float | None, after: list[tuple[str, float]]
+    conditions: list[tuple[str, float]], fast: set[str], battery_wh: float | None, after: list[tuple[str, float]]
 ) -> None:
     """Priority conditions become gates on the planned loads."""
-    from sunflow.config.models import DeviceConfig, FlexSettings, PriorityCondition
+    from sunflow.config.models import DeviceConfig, PriorityCondition
     from sunflow.planning.optimizer import FlexLoad
     from sunflow.planning.plan import with_conditions
 
@@ -680,7 +680,6 @@ def test_with_conditions(
     ]
     config = SunflowConfig(
         devices=devices,
-        planning={"ww": FlexSettings(strategy=strategy)},
         priorities=["battery", "ev", "ww"],
         priority_conditions={"ww": [PriorityCondition(device_id=d, min_pct=p) for d, p in conditions]},
     )
@@ -689,7 +688,7 @@ def test_with_conditions(
         "ww": FlexLoad(name="Warmwasser", energy_wh=3000, max_power_w=2800, available=[True] * 4),
     }
     # Car at 70 %, target 90 %, 400 Wh per %
-    result = with_conditions(config, loads, {"ev": (70.0, 90.0, 400.0)}, 20000.0, START)
+    result = with_conditions(config, loads, {"ev": (70.0, 90.0, 400.0)}, 20000.0, fast=fast)
 
     assert result["ww"].gate_battery_wh == battery_wh
     assert result["ww"].gate_after == after
@@ -728,7 +727,7 @@ def test_conditions_that_can_be_met(
         "ev": FlexLoad(name="Auto", energy_wh=10000, max_power_w=11000, available=[True] * 4, expected=expected_car),
         "ww": FlexLoad(name="Warmwasser", energy_wh=3000, max_power_w=2800, available=[True] * 4),
     }
-    result = with_conditions(config, loads, {"ev": (70.0, 90.0, 400.0)}, 20000.0, START)
+    result = with_conditions(config, loads, {"ev": (70.0, 90.0, 400.0)}, 20000.0)
 
     assert result["ww"].gate_battery_wh == battery_wh
     assert result["ww"].gate_after == after
@@ -773,7 +772,7 @@ def test_with_conditions_hot_water_tank() -> None:
     # Tank at 45 °C of 60 °C with 349 Wh per K; car at 70 % of 90 % with 400 Wh per %
     storages = {"ww": (45.0, 60.0, 349.0), "ev": (70.0, 90.0, 400.0)}
 
-    assert with_conditions(config, loads, storages, 20000.0, START)["ev"].gate_after == [("Warmwasser", 10 * 349.0)]
+    assert with_conditions(config, loads, storages, 20000.0)["ev"].gate_after == [("Warmwasser", 10 * 349.0)]
     assert storage_gates(config, "battery", loads, storages) == (("Warmwasser", 15 * 349.0), ("Auto", 10 * 400.0))
 
 
@@ -1202,11 +1201,11 @@ def test_high_soc_aging_charges_just_in_time() -> None:
     plain = optimize(inputs, BATTERY, Settings(wear_ct_per_kwh=3))
     aging = optimize(inputs, BATTERY, Settings(wear_ct_per_kwh=3, high_soc_wh=8000, high_soc_ct_per_kwh_h=0.1))
 
-    def first_full_power(plan: Plan) -> int:
-        return next(t for t, s in enumerate(plan.slots) if s.charge_w > 4000)
+    def first_charge(plan: Plan) -> int:
+        return next(t for t, s in enumerate(plan.slots) if s.charge_w > 1000)
 
-    assert first_full_power(plain) == 8
-    assert first_full_power(aging) > 8
+    assert first_charge(plain) == 8
+    assert first_charge(aging) > 8
     # The same energy is stored for the expensive hours
     assert aging.slots[27].soc_wh == pytest.approx(plain.slots[27].soc_wh)
     assert sum(s.soc_wh for s in aging.slots[8:28]) < sum(s.soc_wh for s in plain.slots[8:28])
@@ -1412,7 +1411,7 @@ def test_condition_on_an_unknown_vehicle_keeps_the_gate_closed() -> None:
     )
     loads = {"ww": FlexLoad(name="Warmwasser", energy_wh=1000, max_power_w=2800, available=[True] * 4, pv_only=True)}
 
-    result = with_conditions(config, loads, {}, 20000.0, START, {"ev"})
+    result = with_conditions(config, loads, {}, 20000.0, {"ev"})
 
     assert result["ww"].gate_closed
     slots = [SlotInput(start=START + timedelta(minutes=15 * t), pv_w=5000, load_w=300, price=0.3, feed_in=0.08) for t in range(4)]
@@ -1617,3 +1616,21 @@ def test_nothing_is_cut_while_importing_pays() -> None:
 
     assert not any(s.import_w > 1 and s.capped_w > 1 for s in plan.slots)
     assert sum(s.import_w for s in plan.slots) > 0
+
+
+@pytest.mark.parametrize(
+    ("pv_w", "price", "highest_wh"),
+    [
+        # 20 kWh of sun: it fills the battery whatever the limit says
+        pytest.param(5000.0, lambda i: 0.3, 10000, id="pv-fills-it"),
+        pytest.param(0.0, lambda i: 0.1 if i < 16 else 0.4, 8000, id="grid-keeps-to-the-limit"),
+    ],
+)
+def test_charge_limit_of_a_battery_that_cannot_limit(pv_w: float, price: callable, highest_wh: float) -> None:
+    """The plan shows what will happen: PV goes above the limit, grid charging does not."""
+    inputs = _slots(12, price=price, pv=lambda i: pv_w if i < 16 else 0.0)
+    battery = BatterySpec(
+        capacity_wh=10000, soc_wh=5000, min_soc_wh=1000, max_charge_w=5000, max_discharge_w=5000, limits_charge=False
+    )
+    plan = optimize(inputs, battery, Settings(soc_limit_wh=8000))
+    assert max(slot.soc_wh for slot in plan.slots) == pytest.approx(highest_wh, abs=20)

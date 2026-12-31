@@ -1223,7 +1223,7 @@ export class SfSiteInspector extends LitElement {
     const reasons = {
       rain: t("Regen"), wind: t("Wind"), wind_calm: t("nach Wind noch abwarten"), manual: t("von Hand bewegt, Sunflow wartet"),
       sun: t("Sonne auf der Markise"), sun_wait: t("Sonne, noch abwarten"), no_sun: t("keine Sonne auf der Markise"),
-      no_sun_wait: t("Sonne weg, noch abwarten"), unavailable: t("Markise nicht erreichbar"),
+      no_sun_wait: t("Sonne weg, noch abwarten"), unavailable: t("Markise nicht erreichbar"), no_wind: t("kein Windwert, deshalb nicht draußen"),
     };
     const reason = status ? reasons[status.reason] ?? status.reason : "";
     const fields = this._fields(resolve(this.schema, prop), control, "control.", (key) => key === "mode" || (control.mode ?? "off") !== "off", labels);

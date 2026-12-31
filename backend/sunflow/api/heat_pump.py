@@ -61,6 +61,12 @@ def _recorder(request: Request) -> Any:
     return getattr(getattr(request.app.state, "runner", None), "heat_pump", None)
 
 
+def writing_paused(request: Request, config: SunflowConfig) -> str | None:
+    """Why Sunflow writes to no heat pump now although "Lernen + Regeln" is on (main switch, another App); None when it may."""
+    flow = getattr(_recorder(request), "flow", None)
+    return flow.paused(config) if flow is not None else None
+
+
 def heat_pump_notes(request: Request, config: SunflowConfig) -> list[str]:
     """Heat pumps whose set value someone else changes (12, for the setup summary)."""
     flow = getattr(_recorder(request), "flow", None)
@@ -142,7 +148,7 @@ async def heat_pump_status(request: Request) -> dict[str, Any]:
             # flow control (sections 8-12); None before the first sample
             | {"state": states.get(device.id), "flow_limits": flow_limits(config, device, profile, _infos(request, device))}
         )
-    return {"devices": devices, "house": house_status(request, config)}
+    return {"devices": devices, "house": house_status(request, config), "paused": writing_paused(request, config)}
 
 
 # Days the counts of planned writes cover at most
@@ -542,7 +548,7 @@ async def set_curve_point(request: Request, device_id: str, body: CurvePointBody
     excess_k = (body.flow_c - setpoint) * share
     if x_k <= 0 or not CURVE_POINT_RANGE_K[0] <= excess_k <= CURVE_POINT_RANGE_K[1]:
         raise HTTPException(status_code=422, detail={"reason": "point_range"})
-    point = CurvePoint(at=datetime.now(UTC).replace(microsecond=0), x_k=round(x_k, 2), excess_k=round(excess_k, 2))
+    point = CurvePoint(at=datetime.now(UTC).replace(microsecond=0), x_k=round(x_k, 2), excess_k=round(excess_k, 2), share=round(share, 4))
     device.curve_points = [*(p for p in device.curve_points if range_of(p.x_k) != range_of(point.x_k)), point]
     return _curve_changed(request, store, config, device)
 
@@ -564,6 +570,8 @@ async def restart_curve(request: Request, device_id: str) -> dict[str, Any]:
     device.curve_learn_since = now
     device.curve_points = []
     store.save(config)
+    if (flow := getattr(_recorder(request), "flow", None)) is not None and hasattr(flow, "refresh_curve"):
+        flow.refresh_curve(device_id, config, now)
     if (controller := getattr(getattr(request.app.state, "runner", None), "controller", None)) is not None:
         controller.journal.note(device_id, device.name, "heat_pump", t("Lernen der Kennlinie neu begonnen: Es zählen nur Messwerte ab jetzt."), now)
     return {"since": now.isoformat()}

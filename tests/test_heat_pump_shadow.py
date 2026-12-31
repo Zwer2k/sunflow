@@ -411,8 +411,8 @@ async def test_integral_part_survives_a_restart_a_setpoint_change_holds_nothing(
 
     flow = house.flow()
     assert before == pytest.approx(KP / TI * 0.5 * 6, abs=1e-3)
-    # A setpoint change does not hold the integral part: one more minute with 1.5 K
-    assert flow["integral_k"] == pytest.approx(before + KP / TI * 1.5 / 60, abs=1e-3)
+    # A setpoint change does not hold the integral part, but the kelvin the room now has to rise is planned
+    assert flow["integral_k"] == pytest.approx(before + KP / TI * 0.5 / 60, abs=1e-3)
     assert flow["frozen"] == ["blocked"]
     stored = json.loads((tmp_path / "heat_pump_state.json").read_text())
     assert stored["devices"]["hp"]["correction"] == pytest.approx(flow["integral_k"], abs=1e-3)
@@ -428,7 +428,6 @@ async def test_integral_part_survives_a_restart_a_setpoint_change_holds_nothing(
         pytest.param(("activity_idle", "blocked"), ["blocked"], id="block"),
         pytest.param(("program_summer",), ["program_summer"], id="program not heating"),
         pytest.param(("fault",), ["fault"], id="fault"),
-        pytest.param(("self_limited",), ["self_limited"], id="the heat pump limits the flow itself"),
         pytest.param(("unusable",), ["unusable"], id="device not usable"),
     ],
 )

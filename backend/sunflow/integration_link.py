@@ -90,23 +90,21 @@ def peer_slug(own: str) -> str | None:
 
 
 async def _addon_info(supervisor_token: str, slug: str) -> dict[str, Any] | None:
-    try:
-        async with (
-            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session,
-            session.get(
-                f"http://supervisor/addons/{slug}/info", headers={"Authorization": f"Bearer {supervisor_token}"}
-            ) as response,
-        ):
-            if response.status >= 400:
-                return None
-            return (await response.json()).get("data")
-    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-        _LOGGER.debug("Info of App %s not available: %s", slug, err)
-        return None
+    """What the Supervisor knows about an App; None when it is not installed. Raises without an answer."""
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session,
+        session.get(
+            f"http://supervisor/addons/{slug}/info", headers={"Authorization": f"Bearer {supervisor_token}"}
+        ) as response,
+    ):
+        if response.status >= 500:
+            response.raise_for_status()
+        return (await response.json()).get("data") if response.status < 400 else None
 
 
 async def running_peer(supervisor_token: str) -> str | None:
-    """Name of the other Sunflow App when it is running; None if not (or not installed)."""
+    """Name of the other Sunflow App when it is running; None if not (or not installed). Raises when the Supervisor
+    gives no answer, e.g. while it restarts: that tells nothing about the other App."""
     own = await _addon_info(supervisor_token, "self")
     if not own or (slug := peer_slug(own.get("slug", ""))) is None:
         return None

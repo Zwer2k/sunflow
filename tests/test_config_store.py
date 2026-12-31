@@ -35,6 +35,34 @@ def test_roundtrip(tmp_path: Path) -> None:
     assert loaded.device("nope") is None
 
 
+def _named(*names: str) -> list[DeviceConfig]:
+    return [
+        DeviceConfig(id=f"d{i}", ha_device_id=f"h{i}", profile="generic/switch", profile_version=1, name=name)
+        for i, name in enumerate(names)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        pytest.param(["Steckdose", "Boiler"], ["Steckdose", "Boiler"], id="different"),
+        pytest.param(["Steckdose", "Steckdose", "Steckdose"], ["Steckdose", "Steckdose 2", "Steckdose 3"], id="the-same"),
+        # The one that already has the number keeps its name
+        pytest.param(["Steckdose", "Steckdose", "Steckdose 2"], ["Steckdose", "Steckdose 3", "Steckdose 2"], id="number-taken"),
+    ],
+)
+def test_devices_have_different_names(tmp_path: Path, names: list[str], expected: list[str]) -> None:
+    """The plan knows consumers by name: two with one name would both follow the plan of one of them."""
+    store = ConfigStore(tmp_path)
+    store.save(SunflowConfig().model_copy(update={"devices": _named(*names)}))
+
+    loaded = store.load()
+    assert [d.name for d in loaded.devices] == expected
+    # Saved and loaded again they stay
+    store.save(loaded)
+    assert [d.name for d in store.load().devices] == expected
+
+
 def test_cost_override_beats_pv_only_default() -> None:
     """A device set to "only PV" by default can be switched to cost optimal temporarily."""
     from datetime import UTC, datetime

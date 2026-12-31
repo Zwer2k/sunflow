@@ -43,6 +43,10 @@ parameters:
 # On hand back evcc returns to the mode it had before.
 charge_control:
   remember: {key: mode}
+  # evcc 0.316 calls "pv" now "smart" and replaced "minpv" by a second selector, offered while the mode is "smart"
+  renamed:
+    pv: {mode: smart, always_charge: "off"}
+    minpv: {mode: smart, always_charge: "on"}
   charge:
     - select: {key: mode, option: "now", write: if_differs}
   # Less than full power planned (PV surplus): evcc follows the surplus itself

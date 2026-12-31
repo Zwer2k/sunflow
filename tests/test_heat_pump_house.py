@@ -123,6 +123,19 @@ def test_the_house_holds_where_the_curve_holds() -> None:
     assert room == pytest.approx(21.0, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("changes", "heat_kw"),
+    [
+        pytest.param({"heat_w": 2000.0}, [2.0], id="heating"),
+        pytest.param({"activity": "hot_water", "heat_w": 3000.0}, [0.0], id="hot water: nothing for the house"),
+        pytest.param({"heat_w": None}, [], id="heating without a heat value"),
+        pytest.param({"activity": "unknown", "heat_w": None}, [], id="no values of the heat pump: not no heat"),
+    ],
+)
+def test_heat_a_row_brings_into_the_house(changes: dict[str, Any], heat_kw: list[float]) -> None:
+    assert [i.heat_kw for i in steps([_row(NOW, **changes)], WEIGHTS)] == heat_kw
+
+
 def test_a_row_with_a_room_left_out_has_no_room_for_the_model() -> None:
     """The other rooms alone are no measurement of the house (6): another composition, not another temperature."""
     weights = {ROOM: 1.0, "sensor.kian": 1.0}

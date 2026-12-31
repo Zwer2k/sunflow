@@ -10,29 +10,18 @@ import { STRATEGIES, strategyDetails } from "../lib/strategies.js";
 import { locale, t } from "../lib/i18n.js";
 import { MODES, currentMode, defaultTarget, targetRange, modeChanges, defaultDuration, deviceOverride, durationFields, untilFor, untilText } from "../lib/device-modes.js";
 import { toggleSheet } from "../lib/display-toggles.js";
-import { apply, load, setBusy, setError, setTakeover, subscribe } from "../lib/control-store.js";
+import { apply, subscribe } from "../lib/control-store.js";
+import { actionLabel, doing, notHandedBack, pageLink, renderNow, renderProblems, testLink, when } from "../lib/control-status.js";
 
 /**
  * The cards of the control, each usable on its own: on the page "Steuerung" and on the page of one device.
  * They share their data (lib/control-store.js): one load serves every card on a page.
- * - sf-takeover: whether Sunflow controls, the main switch and one per device (also in the settings);
+ * - sf-takeover: whether Sunflow controls, the main switch and one per device, the heat pumps besides (also in the settings);
  * - sf-battery-control: strategy of the home batteries and the use of each one;
  * - sf-consumer-control device="<id>": mode, target and plan of one consumer (wallbox, heat, own load);
  * - sf-control-log [device="<id>"]: what Sunflow wrote to the devices, and changes by others.
  */
 
-export const ACTION_LABELS = {
-  auto: t("Eigenverbrauch"),
-  hold: t("Speicher halten"),
-  force_charge: t("Laden aus dem Netz"),
-  force_discharge: t("Entladen ins Netz"),
-  limit_discharge: t("Entladen begrenzt"),
-  limit_charge: t("Laden begrenzt"),
-  charge: t("Lädt"),
-  follow: t("Lädt mit PV-Überschuss"),
-  stop: t("Laden gesperrt"),
-  release: t("Gerät regelt selbst"),
-};
 // Writes of the log that are no battery or charge action
 const LOG_ACTIONS = {
   take_over: t("Steuerung übernommen"),
@@ -43,6 +32,8 @@ const LOG_ACTIONS = {
   phases_one: t("auf 1 Phase"),
   phases_three: t("auf 3 Phasen"),
   phases_restore: t("Phasenmodus zurückgestellt"),
+  wake: t("Auto geweckt"),
+  reload: t("Keine Werte"),
   warning: t("Warnung"),
   heat_pump: t("Wärmepumpe"),
 };
@@ -50,7 +41,15 @@ const LOG_HOURS = { 24: t("24 Stunden"), 72: t("3 Tage"), 336: t("14 Tage") };
 // More rows make the page slow and say nothing more
 const LOG_ROWS = 300;
 const LOG_REFRESH_MS = 30 * 1000;
+
+/** What a call wrote: its values (a direct write carries its instruction along, a JSON body its fields), else what it did. */
+function written({ service, data }) {
+  const { spec, ...values } = data ?? {};
+  const shown = Object.values(values).flatMap((value) => (typeof value === "object" ? Object.values(value ?? {}) : [value]));
+  return shown.join(", ") || spec?.method || service;
+}
 const KIND_LABELS = { vehicle: t("Wallbox"), heater: t("Wärme"), load: t("Verbraucher") };
+const HEAT_PUMP_KEEPS = t("Eine Wärmepumpe behält, was zuletzt geschrieben wurde; hatte Sunflow sie ausgeschaltet, gibt es sie wieder frei.");
 const DURATIONS = {
   midnight: t("bis Mitternacht"),
   hours4: t("4 Stunden"),
@@ -111,6 +110,7 @@ export const controlSheet = css`
     align-self: flex-start; border: 0; background: none; padding: 0; color: var(--sf-primary-text);
     text-decoration: underline; cursor: pointer; font-size: 13px;
   }
+  .link.inline { font-size: inherit; }
   .log-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .log-filters .device-filter { flex: 1 1 200px; max-width: 320px; }
   .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 480px; overflow-y: auto; }
@@ -147,84 +147,84 @@ class ControlCard extends LitElement {
 
 /** Whether Sunflow controls: the main switch and one per device, with the state of each. */
 class SunflowTakeover extends ControlCard {
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    clearTimeout(this._takeoverTimer);
-  }
-
   render() {
     const takeover = this._state?.takeover;
     return html`${this.hasAttribute("errors") && this._state?.error ? html`<div class="alert warn" role="alert">${this._state.error}</div>` : nothing}
-      ${takeover?.devices.length
-        ? this._renderTakeover(takeover)
-        : takeover ? html`<p class="muted">${t("Noch kein Gerät, das Sunflow steuern kann.")}</p>` : nothing}`;
+      ${takeover ? this._renderTakeover(takeover) : nothing}`;
   }
 
   _renderTakeover(takeover) {
-    const controlled = takeover.enabled ? takeover.devices.filter((d) => d.enabled && !d.blocked).length : 0;
-    const summary = takeover.enabled
-      ? t("{controlled} von {total} Geräten gesteuert", { controlled, total: takeover.devices.length })
-      : t("Aus: Sunflow plant nur");
-    const problems = takeover.devices.filter((d) => d.status?.error || d.status?.warning).length;
+    const { devices, enabled } = takeover;
+    const controlled = devices.filter((d) => d.enabled && d.status?.active).length;
+    const problems = devices.filter((d) => d.status?.error || d.status?.warning).length;
+    const pumps = devices.some((d) => d.kind === "heat_pump");
     return html`
-      <section class="card takeover ${takeover.enabled ? "on" : ""}">
-        <div class="card-head">
-          <div>
-            <h2>${t("Sunflow steuert")}</h2>
-            <p class="small muted help">${takeover.enabled
-              ? t("Sunflow setzt den Plan an den Geräten um. Ausschalten gibt sie zurück: Speicher in Eigenverbrauch und vorherigen Modus, Ladepunkte an ihre eigene Logik.")
-              : t("Aus: Sunflow plant nur, die Geräte arbeiten wie bisher.")}</p>
-            <p class="small muted">${summary}${problems
-              ? html` · <span class="warn-text">${problems === 1 ? t("1 Gerät mit Fehler oder Warnung") : t("{count} Geräte mit Fehler oder Warnung", { count: problems })}</span>`
-              : nothing}</p>
-          </div>
-          <label class="switch">
-            <input type="checkbox" .checked=${takeover.enabled} ?disabled=${this._busy}
-              @change=${(e) => this._switchTakeover({ enabled: e.target.checked }, e.target)}>
-            <span>${takeover.enabled ? t("An") : t("Aus")}</span>
-          </label>
+      <section class="card takeover ${enabled ? "on" : ""}">
+        <div>
+          <h2>${t("Sunflow steuert")}</h2>
+          ${enabled
+            ? html`<p class="small muted help">${t("Sunflow setzt den Plan an den Geräten um. Ausschalten gibt sie zurück: Speicher in Eigenverbrauch und vorherigen Modus, Wallboxen an ihre eigene Logik; Verbraucher ohne eigene Regelung gehen aus.")}${pumps ? ` ${HEAT_PUMP_KEEPS}` : ""}</p>`
+            : nothing}
+          <p class="small muted">${enabled
+            ? t("{controlled} von {total} Geräten gesteuert", { controlled, total: devices.length })
+            : t("Aus: Sunflow plant nur, die Geräte arbeiten wie bisher.")}${problems
+            ? html` · <span class="warn-text">${problems === 1 ? t("1 Gerät mit Fehler oder Warnung") : t("{count} Geräte mit Fehler oder Warnung", { count: problems })}</span>`
+            : nothing}</p>
         </div>
         ${takeover.paused ? html`<div class="alert warn">⚠ ${takeover.paused}</div>` : nothing}
-        ${this._renderTakeoverDevices(takeover)}
+        <label class="switch main">
+          <input type="checkbox" .checked=${enabled} ?disabled=${this._busy}
+            @change=${(e) => this._switchTakeover({ enabled: e.target.checked }, e.target)}>
+          <strong>${t("Hauptschalter")}</strong>
+          <span class="muted">${enabled ? t("An") : t("Aus")}</span>
+        </label>
+        ${devices.length
+          ? this._renderTakeoverDevices(takeover)
+          : html`<p class="small muted">${t("Noch kein Gerät, das Sunflow steuern kann.")}</p>`}
       </section>
     `;
   }
 
+  _deviceState(takeover, device) {
+    if (device.kind === "heat_pump") return device.status.reason;
+    const held = notHandedBack(takeover, device);
+    if (held) return held;
+    if (device.blocked) return t("nicht möglich: {reason}", { reason: device.blocked });
+    if (!device.enabled) return t("aus – Sunflow plant nur");
+    if (!takeover.enabled) return t("nicht gesteuert: Hauptschalter „Sunflow steuert“ ist aus");
+    const s = device.status;
+    if (!s?.active) return s?.reason ?? t("beginnt gleich");
+    return [
+      doing(device),
+      // The reason of a PV inverter without battery says it
+      s.limit_w !== null && device.kind !== "pv" ? t("PV begrenzt auf {power}", { power: formatValue(s.limit_w, "W") }) : null,
+      s.reason,
+      s.last_write ? t("zuletzt geschrieben {time}", { time: when(s.last_write) }) : null,
+    ].filter(Boolean).join(" · ");
+  }
+
   _renderTakeoverDevices(takeover) {
-    const time = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    const name = (d, kind) => html`<strong>${d.name}</strong> <span class="small muted">${kind}</span>`;
     return html`
         <ul class="takeover-devices">
-          ${takeover.devices.map((d) => {
-            const s = d.status;
-            return html`<li>
-              <label class="switch">
-                <input type="checkbox" .checked=${d.enabled} ?disabled=${this._busy || Boolean(d.blocked)}
-                  @change=${(e) => this._switchTakeover({ device_id: d.device_id, device_enabled: e.target.checked }, e.target)}>
-                <strong>${d.name}</strong>
-                <span class="small muted">${d.kind === "battery" ? t("Speicher") : CATEGORY_LABELS[d.category] ?? ""}</span>
-              </label>
-              <span class="small status">${d.blocked
-                ? t("nicht möglich: {reason}", { reason: d.blocked })
-                : !d.enabled
-                  ? t("aus – Sunflow plant nur")
-                  : !takeover.enabled
-                    ? t("nicht gesteuert: Hauptschalter „Sunflow steuert“ (oben rechts) ist aus")
-                  : s?.active
-                    ? `${ACTION_LABELS[s.action] ?? s.action}${s.power_w ? ` · ${Math.round(s.power_w)} W` : ""}${s.grid_target_w !== null && s.grid_target_w !== undefined
-                      ? ` · ${t("Netz-Ziel {power} W", { power: Math.round(s.grid_target_w) })}`
-                      : ""}${s.phases ? ` · ${s.phases === 1 ? t("1 Phase") : t("{count} Phasen", { count: s.phases })}` : ""}${s.limit_w !== null && s.limit_w !== undefined
-                      ? ` · ${t("PV begrenzt auf {power} W", { power: Math.round(s.limit_w) })}`
-                      : ""} · ${s.reason}${s.last_write ? ` · ${t("zuletzt geschrieben {time}", { time: time(s.last_write) })}` : ""}`
-                    : s?.reason ?? t("startet mit der nächsten Minute")}</span>
-              ${d.kind === "loadpoint" && d.enabled && takeover.enabled
-                ? html`<span class="small muted help">${t("Wird der Ladepunkt auch an anderer Stelle gesteuert (z. B. eine Automation oder ein Zeitplan), dort ausschalten – sonst schalten zwei Steuerungen gegeneinander.")}</span>`
-                : nothing}
-              ${s?.error ? html`<span class="small warn-text">${t("Fehler: {error} – nächster Versuch in einer Minute", { error: s.error })}</span>` : nothing}
-              ${s?.note ? html`<span class="small muted">${s.note}</span>` : nothing}
-              ${s?.warning ? html`<span class="small warn-text">⚠ ${s.warning}</span>` : nothing}
-            </li>`;
-          })}
+          ${takeover.devices.map((d) => html`<li>
+              ${d.kind === "heat_pump"
+                ? html`<span class="switch no-switch">${name(d, t("Wärmepumpe"))}</span>`
+                : html`<label class="switch">
+                    <input type="checkbox" .checked=${d.enabled} ?disabled=${this._busy || Boolean(d.blocked)}
+                      @change=${(e) => this._switchTakeover({ device_id: d.device_id, device_enabled: e.target.checked }, e.target)}>
+                    ${name(d, d.kind === "battery" ? t("Speicher") : CATEGORY_LABELS[d.category] ?? "")}
+                  </label>`}
+              <span class="small status">${this._deviceState(takeover, d)}
+                ${d.kind === "heat_pump"
+                  ? pageLink(this, t("Modus ändern"), { view: "control", step: d.device_id })
+                  : d.blocked ? testLink(this) : nothing}</span>
+              ${renderProblems(d.status)}
+            </li>`)}
         </ul>
+        ${takeover.enabled && takeover.devices.some((d) => d.kind === "loadpoint" && d.enabled)
+          ? html`<p class="small muted help">${t("Wird eine Wallbox oder ein Verbraucher auch an anderer Stelle gesteuert (z. B. durch eine Automation oder einen Zeitplan), dort ausschalten – sonst schalten zwei Steuerungen gegeneinander.")}</p>`
+          : nothing}
     `;
   }
 
@@ -234,36 +234,30 @@ class SunflowTakeover extends ControlCard {
     if (body.device_enabled === true && !takeover.enabled) body = { ...body, enabled: true };
     const on = body.enabled === true || body.device_enabled === true;
     const willControl = on && (body.enabled ?? takeover.enabled) && takeover.devices.some((d) => (d.device_id === body.device_id ? body.device_enabled : d.enabled));
+    const pump = takeover.devices.some((d) => d.kind === "heat_pump" && d.enabled);
     if (willControl && !(await confirmDialog({
       title: t("Sunflow steuern lassen?"),
       text: (body.enabled && !takeover.enabled && body.device_id ? `${t("Der Hauptschalter „Sunflow steuert“ wird mit eingeschaltet.")}\n\n` : "") +
-        `${t("Sunflow schaltet dann laufend an den Geräten: am Wechselrichter Passiv-Modus mit Lade- und Entladefenster (der Betriebsmodus wird einmalig umgestellt), an Ladepunkten Laden starten und sperren.")}\n\n${t("Ausschalten gibt alles zurück.")}`,
+        [
+          takeover.devices.some((d) => d.kind !== "heat_pump") && t("Sunflow schaltet dann laufend an den Geräten: Es lädt, hält und entlädt Speicher (wenn nötig stellt es dafür einmalig den Betriebsmodus des Wechselrichters um), startet und stoppt Wallboxen und Verbraucher und begrenzt die PV, wenn der Plan es verlangt."),
+          pump && t("Bei der Wärmepumpe mit „Lernen + Regeln“ stellt Sunflow den Vorlauf."),
+        ].filter(Boolean).join(" ") +
+        `\n\n${pump ? `${t("Ausschalten gibt die Geräte zurück.")} ${HEAT_PUMP_KEEPS}` : t("Ausschalten gibt alles zurück.")}`,
       confirm: t("Einschalten"),
     }))) {
       input.checked = !input.checked;
       return;
     }
-    setBusy(true);
-    try {
-      setTakeover(await api.setTakeover(body, willControl));
-      setError(null);
-      // The background loop applies it within a minute; show the result then
-      clearTimeout(this._takeoverTimer);
-      this._takeoverTimer = setTimeout(() => load(), 65_000);
-    } catch (err) {
-      setError(t("Steuerung nicht umgeschaltet: {error}", { error: err.message }));
-      input.checked = !input.checked;
-    } finally {
-      setBusy(false);
-    }
+    if (!(await apply(() => api.setTakeover(body, willControl)))) input.checked = !input.checked;
   }
 
   static styles = [uiSheet, toggleSheet, controlSheet, css`
     :host { display: block; }
     .takeover.on { border-color: var(--sf-primary); }
-    .takeover-devices { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+    .switch.main { padding-bottom: 12px; border-bottom: 1px solid var(--sf-border); }
+    .takeover-devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
     .takeover-devices li { display: flex; flex-direction: column; gap: 2px; }
-    .takeover-devices .status { padding-left: 26px; }
+    .takeover-devices li > :not(.switch), .no-switch { padding-left: 26px; }
     .alert.warn { padding: 10px 14px; border-radius: 8px; background: var(--sf-warn-bg); color: var(--sf-warn-text); margin: 8px 0; }
   `];
 }
@@ -349,14 +343,16 @@ class SunflowBatteryControl extends ControlCard {
             <strong>${b.name}</strong>
             ${b.override ? html`<span class="chip">${modes.find(([m]) => m === mode)[1]} · ${untilText(b.override.until)}</span>` : nothing}
           </div>
+          ${renderNow(this._state.takeover, b.id, this)}
           <div class="segmented" role="group" aria-label=${t("Nutzung von {name}", { name: b.name })}>
-            ${modes.map(([value, label]) => html`<button aria-pressed=${mode === value} ?disabled=${this._busy}
+            ${modes.filter(([value]) => value !== "hold" || b.can_hold !== false || mode === "hold").map(([value, label]) => html`<button aria-pressed=${mode === value} ?disabled=${this._busy}
               class=${mode === value ? "on" : ""}
               @click=${() => apply(() => (value === null
                 ? api.clearBatteryOverride(b.id)
                 : api.setBatteryOverride(b.id, { mode: value, until: untilFor(this._duration) })))}>${label}</button>`)}
           </div>
           ${mode ? html`<span class="small muted">${hints[mode]}</span>` : nothing}
+          ${b.can_hold === false ? html`<span class="small muted">${t("Dieser Speicher lässt sich nicht halten: Er deckt den Verbrauch immer selbst.")}</span>` : nothing}
         </div>`;
       })}
     </div>`;
@@ -417,15 +413,15 @@ class SunflowConsumerControl extends ControlCard {
     const card = device.card_label ?? (device.card !== null && device.card !== undefined ? t("Karte {card}", { card: device.card }) : null);
     const how = v?.method_key === "card" && card ? card : [v?.method, card].filter(Boolean).join(", ");
     return html`
-      <div class="row">
+      <div class="row vehicle">
         <svg class="car" viewBox="0 0 24 24" role="img" aria-label=${t("Fahrzeug")}><path d="M3 16v-4l2-5h14l2 5v4zM3 16v3h3v-3M18 16v3h3v-3M7 12h0M17 12h0"></path></svg>
         ${device.manual_choice
           ? html`<sf-picker label=${t("Fahrzeug an {name}", { name: device.name })} hide-values ?disabled=${this._busy}
               empty-label=${t("automatisch erkennen")} .value=${device.selected_vehicle ?? ""}
-              .options=${device.vehicles.map((o) => ({ value: o.id, label: o.name }))}
+              .options=${[...device.vehicles.map((o) => ({ value: o.id, label: o.name })), { value: "other", label: t("Anderes Auto (Gast)") }]}
               @change=${(e) => apply(() => api.chooseVehicle(device.id, e.detail.value || null))}></sf-picker>`
           : nothing}
-        <span class="small">${v ? html`<strong>${v.name}</strong>` : html`<span class="muted">${t("nicht erkannt")}</span>`}${how
+        <span class="small">${v ? html`<strong>${v.name}</strong>` : html`<span class="muted">${device.selected_vehicle === "other" ? t("Wallbox regelt selbst") : t("nicht erkannt")}</span>`}${how
           ? html` <span class="muted">(${how})</span>`
           : nothing}</span>
         ${device.aux_battery ? this._renderAuxBattery(device.aux_battery) : nothing}
@@ -471,7 +467,7 @@ class SunflowConsumerControl extends ControlCard {
     const targetOverride = device.override?.target ?? null;
     const status = [
       formatPower(device.power_w, device.power_display),
-      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
+      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : device.level_unknown ? t("Ladestand unbekannt") : null,
       device.kind === "vehicle" && device.connected === false ? t("nicht angesteckt") : null,
     ].filter(Boolean);
     return html`
@@ -493,7 +489,7 @@ class SunflowConsumerControl extends ControlCard {
         </div>
         ${device.vehicles?.length ? this._renderVehicle(device) : nothing}
         ${device.charger ? this._renderCharger(device) : nothing}
-        <div class="segmented" role="group" aria-label=${t("Modus {name}", { name: device.name })}>
+        <div class="segmented modes" role="group" aria-label=${t("Modus {name}", { name: device.name })}>
           ${Object.entries(MODES).map(
             ([value, label]) => html`<button aria-pressed=${mode === value} ?disabled=${this._busy}
               class=${mode === value ? "on" : ""} @click=${() => this._setMode(device, value)}>
@@ -518,7 +514,8 @@ class SunflowConsumerControl extends ControlCard {
             </div>`
           : nothing}
         <div class="plan small">
-          ${device.reason
+          ${renderNow(this._state.takeover, device.id, this)}
+          <span>${device.reason
             ? html`<span class="muted">${t("Nicht eingeplant: {reason}", { reason: device.reason })}</span>`
             : device.windows.length
               ? t("Geplant: {windows}", {
@@ -527,7 +524,7 @@ class SunflowConsumerControl extends ControlCard {
                     .map((w) => `${dayTime.format(new Date(w.start))}–${time.format(new Date(w.end))} (${formatValue(w.energy_wh, "Wh")})`)
                     .join(" · "),
                 })
-              : html`<span class="muted">${t("Kein Zeitfenster geplant")}</span>`}
+              : html`<span class="muted">${t("Kein Zeitfenster geplant")}</span>`}</span>
         </div>
         ${device.override
           ? html`<button class="link" @click=${() => apply(() => api.clearDeviceOverride(device.id))}>${t("Zurück zum Standard")}</button>`
@@ -549,18 +546,21 @@ class SunflowConsumerControl extends ControlCard {
     .car { width: 20px; height: 20px; fill: none; stroke: var(--sf-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
     .segmented.small-buttons button, .segmented.small-buttons sf-target-dial::part(button) { min-height: 36px; font-size: 13px; }
     @media (max-width: 600px) {
-      /* Standard, the presets and the knob in one row on a phone */
-      .segmented.small-buttons { flex-wrap: nowrap; gap: 2px; padding: 3px; }
+      /* The modes in one row on a phone, as are Standard, the presets and the knob */
+      .segmented.modes, .segmented.small-buttons { flex-wrap: nowrap; gap: 2px; padding: 3px; }
+      .segmented.modes button { min-width: 0; padding: 0 5px; font-size: 13px; white-space: nowrap; }
       .segmented.small-buttons button, .segmented.small-buttons sf-target-dial::part(button) { padding: 0 6px; white-space: nowrap; }
       .segmented.small-buttons button { flex: 1 1 auto; min-width: 0; }
       .segmented.small-buttons sf-target-dial::part(button) { min-width: 36px; }
     }
     .row { display: flex; flex-direction: column; gap: 6px; }
+    .row.vehicle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .row.vehicle sf-picker { flex: 1 1 200px; max-width: 320px; }
     button.plugged {
       align-self: flex-start; min-height: 40px; padding: 0 14px; border: 1px solid var(--sf-border-strong); border-radius: 8px;
       background: var(--sf-surface); cursor: pointer; font-weight: 500;
     }
-    .plan { padding: 8px 10px; border-radius: 8px; background: var(--sf-subtle); }
+    .plan { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--sf-subtle); }
   `];
 }
 
@@ -634,8 +634,7 @@ class SunflowControlLog extends ControlCard {
     const entries = log
       .filter((e) => (!this._logForeign || e.kind === "extern") && (!this._logErrors || e.error || e.action === "warning"))
       .slice(0, LOG_ROWS);
-    const today = new Date().toDateString();
-    const when = (iso) => (new Date(iso).toDateString() === today ? time : dayTime).format(new Date(iso));
+    const categories = Object.fromEntries(takeover.map((d) => [d.device_id, d.category]));
     return html`
       <section class="card">
         <div class="card-head">
@@ -672,10 +671,10 @@ class SunflowControlLog extends ControlCard {
                 <span class="small"><strong>${e.device}</strong> · ${e.kind === "extern"
                   ? html`<span class="warn-text">${t("nicht von Sunflow geändert: {name} {old} → {new}", { name: e.name ?? e.entity_id, old: e.old, new: e.new })}</span>
                       <span class="muted">· ${t("durch {source}", { source: e.source })}</span>`
-                  : html`${ACTION_LABELS[e.action] ?? LOG_ACTIONS[e.action] ?? e.action}${e.power_w ? ` · ${formatPower(e.power_w)}` : ""}${e.reason
+                  : html`${actionLabel(e.action, categories[e.device_id]) ?? LOG_ACTIONS[e.action] ?? e.action}${e.power_w ? ` · ${formatPower(e.power_w)}` : ""}${e.reason
                       ? html` <span class="muted">· ${e.reason}</span>`
                       : nothing}${e.calls?.length
-                      ? html`<span class="muted calls">${e.calls.map((c) => `${c.entity_id} → ${Object.values(c.data ?? {}).join(", ") || c.service}${c.status === "done" ? "" : ` (${c.status})`}`).join(" · ")}</span>`
+                      ? html`<span class="muted calls">${e.calls.map((c) => `${c.entity_id} → ${written(c)}${c.status === "done" ? "" : ` (${c.status})`}`).join(" · ")}</span>`
                       : nothing}${e.error ? html`<span class="warn-text"> · ${t("Fehler: {error}", { error: e.error })}</span>` : nothing}`}</span>
               </li>`)}
             </ul>`

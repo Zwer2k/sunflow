@@ -44,7 +44,8 @@ What the car is, independent of the wallbox:
 - **Follow without a sensor**: for cars without an integration. When the car stops charging by itself
   at a wallbox Sunflow controls (10 minutes without power although released), it counts as full. From
   there Sunflow counts what is charged. The use per hour away is learned from full to full; after three
-  such spans it is subtracted, before that the state of charge is unknown after an hour away. **Enter
+  such spans it is subtracted, before that the state of charge is unknown after an hour away and
+  counts from empty when plugged in again (the car then charges until full). **Enter
   the state of charge now** sets it by hand. Charge the car fully now and then to keep the figure right.
 - **Plugged in / home** (optional, e.g. a `device_tracker`): Sunflow
   learns when the car usually comes home and leaves, and plans it as soon as it is at home.
@@ -75,7 +76,9 @@ Per wallbox:
 - Per vehicle **Target SoC**, **Ready by (daily)**, **Charging** (Cost-optimal, PV surplus only or
   As fast as possible) and whether the **home battery may discharge into the car** (when off, the
   car charges from PV surplus or the grid only). These apply when the car is recognized without a
-  card (sensor, selection under Control, the only vehicle).
+  card (sensor, selection under Control, the only vehicle). Without "Ready by" the learned departure
+  applies; if none is learned, Sunflow charges at most two days after the car was plugged in ("PV
+  surplus only" waits for the sun).
 - **Cards** (wallboxes with RFID): a vehicle can have several cards, each with its own number,
   name and values as above. When a card is scanned its values apply, e.g. a card "Holiday" with
   100 % by 7:00 and a card "Everyday" with 80 %. Its name is shown wherever "Card 3" would be. A
@@ -134,9 +137,10 @@ browser remembers open or closed.
   the heat pump.
 - **Learning + control:** Sunflow writes the set value (stored in the heat pump's EEPROM, within the budget)
   and the room thermostat block to the heat pump – with heating circuit function "fixed" as Max T-Vorlauf, with
-  "weather dependent" through the heat pump's heating curve (see below). It writes only while **Sunflow
-  controls** (the main switch under Control) is on and no second Sunflow App runs; otherwise it pauses
-  (journal). An import with configuration sets every heat pump to learning only.
+  "weather dependent" through the heat pump's heating curve (see below). It writes only while the main
+  switch under Settings → **Sunflow controls** is on and no second Sunflow App runs; otherwise it pauses,
+  and the heat pump's page and the log say why. An import with configuration sets every heat pump to
+  learning only.
 
 The thermostat "Haus" in Home Assistant knows only heat/off: off there is **Off**, heat there returns to the
 level that applied last (learning only or learning + control). **Learning + control** is switched on only in
@@ -157,7 +161,8 @@ itself (e.g. flow temperature day) – then set the upper limit of the set value
 warning in the journal). After **Off** Sunflow takes over again as when switched on. **Switching back**
 resets nothing: what was written last stays. Only if Sunflow had switched the heat pump off itself does it
 release it (block released, or the flow target written) – also in mode off, with a fault, with "Sunflow
-controls" off, when the App stops and when the heat pump is removed.
+controls" off, when the App stops and when the heat pump is removed. If the App no longer responds, the Sunflow
+integration releases it after ten minutes ([more](integration.md#watchdog)).
 
 **Heating circuit function "weather dependent":** the heat pump works out its flow setpoint itself from its
 heating curve and its outside temperature. Sunflow sets that curve so that its flow setpoint is the set value:
@@ -175,7 +180,8 @@ change as a foreign writer). All three values count in the same budget.
 the thermostat "Haus" in Home Assistant. Next to it the room temperature (weighted mean of the rooms; a
 room does not count while its sensor is unavailable or its device has not reported for more than 2 hours –
 another reading of the same device counts as well, e.g. the humidity, as some integrations do not report an
-unchanged temperature again). A room back from "unavailable" with its old value counts only from its first real
+unchanged temperature again – or while it shows less than 5 °C or more than 40 °C, which only a broken sensor
+or a substitute value does). A room back from "unavailable" with its old value counts only from its first real
 report (more than 5 minutes later, or another value): when e.g. Zigbee2MQTT restarts, it sends the last value it kept, not a
 measurement. Rooms that do not count this way are left out of the heating curve, the house model and the
 history as well, as when airing.
@@ -218,14 +224,16 @@ follows which flow would have held it. Sunflow also learns the **inertia** of th
 per kelvin of flow). The knowledge is kept **per range of the outside temperature** (3 K wide): a measurement
 displaces only older ones of its own range. What was learned in frost stays through mild weeks and the other
 way round. Ranges without measurements follow their neighbours and the **start values** – a straight line flow
-= room setpoint + slope × (room setpoint − outside) + shift that counts like 24 hours; shown is from how many
+= room setpoint + (slope × (room setpoint − outside) + shift) ÷ share of the time spent heating that counts like
+24 hours; shown is from how many
 hours and at which outside temperatures it was learned. Learning begins with the first measurement under this control, or with "Begin learning anew"; what was
 recorded before does not count. The first observations come after six hours.
 
 Under **Learned** a chart shows the curve over the outside temperature, the start curve, the observed hours and
 a **handle** per range: when it gets too cold or too warm in some weather, drag the handle there up or down
 (also with the arrow keys) and apply it. A point you set replaces what its range knew, acts at once and counts
-until new measurements of that range replace it (it counts like 24 measured hours). "Remove my points" takes
+until new measurements of that range replace it (it counts like 24 measured hours). The flow you set stays even
+when the heat pump later heats for more of the day. "Remove my points" takes
 them back, "Begin learning anew" drops everything learned with the points; the recording stays. The tile "Room
 lately" tells how the room drifted over the last 12 hours and how far the flow was above or below what holds it.
 
@@ -282,7 +290,7 @@ of 15 minutes) and the setpoint acts at once (gain, 1–6 K of flow per kelvin d
 slow part removes what stays (at most ± 6 K). Both strengths follow from the learned inertia of the house, at
 first from the heating surface type: the room is to approach its setpoint within a sixth of the inertia (6 to
 24 hours). When the room is too warm, the flow target falls from 0.2 K above the setpoint down to the lower
-limit of the set value at 0.5 K. The slow part rests while Sunflow cannot or shall not heat (block, fault,
+limit of the set value at 0.5 K. The rooms reach a new setpoint within hours; what is still missing meanwhile does not count for the slow part. It rests while Sunflow cannot or shall not heat (block, fault,
 program not heating, mode off, device not reachable, no room counts) – not during hot water, defrost or pauses
 of the compressor. It is the same for both heating circuit functions. In mode "learning only" the correction
 has no effect back and may run to its limit.
@@ -292,7 +300,8 @@ T-Vorlauf, or the flow setpoint of the heat pump's heating curve) it would write
 heat pump. The set value stays within the **limits of the set value**, which can be set per heat pump
 (at least/at most; at most is also the highest flow for the screed or heating surfaces). Empty, the
 start value of the heating surface type applies (underfloor 25–40 °C, mixed 25–50 °C, radiators
-30–55 °C); the entity's range always narrows it further. When the flow
+30–55 °C); the entity's range always narrows it further, with "weather dependent" also what the heat pump's
+heating curve gives at the outside temperature now. When the flow
 target reaches a limit or the protection keeps the set value above the flow target, the slow part of the
 correction does not move further in that direction. The heat pump's output is no limit: what it can deliver
 depends on the weather and is not known.
@@ -316,7 +325,7 @@ device profile: Sunflow measures it at your plant.
   flow target only in valid heating (not in the after-run of hot water or defrosting and not before the bypass
   valve has been closed for 10 minutes).
 
-While nothing is measured yet (about an hour of steady running), Sunflow writes nothing ("still learning") –
+While nothing is measured yet (about an hour of steady running), Sunflow writes no set value ("still learning"; only the room thermostat block already follows the rooms) –
 even when "Lernen + Regeln" is already switched on; afterwards it starts by itself. What is measured does not
 age by the calendar; only new observations replace it. The section **Learned** shows the values (swing, ran
 through, stopped at, allowed distance, start margin, wait before the restart) and the table **Compressor
@@ -348,7 +357,8 @@ normal value waits ("pending … waits: daily budget used up") until the next da
 from the emergency quota. When that is used up too or the hourly limit is reached, a protection step waits
 as well (warning in the journal). The journal notes each kind of exhaustion
 once a day. The tile **Budget today** (with "learning only" counting what Sunflow would write) shows the day's use, the emergency quota left and the
-last hour. The button **Write now** skips the spacing for the pending value (not the budget) and is not
+last hour. The button **Write now** skips the spacing for the pending value (not the budget); if the value does
+not go through, that is shown below it and in the journal. It is not
 offered with "learning only". The room thermostat block counts neither against the
 budget nor for the spacing: the HPSU does not store this input in its EEPROM; its minimum duration
 prevents cycling.
@@ -368,7 +378,8 @@ of the inertia of the house (100, 60 or 30 hours per kelvin) and how far the con
 weather forecast (3, 2 or 1 hour); the measured data are kept.
 The **outside temperature** can be chosen: automatic (own sensor under learning sources, else the heat
 pump's sensor), the heat pump's outside temperature sensor, the sensor of its outdoor unit (HPSU: TA2)
-or only the own sensor. From the hourly values of the last four weeks Sunflow learns a simple thermal
+or only the own sensor. When the chosen sensor gives nothing any more, the page says so at the top and the journal
+too: Sunflow then computes no flow target and leaves the set value as it is. From the hourly values of the last four weeks Sunflow learns a simple thermal
 model of the house. Hours in which the heat pump made hot water or defrosted are left out – their heat
 did not go into the house. The hourly values first come from Home Assistant's hourly means; once the
 heat pump's recording holds at least 7 days of valid heating (at least 1 hour each), from its 5 minute
@@ -401,11 +412,16 @@ Defaults for wallboxes without assigned vehicles, hot water and own loads:
 - **Highest target by hand**: the target can be chosen up to this value in Control and Live,
   also with the knob; Sunflow rejects higher values. Empty: 60 °C for hot water (above it there
   is a risk of scalding at the tap), 100 % for a car.
-- **Ready by (daily)**: empty means by the end of the plan, or within 24 h.
+- **Car not ready in time:** if it was plugged in at least two hours before and is still there at that
+  time, it charges on as fast as possible for up to two hours; then the next day's time applies.
+  "PV surplus only" keeps to the sun.
+- **Ready by (daily)**: empty means by the end of the plan, or within 24 h; for own loads with an
+  energy demand per day by midnight.
 - **Power from the home battery**: whether the battery may discharge
   into this load.
 - **Alternative heat source (district heating, gas …)** (hot water): price per kWh of heat from
   district heating, gas or similar. Sunflow only heats electrically when that is cheaper.
+  Exception: "Now" on the control page heats anyway until the target is reached.
 
 Sunflow learns when and how much hot water is used (per hour, weekdays and weekends separately,
 from one week of data) and, without a set ready time, heats up before the usual main usage time.
@@ -429,7 +445,7 @@ How Sunflow plans the home battery. Background in [How Sunflow plans](planning.m
 | Setting | Meaning |
 |---|---|
 | Home battery strategy (default) | Balanced, Absorb as much PV as possible, As self-sufficient as possible or Battery use. "What does … do?" expands the explanation. |
-| Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. |
+| Everyday charge limit | Sunflow only charges above it for a due full charge. 100 % = no limit. Batteries that cannot limit their charging are named below it: there it only applies to charging from the grid. |
 | Charge limit applies | "always" or "except before bad-weather days": if the preview (tomorrow up to 5 days) has a day with less PV than consumption, free PV may fill the battery above the limit. The grid only charges above it when that day lacks more than the battery holds between reserve and limit. Above the limit at dusk already, it does not charge from the grid that night. |
 | Full charge every … days | To balance and calibrate the cells, preferably with PV; if it is not enough, in the next cheap tariff after which nothing would be fed in the next day. Empty = never on purpose. |
 | From the grid at the latest after … days | If the battery has not been full for that long (e.g. in winter), Sunflow fills it from the grid at the cheapest time. |

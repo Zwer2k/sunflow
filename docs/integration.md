@@ -169,7 +169,11 @@ zuerst geplante Einspeisung (dann entgeht nur die Vergütung), sonst der Netzpre
 ## Watchdog
 
 Steuert Sunflow Geräte und antwortet die App zehn Minuten lang nicht, gibt die
-Integration die Geräte selbst zurück: Speicher auf Eigenverbrauch, Wallboxen und
-Verbraucher an ihre eigene Logik, PV-Begrenzung aufgehoben. Dafür hält die App die nötigen
-Home-Assistant-Aufrufe bereit. Unter „Reparaturen“ erscheint ein Hinweis, bis die App
-wieder antwortet; danach steuert sie wie zuvor weiter.
+Integration die Geräte selbst zurück: Speicher auf Eigenverbrauch und in ihren vorherigen Modus,
+Wallboxen an ihre eigene Logik mit vorherigem Strom und Phasenmodus, eigene Verbraucher aus,
+PV-Begrenzung aufgehoben. Eine Wärmepumpe, die Sunflow ausgeschaltet hat, heizt wieder. Dafür hält
+die App die nötigen Home-Assistant-Aufrufe bereit. Was nicht ankommt, wiederholt die Integration, höchstens
+stündlich. Geräte, die Sunflow direkt anspricht (Modbus,
+HTTP), kann die Integration nicht erreichen; Wallboxen mit Lebenszeichen gehen dann von selbst auf
+ihren eigenen Strom. Unter „Reparaturen“ erscheint ein Hinweis, bis die App wieder antwortet; danach
+steuert sie wie zuvor weiter.

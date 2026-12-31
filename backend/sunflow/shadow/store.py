@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS slots (
 """
 # Databases from before the schema version (user_version 0) get these columns
 ADDED_COLUMNS = {"forecast_pv_w": "REAL", "weather_cloud": "REAL", "actual_loadpoint_w": "REAL", "weather_temp": "REAL", "plane_forecasts": "TEXT", "actual_strings": "TEXT"}
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 # Heat pump development releases reached this version with the heat pump steps as 9 and 10
 BRANCH_HEAT_PUMP_VERSION = 11
 # SQL from version n to n + 1; steps only ever get added
@@ -121,6 +121,8 @@ SCHEMA_STEPS: dict[int, list[str | Callable[[sqlite3.Connection], None]]] = {
     16: ["ALTER TABLE slots ADD COLUMN missing_values TEXT"],
     # How many of the chosen persons were at home (mean), to know when nobody was
     17: ["ALTER TABLE slots ADD COLUMN actual_persons REAL"],
+    # 1 where the PV sat at a limit (Sunflow's or the fixed feed-in limit): less than the sun gave
+    18: ["ALTER TABLE slots ADD COLUMN pv_cut INTEGER"],
 }
 # Per table whether an import takes it over; a table missing here is taken over too.
 # Only what can be thrown away may be left out.
@@ -191,6 +193,15 @@ class Sample:
     missing: set[str] = field(default_factory=set)
     # Persons at home, None unless the user chose persons
     persons: int | None = None
+    # When it was read
+    at: datetime | None = None
+    # The PV sits at a limit: it says nothing about the sun
+    pv_cut: bool = False
+
+
+def uncut(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The slots whose measured PV is what the sun gave, to learn and correct the forecast from."""
+    return [row for row in rows if not row.get("pv_cut")]
 
 
 @dataclass(kw_only=True)
@@ -200,6 +211,14 @@ class SlotRecorder:
     start: datetime
     samples: list[Sample] = field(default_factory=list)
 
+    def means(self, attribute: str) -> dict[str, float]:
+        """Per key the mean of the samples that had a value; 0 W without any."""
+        result = {}
+        for key in {k for s in self.samples for k in getattr(s, attribute)}:
+            present = [getattr(s, attribute)[key] for s in self.samples if key in getattr(s, attribute) and key not in s.missing]
+            result[key] = fmean(present) if present else 0.0
+        return result
+
     def summary(self) -> dict[str, Any]:
         """Average the powers; the SoC is the last reading of the slot."""
 
@@ -207,16 +226,8 @@ class SlotRecorder:
             values = [getattr(s, attribute) for s in self.samples if getattr(s, attribute) is not None]
             return fmean(values) if values else None
 
-        def means(attribute: str) -> dict[str, float]:
-            """Per key the mean of the samples that had a value; 0 W without any."""
-            result = {}
-            for key in {k for s in self.samples for k in getattr(s, attribute)}:
-                present = [getattr(s, attribute)[key] for s in self.samples if key in getattr(s, attribute) and key not in s.missing]
-                result[key] = fmean(present) if present else 0.0
-            return result
-
         socs = [s.soc_wh for s in self.samples if s.soc_wh is not None]
-        strings, consumers = means("strings"), means("consumers")
+        strings, consumers = self.means("strings"), self.means("consumers")
         silent = {
             key
             for key in (*strings, *consumers)
@@ -227,6 +238,7 @@ class SlotRecorder:
             "actual_battery_w": mean("battery_w"),
             "actual_grid_w": mean("grid_w"),
             "actual_pv_w": mean("pv_w"),
+            "pv_cut": int(any(s.pv_cut for s in self.samples)),
             "actual_load_w": mean("load_w"),
             # A short dropout must not dilute the power
             "actual_loadpoint_w": sum(consumers.values())
@@ -256,6 +268,16 @@ class SlotRecorder:
         }
         result["actual_action"] = actual_action(result["actual_grid_w"], result["actual_battery_w"])
         return result
+
+
+def consumed_wh(
+    rows: list[dict[str, Any]], running: SlotRecorder | None, device_id: str, since: datetime, now: datetime
+) -> float:
+    """What a consumer took since then: the recorded quarter hours and the running one so far."""
+    parts = [(datetime.fromisoformat(row["start"]), SLOT, row["actual_consumers"].get(device_id) or 0.0) for row in rows]
+    if running is not None:
+        parts.append((running.start, now - running.start, running.means("consumers").get(device_id, 0.0)))
+    return sum(power * max((start + length - max(start, since)) / timedelta(hours=1), 0.0) for start, length, power in parts)
 
 
 def actual_action(grid: float | None, battery: float | None) -> str | None:
@@ -779,6 +801,12 @@ class ShadowStore:
             hour = datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0)
             sums.setdefault(hour, []).append(price)
         return {hour: sum(values) / len(values) for hour, values in sums.items()}
+
+    def cut_hours(self) -> set[datetime]:
+        """The hours (UTC) in which the PV sat at a limit, to leave out of what is learned from it."""
+        with self._lock:
+            rows = self._db.execute("SELECT start FROM slots WHERE pv_cut = 1").fetchall()
+        return {datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0) for (start,) in rows}
 
     def rows(self, since: datetime) -> list[dict[str, Any]]:
         """Return all slots starting at or after since, oldest first."""
