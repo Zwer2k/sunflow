@@ -781,9 +781,10 @@ class Guard:
         The written value is the set value in the heat pump (no write of Sunflow's yet, so no time and no reason:
         the next write goes when the rules ask for it); the block is the real one - set, it is someone else's
         (Sunflow did not set it) and stays until someone else releases it (11). With the heat pump's own curve
-        its room setpoint and Max T-Vorlauf are what it shows until Sunflow writes them (5.1)."""
-        if (current := reading.set_value) is not None:
-            self.written_c = current
+        its room setpoint and Max T-Vorlauf are what it shows until Sunflow writes them (5.1). What it does not
+        show right now decides nothing: the set value is taken as soon as it is shown (step), Sunflow's own block
+        stays its own."""
+        self.written_c = reading.set_value
         for watch, value in (
             (self.foreign, reading.values.get(MAX_FLOW_ROLE)), (self.foreign_slope, reading.curve_slope), (self.foreign_room, reading.curve_room_c),
         ):
@@ -801,7 +802,7 @@ class Guard:
                 self.unprotected = False
                 return
             self.release_at, self.release_tries = None, 0
-        if self.off_real and (self.off_via == OFF_SETPOINT or blocked is True):
+        if self.off_real and (self.off_via == OFF_SETPOINT or blocked is not False):
             # Sunflow's own off (11): still its own, given back when it no longer controls
             self.block, self.block_at = True, self.block_at or now
             if self.block_reason in (None, FOREIGN):
