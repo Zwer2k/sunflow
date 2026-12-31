@@ -103,11 +103,13 @@ async def get_control(request: Request) -> dict[str, Any]:
                 "level": vehicle_soc
                 if vehicle_soc is not None
                 else info.current
-                if info and info.vehicle_id
+                if info and info.vehicle_id and not info.soc_assumed
                 else roles["vehicle_soc"].value
                 if "vehicle_soc" in roles
                 else None,
                 "level_estimated": vehicle is not None and vehicle_soc is not None and estimator.soc(vehicle, snapshot.states)[1],
+                # Plugged in, but nobody knows its level: the plan counts from empty
+                "level_unknown": bool(info and info.soc_assumed and vehicle_soc is None),
                 "target": info.target if info else None,
                 "default_target": _default_target(config, device.id, kind, info, vehicle, roles),
                 "vehicles": [{"id": v.id, "name": v.name} for v in config.vehicles_at(device.id)],

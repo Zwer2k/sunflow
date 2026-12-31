@@ -1282,7 +1282,7 @@ class PlanController:
                     power, reason = followed, t(follow_reason)
                     action = "follow" if by_itself else action
             elif by_itself and action == "charge" and not fast:
-                action, reason = self._with_the_sun(device, profile, power, max_power, current_slot(plan, now))
+                action, reason = self._with_the_sun(device, profile, power, params, current_slot(plan, now))
             elif "phase_switch" in profile and action == "charge":
                 phases = await self._switch_phases(device, status, profile, params, power, True, plan, now, snapshot)
                 params = params | {"phases": phases}
@@ -1384,10 +1384,12 @@ class PlanController:
         car_can = vehicle.wake and commander is not None and (
             commander.can(vehicle, "wake", snapshot) or commander.can(vehicle, "start_charging", snapshot)
         )
+        level = estimator.assumed(vehicle) if info.soc_assumed else info.current
         state = self._wake.setdefault(device.id, WakeState())
-        step = wake_step(
+        # Without a measured power nobody can tell whether it charges
+        step = None if action == "charge" and not isinstance(power, int | float) else wake_step(
             state, action == "charge", isinstance(power, int | float) and power >= CHARGING_W,
-            info.current is None or info.current < limit - 1, vehicle.wake and "wake" in profile["charge_control"], car_can, now,
+            level is None or level < limit - 1, vehicle.wake and "wake" in profile["charge_control"], car_can, now,
         )
         if step == WALLBOX:
             _LOGGER.info("%s: %s does not start charging, waking it through the wallbox (%d/%d)", device.name, vehicle.name, state.attempts, WAKE_ATTEMPTS)
@@ -1397,7 +1399,8 @@ class PlanController:
             await commander.send(vehicle, "wake", snapshot, now)
             await commander.send(vehicle, "start_charging", snapshot, now)
         elif step == GIVE_UP:
-            _LOGGER.warning("%s: %s does not start charging although released (woken %d times)", device.name, vehicle.name, state.attempts)
+            tried = f"woken {state.attempts} times" if state.attempts else "no way to wake it"
+            _LOGGER.warning("%s: %s does not start charging although released (%s)", device.name, vehicle.name, tried)
         if not state.given_up:
             return None
         if state.attempts:
@@ -1416,18 +1419,23 @@ class PlanController:
         status.warning = text
 
     def _with_the_sun(
-        self, device: DeviceConfig, profile: dict[str, Any], power: float, max_power: float, slot: Any
+        self, device: DeviceConfig, profile: dict[str, Any], power: float, params: dict[str, Any], slot: Any
     ) -> tuple[str, str]:
         """How a charger that follows the sun itself (evcc) gets what the plan gives it, and why.
 
-        By the sun alone, by its smallest power and what the sun gives on top, or by its full power: that would buy a lot
-        more than planned when only a part is bought.
+        By the sun alone, by its smallest power and what the sun gives on top, or by its full power: whichever comes
+        closest to the plan.
         """
+        max_power = params.get("max_power") or 0
         bought = self._sun.bought(device.id)
         if bought < MIN_CHARGE_W:
             return "follow", t(FOLLOW_REASONS[False][1])
         # Limited PV shows at no meter: only a planned full power takes about what there is of it
-        part = bought < STEADY_SHARE * power or (curtailed(slot) and power < STEADY_SHARE * max_power)
+        if curtailed(slot):
+            part = power < STEADY_SHARE * max_power
+        else:
+            smallest = (params.get("min_current_a") or 6) * VOLTS * (params.get("phases") or 3)
+            part = abs(power - max(smallest, power - bought)) < abs(max_power - power)
         if part and "minimum" in profile["charge_control"]:
             return "minimum", t(MINIMUM_AND_SUN)
         return "charge", t(ON_PLAN)

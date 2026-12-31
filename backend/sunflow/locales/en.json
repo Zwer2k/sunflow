@@ -41,6 +41,7 @@
   "Breite von": "Width from",
   "Budget erschöpft": "budget used up",
   "Das Anpassen der PV-Prognose ist ausgeschaltet. Eingeschaltet plant Sunflow mit dem, was deine Anlage tatsächlich liefert.": "Adjusting the PV forecast is switched off. When it is on, Sunflow plans with what your system actually produces.",
+  "Das Auto nimmt nichts mehr und gilt als voll": "The car takes no more and counts as full",
   "Das entspricht einer Abkühlung der {litres} l um etwa {drop} K pro Tag. Ist der Verbrauch geringer, plant Sunflow zu viel Warmwasser ein.": "This corresponds to the {litres} l cooling down by about {drop} K per day. If the actual use is lower, Sunflow plans too much hot water.",
   "das Gerät bzw. seine Integration selbst – nicht über Home Assistant geschaltet (z. B. eigene Regelung des Geräts oder ein anderes System, das direkt aufs Gerät schreibt)": "the device or its integration itself – not switched through Home Assistant (e.g. the device's own control or another system writing directly to the device)",
   "Das Gerät kann keine prüfbare Aktion – Test nicht möglich": "The device supports no testable action – test not possible",

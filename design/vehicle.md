@@ -84,12 +84,20 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 
 | Einstellung | Wirkung |
 |---|---|
-| `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie. Unbekannter Ladestand gilt dann als leer |
+| `min_soc_pct` | darunter lädt das Auto sofort bis dahin, auch aus Netz oder Hausspeicher; danach gilt die Strategie |
 | `phases` | Phasen des Bordladers; begrenzt Leistung im Plan und den Strom an der Wallbox |
 | `min_current_a` | kleinster Strom des Autos; zusammen mit der Wallbox gilt das größere Minimum und das kleinere Maximum |
 | `commands` | Befehle an das Auto erlauben |
 | `sync_charge_limit` | Ziel als Ladegrenze ins Auto schreiben. Ohne (empfohlen) bleibt die Grenze im Auto, wie sie ist, und begrenzt das Ziel |
 | `wake` | Wecken, wenn das Auto trotz Freigabe nicht lädt |
+
+## Unbekannter Ladestand
+
+Jedes erkannte, angesteckte Auto ohne Wert zählt ab dem Anstecken von leer, was es geladen hat
+(`SocEstimator.assumed`), auch über einen Neustart. Voll ist es, wenn es trotz Freigabe nichts mehr nimmt:
+10 min nach dem Laden, 12 min ohne Start (nach den Weckversuchen). Ohne Kapazität, oder ohne Auto und ohne
+Wert, regelt die Wallbox selbst, außer in einer Pause. Kommt derselbe Wert nach einem Neustart mit neuer
+Zeit, ist es die alte Meldung: was seitdem geladen wurde, zählt weiter.
 
 ## Bis wann
 
@@ -121,7 +129,7 @@ EMHASS. Daraus folgt für Sunflow:
 | Angesteckt und lädt getrennt halten | ein volles Auto steckt weiter | vorhanden |
 | Ladegrenze im Auto begrenzt den Plan: Ziel = min(Ziel in Sunflow, Grenze im Auto) | sonst plant Sunflow Energie, die das Auto nicht nimmt, und weckt es umsonst | vorhanden |
 | Fahrzeug erkennen: Karte/ID, dann Zustand (genau ein angestecktes Auto passt), dann Standard, dann Wahl von Hand | mehrere Autos an einer Wallbox | vorhanden |
-| Mindestladestand sofort laden, bei unbekanntem Stand als leer annehmen | Sicherheit vor Kosten | vorhanden |
+| Mindestladestand sofort laden; unbekannter Stand gilt als leer plus Geladenes | Sicherheit vor Kosten | vorhanden |
 | Ziel und Abfahrt je Auto und Wallbox | | vorhanden (täglich), Abfahrt zusätzlich gelernt (hat sonst keiner) |
 | Wecken: angesteckt, Wallbox gibt frei, nach 30 s keine Ladung und unter der Grenze, dann wenige Versuche abwechselnd Wallbox (CP-Unterbrechung) und Auto, danach Meldung | manche Autos schlafen ein oder hängen nach einer Phasenumschaltung | vorhanden; noch kein Wallbox-Profil mit `wake` |
 | Befehle sparsam: Abstand, nur wenn nötig (`write: if_differs`) | Kontingente (Kia/Hyundai etwa 200 Anfragen am Tag), Tesla berechnet Befehle | vorhanden |

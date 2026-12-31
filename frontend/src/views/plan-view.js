@@ -833,7 +833,7 @@ class SunflowPlan extends LitElement {
                   <span class="small muted">${f.kind === "vehicle" && f.vehicle ? f.vehicle : { heater: t("Warmwasser"), vehicle: t("Fahrzeug") }[f.kind] ?? t("Verbraucher")}</span>
                 </div>
                 <div class="small">
-                  ${f.kind === "load" ? nothing : html`${fmt(f.current, f.unit)} → ${fmt(f.target, f.unit)}`}
+                  ${f.kind === "load" ? nothing : html`${f.soc_assumed ? "?" : fmt(f.current, f.unit)} → ${fmt(f.target, f.unit)}`}
                   ${f.need_wh > 0 ? html` · ${t("Bedarf {energy}", { energy: formatValue(f.need_wh, "Wh") })}` : nothing}
                   ${f.taken_wh > 0 ? html` · ${t("{energy} schon bekommen", { energy: formatValue(f.taken_wh, "Wh") })}` : nothing}
                   ${f.deadline
@@ -848,10 +848,11 @@ class SunflowPlan extends LitElement {
                   ? html`<div class="small muted">${t("Fahrt aus dem Kalender: Abfahrt {time}", { time: dayTime.format(new Date(f.trip.departure)) })}${f.trip.km
                       ? html` · ${decimal(Math.round(f.trip.km))} km` : nothing}${f.trip.soc_pct ? html` · ${t("nötig {soc}", { soc: fmt(f.trip.soc_pct, "%") })}` : nothing}</div>`
                   : nothing}
+                ${f.soc_assumed && !f.reason
+                  ? html`<div class="small">${t("Ladestand unbekannt: zählt ab dem Anstecken von leer, bis das Auto sich meldet oder nichts mehr nimmt")}</div>`
+                  : nothing}
                 ${f.min_soc_charge
-                  ? html`<div class="small">${f.soc_assumed
-                      ? t("Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand")
-                      : t("Unter dem Mindestladestand: lädt sofort bis dahin, danach nach Strategie")}</div>`
+                  ? html`<div class="small">${t("Unter dem Mindestladestand: lädt sofort bis dahin, danach nach Strategie")}</div>`
                   : nothing}
                 ${f.car_limit != null
                   ? html`<div class="small muted">${t("Ladegrenze im Auto {limit} – mehr nimmt das Auto nicht", { limit: fmt(f.car_limit, "%") })}</div>`

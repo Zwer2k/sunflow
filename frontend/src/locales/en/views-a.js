@@ -189,7 +189,6 @@ export default {
   "Laden aus dem Netz erlaubt (Preisoptimierung)": "Charging from the grid allowed (price optimization)",
   "Ladestand gemessen und erwartet": "SoC measured and expected",
   "Ladestand je Speicher, Plan gegen Ist": "State of charge per battery, plan against actual",
-  "Ladestand unbekannt – gilt als leer: lädt sofort bis zum Mindestladestand": "SoC unknown – counted as empty: charging to the minimum SoC at once",
   "Ladestand weicht ab (Ø {mean} %)": "Charge level differs (mean {mean} %)",
   "Ladestand {min} bis {max} %": "charge level {min} to {max} %",
   "Lastprognose": "Load forecast",

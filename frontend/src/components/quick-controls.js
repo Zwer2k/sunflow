@@ -130,7 +130,7 @@ class SunflowQuickControls extends LitElement {
     const problem = control?.status?.error ?? control?.status?.warning;
     const status = [
       formatPower(device.power_w, device.power_display),
-      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
+      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : device.level_unknown ? t("Ladestand unbekannt") : null,
       device.kind === "vehicle" && device.connected === false ? t("abgesteckt") : null,
       control && !(takeover.enabled && control.enabled) ? t("nur geplant") : null,
       device.reason || !next ? null : running ? t("bis {time}", at(next.end)) : t("ab {time}", at(next.start)),

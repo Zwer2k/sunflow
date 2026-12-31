@@ -46,7 +46,8 @@ Was das Auto ist, unabhängig von der Wallbox:
 - **Ohne Sensor mitrechnen**: für Autos ohne Integration. Hört das Auto an der von Sunflow gesteuerten
   Wallbox von selbst auf zu laden (10 Minuten ohne Leistung trotz Freigabe), gilt es als voll. Von dort
   zählt Sunflow, was geladen wird. Den Verbrauch je Stunde unterwegs lernt es von voll zu voll; nach
-  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt.
+  drei solchen Abständen zieht es ihn ab, vorher ist der Ladestand nach einer Stunde Fahrt unbekannt
+  und zählt beim nächsten Anstecken von leer (das Auto lädt dann bis voll).
   Mit **Ladestand jetzt eintragen** setzt du ihn selbst. Lade ab und zu ganz voll, damit die Rechnung
   stimmt.
 - **Angesteckt / zuhause** (optional, z. B. ein `device_tracker`): Damit lernt Sunflow, wann das

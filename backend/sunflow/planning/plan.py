@@ -238,8 +238,9 @@ class FlexInfo:
     at_home: bool = False
     # Vehicles: the charge limit set in the car, when it lowers the target
     car_limit: float | None = None
-    # Below its minimum SoC: charged at once up to it; its SoC unknown and counted as empty
+    # Below its minimum SoC: charged at once up to it
     min_soc_charge: bool = False
+    # Its SoC is unknown: current counts from empty when it was plugged in
     soc_assumed: bool = False
 
 
@@ -323,7 +324,7 @@ def hot_water_need(
 
 def expected_levels(info: FlexInfo, slots: list[Any]) -> list[float]:
     """Level at the end of every slot (vehicle %, tank °C) from the planned power and the losses."""
-    if info.current is None or not info.wh_per_unit:
+    if info.current is None or info.soc_assumed or not info.wh_per_unit:
         return []
     level, result = info.current, []
     for index, slot in enumerate(slots):
@@ -346,6 +347,16 @@ def _number(states: dict[str, dict[str, Any]], entity_id: str | None) -> float |
         return float(states[entity_id]["state"]) if entity_id else None
     except KeyError, TypeError, ValueError:
         return None
+
+
+def leave_to_wallbox(info: FlexInfo, reason: str | None, paused: bool, unknown: set[str]) -> None:
+    """A car plugged in whose need nobody can tell: the wallbox regulates itself, unless it is paused."""
+    if paused:
+        info.reason = t("pausiert")
+        return
+    info.reason = t("{reason} – Wallbox regelt selbst", reason=reason)
+    info.unknown_vehicle = True
+    unknown.add(info.device_id)
 
 
 def charger_need(
@@ -500,9 +511,7 @@ def flex_loads(
                 vehicle, method = coming_back(recognized, assigned, connected)
                 if vehicle is None:
                     if connected:
-                        info.reason = t("{reason} – Wallbox regelt selbst", reason=recognized.reason)
-                        info.unknown_vehicle = True
-                        unknown.add(device.id)
+                        leave_to_wallbox(info, recognized.reason, paused, unknown)
                     else:
                         info.reason = t("Fahrzeug nicht angesteckt")
                     continue
@@ -512,7 +521,7 @@ def flex_loads(
                 wear_full = vehicle.fast_wear_ct / 100
                 limits = vehicle_current_limits(params, vehicle)
                 # With phase switching it can go down to one phase
-                phases = 1 if "phase_switch" in profile else limits["phases"]
+                phases = 1 if "phase_switch" in profile and params.get("phase_mode") != 3 else limits["phases"]
                 min_power = limits["min_current_a"] * PHASE_VOLTS * phases
                 card = recognized.card if method == "card" else None
                 if card is not None:
@@ -550,17 +559,15 @@ def flex_loads(
             current = info.arrival_soc = max(info.current - sum(used), 0.0) if used else current
             capacity = params.get("vehicle_capacity_wh")
             if not capacity:
-                info.reason = t("Akkukapazität fehlt in den Kenndaten")
+                leave_to_wallbox(info, t("Akkukapazität fehlt in den Kenndaten"), paused, unknown)
                 warnings.append(t("{name}: Akkukapazität des Fahrzeugs fehlt – Laden wird nicht eingeplant.", name=device.name))
                 continue
-            if current is None and connected and vehicle is not None and vehicle.min_soc_pct:
-                # Safety first (as evcc): an unknown SoC counts as empty until the car reports
-                current = info.current = 0.0
+            if current is None and connected and vehicle is not None:
+                # Safety first (as evcc): counts as empty plus what it got here, until the car reports or takes no more
+                current = info.current = estimator.assumed(vehicle)
                 info.soc_assumed = True
             if current is None:
-                info.reason = t("Ladestand des Fahrzeugs unbekannt")
-                if connected:
-                    unknown.add(device.id)
+                leave_to_wallbox(info, t("Ladestand des Fahrzeugs unbekannt"), paused, unknown)
                 continue
             if connected and vehicle is not None and vehicle.min_soc_pct and current < vehicle.min_soc_pct:
                 # Up to the minimum at once, from the grid or the battery as well; then the strategy again
@@ -617,7 +624,11 @@ def flex_loads(
 
         later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh else []
         if info.need_wh <= 0 and not later_needs:
-            info.reason = t("Tagesbedarf für heute gedeckt") if info.taken_wh else t("Ziel bereits erreicht")
+            info.reason = (
+                t("Tagesbedarf für heute gedeckt") if info.taken_wh
+                else t("Das Auto nimmt nichts mehr und gilt als voll") if info.soc_assumed and (info.current or 0.0) >= 100
+                else t("Ziel bereits erreicht")
+            )
             continue
         if paused:
             info.reason = t("pausiert")

@@ -1093,7 +1093,7 @@ async def test_car_gets_its_limit_and_is_woken(tmp_path: Path, library: ProfileL
     plan = _charge_plan(4100)
     plan.flex = [SimpleNamespace(
         device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
-        min_soc_charge=False, reason=None,
+        min_soc_charge=False, soc_assumed=False, reason=None,
     )]
 
     await controller.tick(config, plan, NOW, CAR_SNAPSHOT, NOW)

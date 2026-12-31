@@ -31,7 +31,7 @@ def car(**more: Any) -> SimpleNamespace:
     """What the plan knows of the car at the wallbox."""
     known = {
         "device_id": "dev1", "name": "Wallbox", "unknown_vehicle": False, "fast": False, "vehicle_id": None, "vehicle_method": "card",
-        "reason": None, "need_wh": 20000.0, "current": 40.0, "target": 80.0, "min_soc_charge": False,
+        "reason": None, "need_wh": 20000.0, "current": 40.0, "target": 80.0, "min_soc_charge": False, "soc_assumed": False,
     }
     return SimpleNamespace(**(known | more))
 
@@ -115,6 +115,26 @@ async def test_evcc_buys_about_what_the_plan_buys(
 
     assert site.bought_wh <= most_wh
     assert min(site.taken[5:]) >= 4140
+
+
+@pytest.mark.parametrize(
+    ("power", "pv", "bought", "mode"),
+    [
+        # Its smallest power would miss 1.9 kW, its full power buy 5 kW too much
+        pytest.param(6000.0, 0.0, 6000.0, "minpv", id="a-little-bought"),
+        pytest.param(9000.0, 0.0, 9000.0, "now", id="a-lot-bought"),
+        # 7.5 kW of sun and 3 kW bought: the sun alone would leave the car behind
+        pytest.param(10500.0, 8000.0, 3000.0, "now", id="nearly-full-power-with-sun"),
+    ],
+)
+async def test_evcc_gets_the_mode_closest_to_the_plan(
+    library: ProfileLibrary, tmp_path: Path, power: float, pv: float, bought: float, mode: str
+) -> None:
+    """Between its smallest and its full power evcc cannot be told a power."""
+    site = evcc_site(library, tmp_path, plan_for(car(), power, pv, import_w=bought))
+    await site.run(3, lambda _: pv)
+
+    assert site.house.values["select.mode"] == mode
 
 
 async def test_evcc_charges_with_full_power_at_night(library: ProfileLibrary, tmp_path: Path) -> None:

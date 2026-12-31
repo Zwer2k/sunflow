@@ -335,6 +335,7 @@ export default {
   "Laden ≤ {value}": "Charging ≤ {value}",
   "Ladestand (optional)": "State of charge (optional)",
   "Ladestand des Fahrzeugs": "Vehicle state of charge",
+  "Ladestand unbekannt": "State of charge unknown",
   "Leer = bis zum Ende des Planungszeitraums.": "Empty = by the end of the planning horizon.",
   "Leer = innerhalb von 24 h.": "Empty = within 24 h.",
   "Leer = Wert aus evcc. Ein aktiver evcc-Ladeplan hat Vorrang.": "Empty = value from evcc. An active evcc charging plan takes precedence.",

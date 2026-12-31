@@ -607,6 +607,7 @@ export default {
   "Ladestand laut Plan von vor {hours} h": "SoC planned {hours} h before",
   "Ladestand Plan gegen Ist": "SoC plan vs. actual",
   "Ladestand tatsächlich": "Actual SoC",
+  "Ladestand unbekannt: zählt ab dem Anstecken von leer, bis das Auto sich meldet oder nichts mehr nimmt": "State of charge unknown: counts from empty since it was plugged in, until the car reports or takes no more",
   "Ladestand-Abweichung": "SoC deviation",
   "Ladevorgang freigegeben": "Charging session authorized",
   "Ladevorgänge": "Sessions",

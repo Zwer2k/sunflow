@@ -35,6 +35,8 @@ EFFICIENCY_RANGE = (0.5, 1.0)
 LEARN_MEMORY_WH = 60_000.0
 # A charging pause longer than this is not integrated over (missed samples)
 MAX_GAP_S = 600.0
+# Longer than this between two samples (one a minute): Home Assistant may have started anew
+MISSED_S = 90.0
 
 # Charges kept to tell the constant draw from the share lost: from this many on and this much
 # between their smallest and largest mean power
@@ -57,6 +59,8 @@ MAX_EXTRA_HOURS = 3.0
 CHARGING_W = 200.0
 # A car that charged and takes nothing for this long although it could is full
 FULL_AFTER = timedelta(minutes=10)
+# One of unknown level that does not even start is full as well; waking it is tried before
+NOT_STARTING = timedelta(minutes=12)
 # Times from full to full its use is learned from
 MIN_CYCLES = 3
 MAX_CYCLES = 10
@@ -64,6 +68,8 @@ MIN_AWAY_H = 2.0
 # Without a learned use the SoC is unknown after being away this long
 UNKNOWN_AFTER_H = 1.0
 SAVE_EVERY = timedelta(minutes=15)
+# Not seen plugged in for this long: what the car was charged with counts anew
+STAY_GAP = timedelta(minutes=30)
 
 
 @dataclass(kw_only=True)
@@ -89,6 +95,10 @@ class Learned:
     since_full_away_h: float = 0.0
     away_h: float = 0.0
     use_pct_per_h: list[float] = field(default_factory=list)
+    # Since it was plugged in: what it was charged with, whether it takes no more, and when it was last seen there
+    plugged_wh: float = 0.0
+    plugged_full: bool = False
+    plugged_at: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -111,6 +121,8 @@ class Track:
     hours: float = 0.0
     power_w: float = 0.0
     power_at: datetime | None = None
+    # The sensor was away, or a sample was missed
+    away: bool = False
 
 
 @dataclass(kw_only=True)
@@ -128,6 +140,7 @@ class SocEstimator:
         """Read what was learned before."""
         self.path = data_dir / FILE
         self.learned |= self._read(self.path)
+        self.tracks |= self._read_tracks(self.path)
 
     def take_over(self, path: Path) -> int:
         """What another installation learned about the same cars; how many cars."""
@@ -149,11 +162,30 @@ class SocEstimator:
             _LOGGER.warning("Learned vehicle charging not readable, starting anew: %s", err)
             return {}
 
+    @staticmethod
+    def _read_tracks(path: Path) -> dict[str, Track]:
+        """The cars' last reports and what was charged since; the sensor may have a new time by now."""
+        try:
+            raw = json.loads(path.read_text())
+            return {key: Track(**value["track"], away=True) for key, value in raw.items() if value.get("track")}
+        except OSError, ValueError, TypeError, AttributeError:
+            # Told by _read() already
+            return {}
+
+    def save(self) -> None:
+        """Keep what is known now, when the App stops."""
+        self._save()
+
+    def _stored(self, vehicle_id: str, learned: Learned) -> dict[str, Any]:
+        track = self.tracks.get(vehicle_id)
+        report = {name: getattr(track, name) for name in ("soc", "updated", "energy_wh", "hours")} if track else None
+        return asdict(learned) | {"track": report}
+
     def _save(self) -> None:
         if self.path is None:
             return
         try:
-            self.path.write_text(json.dumps({key: asdict(value) for key, value in self.learned.items()}))
+            self.path.write_text(json.dumps({key: self._stored(key, value) for key, value in self.learned.items()}))
         except OSError as err:
             _LOGGER.warning("Learned vehicle charging not saved: %s", err)
 
@@ -177,6 +209,8 @@ class SocEstimator:
     ) -> None:
         """Take the cars' reports and integrate what each one is charged (W by vehicle id) since the last sample."""
         for vehicle in vehicles:
+            if vehicle.id in connected:
+                self._stay(vehicle, charging.get(vehicle.id, 0.0), now)
             if follows(vehicle):
                 self._follow(vehicle, charging.get(vehicle.id, 0.0), vehicle.id in connected, now)
                 continue
@@ -189,14 +223,40 @@ class SocEstimator:
                 if 0 < seconds <= MAX_GAP_S:
                     track.energy_wh += track.power_w * seconds / 3600
                     track.hours += seconds / 3600 if track.power_w > 0 else 0.0
+                track.away = track.away or seconds > MISSED_S
             reported = reading(vehicle, states)
-            if reported is not None and (track is None or reported != (track.soc, track.updated)):
+            if reported is None and track is not None:
+                track.away = True
+            elif track is not None and track.away and reported is not None and reported[0] == track.soc:
+                # Back after a restart: the same old report with a new time
+                track.updated, track.away = reported[1], False
+            elif reported is not None and (track is None or reported != (track.soc, track.updated)):
                 if track is not None:
                     self._learn(vehicle, track, reported[0])
                 track = self.tracks[vehicle.id] = Track(soc=reported[0], updated=reported[1])
             if track is not None:
                 track.power_w = max(charging.get(vehicle.id, 0.0), 0.0)
                 track.power_at = now
+
+    def _stay(self, vehicle: Vehicle, power_w: float, now: datetime) -> None:
+        """What a car got since it was plugged in: all that is known of its level while nothing reports it."""
+        learned = self._of(vehicle)
+        last = datetime.fromisoformat(learned.plugged_at) if learned.plugged_at else None
+        if last is None or now - last > STAY_GAP:
+            learned.plugged_wh, learned.plugged_full = 0.0, False
+        elif power_w > 0 and 0 < (seconds := (now - last).total_seconds()) <= MAX_GAP_S:
+            learned.plugged_wh += power_w * seconds / 3600
+            self._save_later(now)
+        learned.plugged_at = now.isoformat()
+
+    def assumed(self, vehicle: Vehicle) -> float:
+        """Level (%) of a plugged-in car nobody knows the level of: empty plus what it got, full once it takes no more."""
+        learned = self.learned.get(vehicle.id)
+        if learned is None:
+            return 0.0
+        if learned.plugged_full:
+            return 100.0
+        return min(learned.plugged_wh * self.efficiency(vehicle) / vehicle.capacity_wh * 100, 99.0)
 
     def _learn(self, vehicle: Vehicle, track: Track, soc: float) -> None:
         if track.energy_wh < LEARN_MIN_WH or soc >= 100 or soc <= track.soc:
@@ -248,12 +308,14 @@ class SocEstimator:
             offer.setting, offer.since = setting, now
         if power_w >= CHARGING_W:
             offer.charged, offer.idle_since = True, None
-        elif offer.charged:
+        else:
             offer.idle_since = offer.idle_since or now
-            if now - offer.idle_since >= FULL_AFTER:
+            idle, unknown = now - offer.idle_since, self.soc(vehicle, states)[0] is None
+            if offer.charged and idle >= FULL_AFTER:
                 offer.charged = False
-                if follows(vehicle):
-                    self._full(vehicle, states)
+                self._takes_no_more(vehicle, states, unknown, charged=True)
+            elif unknown and not offer.charged and idle >= NOT_STARTING:
+                self._takes_no_more(vehicle, states, unknown, charged=False)
         if power_w >= MIN_TAPER_W and now - offer.since >= STEADY:
             self._learn_taper(vehicle, self.soc(vehicle, states)[0], setting, power_w, now)
 
@@ -310,14 +372,24 @@ class SocEstimator:
         """Usual use per hour away (%), None until learned."""
         return median(learned.use_pct_per_h) if len(learned.use_pct_per_h) >= MIN_CYCLES else None
 
-    def _full(self, vehicle: Vehicle, states: dict[str, dict[str, Any]]) -> None:
+    def _takes_no_more(self, vehicle: Vehicle, states: dict[str, dict[str, Any]], unknown: bool, charged: bool) -> None:
+        """It could charge and does not: full, as far as nothing else tells its level."""
+        if follows(vehicle):
+            self._full(vehicle, states, charged)
+        elif unknown and not (learned := self._of(vehicle)).plugged_full:
+            learned.plugged_full = True
+            _LOGGER.info("%s takes no more power and its state of charge is unknown: taken as full", vehicle.name)
+            self._save()
+
+    def _full(self, vehicle: Vehicle, states: dict[str, dict[str, Any]], charged: bool = True) -> None:
         """It stopped by itself: full, or at the limit set in the car."""
         learned = self._of(vehicle)
         try:
             soc = float(states.get(vehicle.charge_limit_entity or "", {}).get("state") or 100)
         except ValueError:
             soc = 100.0
-        if learned.full_soc is not None and learned.since_full_away_h >= MIN_AWAY_H:
+        # Not charged here at all: it was charged elsewhere, which says nothing about its use
+        if charged and learned.full_soc is not None and learned.since_full_away_h >= MIN_AWAY_H:
             used = learned.full_soc + learned.since_full_wh * self.efficiency(vehicle) / vehicle.capacity_wh * 100 - soc
             if used >= 0:
                 learned.use_pct_per_h = [*learned.use_pct_per_h, used / learned.since_full_away_h][-MAX_CYCLES:]
@@ -341,7 +413,7 @@ class SocEstimator:
         reported = reading(vehicle, states)
         track = self.tracks.get(vehicle.id) if vehicle.estimate_soc else None
         # A report not yet taken by observe() is newer than the track
-        if track is None or (reported is not None and reported != (track.soc, track.updated)):
+        if track is None or (reported is not None and reported[0] != track.soc):
             return (reported[0] if reported else None), False
         if track.energy_wh <= 0:
             return track.soc, reported is None

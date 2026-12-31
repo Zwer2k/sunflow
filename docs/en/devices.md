@@ -230,8 +230,11 @@ entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/
 
 Per car you can also set (Settings → Vehicles → Charging):
 
-- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be; an unknown
-  SoC then counts as empty.
+- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be.
+- **Unknown state of charge:** while the car reports nothing, Sunflow counts from empty since it was
+  plugged in. Once the car takes no more although released (10 minutes after charging, 12 minutes
+  without starting at all), it counts as full. It may therefore charge beyond its target, up to 100 % or
+  its own limit. Without a battery capacity the wallbox regulates itself; "Pause" still applies.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
   larger minimum, the smaller maximum and the fewer phases apply.
 - **Resuming after a charging pause costs** (2 kWh by default): meant is charging that stops

@@ -44,7 +44,8 @@ What the car is, independent of the wallbox:
 - **Follow without a sensor**: for cars without an integration. When the car stops charging by itself
   at a wallbox Sunflow controls (10 minutes without power although released), it counts as full. From
   there Sunflow counts what is charged. The use per hour away is learned from full to full; after three
-  such spans it is subtracted, before that the state of charge is unknown after an hour away. **Enter
+  such spans it is subtracted, before that the state of charge is unknown after an hour away and
+  counts from empty when plugged in again (the car then charges until full). **Enter
   the state of charge now** sets it by hand. Charge the car fully now and then to keep the figure right.
 - **Plugged in / home** (optional, e.g. a `device_tracker`): Sunflow
   learns when the car usually comes home and leaves, and plans it as soon as it is at home.

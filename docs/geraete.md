@@ -235,8 +235,11 @@ Der Standard steht in `design/vehicle.md`.
 
 Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden):
 
-- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz; ein
-  unbekannter Ladestand gilt dann als leer.
+- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz.
+- **Unbekannter Ladestand:** Meldet das Auto nichts, zählt Sunflow ab dem Anstecken von leer, was die
+  Wallbox lädt. Nimmt das Auto trotz Freigabe nichts mehr (10 Minuten nach dem Laden, 12 Minuten ganz
+  ohne Start), gilt es als voll. So kann es über sein Ziel hinaus laden, bis 100 % oder bis zu seiner
+  eigenen Ladegrenze. Fehlt die Akkukapazität, regelt die Wallbox selbst; „Pause“ gilt trotzdem.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
   Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
 - **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz

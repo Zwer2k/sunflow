@@ -466,7 +466,7 @@ class SunflowConsumerControl extends ControlCard {
     const targetOverride = device.override?.target ?? null;
     const status = [
       formatPower(device.power_w, device.power_display),
-      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : null,
+      device.level !== null && device.level !== undefined ? `${device.level_estimated ? "≈ " : ""}${Math.round(device.level)} ${unit}` : device.level_unknown ? t("Ladestand unbekannt") : null,
       device.kind === "vehicle" && device.connected === false ? t("nicht angesteckt") : null,
     ].filter(Boolean);
     return html`
