@@ -6,7 +6,7 @@ import { icon } from "../lib/site/icons.js";
 import { storeys } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
 import { FROM_HOUR, SLOTS } from "../lib/site/room-light.js";
-import { innerWalls, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
+import { innerAt, innerWalls, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { AWNING, PLANNED } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
@@ -359,7 +359,7 @@ class SunflowRoomLight extends LitElement {
     return html`<svg viewBox="${x0} ${z0} ${x1 - x0} ${z1 - z0}" aria-hidden="true" @pointermove=${point} @pointerleave=${() => { this._pointed = null; }}>
       <image href=${this._picture(floor, which, line, size)} x=${left} y=${top} width=${Math.ceil(size[2] / PIXEL) * PIXEL} height=${Math.ceil(size[3] / PIXEL) * PIXEL} preserveAspectRatio="none"></image>
       ${floor.holes.map(([a, b, c, d]) => svg`<rect class="hole" x=${a} y=${b} width=${c - a} height=${d - b}></rect>`)}
-      ${innerWalls(planOf(building, floor.floor), outline).map(({ a, b }) => svg`<line class="wall" stroke-width=${inner} x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
+      ${innerWalls(planOf(building, floor.floor), outline).map(({ a, b }) => svg`<line class="wall" stroke-width=${innerAt(inner, a, b)} x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`)}
       <clipPath id="within-${which}"><path d=${ringPath(outline)}></path></clipPath>
       <path class="wall" clip-path="url(#within-${which})" stroke-width=${2 * outer} d=${ringPath(outline)}></path>
       ${floor.windows.map(({ a, b, glass }) => {

@@ -10,7 +10,7 @@ import * as THREE from "../../../vendor/three/three.module.js";
 import { TABLE, READING, angled, brightness, doorLight, glassParts, greySky, median, solved, throughWalls, throughWindow } from "./daylight.js";
 import { fitting, gapsIn } from "./interior.js";
 import { floorBase, isSpread, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerWalls, inside, isPlanned, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerWalls, inside, isPlanned, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
 import { openingsIn, stairsOn } from "./stairs.js";
 import { AWNING, PLANNED, pointsIn, surroundings, throughReveal } from "./window-light.js";
@@ -73,7 +73,7 @@ function floorOf(object, floor, group) {
   const height = storeys(object)[floor];
   return {
     floor, plan, shell, base: floorBase(object, floor), high: height - CEILING,
-    walls: pieces.map((wall) => ({ ...wall, doors: plan.doors.filter((door) => doorWall(pieces, door) === wall) })),
+    walls: pieces.map((wall) => ({ ...wall, thick: innerAt(shell.inner, wall.a, wall.b), doors: plan.doors.filter((door) => doorWall(pieces, door) === wall) })),
     windows: windowsOf(object, floor, group, plan, shell, height),
   };
 }
@@ -221,7 +221,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
             const deep = off[0] * window.into[0] + off[1] * window.into[1];
             for (const part of glassParts(window, window.outer, off[0] * window.right[0] + off[1] * window.right[1], TABLE, deep)) {
               const [x, z] = along(along(window.mid, window.right, part.x), window.into, window.reveal);
-              const share = throughWalls(walls, shell.inner, [p[0], TABLE, p[1]], [x, part.y, z]);
+              const share = throughWalls(walls, [p[0], TABLE, p[1]], [x, part.y, z]);
               if (share) seen(window, part.at, part.dir, part.sky, part.all, got, window.through * share);
             }
           }

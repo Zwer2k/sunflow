@@ -189,6 +189,46 @@ def test_doors(steps: list[list[Any]], doors: list[list[float]]) -> None:
     assert plan["problems"] == []
 
 
+@pytest.mark.parametrize(
+    ("steps", "walls"),
+    [
+        pytest.param([*THREE, ["thick", [1, 3], 0.24]], [[1, -1.5, 0.24]], id="the-whole-wall"),
+        pytest.param([*THREE, ["thick", [1, 3], 0.24], ["thick", [1, -3], 0.07]], [[1, -1.5, 0.07]], id="another-one-in-its-place"),
+        pytest.param([*THREE, ["thick", [1, 3], 0.24], ["thick", [1, 0], None]], [], id="as-the-others-again"),
+        pytest.param([*THREE, ["thick", [1, 3], 0.24], ["move", [1, 0], -1]], [[0, -1.5, 0.24]], id="moved"),
+        pytest.param([*THREE, ["thick", [3, 1], 0.24], ["move", [1, 0], -1]], [[2.5, 1, 0.24]], id="longer-with-the-wall-it-ends-at"),
+        pytest.param([*THREE, ["thick", [1, 3], 0.24], ["wall", [-2, -1.5], "x"]], [[1, -0.25, 0.24]], id="another-one-ends-at-its-middle"),
+        pytest.param([*THREE, ["thick", [1, 3], 0.24], ["remove", [1, -2]]], [[1, 2.5, 0.24]], id="a-part-taken-out"),
+        pytest.param([*THREE, ["thick", [3, 1], 0.24], ["remove", [3, 1]]], [], id="taken-out"),
+        pytest.param(
+            [["wall", [-2, 0], "z"], ["wall", [2, 0], "z"], *(["wall", [x, 0], "x"] for x in (-3, 0, 3)), ["thick", [0, 0], 0.24], ["remove", [0, 0]]],
+            [[-3.5, 0, 0.24], [3.5, 0, 0.24]], id="its-middle-taken-out",
+        ),
+        pytest.param([["wall", [-4.2, 0], "z"], ["thick", [-4.2, 0], 0.6]], [], id="refused-where-it-leaves-no-room"),
+    ],
+)
+def test_inner_walls_of_their_own_thickness(steps: list[list[Any]], walls: list[list[float]]) -> None:
+    """It counts for the whole wall as far as it runs straight on, and stays with it whatever is done to the plan."""
+    code = """
+    const plan = plans.edited(house, steps);
+    return [(plan.walls ?? []).map(({ at, thickness }) => [...at, thickness]), plans.problems(house, 0, plan)];
+    """
+    assert js(code, house=HOUSE, steps=steps) == [walls, []]
+
+
+def test_a_thick_wall_takes_its_place() -> None:
+    """Half of it on each side: from the rooms, from a door beside it, and stairs that lean on it make way."""
+    code = """
+    const plan = { ...plans.edited(house, steps), stairs: [{ corners: [[-3.06, 1], [-2.06, 3.5]] }] };
+    const shell = rooms.shellOf(house, 0);
+    const next = rooms.thickenWall(plan, shell, { a: [-2, 0], b: [-2, 4] }, 0.3);
+    const { inner } = rooms.shellFor(next, shell);
+    return [next.doors[0].at, next.stairs[0].corners, plans.shown(rooms.clearOutline(next.rooms.find((room) => rooms.inside(room.points, [-3, 0])).points, shell.outline, shell.outer, inner))];
+    """
+    steps = [*BETWEEN, ["door", [-1.45, 0]]]
+    assert js(code, house=HOUSE, steps=steps) == [[-1.37, 0], [[-3.15, 1], [-2.15, 3.5]], [[-4.64, -3.64], [-2.15, -3.64], [-2.15, 3.64], [-4.64, 3.64]]]
+
+
 def _room(name: str, x0: float, z0: float, x1: float, z1: float) -> dict[str, Any]:
     return {"id": name.lower(), "name": name, "points": [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]}
 
@@ -232,6 +272,23 @@ def test_rooms_go_with_the_house(change: dict[str, Any], living: list[float], ki
 
     assert now == {"rooms": {"Living": living, "Kitchen": kitchen, "Study": study}, "doors": [[*at, 0.9] for at in doors], "problems": []}
     assert back == {"rooms": {"Living": LIVING, "Kitchen": KITCHEN, "Study": STUDY}, "doors": [[1, 1, 0.9], [5, 0, 0.9]], "problems": []}
+
+
+def test_thick_walls_go_with_the_house() -> None:
+    """The one to the wing goes with the wing, the other stays; without the wing its wall is none between rooms."""
+    walls = [{"at": [1, 0], "thickness": 0.24}, {"at": [5, 0], "thickness": 0.3}]
+    home = HOME | {"plans": [HOME["plans"][0] | {"walls": walls}]}
+    code = """
+    return changes.map((change) => {
+      const after = { ...home, ...change };
+      const [plan] = rooms.refitPlans(home, after);
+      return [plan.walls.map(({ at, thickness }) => [...at, thickness]), plans.problems(after, 0, plan)];
+    });
+    """
+    changes = [{"width": 12}, {"wings": [WING | {"side": "front", "offset": 2.5}]}, {"wings": []}, {"inner_wall": 0.1}]
+    assert js(code, home=home, changes=changes) == [
+        [[[1, 0, 0.24], [6, 0, 0.3]], []], [[[1, 0, 0.24], [2.75, 4, 0.3]], []], [[[1, 0, 0.24]], []], [[[1, 0, 0.24], [5, 0, 0.3]], []],
+    ]
 
 
 def test_a_wing_taken_away_and_built_again() -> None:

@@ -72,6 +72,17 @@ def test_every_facade_has_its_own_thickness() -> None:
     assert sides != _medians(house)
 
 
+def test_light_through_a_passage_in_a_thick_wall() -> None:
+    """A wall with a thickness of its own counts with that one: the same as in a house whose walls are all so thick."""
+    x, z = 3 + OUTER, 2 + OUTER
+    rooms = [{"id": "a", "points": [[-x, -z], [0, -z], [0, z], [-x, z]]}, {"id": "b", "points": [[0, -z], [x, -z], [x, z], [0, z]]}]
+    plan = {"floor": 0, "rooms": rooms, "doors": [{"at": [0, 0], "type": "open", "width": 1.5, "height": 2.2}]}
+    house = _house((6, 4), [_window(facade="left")]) | {"plans": [plan]}
+    thick = _medians(house | {"plans": [plan | {"walls": [{"at": [0, 1], "thickness": 0.5}]}]})
+    assert thick == _medians(house | {"inner_wall": 0.5})
+    assert thick != _medians(house)
+
+
 @pytest.mark.parametrize(("away", "share"), [(0.5, 20.05), (1, 9.18), (2, 2.11), (3, 0.691), (4, 0.294)])
 def test_light_through_a_bare_opening(away: float, share: float) -> None:
     """Straight in front of an opening of 1.2 x 1.3 m that begins just over the table: the values of a closed formula with the angle of the glass."""
