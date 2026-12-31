@@ -23,3 +23,4 @@ async function built(objects, more) {
 export const roomLight = async (objects, more = {}) => (await import("../../frontend/src/lib/site/room-light.js")).roomLight(await built(objects, more));
 export const roomSun = async (objects, room, more = {}) => (await import("../../frontend/src/lib/site/room-light.js")).roomSun(await built(objects, more), 0, room);
 export const windowLight = async (objects, more = {}) => (await import("../../frontend/src/lib/site/window-light.js")).windowLight(await built(objects, more));
+export const times = () => import("../../frontend/src/lib/site/room-light.js");

@@ -199,6 +199,65 @@ def test_glass_in_the_front_door_is_a_window() -> None:
     assert windows == [0, 1]
 
 
+def _at(house: dict[str, Any], month: int, slot: int, clear: bool) -> dict[str, Any]:
+    """A house's first room at a time: lux outside, its median and brightest place in lux, as it stands and as planned."""
+    return js("""
+        const light = await scene.roomLight([house]);
+        const { momentAt } = await scene.times();
+        const { outside, floors: [{ rooms: [room] }] } = await light.at(momentAt(month, slot), clear);
+        return { outside, median: room.median.map((value) => value * 100), most: room.values.map((values) => 100 * Math.max(...values.filter((value) => !Number.isNaN(value)))) };
+    """, house=house, month=month, slot=slot, clear=clear)
+
+
+NOON = 15
+
+
+@pytest.mark.parametrize(("sine", "lux"), [(-0.1, 0), (0.25, 5550), (0.5, 10800), (1, 21300)])
+def test_light_outside_on_a_grey_day(sine: float, lux: float) -> None:
+    """The formula of DIN 5034, and nothing at night."""
+    assert js("return daylight.greyOutside(sine)", sine=sine) == lux
+
+
+@pytest.mark.parametrize("month", [0, 3, 6, 11])
+def test_a_grey_day_keeps_the_daylight_factor(month: int) -> None:
+    """The share of the light outside is the one the rooms are compared by, at any time."""
+    house = _house(BEDROOM, [_window()])
+    found = _at(house, month, NOON, clear=False)
+    assert found["median"][0] / found["outside"] == pytest.approx(_medians(house)[0][0] / 100, rel=0.001)
+
+
+def test_seasons_and_times_of_day() -> None:
+    """Dark at night, brighter at noon than in the evening and in June than in December."""
+    house = _house(BEDROOM, [_window()])
+    night, winter, evening, summer = (_at(house, month, slot, clear=False)["median"][0] for month, slot in [(11, 30), (11, NOON), (5, 29), (5, NOON)])
+    assert 0 == night < winter < summer
+    assert evening < summer
+
+
+def test_the_suns_patch_has_the_light_of_the_sun() -> None:
+    """In December the noon sun falls deep into a room to the south: there is what glass and frame let through of the sun, about 0.42 of four fifths of the light outside. To the north there is no patch."""
+    south, north = (_at(_house(BEDROOM, [_window(facade=facade)]), 11, NOON, clear=True) for facade in ("front", "back"))
+    assert 0.28 * south["outside"] < south["most"][0] < 0.36 * south["outside"]
+    assert north["most"][0] < 0.05 * north["outside"]
+    assert south["median"][0] > north["median"][0]
+
+
+def test_a_canopy_takes_the_high_sun() -> None:
+    """Under a clear sky planned modules over a window take much in June and little of the low sun in December."""
+    summer, winter = (_at(_house(BEDROOM, [_window()], pv=CANOPY), month, NOON, clear=True)["median"] for month in (5, 11))
+    assert summer[1] < 0.6 * summer[0]
+    assert winter[1] / winter[0] > summer[1] / summer[0]
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_the_calendar_tells_what_the_plan_does(clear: bool) -> None:
+    """Each half hour of a room's calendar is the median of that time."""
+    house = _house(BEDROOM, [_window()], pv=CANOPY)
+    year = js("return (await (await scene.roomLight([house])).calendar(0, clear))['room-1']", house=house, clear=clear)
+    assert [case[2][NOON] * 100 for case in year] == pytest.approx(_at(house, 2, NOON, clear=clear)["median"])
+    assert [case[11][0] for case in year] == [0, 0]
+
+
 def test_overlapping_windows_count_once() -> None:
     """A second window in the same place brings nothing."""
     assert _medians(_house(BEDROOM, [_window(), _window(width=1.0, height=1.1)])) == [pytest.approx(pair, abs=0.01) for pair in _medians(_house(BEDROOM, [_window()]))]

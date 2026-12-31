@@ -5,7 +5,7 @@ import { LEVELS, level } from "../lib/site/daylight.js";
 import { icon } from "../lib/site/icons.js";
 import { storeys } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
-import { FROM_HOUR, SLOTS } from "../lib/site/room-light.js";
+import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { AWNING, PLANNED } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
@@ -42,6 +42,18 @@ const classOf = (share) => LESS.findIndex(({ from }) => share >= from);
 const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
 const listed = (names) => (names.length > NAMES ? `${names.slice(0, NAMES).join(", ")} ${t("und {count} weitere", { count: names.length - NAMES })}` : names.join(", "));
 const monthName = (month, style = "long") => new Date(2026, month, 15).toLocaleString(locale(), { month: style });
+// The skies there are for a time; without one the rooms are shown as they are compared
+const SKIES = { grey: t("trüb"), clear: t("sonnig") };
+const SAID = { grey: t("Trüb"), clear: t("Sonnig") };
+// A place this bright (hundreds of lux) has the sun on it
+const SUNLIT = 20;
+const PATCH = "#fffbe6";
+const PICTURES = 40;
+/** The month and half hour it is, or the nearest there is. */
+const slotNow = () => {
+  const now = new Date();
+  return { month: now.getMonth(), at: Math.min(Math.max((now.getHours() - FROM_HOUR) * 2 + Math.floor(now.getMinutes() / 30), 0), SLOTS - 1) };
+};
 const clock = (slot) => `${FROM_HOUR + Math.floor(slot / 2)}:${slot % 2 ? "30" : "00"}`;
 
 /** What brightness depends on: a change of it makes the numbers old. Names, colours and wiring do not. */
@@ -52,7 +64,7 @@ export function roomLightKey(site, location) {
 }
 
 /** A room's brightness as a picture: canvas pixels of PIXEL metres, coloured by step, with a line where it was very bright before. */
-function paintRoom(context, room, which, line, [left, top]) {
+function paintRoom(context, room, which, line, [left, top], sunny) {
   const { x0, z0, nx, nz, dx, dz } = room.grid;
   // Places outside the room get the value of a neighbour, so the picture reaches up to its walls
   const filled = room.values.map((values) => {
@@ -84,7 +96,8 @@ function paintRoom(context, room, which, line, [left, top]) {
     for (let column = 0; column < columns; column++) {
       const here = [x0 + (column + 0.5) * PIXEL, z0 + (row + 0.5) * PIXEL];
       const edge = line && bright(column, row) !== bright(column + 1, row) || line && bright(column, row) !== bright(column, row + 1);
-      context.fillStyle = edge ? "#1b1f24" : COLOURS[level(at(filled[which], ...here))];
+      const value = at(filled[which], ...here);
+      context.fillStyle = edge ? "#1b1f24" : sunny && value >= SUNLIT ? PATCH : COLOURS[level(value)];
       context.fillRect(Math.round((x0 - left) / PIXEL) + column, Math.round((z0 - top) / PIXEL) + row, 1, 1);
     }
   }
@@ -151,6 +164,10 @@ class SunflowRoomLight extends LitElement {
     .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
     .buttons button { flex: 1; min-height: 36px; }
     .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+    .when { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; }
+    .when input { width: 100%; min-width: 0; accent-color: var(--sf-primary); }
+    .when output { min-width: 64px; text-align: right; font-weight: 600; }
+    .when button { grid-column: 1 / -1; min-height: 32px; }
     svg.sun { width: 100%; height: auto; display: block; cursor: pointer; touch-action: manipulation; }
     svg.sun text { font-size: 9px; fill: var(--sf-muted); }
     .none { fill: var(--sf-subtle); background: var(--sf-subtle); }
@@ -234,7 +251,7 @@ class SunflowRoomLight extends LitElement {
       if (!alive()) return;
       if (result) {
         this._pictures.clear();
-        this._keep({ result: { ...result, id, key }, suns: new Map() });
+        this._keep({ result: { ...result, id, key }, suns: new Map(), years: new Map(), lit: null });
       }
     } catch (err) {
       if (alive()) this._error = err.message;
@@ -264,7 +281,63 @@ class SunflowRoomLight extends LitElement {
 
   updated() {
     const open = this._open();
-    if (open && !this._stale) this._askSun(open.floor.floor, open.room.id);
+    if (this._stale) return;
+    if (open) {
+      this._askSun(open.floor.floor, open.room.id);
+      this._askYear(open.floor.floor);
+    }
+    this._askTime();
+  }
+
+  /** The sky the rooms are shown under; null for the comparison, also without a place on earth. */
+  get _sky() {
+    return this.location && this._result?.at ? this.kept.sky ?? null : null;
+  }
+
+  get _slot() {
+    return this.kept.slot ?? (this._now ??= slotNow());
+  }
+
+  /** The rooms at the chosen time; until they are worked out those of the time before stay. */
+  async _askTime() {
+    const { result, lit } = this.kept;
+    const sky = this._sky;
+    if (!sky) return;
+    const { month, at } = this._slot;
+    const key = `${sky}/${month}/${at}`;
+    if (lit?.key === key || this._asked === key) return;
+    this._asked = key;
+    try {
+      const found = await result.at(momentAt(month, at), sky === "clear", () => this.isConnected && this._asked === key && this.kept.result === result);
+      if (found) this._keep({ lit: { ...found, key, sky, month, at } });
+    } catch (err) {
+      this._error = err.message;
+    } finally {
+      if (this._asked === key) this._asked = null;
+    }
+  }
+
+  /** The year of a floor's rooms under the chosen sky, worked out once for a result. */
+  async _askYear(floor) {
+    const { years, result } = this.kept;
+    const sky = this._sky ?? "grey";
+    const key = `${floor}/${sky}`;
+    if (!this.location || !years || !result.calendar || years.has(key)) return;
+    years.set(key, null);
+    try {
+      const found = await result.calendar(floor, sky === "clear", () => this.isConnected && this.kept.years === years);
+      if (found) years.set(key, found);
+      else years.delete(key);
+    } catch (err) {
+      this._error = err.message;
+    }
+    this.requestUpdate();
+  }
+
+  /** Chooses a time; the scene shows the sun of it. */
+  _pick(month, at, more = {}) {
+    this._keep({ slot: { month, at }, ...more });
+    this._tell("moment", { month, minute: FROM_HOUR * 60 + at * 30 + MINUTE });
   }
 
   _tell(name, detail) {
@@ -320,12 +393,13 @@ class SunflowRoomLight extends LitElement {
 
   /** The brightness of a floor's rooms as the address of a picture. */
   _picture(floor, which, line, [left, top, width, depth]) {
-    const key = `${floor.floor}/${which}/${line}`;
+    const key = `${floor.floor}/${which}/${line}/${this._timed?.key ?? ""}`;
     if (!this._pictures.has(key)) {
+      if (this._pictures.size >= PICTURES) this._pictures.clear();
       const canvas = document.createElement("canvas");
       [canvas.width, canvas.height] = [Math.ceil(width / PIXEL), Math.ceil(depth / PIXEL)];
       const context = canvas.getContext("2d");
-      for (const room of floor.rooms) paintRoom(context, room, which, line, [left, top]);
+      for (const room of floor.rooms) paintRoom(context, room, which, line, [left, top], this._timed?.sky === "clear");
       this._pictures.set(key, canvas.toDataURL());
     }
     return this._pictures.get(key);
@@ -351,7 +425,7 @@ class SunflowRoomLight extends LitElement {
         const [column, row] = [Math.floor((x - grid.x0) / grid.dx), Math.floor((y - grid.z0) / grid.dz)];
         const value = column >= 0 && row >= 0 && column < grid.nx && row < grid.nz ? values[which][row * grid.nx + column] : NaN;
         if (Number.isNaN(value)) continue;
-        this._pointed = { which, text: t("etwa {lux} Lux · {word}", { lux: number(value < 1 ? Math.round(value * 10) * 10 : Math.round(value * 2) * 50), word: WORDS[level(value)] }) };
+        this._pointed = { which, text: t("etwa {lux} Lux · {word}", { lux: number(value < 1 ? Math.round(value * 10) * 10 : value < 20 ? Math.round(value * 2) * 50 : Math.round(value / 5) * 500), word: this._timed?.sky === "clear" && value >= SUNLIT ? t("Sonnenfleck") : WORDS[level(value)] }) };
         return;
       }
       this._pointed = null;
@@ -380,19 +454,45 @@ class SunflowRoomLight extends LitElement {
     }).length % 2 === 1;
   }
 
+  /** What the rooms are shown for: compared, or under a sky at a time. */
+  _renderWhen() {
+    if (!this._result.at) return nothing;
+    const sky = this._sky;
+    const { month, at } = this._slot;
+    const choose = (next) => {
+      if (next) this._pick(month, at, { sky: next });
+      else this._keep({ sky: null });
+    };
+    return html`<div class="seg" role="group" aria-label=${t("Licht für")}>${[[null, t("Vergleich")], ...Object.entries(SAID)].map(([key, label]) => html`<button aria-pressed=${String(sky === key)} @click=${() => choose(key)}>${label}</button>`)}</div>
+      ${sky ? html`<div class="when">
+        <label for="month">${t("Monat")}</label><input id="month" type="range" min="0" max="11" .value=${String(month)} aria-valuetext=${monthName(month)} @input=${(event) => this._pick(Number(event.target.value), at)} /><output>${monthName(month)}</output>
+        <label for="time">${t("Uhrzeit")}</label><input id="time" type="range" min="0" max=${SLOTS - 1} .value=${String(at)} aria-valuetext=${clock(at)} @input=${(event) => this._pick(month, Number(event.target.value))} /><output>${clock(at)}</output>
+        <button class="secondary" @click=${() => { const now = slotNow(); this._pick(now.month, now.at); }}>${t("Jetzt")}</button></div>` : nothing}`;
+  }
+
+  /** What the plans show, in words. */
+  _renderShown(line) {
+    const lit = this._timed;
+    if (!lit) return html`<p>${t("An einem trüben Tag ohne Lampe.")} ${line ? t("Linie: So weit ist es ohne die Module sehr hell.") : nothing}</p>`;
+    const values = { month: monthName(lit.month), time: clock(lit.at), sky: SKIES[lit.sky], lux: number(Math.round(lit.outside / (lit.outside < 10000 ? 100 : 1000)) * (lit.outside < 10000 ? 100 : 1000)) };
+    return html`<p aria-live="polite">${lit.outside ? t("Mitte {month}, {time} Uhr, {sky}, ohne Lampe. Draußen sind es etwa {lux} Lux.", values) : t("Mitte {month}, {time} Uhr: Die Sonne ist nicht am Himmel.", values)}
+      ${line ? t("Linie: So weit ist es ohne die Module sehr hell.") : nothing}</p>`;
+  }
+
   _renderPlans(result, first) {
     const building = this._building;
-    const floor = result.floors.find((entry) => entry.floor === this.kept.floor) ?? (result.planned ? first : result.floors[0]);
+    const floors = this._timed?.floors ?? result.floors;
+    const floor = floors.find((entry) => entry.floor === this.kept.floor) ?? (result.planned ? floors.find((entry) => entry.floor === first.floor) : floors[0]);
     const line = result.planned && floor.rooms.some((room) => kept(room) < 0.97);
     const [large, set] = [line ? this.kept.large ?? null : 0, (which) => this._keep({ large: this.kept.large === which ? null : which })];
     const shown = large === null ? [0, 1] : [large];
     const caption = (which) => (this._pointed?.which === which ? this._pointed.text : line ? [t("bisher"), t("mit Modulen")][which] : floorShort(floor.floor));
-    return html`
-      ${result.floors.length > 1 ? html`<div class="seg">${result.floors.map((entry) => html`<button aria-pressed=${String(entry === floor)} @click=${() => this._keep({ floor: entry.floor })}>${floorShort(entry.floor)}</button>`)}</div>` : nothing}
+    return html`${this._renderWhen()}
+      ${result.floors.length > 1 ? html`<div class="seg">${result.floors.map((entry) => html`<button aria-pressed=${String(entry.floor === floor.floor)} @click=${() => this._keep({ floor: entry.floor })}>${floorShort(entry.floor)}</button>`)}</div>` : nothing}
       <div class="plans ${shown.length === 1 ? "one" : ""} ${this._stale ? "old" : ""}">${shown.map((which) => html`<button class="plan" aria-pressed=${String(large === which)}
         title=${line ? (large === null ? t("Groß zeigen") : t("Beide zeigen")) : building.name ?? ""} @click=${() => { if (line) set(which); }}>${this._drawPlan(floor, which, line)}<span>${caption(which)}</span></button>`)}</div>
-      <div class="legend">${WORDS.map((word, step) => html`<span><i style="background: ${COLOURS[step]}"></i>${word}</span>`)}</div>
-      <p>${t("An einem trüben Tag ohne Lampe.")} ${line ? t("Linie: So weit ist es ohne die Module sehr hell.") : nothing}</p>`;
+      <div class="legend">${WORDS.map((word, step) => html`<span><i style="background: ${COLOURS[step]}"></i>${word}</span>`)}${this._timed?.sky === "clear" ? html`<span><i style="background: ${PATCH}"></i>${t("Sonnenfleck")}</span>` : nothing}</div>
+      ${this._renderShown(line)}`;
   }
 
   _renderBar({ median: [before, after] }) {
@@ -401,7 +501,8 @@ class SunflowRoomLight extends LitElement {
       ${LEVELS.map((from) => html`<i class="tick" style="left: ${along(from)}%"></i>`)}</span>`;
   }
 
-  _renderRoom({ floor, room, name }) {
+  _renderRoom({ floor, room: compared, name }) {
+    const room = this._timed?.floors.find((entry) => entry.floor === floor.floor)?.rooms.find((entry) => entry.id === compared.id) ?? compared;
     const open = this.kept.room === room.id && this.kept.openFloor === floor.floor;
     const [before, after] = room.median.map(level);
     const share = kept(room);
@@ -413,10 +514,10 @@ class SunflowRoomLight extends LitElement {
       room.stairs && !after ? t("Licht durch die Treppenöffnung zählt noch nicht") : null,
     ].filter(Boolean);
     return html`<div class="room">
-      <button aria-expanded=${String(open)} @click=${() => this._keep(open ? { room: null } : { room: room.id, openFloor: floor.floor, floor: floor.floor, slot: null })}>
+      <button aria-expanded=${String(open)} @click=${() => this._keep(open ? { room: null } : { room: room.id, openFloor: floor.floor, floor: floor.floor })}>
         <span>${name}</span><span class="word">${share < LESS[0].from && before !== after ? `${WORDS[before]} → ${WORDS[after]}` : WORDS[after]}</span>
         ${this._renderBar(room)}${notes.length ? html`<small>${notes.join(" · ")}</small>` : nothing}</button>
-      ${open ? this._renderOpen(floor, room, share, after) : nothing}</div>`;
+      ${open ? this._renderOpen(floor, compared, kept(compared), level(compared.median[1])) : nothing}</div>`;
   }
 
   _renderOpen(floor, room, share, step) {
@@ -424,11 +525,63 @@ class SunflowRoomLight extends LitElement {
     return html`<div class="open">
       <p>${MEANING[step]}</p>
       ${classOf(share) >= 2 ? html`<p>${t("Was hilft: ein Spalt zur Wand, das Vordach höher oder kürzer, lichtdurchlässige Module.")}</p>` : nothing}
+      ${this.location ? html`<h5>${t("Wann ist es hell genug?")}</h5>${this._renderYear(floor, room)}` : nothing}
       <h5>${t("Wann scheint die Sonne herein?")}</h5>
       ${this._renderSun(floor, room)}
       <div class="buttons">
         <button class="secondary" @click=${() => this._tell("look", { id, floor: floor.floor })}>${t("Im Haus ansehen")}</button>
         <button class="secondary" @click=${() => this._tell("plan", { id, floor: floor.floor, tool: "window" })}>${t("Fenster ausprobieren")}</button></div></div>`;
+  }
+
+  /** A year of a room as a field for each half hour of each month. look(month, slot): its class and its colour. */
+  _renderCalendar(look, label, picked) {
+    const [width, row, left] = [300, 11, 24];
+    const cell = (width - left) / SLOTS;
+    const { slot } = this.kept;
+    const tapped = (event) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      const [x, y] = [((event.clientX - box.left) / box.width) * width, ((event.clientY - box.top) / box.height) * (12 * row + 12)];
+      picked(Math.min(Math.max(Math.floor(y / row), 0), 11), Math.min(Math.max(Math.floor((x - left) / cell), 0), SLOTS - 1));
+    };
+    const keys = (event) => {
+      const way = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key];
+      if (!way) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const from = slot ?? { month: this.location.latitude < 0 ? 11 : 5, at: 14 };
+      picked((from.month + way[0] + 12) % 12, Math.min(Math.max(from.at + way[1], 0), SLOTS - 1));
+    };
+    return html`<svg class="sun" viewBox="0 0 ${width} ${12 * row + 12}" tabindex="0" role="application" aria-label=${label} @click=${tapped} @keydown=${keys}>
+        ${Array.from({ length: 12 }, (_, month) => svg`<text x="0" y=${month * row + 9}>${monthName(month, "short").slice(0, 3)}</text>
+          ${Array.from({ length: SLOTS }, (_none, at) => {
+            const [name, colour] = look(month, at);
+            return svg`<rect class=${name} style=${colour ? `fill: ${colour}` : nothing} x=${left + at * cell} y=${month * row} width=${cell - 0.6} height=${row - 1}></rect>`;
+          })}`)}
+        ${[6, 9, 12, 15, 18, 21].map((hour) => svg`<text x=${left + (hour - FROM_HOUR) * 2 * cell} y=${12 * row + 9} text-anchor="middle">${hour}</text>`)}
+        ${slot ? svg`<rect class="picked" x=${left + slot.at * cell - 0.5} y=${slot.month * row - 0.5} width=${cell + 0.4} height=${row}></rect>` : nothing}</svg>`;
+  }
+
+  /** How bright a room is over the year, and when it does without a lamp. */
+  _renderYear(floor, room) {
+    const sky = this._sky ?? "grey";
+    const year = this.kept.years?.get(`${floor.floor}/${sky}`)?.[room.id];
+    if (!year) return html`<progress aria-label=${t("Berechnung läuft")}></progress>`;
+    const [now, then] = year;
+    const enough = (month) => this._times(month.map((value) => (level(value) >= 2 ? 2 : 0)));
+    const said = (month) => {
+      const [times, left] = [enough(now[month]), enough(then[month])];
+      const values = { month: monthName(month), times, left };
+      if (!times) return t("{month}: den ganzen Tag mit Lampe", values);
+      if (!this._result.planned || times === left) return t("{month}: ohne Lampe {times} Uhr", values);
+      return left ? t("{month}: ohne Lampe {times} Uhr, mit den Modulen {left} Uhr", values) : t("{month}: ohne Lampe {times} Uhr, mit den Modulen gar nicht", values);
+    };
+    const [summer, winter] = this.location.latitude < 0 ? [11, 5] : [5, 11];
+    const { slot } = this.kept;
+    const at = slot && then[slot.month][slot.at];
+    return html`<p>${sky === "grey" ? t("An trüben Tagen:") : t("An sonnigen Tagen, neben dem Sonnenfleck:")}</p>
+      <ul><li>${said(summer)}</li><li>${said(winter)}</li></ul>
+      ${this._renderCalendar((month, half) => (then[month][half] > 0 ? ["", COLOURS[level(then[month][half])]] : ["none", null]), t("Helligkeit des Raums nach Monat und Uhrzeit"), (month, half) => this._pick(month, half, { sky }))}
+      <p aria-live="polite">${slot ? `${t("{month}, {time} Uhr", { month: monthName(slot.month), time: clock(slot.at) })}: ${at > 0 ? WORDS[level(at)] : t("Nacht")}` : t("Farben wie im Plan. Tippe auf eine Stelle, dann zeigt der Plan diese Zeit.")}</p>`;
   }
 
   /** The times of a month the sun comes in: strong ones, or weak ones where there are no others. */
@@ -469,35 +622,12 @@ class SunflowRoomLight extends LitElement {
     const helps = this._result.planned && falls(summer) >= 0.5 && sun.glass[out][winter] > 0 && falls(winter) < 0.2;
     const look = (month, slot) => (then[month][slot] === 2 ? "full" : then[month][slot] === 1 ? "some" : now[month][slot] ? "taken" : "none");
     const lost = then.some((month, at) => month.some((value, slot) => !value && now[at][slot]));
-    const [width, row, left] = [300, 11, 24];
-    const cell = (width - left) / SLOTS;
-    const slot = this.kept.slot;
-    const pick = (month, at) => {
-      this._keep({ slot: { month, at } });
-      this._tell("moment", { month, minute: FROM_HOUR * 60 + at * 30 + 10 });
-    };
-    const tapped = (event) => {
-      const box = event.currentTarget.getBoundingClientRect();
-      const [x, y] = [((event.clientX - box.left) / box.width) * width, ((event.clientY - box.top) / box.height) * (12 * row + 12)];
-      pick(Math.min(Math.max(Math.floor(y / row), 0), 11), Math.min(Math.max(Math.floor((x - left) / cell), 0), SLOTS - 1));
-    };
-    const keys = (event) => {
-      const way = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key];
-      if (!way) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const from = slot ?? { month: summer, at: 14 };
-      pick((from.month + way[0] + 12) % 12, Math.min(Math.max(from.at + way[1], 0), SLOTS - 1));
-    };
+    const { slot } = this.kept;
     const words = { full: t("Sonne"), some: t("etwas Sonne"), taken: t("Die Module nehmen die Sonne weg."), none: t("keine Sonne") };
     return html`
       <ul><li>${said(summer)}</li><li>${said(winter)}</li></ul>
       ${helps ? html`<p>${t("Im Sommer halten die Module die hohe Sonne ab, im Winter kommt sie darunter herein.")}</p>` : nothing}
-      <svg class="sun" viewBox="0 0 ${width} ${12 * row + 12}" tabindex="0" role="application" aria-label=${t("Sonne im Raum nach Monat und Uhrzeit")} @click=${tapped} @keydown=${keys}>
-        ${then.map((month, at) => svg`<text x="0" y=${at * row + 9}>${monthName(at, "short").slice(0, 3)}</text>
-          ${month.map((_, index) => svg`<rect class=${look(at, index)} x=${left + index * cell} y=${at * row} width=${cell - 0.6} height=${row - 1}></rect>`)}`)}
-        ${[6, 9, 12, 15, 18, 21].map((hour) => svg`<text x=${left + (hour - FROM_HOUR) * 2 * cell} y=${12 * row + 9} text-anchor="middle">${hour}</text>`)}
-        ${slot ? svg`<rect class="picked" x=${left + slot.at * cell - 0.5} y=${slot.month * row - 0.5} width=${cell + 0.4} height=${row}></rect>` : nothing}</svg>
+      ${this._renderCalendar((month, at) => [look(month, at), null], t("Sonne im Raum nach Monat und Uhrzeit"), (month, at) => this._pick(month, at))}
       <div class="legend"><span><i class="full"></i>${t("Sonne")}</span><span><i class="some"></i>${t("etwas Sonne")}</span>${lost ? html`<span><i class="taken"></i>${t("nehmen die Module")}</span>` : nothing}</div>
       <p aria-live="polite">${slot ? `${t("{month}, {time} Uhr", { month: monthName(slot.month), time: clock(slot.at) })}: ${words[look(slot.month, slot.at)]}` : t("Bei klarem Himmel. Tippe auf eine Stelle, um die Sonne dort im Haus zu sehen.")}</p>
       ${this._renderAwning(awnings)}`;
@@ -522,6 +652,8 @@ class SunflowRoomLight extends LitElement {
         <button class="primary wide" @click=${() => this._tell("plan", { id: building.id, floor: 0 })}>${icon("plan", 16)}${t("Räume einzeichnen")}</button>`;
     }
     const result = this._result;
+    // Of the same result and sky; the time may be the one before while the next is worked out
+    this._timed = this._sky && this.kept.lit?.sky === this._sky ? this.kept.lit : null;
     this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location);
     const rooms = result ? this._rooms(result) : [];
     const guessed = result?.floors.find((floor) => floor.rooms.some((room) => room.assumed));
@@ -542,7 +674,8 @@ class SunflowRoomLight extends LitElement {
               ${result.alone ? t("In deiner Szene stehen keine Nachbarhäuser und Bäume. Gibt es welche, ist es drinnen dunkler als hier gezeigt.") : nothing}
               ${flat ? t("Dachfenster zählen noch nicht mit.") : nothing}</p>
             <details><summary>${t("Was bedeuten die Stufen?")}</summary>
-              <p>${t("Gerechnet ist ein gleichmäßig grauer Tag mit 10 000 Lux draußen. Die Stufe eines Raums sagt, wie viel davon auf der Hälfte seiner Fläche mindestens ankommt, in Tischhöhe: dunkel unter 30 Lux, gedämpft bis 70, hell bis 150, sehr hell darüber. Zum Lesen braucht man etwa 300 Lux. Fachleute sagen Tageslichtquotient: 1 % sind hier 100 Lux. In Wohnräumen sind 0,4 bis 2 % üblich. Die Himmelsrichtung zählt hier nicht, die zeigt der Sonnenkalender.")}</p></details>`
+              <p>${t("Der Vergleich rechnet mit einem gleichmäßig grauen Tag mit 10 000 Lux draußen. Die Stufe eines Raums sagt, wie viel davon auf der Hälfte seiner Fläche mindestens ankommt, in Tischhöhe: dunkel unter 30 Lux, gedämpft bis 70, hell bis 150, sehr hell darüber. Zum Lesen braucht man etwa 300 Lux. Fachleute sagen Tageslichtquotient: 1 % sind hier 100 Lux. In Wohnräumen sind 0,4 bis 2 % üblich. Die Himmelsrichtung zählt dabei nicht.")}</p>
+              ${result.at ? html`<p>${t("Zu einer Uhrzeit gelten dieselben Stufen in Lux, mit dem Licht, das draußen an diesem Tag üblich ist: an trüben Tagen gleichmäßig grau, an sonnigen mit Sonne aus der richtigen Richtung. Wie hell ein Raum heißt, sagt dann das Licht neben dem Sonnenfleck. Dämmerung und durchziehende Wolken zählen nicht.")}</p>` : nothing}</details>`
         : nothing}`;
   }
 }

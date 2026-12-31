@@ -40,6 +40,13 @@ export const angled = (c) => 1.018 * c * (1 + Math.max(1 - c * c, 0) ** 1.5);
 /** How bright the grey sky is at a height (its sine), against a white surface outside. */
 export const greySky = (sine) => (3 / 7) * (1 + 2 * sine);
 
+/** The light on open ground under an evenly grey sky by the sun's height (its sine), in lux: the formula of DIN 5034. */
+export const greyOutside = (sine) => (sine > 0 ? 300 + 21000 * sine : 0);
+/** The same under a clear sky: from the blue sky alone, and from the sun on a face turned to it (formulas of the IES). */
+export const clearOutside = (sine) => (sine > 0 ? { sky: 800 + 15500 * Math.sqrt(sine), sun: 127500 * Math.exp(-0.21 / sine) } : { sky: 0, sun: 0 });
+/** Outside in the light the comparison of rooms is made for, in lux: a daylight factor of 1 % is a hundredth of it. */
+export const COMPARED = 10000;
+
 /** What a pane without a frame of its own lets through, as in a door. */
 export const BARE = GLASS * DIRT;
 
