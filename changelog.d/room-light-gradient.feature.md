@@ -1,1 +1,0 @@
-Light in the rooms: the plans, the bars and the calendar over the year now use a smooth range of colours instead of four fixed ones, so small differences show, such as the light behind a glass door. The words dark, dim, bright and very bright stay, marked in the legend.
