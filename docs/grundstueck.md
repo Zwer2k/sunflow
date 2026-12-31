@@ -654,6 +654,9 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 - **Offene Räume, Durchgänge und Glastüren** geben Licht weiter: Räume ohne Wand dazwischen zählen dafür wie ein
   einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet: Der
   Raum dahinter bleibt oft in derselben Stufe, der Farbverlauf zeigt den Unterschied trotzdem.
+- **Treppenöffnungen** verbinden die Etagen: Was oben auf die Öffnung fällt, hellt den Raum darunter auf, am meisten
+  gleich unter der Öffnung, und ein heller Raum unten gibt auch etwas nach oben ab. Beide Etagen müssen dafür
+  eingeteilt sein. Die Stufen nehmen etwa die Hälfte weg.
 - **Im Keller** zählt, was Erdreich, Lichtschacht, Stufen und Abdeckung vom Licht übrig lassen und was die Wände des
   Schachts zurückwerfen. Mehr Licht bringen ein breiterer, nach oben weiterer oder weiß gestrichener Schacht
   und ein offener Schacht statt eines Gitterrosts. Auch dann bleibt ein übliches Kellerfenster „dunkel“; wohnlich hell
@@ -670,7 +673,7 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 Als geplant zählen PV-Felder mit dem Häkchen „geplant“, und ein Carport oder Terrassendach, wenn alle Module
 darauf geplant sind. Steht das Dach schon, stellst du beim Carport „Steht schon“ auf „ja“.
 
-Die Werte sind eine **Näherung**: Möbel, Vorhänge, Licht aus einem anderen Geschoss und Dachfenster fehlen,
+Die Werte sind eine **Näherung**: Möbel, Vorhänge, Sonnenflecken durch Treppenöffnungen und Dachfenster fehlen,
 Glas und Wandfarben sind angenommen, ebenso das übliche Licht draußen; Dämmerung und durchziehende Wolken
 zählen nicht. Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein, der
 Unterschied zwischen beiden Plänen ist verlässlicher. Zum Nachprüfen misst du an einem gleichmäßig grauen Tag

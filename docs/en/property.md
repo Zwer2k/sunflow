@@ -626,6 +626,9 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 - **Open rooms, passages and glass doors** pass light on: rooms without a wall between them count as one for it, behind
   a glass door or a passage it is brightest at the door. Mostly that is less than expected: the room behind often
   stays in the same step, but the colours still show the difference.
+- **Openings of stairs** connect the floors: what falls on the opening above brightens the room below, most of all right
+  under it, and a bright room below gives a little upwards, too. Both floors have to be divided into rooms for it. The
+  steps take about half.
 - **In the basement** it counts what the ground, the light well, steps and the cover leave of the light, and what the
   well's walls throw back. A well that is wider, wider at the top or painted white brings more light, and so
   does an open one instead of a grating. Even then a usual basement window leaves a room "dark"; it gets bright enough
@@ -642,7 +645,7 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 PV arrays ticked as "planned" count as planned, and a carport or terrace roof when all modules on it are. If the
 roof is built already, set "Already built" to "yes" in the carport's settings.
 
-The figures are an **approximation**: furniture, curtains, light from another storey and roof windows are missing,
+The figures are an **approximation**: furniture, curtains, patches of sun through the openings of stairs and roof windows are missing,
 glass and the colours of the walls are assumed, as is the usual light outside; twilight and passing clouds do not
 count. A room may really be one step brighter or darker, the difference
 between the two plans is more reliable. To check, measure the illuminance on the table on an evenly grey day and

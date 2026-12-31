@@ -1,19 +1,20 @@
 /**
  * How bright the rooms of a building are on a grey day, and when the sun comes in, as it stands and with what is planned.
  * Light straight from the windows is summed place by place (daylight.js); what floor, walls and ceiling throw back is one value
- * per room, shared between rooms through passages and glass doors; near one a place gets that of the room behind it. Rays ask what
- * stands outside.
+ * per room, shared between rooms through passages and glass doors and between storeys through the openings of stairs; near one a
+ * place gets that of the room behind it. What falls straight on an opening from the windows above lights the room below evenly from
+ * there: the steps scatter it. Rays ask what stands outside.
  *
  * For a time of the year and the day the same shares are taken of the light outside at that time: of the grey sky, or of a clear
  * one, evenly blue, with the sun. The sun's patches are found place by place, what they throw back is one value per room.
  *
  * Windows in the ground look into their light well first (well-light.js).
  *
- * What it leaves out: furniture and curtains, light from another storey, windows in the roof. The numbers serve to
+ * What it leaves out: furniture and curtains, windows in the roof. The numbers serve to
  * compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { BARE, COMPARED, TABLE, READING, angled, brightness, clearOutside, doorLight, glassParts, greyOutside, greySky, median, paneSeen, solved, throughWalls, throughWindow } from "./daylight.js";
+import { BARE, COMPARED, TABLE, READING, angled, brightness, ceilingSeen, clearOutside, doorLight, glassParts, greyOutside, greySky, median, paneSeen, solved, throughWalls, throughWindow } from "./daylight.js";
 import { fitting, gapsIn } from "./interior.js";
 import { crossings, floorBase, floorHeight, floorsOf, isSpread, lightOutline, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, facadePlace, heading, innerAt, innerWalls, inside, isOpen, isPlanned, joined, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
@@ -49,6 +50,9 @@ const SHARE = 0.25;
 // Where in a cell of a room's places the sun is looked for (shares of the cell), and how far in front of a window the ground is (metres)
 const WITHIN = [-0.25, 0.25];
 const FRONT = [0.7, 2, 4.5];
+// What the steps in it leave of the light through the opening of stairs, and how many places are looked at across one
+const STEPS = 0.5;
+const OVER_STAIRS = 4;
 // A door is looked at in so many upright parts
 const PARTS = 4;
 // The rays of a window's half of the sky (x to its right, y up, z out), and those of them above level
@@ -177,13 +181,25 @@ function merged(rings) {
   return rings;
 }
 
-/**
- * The light floor, walls and ceiling throw back in each room of a floor, as shares of the light outside: grey and blue (of the sky
- * alone, per case a value per room), ground (what comes up from it), and spread(down, lift), the same for any light that comes in.
- * Rooms without a wall between them have the same, or the light would change at a line where nothing stands.
- */
-function thrownBack({ site }, group, view, clears, seen) {
-  const { plan, shell, base, high, windows, walls } = view;
+/** The openings of stairs between the floors worked out: {above, below: [which floor of them, which room], box, open: as large as light finds it, places over it}. */
+function shaftsIn(object, views) {
+  return views.flatMap((view, above) => {
+    const below = views.findIndex(({ floor }) => floor === view.floor - 1);
+    if (below < 0) return [];
+    return openingsIn(object, view.floor).flatMap(({ boxes }) => boxes).flatMap((box) => {
+      const [x0, z0, x1, z1] = box;
+      const roomIn = (which) => views[which].plan.rooms.findIndex((room) => inside(room.points, [(x0 + x1) / 2, (z0 + z1) / 2]));
+      const [upper, lower] = [roomIn(above), roomIn(below)];
+      if (upper < 0 || lower < 0) return [];
+      const at = Array.from({ length: OVER_STAIRS }, (_, index) => (index + 0.5) / OVER_STAIRS);
+      return [{ above: [above, upper], below: [below, lower], box, open: STEPS * (x1 - x0) * (z1 - z0), places: at.flatMap((a) => at.map((b) => [x0 + a * (x1 - x0), z0 + b * (z1 - z0)])) }];
+    });
+  });
+}
+
+/** What comes into a floor's rooms by the windows, as shares of the light outside, a value per room: grey and blue (of the sky alone, per case), lift (from the ground); glass: how much of it there is. */
+function broughtIn({ site }, group, view, seen) {
+  const { plan, base, windows } = view;
   const down = plan.rooms.map(() => CASES.map(() => 0));
   const blue = plan.rooms.map(() => CASES.map(() => 0));
   const lift = plan.rooms.map(() => 0);
@@ -212,6 +228,45 @@ function thrownBack({ site }, group, view, clears, seen) {
       glass[room] += window.area / inner.length;
     }
   }
+  const cases = (rooms) => CASES.map((which) => rooms.map((room) => room[which]));
+  return { grey: cases(down), blue: cases(blue), lift, glass };
+}
+
+/**
+ * How light that comes into the rooms of all floors is thrown about in them: a function of what falls down and up in each (a list per
+ * floor of a value per room), the same list back. Rooms without a wall between them have the same, or the light would change at a
+ * line where nothing stands.
+ */
+function thrownAbout(floors, shafts) {
+  const sizes = floors.map(({ view, clears, glass }) => spacesIn(view, clears, glass));
+  const starts = sizes.map((_, floor) => sizes.slice(0, floor).reduce((sum, { sized }) => sum + sized.length, 0));
+  const all = sizes.flatMap(({ sized }) => sized);
+  const matrix = all.map((space, a) => all.map((_, b) => (a === b ? space.kept : 0)));
+  const exchange = (one, other, open) => {
+    matrix[one][other] -= open;
+    matrix[other][one] -= open;
+  };
+  sizes.forEach(({ doors }, floor) => doors.forEach(([one, other, open]) => exchange(starts[floor] + one, starts[floor] + other, open)));
+  for (const { above, below, open } of shafts) {
+    const [one, other] = [above, below].map(([floor, room]) => starts[floor] + sizes[floor].spaceOf[room]);
+    exchange(one, other, open);
+    // Where it is there is no floor and no ceiling
+    matrix[one][one] += open * BACK.floor;
+    matrix[other][other] += open * BACK.ceiling;
+  }
+  return (down, up) => {
+    const right = sizes.flatMap(({ spaces, sized }, floor) => {
+      const sum = (values, space) => space.reduce((total, index) => total + values[floor][index], 0);
+      return sized.map(({ low, high }, at) => sum(down, spaces[at]) * low + sum(up, spaces[at]) * high);
+    });
+    const found = solved(matrix, right);
+    return sizes.map(({ spaceOf }, floor) => spaceOf.map((space) => found[starts[floor] + space]));
+  };
+}
+
+/** The spaces of a floor as light is thrown about in them: {spaces, spaceOf each room, sized: what each keeps of it, doors: [one, other, how large] between them}. */
+function spacesIn(view, clears, glass) {
+  const { plan, shell, high, windows, walls } = view;
   const spaces = spacesOf(view);
   const spaceOf = plan.rooms.map((_, index) => spaces.findIndex((space) => space.includes(index)));
   const sized = spaces.map((space) => {
@@ -229,28 +284,20 @@ function thrownBack({ site }, group, view, clears, seen) {
     const kept = whole - floor * (BACK.floor + BACK.ceiling) - Math.max(rim * high - panes, 0) * BACK.wall - panes * BACK.window;
     return { kept, low: mean(BACK.floor, HALFWAY), high: mean(BACK.ceiling, Math.max(high - HALFWAY, 0.5)) };
   });
-  const matrix = sized.map((space, a) => sized.map((_, b) => (a === b ? space.kept : 0)));
-  for (const { a, b, rooms: between, doors } of walls) {
+  const passages = walls.flatMap(({ a, b, rooms: between, doors }) => {
     const [one, other] = between.map((room) => spaceOf[room]);
-    if (one === undefined || other === undefined || one === other) continue;
-    for (const door of doors) {
+    if (one === undefined || other === undefined || one === other) return [];
+    return doors.map((door) => {
       const [x0, y0, x1, y1] = doorPane(door, heading(a, b)) ?? [0, 0, 0, 0];
-      const open = (x1 - x0) * (y1 - y0) * doorLight(door);
-      matrix[one][other] -= open;
-      matrix[other][one] -= open;
-    }
-  }
-  const spread = (from, up) => {
-    const sum = (values, space) => space.reduce((all, index) => all + values[index], 0);
-    const found = solved(matrix, sized.map(({ low, high: over }, at) => sum(from, spaces[at]) * low + sum(up, spaces[at]) * over));
-    return spaceOf.map((space) => found[space]);
-  };
-  const none = plan.rooms.map(() => 0);
-  return {
-    grey: CASES.map((which) => spread(down.map((pair) => pair[which]), lift)), blue: CASES.map((which) => spread(blue.map((pair) => pair[which]), none)),
-    ground: spread(none, lift), spread,
-  };
+      return [one, other, (x1 - x0) * (y1 - y0) * doorLight(door)];
+    });
+  });
+  return { spaces, spaceOf, sized, doors: passages };
 }
+
+/** What falls down into the rooms of all floors with what comes to them by the openings of stairs (falls: a value per opening). */
+const withFalls = (down, shafts, falls) => down.map((rooms, floor) => rooms.map((value, room) => shafts.reduce((sum, { below, open }, index) => (
+  below[0] === floor && below[1] === room ? sum + open * falls[index] : sum), value)));
 
 /** The doors and passages of a room light comes through: {other: the room behind, a, way: from where and where to the wall runs, panes: its parts [x0, y0, x1, y1] along it, share}. */
 const lookingOut = ({ walls }, index) => walls.filter(({ rooms, open }) => !open && rooms.includes(index) && rooms.every((room) => room !== null)).flatMap(({ a, b, rooms, doors }) => {
@@ -263,7 +310,16 @@ const lookingOut = ({ walls }, index) => walls.filter(({ rooms, open }) => !open
   });
 });
 
-/** What of the light thrown about a place gets from the rooms behind its room's doors: [[room, share]]. */
+/** What of the light thrown about a place gets from elsewhere: {rooms: [[floor, room, share]] behind its room's doors and above the openings of stairs, shafts: [[opening, share]]}. */
+function seenElsewhere(doors, shafts, clear, p, floor, high) {
+  const over = shafts.map(({ index, above, box: [x0, z0, x1, z1] }) => {
+    const share = inside(clear, middle(p, [(x0 + x1) / 2, (z0 + z1) / 2])) ? STEPS * ceilingSeen(high, x0 - p[0], x1 - p[0], z0 - p[1], z1 - p[1]) : 0;
+    return { index, above, share };
+  }).filter(({ share }) => share > 0);
+  return { rooms: [...seenBehind(doors, clear, p).map((entry) => [floor, ...entry]), ...over.map(({ above, share }) => [...above, share])], shafts: over.map(({ index, share }) => [index, share]) };
+}
+
+/** What of it comes from the rooms behind its room's doors: [[room, share]]. */
 function seenBehind(doors, clear, p) {
   return doors.map(({ other, a, way, share, panes }) => {
     const [at, away] = [(p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1], (p[1] - a[1]) * way[0] - (p[0] - a[0]) * way[1]];
@@ -276,8 +332,12 @@ function seenBehind(doors, clear, p) {
   }).filter(([, share]) => share > 0);
 }
 
-/** The light thrown about at a place, of a value per room: its own room's, and as far as it sees them that of others. */
-const mixed = (values, index, behind) => behind.reduce((sum, [other, share]) => sum + share * (values[other] - values[index]), values[index]);
+const NOTHING = { rooms: [], shafts: [] };
+/** The light thrown about at a place in a room, of a value per floor and room and one per opening of stairs: its own room's, and as far as it sees them that of others. */
+function mixed(values, falls, [floor, room], elsewhere = NOTHING) {
+  const own = values[floor][room];
+  return elsewhere.shafts.reduce((sum, [index, share]) => sum + share * falls[index], elsewhere.rooms.reduce((sum, [at, other, share]) => sum + share * (values[at][other] - own), own));
+}
 
 /** Places over a room, STEP apart: {x0, z0, dx, dz, nx, nz}. */
 function gridOver(ring) {
@@ -303,13 +363,15 @@ function inHouse(window, [across, up, away]) {
 }
 
 /**
- * What the sun brings into a floor's rooms, as shares of its light on a face turned to it: back (per case a value per room, what
- * its patches and the lit ground throw back) and, where asked for, patches (per case and room a value per place).
+ * What the sun brings into a floor's rooms, as shares of its light on a face turned to it: low and up (per case a value per room, what
+ * falls on its floor and what comes up from the lit ground), falls (per case what falls on each opening of stairs in the floor) and, where asked for,
+ * patches (per case and room a value per place).
  */
-function sunIn(view, { ask, arrives, group, clears, grids, spread }, { direction, sine, leaves }, patches = true) {
+function sunIn(view, { ask, arrives, group, clears, grids, holes }, { direction, sine, leaves }, patches = true) {
   const { walls, windows } = view;
   const none = () => CASES.map(() => clears.map(() => 0));
   const [low, up] = [none(), none()];
+  const falls = CASES.map(() => holes.map(() => 0));
   const found = patches ? CASES.map(() => grids.map(({ nx, nz }) => new Float32Array(nx * nz))) : null;
   const shares = (got) => CASES.map((which) => (got ? got[leaves ? 0 : 1] * (which & PLANNED ? got[2] : 1) * (which & AWNING ? got[3] : 1) : 0));
   for (const window of windows) {
@@ -347,6 +409,22 @@ function sunIn(view, { ask, arrives, group, clears, grids, spread }, { direction
       const got = shares(ask(window, at, own));
       for (const which of CASES) low[which][window.behind[index]] += (bright * own[2] * window.area * got[which]) / window.points.length;
     });
+    /** What of the sun gets by this window to a place at a height over the floor. */
+    const lit = (p, height) => {
+      const off = [p[0] - window.mid[0], p[1] - window.mid[1]];
+      const long = (off[0] * window.into[0] + off[1] * window.into[1] - window.reveal) / own[2];
+      const point = [off[0] * window.right[0] + off[1] * window.right[1] + own[0] * long, height + own[1] * long];
+      if (long <= 0 || point[0] < window.x0 || point[0] > window.x1 || point[1] < window.y0 || point[1] > window.y1) return null;
+      if (!crossings(window.outline, 1, point[1]).some(([from, to]) => point[0] >= from && point[0] <= to)) return null;
+      const at = reaching(point);
+      if (!at) return null;
+      const [x, z] = along(along(window.mid, window.right, point[0]), window.into, window.reveal);
+      const share = throughWalls(walls, [p[0], height, p[1]], [x, point[1], z]);
+      return share ? shares(ask(window, at, own)).map((got) => bright * sine * share * got) : null;
+    };
+    holes.forEach((places, hole) => {
+      for (const p of places) lit(p, 0)?.forEach((got, which) => { falls[which][hole] += got / places.length; });
+    });
     if (!patches) continue;
     clears.forEach((clear, room) => {
       const { x0, z0, nx, nz, dx, dz } = grids[room];
@@ -354,24 +432,22 @@ function sunIn(view, { ask, arrives, group, clears, grids, spread }, { direction
         for (const right of WITHIN) {
           for (const front of WITHIN) {
             const p = [x0 + ((place % nx) + 0.5 + right) * dx, z0 + (Math.floor(place / nx) + 0.5 + front) * dz];
-            const off = [p[0] - window.mid[0], p[1] - window.mid[1]];
-            const long = (off[0] * window.into[0] + off[1] * window.into[1] - window.reveal) / own[2];
-            const point = [off[0] * window.right[0] + off[1] * window.right[1] + own[0] * long, TABLE + own[1] * long];
-            if (long <= 0 || point[0] < window.x0 || point[0] > window.x1 || point[1] < window.y0 || point[1] > window.y1) continue;
-            if (!crossings(window.outline, 1, point[1]).some(([from, to]) => point[0] >= from && point[0] <= to) || !inside(clear, p)) continue;
-            const at = reaching(point);
-            if (!at) continue;
-            const [x, z] = along(along(window.mid, window.right, point[0]), window.into, window.reveal);
-            const share = throughWalls(walls, [p[0], TABLE, p[1]], [x, point[1], z]);
-            if (!share) continue;
-            const got = shares(ask(window, at, own));
-            for (const which of CASES) found[which][room][place] += (bright * sine * share * got[which]) / WITHIN.length ** 2;
+            if (!inside(clear, p)) continue;
+            lit(p, TABLE)?.forEach((got, which) => { found[which][room][place] += got / WITHIN.length ** 2; });
           }
         }
       }
     });
   }
-  return { back: CASES.map((which) => spread(low[which], up[which])), patches: found };
+  return { low, up, falls, patches: found };
+}
+
+/** The same for all floors told (those left out: none), thrown about between them: {back: per case a value per floor and room, falls: per case one per opening of stairs, patches: per floor}. */
+function sunOver(parts, shafts, spread, sun, { patches = true, only = null } = {}) {
+  const found = parts.map(({ view, tools }, floor) => (!only || only.has(floor) ? sunIn(view, tools, sun, patches) : null));
+  const each = (key, which) => parts.map(({ view }, floor) => found[floor]?.[key][which] ?? view.plan.rooms.map(() => 0));
+  const falls = CASES.map((which) => shafts.map(({ above: [floor] }, index) => found[floor]?.falls[which][parts[floor].shafts.indexOf(index)] ?? 0));
+  return { back: CASES.map((which) => spread(withFalls(each("low", which), shafts, falls[which]), each("up", which))), falls, patches: found.map((floor) => floor?.patches) };
 }
 
 /**
@@ -396,9 +472,9 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
   const total = floors.reduce((sum, { plan }) => sum + plan.rooms.length, 0);
   let done = 0;
   const result = [];
-  const parts = [];
-  for (const view of floors) {
-    const { floor, plan, shell, base, walls, windows } = view;
+  const shafts = shaftsIn(object, floors);
+  const parts = floors.map((view, number) => {
+    const { plan, shell, base, walls, windows } = view;
     const ask = asker(scene, group, base, outside);
     /** Adds what a direction brings to all cases, under a grey sky and an evenly blue one. */
     const seen = (window, at, direction, bright, all, into, clearly, times = 1) => {
@@ -413,7 +489,39 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
       }
     };
     const clears = plan.rooms.map((room) => clearOutline(room.points, shell.outline, shell.outer, shell.inner));
-    const back = thrownBack(scene, group, view, clears, seen);
+    /** Adds the light that comes straight from the windows to a place at a height over the floor. */
+    const straight = (p, height, got, clearly) => {
+      for (const window of windows) {
+        const off = [p[0] - window.mid[0], p[1] - window.mid[1]];
+        const deep = off[0] * window.into[0] + off[1] * window.into[1];
+        for (const part of glassParts(window, window.outer, off[0] * window.right[0] + off[1] * window.right[1], height, deep)) {
+          const [x, z] = along(along(window.mid, window.right, part.x), window.into, window.reveal);
+          const share = throughWalls(walls, [p[0], height, p[1]], [x, part.y, z]);
+          if (share) seen(window, part.at, part.dir, part.sky, part.all, got, clearly, window.through * share);
+        }
+      }
+    };
+    const own = [...shafts.keys()].filter((index) => shafts[index].above[0] === number);
+    const tools = { ask, arrives: arriving(outside), group, clears, grids: clears.map(gridOver), holes: own.map((index) => shafts[index].places) };
+    return { view, clears, straight, shafts: own, tools, ...broughtIn(scene, group, view, seen) };
+  });
+  const spread = thrownAbout(parts, shafts);
+  // What falls straight on the openings of stairs, on average over each
+  const falls = shafts.map(({ above: [floor], places }) => {
+    const [grey, blue] = [0, 1].map(() => CASES.map(() => 0));
+    for (const p of places) parts[floor].straight(p, 0, grey, blue);
+    return [grey, blue].map((got) => got.map((value) => value / places.length));
+  });
+  const fallen = [0, 1].map((sky) => CASES.map((which) => falls.map((found) => found[sky][which])));
+  const none = parts.map(({ lift }) => lift.map(() => 0));
+  const lifts = parts.map(({ lift }) => lift);
+  const each = (key, which) => parts.map((part) => part[key][which]);
+  const back = {
+    grey: CASES.map((which) => spread(withFalls(each("grey", which), shafts, fallen[0][which]), lifts)), blue: CASES.map((which) => spread(withFalls(each("blue", which), shafts, fallen[1][which]), none)),
+    ground: spread(none, lifts),
+  };
+  for (const [number, { view, clears, straight, tools }] of parts.entries()) {
+    const { floor, plan, shell, windows } = view;
     const openings = planOpenings(object, floor);
     const holes = openingsIn(object, floor).flatMap(({ boxes }) => boxes);
     const inBox = ([x, z]) => ([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1;
@@ -426,7 +534,8 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
     const rooms = [];
     for (const [index, room] of plan.rooms.entries()) {
       const clear = clears[index];
-      const grid = gridOver(clear);
+      const grid = tools.grids[index];
+      const upstairs = shafts.map((shaft, at) => ({ ...shaft, index: at })).filter(({ below }) => below[0] === number && below[1] === index);
       const doors = lookingOut(view, index);
       const others = [];
       const [values, blue] = [0, 1].map(() => CASES.map(() => new Float32Array(grid.nx * grid.nz).fill(NaN)));
@@ -438,18 +547,10 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
           const p = [grid.x0 + (column + 0.5) * grid.dx, grid.z0 + (row + 0.5) * grid.dz];
           if (!inside(clear, p)) continue;
           const at = row * grid.nx + column;
-          others[at] = seenBehind(doors, clear, p);
-          const got = CASES.map((which) => mixed(back.grey[which], index, others[at]));
-          const clearly = CASES.map((which) => mixed(back.blue[which], index, others[at]));
-          for (const window of windows) {
-            const off = [p[0] - window.mid[0], p[1] - window.mid[1]];
-            const deep = off[0] * window.into[0] + off[1] * window.into[1];
-            for (const part of glassParts(window, window.outer, off[0] * window.right[0] + off[1] * window.right[1], TABLE, deep)) {
-              const [x, z] = along(along(window.mid, window.right, part.x), window.into, window.reveal);
-              const share = throughWalls(walls, [p[0], TABLE, p[1]], [x, part.y, z]);
-              if (share) seen(window, part.at, part.dir, part.sky, part.all, got, clearly, window.through * share);
-            }
-          }
+          others[at] = seenElsewhere(doors, upstairs, clear, p, number, floorHeight(object, floor) - TABLE);
+          const got = CASES.map((which) => mixed(back.grey[which], fallen[0][which], [number, index], others[at]));
+          const clearly = CASES.map((which) => mixed(back.blue[which], fallen[1][which], [number, index], others[at]));
+          straight(p, TABLE, got, clearly);
           for (const which of CASES) {
             values[which][at] = 100 * got[which];
             blue[which][at] = 100 * clearly[which];
@@ -463,6 +564,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
       done += 1;
       const chosen = counted.length ? counted : every;
       const own = behind(index);
+      const steps = [...stairsOn(object, floor).map(({ corners }) => corners.flat()), ...(floor > 0 ? holes : [])].some(([x0, z0, x1, z1]) => inside(clear, [(x0 + x1) / 2, (z0 + z1) / 2]));
       const glass = own.filter(({ opening }) => lightOutline(opening));
       const owner = (wing) => (wing === null ? object : wingOwner(object, object.wings[wing]));
       rooms.push({
@@ -471,15 +573,14 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
         windows: windows.filter((window) => window.behind.includes(index)).length,
         assumed: glass.some(({ index: at, opening, wing }) => at === null || isSpread(owner(wing), opening, wing !== null)),
         frontDoor: own.some(({ opening }) => opening.type === "door" && !lightOutline(opening)),
-        stairs: [...stairsOn(object, floor).map(({ corners }) => corners.flat()), ...(floor > 0 ? holes : [])].some(([x0, z0, x1, z1]) => inside(clear, [(x0 + x1) / 2, (z0 + z1) / 2])),
+        stairs: steps, linked: shafts.some(({ above, below }) => [above, below].some(([at, which]) => at === number && which === index)),
       });
     }
     result.push({ floor, footprints, holes, windows: openings.map(({ a, b, opening }) => ({ a, b, glass: Boolean(lightOutline(opening)) })), rooms });
-    parts.push([view, { ask, arrives: arriving(outside), group, clears, grids: rooms.map(({ grid }) => grid), spread: back.spread }, back.ground]);
   }
   progress(1);
   const others = site.objects.some((other) => other.id !== id && ["building", "obstacle", "tree", "garage"].includes(other.kind)) || (site.horizon ?? []).length > 0;
-  const times = scene.location ? timed(scene, result, parts) : {};
+  const times = scene.location ? timed(scene, result, { parts, shafts, spread, ground: back.ground }) : {};
   return { planned: Boolean(outside.later), assumed: outside.assumed, alone: !others, floors: result, ...times };
 }
 
@@ -488,27 +589,27 @@ const over = (places, values) => (places.length ? median(places.map((at) => valu
 const readable = (places, values, { dx, dz }) => values.map((own) => places.filter((at) => own[at] >= READING).length * dx * dz);
 
 /** The brightness of floors worked out for comparison at a time of the year and the day: see roomLight. */
-function timed(scene, floors, parts) {
+function timed(scene, floors, { parts, shafts, spread, ground }) {
+  const unlit = shafts.map(() => 0);
   /** Per case a room's light in hundreds of lux: of its share of the grey sky, or of the blue sky, the ground and the sun. */
-  const lit = (sun, clear, index, ground, inSun) => {
+  const lit = (sun, clear, room, inSun) => {
     if (!clear) return (which, grey) => (grey * greyOutside(sun.sine)) / COMPARED;
     const outside = clearOutside(sun.sine);
-    return (which, _, blue, behind = []) => (blue * outside.sky) / COMPARED + (mixed(ground, index, behind) * outside.sky + mixed(inSun.back[which], index, behind) * outside.sun) / 100;
+    return (which, _, blue, elsewhere) => (blue * outside.sky) / COMPARED + (mixed(ground, unlit, room, elsewhere) * outside.sky + mixed(inSun.back[which], inSun.falls[which], room, elsewhere) * outside.sun) / 100;
   };
   return {
     async at(moment, clear, alive = () => true) {
       const sun = sunAt(scene, moment);
       const breathe = breather(() => {}, alive);
       const found = [];
+      const inSun = clear && sun.sine > 0 ? sunOver(parts, shafts, spread, sun) : null;
       for (const [number, floor] of floors.entries()) {
-        const [view, tools, ground] = parts[number];
         if (!await breathe(0)) return null;
-        const inSun = clear && sun.sine > 0 ? sunIn(view, tools, sun) : null;
         found.push({ ...floor, rooms: floor.rooms.map((room, index) => {
-          const share = sun.sine > 0 ? lit(sun, clear, index, ground, inSun) : () => 0;
+          const share = sun.sine > 0 ? lit(sun, clear, [number, index], inSun) : () => 0;
           const beam = inSun ? clearOutside(sun.sine).sun / 100 : 0;
           const real = CASES.map((which) => caseIn(which, moment.getMonth(), scene.location.latitude));
-          const values = real.map((which) => room.values[which].map((grey, at) => share(which, grey, room.blue[which][at], room.others[at]) + (beam && beam * inSun.patches[which][index][at])));
+          const values = real.map((which) => room.values[which].map((grey, at) => share(which, grey, room.blue[which][at], room.others[at]) + (beam && beam * inSun.patches[number][which][index][at])));
           return { ...room, values, median: real.map((which) => share(which, room.median[which], room.medianBlue[which])), read: readable(room.every, values, room.grid) };
         }) });
       }
@@ -517,7 +618,12 @@ function timed(scene, floors, parts) {
     },
     async calendar(number, clear, alive = () => true) {
       const at = floors.findIndex(({ floor }) => floor === number);
-      const [view, tools, ground] = parts[at];
+      // Light from other floors counts as far as stairs lead
+      const only = new Set([at]);
+      for (let size = 0; size < only.size;) {
+        size = only.size;
+        for (const { above: [one], below: [other] } of shafts) if (only.has(one) || only.has(other)) only.add(one).add(other);
+      }
       const { rooms } = floors[at];
       const breathe = breather(() => {}, alive);
       const found = rooms.map(() => CASES.map(() => Array.from({ length: 12 }, () => new Array(SLOTS).fill(0))));
@@ -525,9 +631,9 @@ function timed(scene, floors, parts) {
         for (let slot = 0; slot < SLOTS; slot++) {
           const sun = sunAt(scene, momentAt(month, slot));
           if (sun.sine <= 0) continue;
-          const inSun = clear ? sunIn(view, tools, sun, false) : null;
+          const inSun = clear ? sunOver(parts, shafts, spread, sun, { patches: false, only }) : null;
           rooms.forEach((room, index) => {
-            const share = lit(sun, clear, index, ground, inSun);
+            const share = lit(sun, clear, [at, index], inSun);
             for (const which of CASES) {
               const real = caseIn(which, month, scene.location.latitude);
               found[index][which][month][slot] = share(real, room.median[real], room.medianBlue[real]);

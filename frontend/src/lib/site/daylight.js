@@ -163,6 +163,18 @@ export function paneSeen(away, x0, x1, y0, y1) {
   return (edge(Math.max(y0, 0)) - edge(y1)) / (2 * Math.PI);
 }
 
+/**
+ * How much of what lights a table comes through an opening in the ceiling, if everything around it is equally bright.
+ * high: how far it is above the table, x0, x1, z0, z1 its sides, all from the table.
+ */
+export function ceilingSeen(high, x0, x1, z0, z1) {
+  const corner = (x, z) => {
+    const [a, b] = [Math.hypot(high, x), Math.hypot(high, z)];
+    return ((x / a) * Math.atan(z / a) + (z / b) * Math.atan(x / b)) / (2 * Math.PI);
+  };
+  return corner(x1, z1) - corner(x0, z1) - corner(x1, z0) + corner(x0, z0);
+}
+
 /** What a door inside lets through. */
 export const doorLight = (door) => ({ door: 0, glass: INNER_GLASS, open: 1 })[door.type ?? "door"];
 

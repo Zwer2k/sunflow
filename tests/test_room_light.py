@@ -405,3 +405,84 @@ def test_no_jump_in_colour_where_a_step_ends(edge: float) -> None:
 def test_colours_end_where_the_scale_does() -> None:
     dark, darkest, lightest, light = js("return [0, ...palette.BRIGHTNESS_SCALE, 500].map(palette.brightnessColor)")
     assert (dark, light) == (darkest, lightest)
+
+
+STAIRS = {"corners": [[-0.5, -1.5], [0.5, 1.5]], "form": "straight", "up": "back"}
+UPSTAIRS = [_window(floor=1), _window(floor=1, facade="back"), _window(floor=1, facade="left")]
+
+
+def _two_floors(openings: list[dict[str, Any]], stairs: list[dict[str, Any]], *, divided: tuple[int, ...] = (0, 1)) -> dict[str, Any]:
+    """A house of two floors of one room each, 4 by 5 m."""
+    house = _house((4, 5), openings, floors=2, blank=["front", "back", "left", "right"])
+    [plan] = house["plans"]
+    return house | {"plans": [plan | {"floor": floor, "stairs": stairs if floor == 0 else []} for floor in divided]}
+
+
+def _floors(house: dict[str, Any], moment: list[Any] | None = None) -> list[float]:
+    """The median of each floor's room, compared or at a time [month, hour, clear]."""
+    code = """
+    const light = await scene.roomLight([house], {});
+    const { floors } = moment ? await light.at(new Date(2026, moment[0], 15, moment[1]), moment[2]) : light;
+    return floors.map(({ rooms: [room] }) => room.median[0]);
+    """
+    return js(code, house=house, moment=moment)
+
+
+@pytest.mark.parametrize("moment", [
+    pytest.param(None, id="comparison"), pytest.param([5, 13, False], id="overcast"), pytest.param([5, 13, True], id="sunny"),
+])
+def test_light_comes_down_open_stairs(moment: list[Any] | None) -> None:
+    """A floor without windows gets a little of the light from above, which has nearly as much as without the opening."""
+    dark, above = _floors(_two_floors(UPSTAIRS, []), moment)
+    below, left = _floors(_two_floors(UPSTAIRS, [STAIRS]), moment)
+    assert dark == 0
+    assert 0.02 * above < below < 0.3 * above
+    assert 0.9 * above < left <= above
+
+
+def test_light_comes_up_open_stairs() -> None:
+    below, above = _floors(_two_floors([_window(), _window(facade="back"), _window(facade="left")], [STAIRS]))
+    assert 0 < above < 0.1 * below
+
+
+def test_it_is_brightest_under_the_opening() -> None:
+    code = """
+    const { floors: [{ rooms: [{ grid, values }] }] } = await scene.roomLight([house], {});
+    const at = (x, z) => values[0][Math.floor((z - grid.z0) / grid.dz) * grid.nx + Math.floor((x - grid.x0) / grid.dx)];
+    return [at(0, 0), at(0, -1), at(-1.8, 2.3)];
+    """
+    middle, under, corner = js(code, house=_two_floors(UPSTAIRS, [STAIRS]))
+    assert under > corner
+    assert middle > corner
+
+
+@pytest.mark.parametrize(("divided", "linked"), [pytest.param((0, 1), True, id="both"), pytest.param((0,), False, id="the-lower-one-only")])
+def test_stairs_count_where_both_floors_are_divided(divided: tuple[int, ...], linked: bool) -> None:
+    code = "const { stairs, linked } = (await scene.roomLight([house], {})).floors[0].rooms[0]; return [stairs, linked];"
+    assert js(code, house=_two_floors(UPSTAIRS, [STAIRS], divided=divided)) == [True, linked]
+
+
+def test_the_year_counts_the_light_from_above() -> None:
+    """The calendar tells the same as a single time, for the floor the stairs lead down to."""
+    code = """
+    const { times } = scene;
+    const { momentAt } = await times();
+    const light = await scene.roomLight([house], {});
+    const year = await light.calendar(0, true);
+    const { floors: [{ rooms: [room] }] } = await light.at(momentAt(5, 16), true);
+    return [year["room-1"][0][5][16], room.median[0]];
+    """
+    of_year, single = js(code, house=_two_floors(UPSTAIRS, [STAIRS]))
+    assert of_year > 0
+    assert of_year == pytest.approx(single)
+
+
+@pytest.mark.parametrize(("box", "share"), [
+    pytest.param([1, -1000, 1000, -1000, 1000], 1, id="all-of-the-ceiling"),
+    pytest.param([1, 0, 1000, -1000, 1000], 0.5, id="one-half"),
+    # Four times the corner formula of textbooks for a = b = 1: 0.1385 each
+    pytest.param([1, -1, 1, -1, 1], 0.5541, id="square"),
+    pytest.param([2, 1, 1, -1, 1], 0, id="nothing"),
+])
+def test_how_much_of_an_opening_above_a_table_sees(box: list[float], share: float) -> None:
+    assert js("return daylight.ceilingSeen(...box)", box=box) == pytest.approx(share, abs=0.002)
