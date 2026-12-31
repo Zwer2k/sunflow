@@ -839,7 +839,8 @@ export class SfSiteInspector extends LitElement {
     const example = { type: "window", width: 1, height: 1.2, points: OWN_OUTLINE };
     // The same window on the other floors, where there is room for it
     const others = storeys(owner).map((_, floor) => ({ ...structuredClone(opening), floor })).filter((copy) => copy.floor !== (opening.floor ?? 0) && hasRoom(owner, copy));
-    const pick = (value) => change((target) => {
+    // By mouse or finger the facade gets the keys; by keyboard (no presses counted) the next shape can be tried right away
+    const pick = (value, presses) => (presses ? step : change)((target) => {
       const own = target.openings[index];
       // An own form starts from the outline it had, unless it was one before
       if (value === "polygon" && !(own.points ?? []).length) {
@@ -862,7 +863,7 @@ export class SfSiteInspector extends LitElement {
       ${sticksOut(owner, opening) ? html`<div class="orientation warn">${t("Ragt über die Wand hinaus.")}</div>`
         : strays ? html`<div class="orientation warn">${t("Liegt hinter einem Anbau und ist von außen nicht zu sehen.")}</div>` : nothing}
       <div class="field"><span>${t("Form")}</span><div class="thumbs">
-        ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${() => pick(value)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
+        ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${(event) => pick(value, event.detail)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
       ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
         { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
