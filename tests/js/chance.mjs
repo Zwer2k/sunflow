@@ -59,13 +59,13 @@ export function chance(seed, fine = 20) {
 const clear = (house, floor) => fields(parts(house, floor)).every(({ count }) => count < 2);
 
 /**
- * Steps in the plans of random houses, then changes of their outside, each checked: {done, found}, how many did
- * something and what did not hold, with all it takes to see it again.
+ * Steps in the plans of random houses, then changes of their outside, each checked: how many did something (done), what
+ * did not hold with all it takes to see it again (found), and the houses as they are in the end.
  */
-export function run(first, houses, { steps = 14, changes = 4, fine } = {}) {
-  const found = [];
+export function run(first, count, { steps = 14, changes = 4, fine } = {}) {
+  const [found, houses] = [[], []];
   let done = 0;
-  for (let seed = first; seed < first + houses; seed++) {
+  for (let seed = first; seed < first + count; seed++) {
     const luck = chance(seed, fine);
     const floor = luck.one([0, 0, 1]);
     let house = luck.house();
@@ -91,6 +91,7 @@ export function run(first, houses, { steps = 14, changes = 4, fine } = {}) {
       if (bad.length) found.push({ seed, house, plan, what, bad });
       [house, plan] = [after, now];
     }
+    houses.push({ ...house, plans: [plan] });
   }
-  return { done, found };
+  return { done, found, houses };
 }
