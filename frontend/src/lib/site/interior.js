@@ -6,7 +6,7 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerWalls, labelPlace, middle, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerWalls, labelPlace, middle, nearest, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy } from "./rooms.js";
 
 // Height the walls are cut at, over the floor
 const CUT = 1.05;
@@ -70,7 +70,8 @@ function fitting(gaps, long, high) {
 /** A wall seen from its side with its openings as holes; it reaches a little into the floor, so no light creeps in under it. */
 function wallShape(long, high, gaps) {
   const shape = new THREE.Shape([[0, -SUNK], [long, -SUNK], [long, high], [0, high]].map(([x, y]) => new THREE.Vector2(x, y)));
-  shape.holes = gaps.map(({ outline }) => new THREE.Path(outline.map(([x, y]) => new THREE.Vector2(x, y < 0.02 ? -0.005 : y))));
+  // Each a hair off the others' height: corners in one line would leave pin holes in the wall
+  shape.holes = gaps.map(({ outline }, index) => new THREE.Path(outline.map(([x, y]) => new THREE.Vector2(x, (y < 0.02 ? -0.005 : y) + index * 1e-4))));
   return shape;
 }
 
@@ -174,10 +175,14 @@ export function buildInterior(object, floor) {
   });
 
   const walls = innerWalls(plan, outline);
+  // How far a wall goes on at its end: to the middle of the one it meets, so corners close; but only just into the house's own, where a window may be
+  const past = (end) => {
+    if (outline.some((corner) => distance(corner, end) < 0.03)) return -POST;
+    return outline.some((p, index) => nearest(end, p, outline[(index + 1) % outline.length]).away < 0.03) ? POST - outer : inner / 2;
+  };
   for (const piece of walls) {
     const way = heading(piece.a, piece.b);
-    // On to the middle of the wall it meets, so corners close
-    const [a, b] = [[piece.a[0] - (way[0] * inner) / 2, piece.a[1] - (way[1] * inner) / 2], [piece.b[0] + (way[0] * inner) / 2, piece.b[1] + (way[1] * inner) / 2]];
+    const [a, b] = [along(piece.a, way, -past(piece.a)), along(piece.b, way, past(piece.b))];
     const gaps = plan.doors.filter((door) => doorWall(walls, door) === piece).map((door) => {
       const at = dot(minus(door.at, a), way);
       const [w, h] = [door.width / 2, Math.min(door.height ?? 2.05, high - 0.05)];
