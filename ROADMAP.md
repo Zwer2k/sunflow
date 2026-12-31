@@ -310,9 +310,9 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        *Umgesetzt, auch für Dachfenster und Gauben. Offen: Prüfung an einem echten Haus.*
     3. **Räume**: eine Etage beginnt als ein Raum und wird mit Wänden geteilt; Innentüren, Durchgänge,
        Treppenöffnungen. Ansicht einer Etage: Dach und obere Etagen ausgeblendet, ihr Schatten bleibt.
-       *Umgesetzt: Grundriss je Etage mit Räumen, Wänden, Türen und Durchgängen, Maße zum Eintippen;
-       die Etage räumlich, mit der Sonne auf dem Boden. Offen: Treppen, Dachgeschoss und Keller, ein Bild
-       vom Bauplan unterlegen.*
+       *Umgesetzt: Grundriss je Etage mit Räumen, Wänden, Türen und Durchgängen, Maße zum Eintippen, ein
+       Bild vom Bauplan zum Nachzeichnen darunter; die Etage räumlich, mit der Sonne auf dem Boden.
+       Offen: Treppen, Dachgeschoss und Keller.*
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
        Sonnenstunden je Raum; dafür Lichtdurchlass des Glases und Rollladen. Eine Näherung zum
        Vergleichen, kein Nachweis.

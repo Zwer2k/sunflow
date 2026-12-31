@@ -72,6 +72,7 @@ const ICONS = {
   wallTool: `<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16" stroke-width="3.4"/>`,
   doorTool: `<path d="M3 17h4M17 17h4" stroke-width="3"/><path d="M7 17V7"/><path d="M7 7a10 10 0 0 1 10 10" stroke-dasharray="2.5 2.5"/>`,
   picture: `<rect ${F} x="3.5" y="5" width="17" height="14" rx="1.5"/><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"/>`,
+  eye: `<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>`,
   mirror: `<path d="M12 4v16" stroke-dasharray="2.5 2.5"/><path ${F} d="M9 7v10H3.5z"/><path d="M9 7v10H3.5zM15 7v10h5.5z"/>`,
   splitX: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14" stroke-width="2.8"/>`,
   splitY: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h16" stroke-width="2.8"/>`,

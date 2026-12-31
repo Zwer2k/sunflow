@@ -57,7 +57,7 @@ async def set_plan_picture(request: Request, site: SiteId, building: BuildingId,
 
 @router.put("/site-picture/fit")
 async def set_plan_picture_fit(request: Request, body: PictureFit, site: SiteId, building: BuildingId, floor: Floor) -> dict[str, Any]:
-    """Mark the corners of the house in a floor's picture."""
+    """Settle where a floor's picture lies under its plan."""
     picture = await asyncio.to_thread(_pictures(request).set_fit, site, building, floor, body)
     if picture is None:
         raise HTTPException(status_code=404, detail="No picture")

@@ -1,17 +1,17 @@
 """Pictures of building plans laid under the floor plans of the property page, to trace walls over them.
 
 A drawing aid, kept as files beside the configuration and apart from the scene: not part of its export
-or its earlier versions, not shown to an assistant. One picture for each floor of a building, with four
-points in it that mark corners of the house: they settle how it lies under the plan.
+or its earlier versions, not shown to an assistant. One picture for each floor of a building, with the
+places in it where the house's four corners are: they settle how it lies under the plan.
 """
 
 from datetime import UTC, datetime
 import hashlib
 import logging
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,26 +22,20 @@ MAX_PICTURES = 60
 # What a browser shows as a picture and nothing else, by its first bytes
 _KINDS = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png"}
 
-# A share of the picture's width or height; a corner cut off by its edge lies a little outside
-Share = Annotated[float, Field(ge=-1, le=2)]
+# A share of the picture's width or height; the house may reach out of a picture that shows part of it
+Share = Annotated[float, Field(ge=-20, le=20)]
 
 
 class PictureFit(BaseModel):
-    """Four points in the picture and the corners of the house they mark."""
+    """Where the four corners of the building are in the picture."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    points: list[tuple[Share, Share]] = Field(min_length=4, max_length=4, description="As shares of the picture's width and height, from its upper left.")
-    corners: list[Annotated[str, Field(pattern=r"^(house|wing-\d{1,2}):(back|front)_(left|right)$")]] = Field(
-        min_length=4, max_length=4, description="For each point a corner of the building or of one of its wings, e.g. house:back_left."
+    points: list[tuple[Share, Share]] = Field(
+        min_length=4,
+        max_length=4,
+        description="Back left, back right, front right, front left of the building without its wings, as shares of the picture's width and height.",
     )
-    inner: bool = Field(default=False, description="The points mark the corners between the outer walls instead of those outside.")
-
-    @model_validator(mode="after")
-    def _corners_differ(self) -> Self:
-        if len(set(self.corners)) != 4:
-            raise ValueError("corners: four different ones")
-        return self
 
 
 class PlanPicture(BaseModel):
@@ -105,7 +99,7 @@ class PlanPictures:
             return None
 
     def put(self, site: str, building: str, floor: int, content: bytes) -> PlanPicture:
-        """Keep a picture for a floor in place of the one before; its corners are to be marked anew."""
+        """Keep a picture for a floor in place of the one before; where it lies is to be settled anew."""
         kind = kind_of(content)
         if kind is None:
             raise ValueError("not a picture")
@@ -118,7 +112,7 @@ class PlanPictures:
         return picture
 
     def set_fit(self, site: str, building: str, floor: int, fit: PictureFit) -> PlanPicture | None:
-        """Mark the corners of the house in a picture; None without one."""
+        """Settle where a picture lies under the plan; None without one."""
         path = self._path(site, building, floor)
         picture = self._read(path)
         if picture is None:

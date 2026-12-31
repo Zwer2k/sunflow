@@ -12,11 +12,7 @@ JPEG = b"\xff\xd8\xff\xe0 a photo of the plan"
 PNG = b"\x89PNG\r\n\x1a\n a screenshot"
 WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 "
 FLOOR = {"site": "main", "building": "Haus/1", "floor": 0}
-FIT = {
-    "points": [[0.1, 0.12], [0.9, 0.1], [0.92, 0.95], [-0.05, 0.9]],
-    "corners": ["house:back_left", "house:back_right", "wing-0:front_right", "house:front_left"],
-    "inner": False,
-}
+FIT = {"points": [[0.1, 0.12], [0.9, 0.1], [0.92, 0.95], [-0.05, 0.9]]}
 PICTURE = "/api/v1/site-picture"
 
 
@@ -51,8 +47,8 @@ def test_a_picture_comes_back_as_it_was(client: TestClient, content: bytes, kind
     assert _listed(client) == []
 
 
-def test_the_corners_belong_to_the_picture(client: TestClient) -> None:
-    """The marked corners are kept with the picture; another picture for the floor starts without them."""
+def test_its_place_belongs_to_the_picture(client: TestClient) -> None:
+    """Where the house's corners are is kept with the picture; another picture for the floor starts without."""
     client.put(PICTURE, params=FLOOR, content=JPEG)
 
     assert client.put(f"{PICTURE}/fit", params=FLOOR, json=FIT).json()["fit"] == FIT
@@ -95,20 +91,20 @@ def test_only_pictures_of_a_sensible_size(client: TestClient, content: bytes, st
     "change",
     [
         pytest.param({"points": FIT["points"][:3]}, id="three-points"),
-        pytest.param({"points": [[5, 0], *FIT["points"][1:]]}, id="far-outside-the-picture"),
-        pytest.param({"corners": ["house:back_left"] * 4}, id="one-corner-four-times"),
-        pytest.param({"corners": ["roof:top", *FIT["corners"][1:]]}, id="no-such-corner"),
+        pytest.param({"points": [[50, 0], *FIT["points"][1:]]}, id="far-outside-the-picture"),
+        pytest.param({"points": [[None, 0], *FIT["points"][1:]]}, id="no-number"),
+        pytest.param({"corners": ["house:back_left"] * 4}, id="something-else"),
     ],
 )
 def test_corners_must_make_sense(client: TestClient, change: dict[str, object]) -> None:
-    """Four points for four different corners of the house."""
+    """Four places in or around the picture, one for each corner of the house."""
     client.put(PICTURE, params=FLOOR, content=JPEG)
 
     assert client.put(f"{PICTURE}/fit", params=FLOOR, json=FIT | change).status_code == 422
 
 
 def test_no_corners_without_a_picture(client: TestClient) -> None:
-    """Corners for a floor without a picture are refused."""
+    """There is nothing to settle for a floor without a picture."""
     assert client.put(f"{PICTURE}/fit", params=FLOOR, json=FIT).status_code == 404
 
 
