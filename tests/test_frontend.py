@@ -613,7 +613,9 @@ def test_vehicles_cards_and_manual_choice(tmp_path: Path) -> None:
 
     assert client.put("/api/v1/control/vehicles/wb", json={"vehicle_id": "tesla"}).status_code == 200
     assert store.load().selected_vehicles == {"wb": "tesla"}
-    assert client.put("/api/v1/control/vehicles/wb", json={"vehicle_id": "other"}).status_code == 422
+    assert client.put("/api/v1/control/vehicles/wb", json={"vehicle_id": "none-of-them"}).status_code == 422
+    # A guest's car
+    assert client.put("/api/v1/control/vehicles/wb", json={"vehicle_id": "other"}).status_code == 200
     assert client.put("/api/v1/control/vehicles/wb", json={"vehicle_id": None}).status_code == 200
     assert store.load().selected_vehicles == {}
 
