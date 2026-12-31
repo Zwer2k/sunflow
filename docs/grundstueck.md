@@ -215,6 +215,10 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
 - **Innenwand**: Auch jede Innenwand kann eine eigene Dicke haben, etwa eine tragende 24 cm und eine leichte
   7 cm. Sie gilt für die ganze Wand, so weit sie geradeaus läuft. Ihre Mitte bleibt stehen, die Räume auf
   beiden Seiten ändern sich je zur Hälfte.
+- **Offene Küche**: Die Wand zwischen Küche und Wohnzimmer anklicken und „Öffnen: keine Wand, zwei Räume“
+  wählen. Beide behalten Namen und Fläche, dazwischen steht nichts mehr, und das Licht geht hindurch.
+  Geöffnet wird das Stück bis zur nächsten Querwand; „Wand einsetzen“ macht es rückgängig. „Verbinden: ein
+  einziger Raum“ dagegen lässt nur einen Raum mit einem Namen übrig.
 
 Wände bewegen sich in Schritten von 5 cm und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau).
 Die Pfeiltasten verschieben, was gewählt ist, am Touchscreen die Knöpfe „1 cm“; Entf entfernt es. Eine

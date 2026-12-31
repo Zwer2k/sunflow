@@ -415,6 +415,7 @@
   "{entity} ist in Home Assistant nicht verfügbar": "{entity} is not available in Home Assistant",
   "{error} – der Wechselrichter steht auf „{mode}“ statt „{option}“": "{error} – the inverter is set to \"{mode}\" instead of \"{option}\"",
   "{floor}: Nicht ganz innerhalb der Außenwände: {rooms}.": "{floor}: Not entirely within the outer walls: {rooms}.",
+  "{floor}: Offene Übergänge, die nicht zwischen zwei Räumen liegen: {count}.": "{floor}: Open transitions that are not between two rooms: {count}.",
   "{floor}: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.": "{floor}: The building is not that high. The floor plan is kept but not shown.",
   "{floor}: Türen, die nicht zwischen zwei Räumen stehen: {count}.": "{floor}: Doors that are not between two rooms: {count}.",
   "{floor}: Wandstärken, zu denen es keine Wand zwischen zwei Räumen gibt: {count}.": "{floor}: Wall thicknesses without a wall between two rooms: {count}.",

@@ -72,6 +72,20 @@ def test_every_facade_has_its_own_thickness() -> None:
     assert sides != _medians(house)
 
 
+def test_an_open_kitchen_is_as_bright_as_in_one_room() -> None:
+    """Without a wall between them two rooms get together what one of their size gets; the wall takes nearly all of it from the one behind."""
+    whole = _house((4, 8), [_window()])
+    divided = _divided([])
+    opened = divided | {"plans": [divided["plans"][0] | {"unwalled": [[0, 0]]}]}
+    code = """
+    const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    return Promise.all(houses.map(async (house) => mean((await scene.roomLight([house], {})).floors[0].rooms.flatMap(({ values }) => [...values[0]].filter((value) => !Number.isNaN(value))))));
+    """
+    one, two, walled = js(code, houses=[whole, opened, divided])
+    assert two == pytest.approx(one, rel=0.05)
+    assert walled < one
+
+
 def test_light_through_a_passage_in_a_thick_wall() -> None:
     """A wall with a thickness of its own counts with that one: the same as in a house whose walls are all so thick."""
     x, z = 3 + OUTER, 2 + OUTER

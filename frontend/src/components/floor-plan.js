@@ -8,8 +8,8 @@ import { icon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
 import { autoOpenings, cornerGaps, facadeLength, facing, freePlace, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
-  DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isPlanned, join, labelPlace, leansOn,
-  middle, moveWall, nearest, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
+  DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
+  middle, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
 import { uiSheet } from "../lib/ui.js";
@@ -351,7 +351,12 @@ class SunflowFloorPlan extends LitElement {
     return clearOutline(room.points, this._outline, this._outer, inner);
   }
 
-  /** How thick a wall between rooms is. */
+  /** Whether two rooms have no wall between them at a stretch. */
+  _isOpen({ a, b }) {
+    return isOpen(this._shell.inner, a, b);
+  }
+
+  /** How thick a wall between rooms is, 0 where there is none. */
   _across({ a, b }, { inner } = this._shell) {
     return innerAt(inner, a, b);
   }
@@ -711,7 +716,7 @@ class SunflowFloorPlan extends LitElement {
   /** A door goes into the wall nearest to the pointer, between two rooms or to the outside. */
   _doorGhost(p) {
     const most = Math.max(0.7, 30 * this._shown().pixel);
-    const inner = this._walls.filter((wall) => wall.rooms[1] !== null).map((wall) => ({ wall, ...nearest(p, wall.a, wall.b) }))
+    const inner = this._walls.filter((wall) => wall.rooms[1] !== null && !this._isOpen(wall)).map((wall) => ({ wall, ...nearest(p, wall.a, wall.b) }))
       .reduce((best, entry) => (!best || entry.away < best.away ? entry : best), null);
     const facade = facadeAt(this.object, this.floor, p);
     const [toInner, toOuter] = [inner ? Math.max(inner.away - this._across(inner.wall) / 2, 0) : Infinity, facade ? Math.max(facade.away - (inside(this._outline, p) ? this._thick(facade.place) : 0), 0) : Infinity];
@@ -1284,6 +1289,7 @@ class SunflowFloorPlan extends LitElement {
 
   /** A wall between rooms, at its ends as far into the ones it meets as closes the corners. */
   _drawWall(wall, look = "") {
+    if (this._isOpen(wall)) return svg`<line class=${look ? "line open" : "thin open"} x1=${wall.a[0]} y1=${wall.a[1]} x2=${wall.b[0]} y2=${wall.b[1]}></line>`;
     const way = heading(wall.a, wall.b);
     const [a, b] = [along(wall.a, way, -innerMet(this._shell.inner, wall.a, wall) / 2), along(wall.b, way, innerMet(this._shell.inner, wall.b, wall) / 2)];
     return svg`<line class="inner ${look}" stroke-width=${this._across(wall)} x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}></line>`;
@@ -1638,18 +1644,28 @@ class SunflowFloorPlan extends LitElement {
       if (next) this._keep(next);
       else this._note = t("So dick kann diese Wand nicht werden: Ein Raum daneben wäre dann zu schmal.");
     };
-    return html`${this._panelHead(t("Wand"))}
-      ${this._endsInOpening([line.a, line.b], this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand trifft auf ein Fenster oder eine Haustür.")}</div>` : nothing}
-      ${standsOver(line, this._fromBelow.flatMap(({ boxes }) => boxes), this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand steht über der Treppenöffnung.")}</div>` : nothing}
-      <p>${t("Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.")}</p>
+    const open = this._isOpen(wall);
+    const between = wall.rooms[1] === null ? null : { one: this._name(wall.rooms[0]), other: this._name(wall.rooms[1]) };
+    const setOpen = (next) => {
+      const plan = openWall(this._plan, this._shell, wall, next);
+      if (plan) this._keep(plan);
+      else this._note = t("Hier ist kein Platz für eine Wand: Ein Raum daneben wäre dann zu schmal.");
+    };
+    return html`${this._panelHead(open ? t("Offen, ohne Wand") : t("Wand"))}
+      ${open ? html`<p>${t("„{one}“ und „{other}“ gehen hier ineinander über. Jeder Raum behält Namen und Fläche.", between)}</p>` : nothing}
+      ${!open && this._endsInOpening([line.a, line.b], this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand trifft auf ein Fenster oder eine Haustür.")}</div>` : nothing}
+      ${!open && standsOver(line, this._fromBelow.flatMap(({ boxes }) => boxes), this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand steht über der Treppenöffnung.")}</div>` : nothing}
+      ${open ? nothing : html`<p>${t("Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.")}</p>`}
       ${order.map((side) => (gaps[side] ? this._number(this._name(gaps[side].index), gaps[side].clear, (value) => {
         const by = this._stretch(wall, side, gaps[side].clear, value, this._name(gaps[side].index));
         if (by) this._chosen = { type: "wall", at: along(this._chosen.at, n, by) };
       }, { max: most, explains: true }) : nothing))}
       ${this._renderSteps(n)}
-      ${this._number(t("Dicke"), this._across(wall) * 100, (next) => thicken(Math.round(next * 10) / 1000), { unit: "cm", min: INNER_CM[0], max: INNER_CM[1] })}
-      ${own ? html`<button class="secondary wide" @click=${() => thicken(null)}>${icon("undo", 16)}${t("Wie die anderen Innenwände ({size} cm)", { size: centimetres(this._inner) })}</button>` : nothing}
-      <button class="secondary wide danger" ?disabled=${wall.rooms[1] === null} @click=${() => this._remove()}>${icon("trash", 16)}${t("Entfernen, Räume verbinden")}</button>`;
+      ${open ? nothing : this._number(t("Dicke"), this._across(wall) * 100, (next) => thicken(Math.round(next * 10) / 1000), { unit: "cm", min: INNER_CM[0], max: INNER_CM[1] })}
+      ${own && !open ? html`<button class="secondary wide" @click=${() => thicken(null)}>${icon("undo", 16)}${t("Wie die anderen Innenwände ({size} cm)", { size: centimetres(this._inner) })}</button>` : nothing}
+      ${between ? html`<button class="secondary wide" title=${open ? nothing : t("Etwa für eine offene Küche: keine Wand, aber weiter zwei Räume")} @click=${() => setOpen(!open)}>
+        ${icon(open ? "splitX" : "unwalled", 16)}${open ? t("Wand einsetzen") : t("Öffnen: keine Wand, zwei Räume")}</button>` : nothing}
+      <button class="secondary wide danger" ?disabled=${wall.rooms[1] === null} @click=${() => this._remove()}>${icon("trash", 16)}${t("Verbinden: ein einziger Raum")}</button>`;
   }
 
   /** Whether a wall with these ends runs into a window or door of the outer walls. */
@@ -1750,6 +1766,7 @@ class SunflowFloorPlan extends LitElement {
       return along(at, aside, inside(outline, along(at, aside, 0.05)) ? -0.3 : 0.3);
     });
     const reachable = (index) => plan.doors.some((door) => doorWall(this._walls, door)?.rooms.includes(index))
+      || this._walls.some((wall) => wall.rooms.includes(index) && this._isOpen(wall))
       || this._openings.some((entry) => ["door", "garage_door"].includes(entry.opening.type) && this._roomBehind(entry) === index)
       || landings.some((at) => inside(plan.rooms[index].points, at));
     const thick = (label, key, value, [min, max]) => this._number(label, value * 100, (next) => this._edit((object) => { object[key] = Math.round(next * 10) / 1000; }), { unit: "cm", min, max });

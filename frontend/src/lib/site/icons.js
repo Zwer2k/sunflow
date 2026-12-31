@@ -76,6 +76,7 @@ const ICONS = {
   mirror: `<path d="M12 4v16" stroke-dasharray="2.5 2.5"/><path ${F} d="M9 7v10H3.5z"/><path d="M9 7v10H3.5zM15 7v10h5.5z"/>`,
   swap: `<path d="M8 20V5M4.5 8.5 8 5l3.5 3.5M16 4v15M12.5 15.5 16 19l3.5-3.5"/>`,
   splitX: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14" stroke-width="2.8"/>`,
+  unwalled: `<path d="M12 5H4v14h8M12 5h8v14h-8"/><path d="M12 8v8" stroke-dasharray="1.5 3"/>`,
   splitY: `<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h16" stroke-width="2.8"/>`,
   // Sections of the inspector
   move: `<path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/>`,
