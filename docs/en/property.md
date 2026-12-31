@@ -203,6 +203,30 @@ From the first floor on the walls below show dashed, "Take over the walls of …
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
 a size that fits it is back. Attic and basement cannot be divided yet.
 
+**Tracing the building plan**: "Add a picture" lays a photo, a scan or a screenshot of your building plan under
+the floor plan. On a computer you can also drag it in or paste it (Ctrl+V), on a phone use the camera. Sunflow
+asks which side is the front and how large the house is according to the plan. Then you pull the corners of the
+blue house onto the corners of the house in the picture: for a scan two opposite ones are enough, a photo taken
+at a slant needs all four. When the blue walls lie exactly on the outer walls, trace the lines with the tool
+"Wall", the long ones first. Type the measures from the plan afterwards: the figure counts, even if the wall then
+lies beside the line.
+
+- If the sheet shows several floors, take the picture along for the next one; one corner is usually enough then.
+- If the house had the wrong size so far, it gets the plan's measures in the 3D view, too. Rooms, windows of your
+  own and wings go along in proportion.
+- At first Sunflow only spread the windows, over the plan they are dashed. With the tool "Window" you take them
+  all away and put them where they are in the picture.
+- "View" shows the picture as it was taken, to read figures for example. The round button at the edge of the
+  drawing hides and shows it.
+- A photo from the phone soon appears on the computer, too, when the same floor plan is open there. The house has
+  to be saved for that.
+- Open a PDF yourself and take a screenshot of it. Not every browser reads HEIC photos from an iPhone, a
+  screenshot helps there as well.
+
+The picture stays in your Sunflow: it is part of Home Assistant's backup, but not of the export, and assistants
+do not get to see it. The browser already removes where and when the photo was taken. "Remove the picture"
+deletes it, the rooms stay; it also goes with the property.
+
 **Looking into the house**: "3D" in the floor plan or the rooms symbol at the bottom of the scene shows the
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
 are cut low. All of them still cast their shadows, planned modules and awnings too. So

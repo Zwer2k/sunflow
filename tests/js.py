@@ -19,7 +19,11 @@ REPO = Path(__file__).parents[1]
 NODE = os.environ.get("SUNFLOW_NODE") or shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None and not os.environ.get("CI"), reason="needs node in PATH or in SUNFLOW_NODE")
 
-MODULES = {"rooms": "frontend/src/lib/site/rooms.js", "openings": "frontend/src/lib/site/openings.js", "plans": "tests/js/plans.mjs", "chance": "tests/js/chance.mjs"}
+MODULES = {
+    "rooms": "frontend/src/lib/site/rooms.js", "openings": "frontend/src/lib/site/openings.js",
+    "homography": "frontend/src/lib/site/homography.js", "lengths": "frontend/src/lib/site/lengths.js",
+    "plans": "tests/js/plans.mjs", "chance": "tests/js/chance.mjs",
+}
 
 
 @functools.cache

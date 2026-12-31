@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from sunflow import i18n, pvgis
 from sunflow.config.models import DisplaySettings, SceneSettings, SunflowConfig
 from sunflow.config.plan_hints import plan_hints
+from sunflow.config.plan_pictures import PlanPictures
 from sunflow.config.shading import SHADING_FILE, SiteShading, shading_key, summary as shading_summary
 from sunflow.config.site import STORED, SiteScene, deviation, orientations, placed
 from sunflow.devices.battery_modules import battery_modules
@@ -447,6 +448,13 @@ def _remember(request: Request, site: SiteScene) -> None:
     path.write_text(json.dumps(history))
 
 
+def _drop_lost_pictures(request: Request, site: SiteScene) -> None:
+    """Delete the plan pictures of buildings that neither the scene nor an earlier version of it holds."""
+    earlier = _site_history(request)[1].get(site.id, [])
+    known = {str(entry.get("id")) for version in earlier for entry in version.get("objects", [])}
+    PlanPictures(request.app.state.store.data_dir).keep_only(site.id, known | {entry.id for entry in site.objects})
+
+
 @router.put("/scene")
 async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
     """Keep a property scene as edited (in the editor or by an assistant): the one with its id, else a further one. The version before stays restorable."""
@@ -462,6 +470,7 @@ async def set_site_scene(request: Request, body: SiteScene) -> dict[str, Any]:
             _remember(request, previous)
         config.display.sites[config.display.sites.index(previous)] = body
     store.save(config)
+    _drop_lost_pictures(request, body)
     return body.model_dump()
 
 
@@ -482,6 +491,8 @@ async def delete_site_scene(request: Request, site_id: str) -> dict[str, Any]:
     path, climates = _climate_file(request)
     if climates.pop(site_id, None) is not None:
         path.write_text(json.dumps(climates))
+    # Private: gone with the property, also where that is brought back
+    PlanPictures(store.data_dir).keep_only(site_id, set())
     return {"scenes": [{"id": other.id, "name": other.name} for other in config.display.sites]}
 
 

@@ -94,7 +94,7 @@ Assistent kann dieselben Szenen über MCP bearbeiten, z. B. „setz eine Gaube a
    Szene (`site`) und ihren `hints`. Eine Szene mit neuer `id` legt ein weiteres Grundstück an
    (höchstens 12). Die vorige Fassung bleibt erhalten; `undo_site_scene` holt bis zu 20
    Fassungen zurück, ebenso der Knopf im Editor.
-4. `delete_site_scene` löscht ein Grundstück; `undo_site_scene` mit derselben `id` holt es zurück.
+4. `delete_site_scene` löscht ein Grundstück; `undo_site_scene` mit derselben `id` holt es zurück, aber ohne die Fotos seiner Baupläne.
 
 **Räume:** Die Räume eines Geschosses füllen es zusammen aus, auch in den Anbauten. Im Editor
 wandern sie mit, wenn das Haus oder ein Anbau größer, kleiner oder verschoben wird. Ändert ein

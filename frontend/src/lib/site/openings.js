@@ -251,6 +251,15 @@ export function autoOpenings(owner, side, attached = false) {
   return seen();
 }
 
+/** Whether a window is one Sunflow spread over its facade, also when it was taken over with others there: nobody has said it is where it is. */
+export function isSpread(owner, opening, attached = false) {
+  const side = opening.facade ?? "front";
+  const same = (one, other) => ["type", "floor", "offset"].every((key) => (one[key] ?? 0) === (other[key] ?? 0))
+    && Object.entries(openingSize(one)).every(([key, value]) => value === openingSize(other)[key]);
+  return opening.type === "window" && !opening.name && (opening.shape ?? "rectangle") === "rectangle"
+    && autoOpenings({ ...owner, openings: [], blank: [], pv: [] }, side, attached).some((guess) => same(guess, opening));
+}
+
 /** Whether two openings of one facade overlap (by their width and height). */
 function overlap(owner, a, b) {
   const box = (opening) => {

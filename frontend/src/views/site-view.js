@@ -1172,7 +1172,8 @@ class SunflowSite extends LitElement {
 
   async _deleteScene() {
     const name = this._site.name ?? t("Grundstück");
-    if (!confirm(t("„{name}“ mit allen Objekten löschen?", { name }))) return;
+    const pictures = await api.sitePictures(this._site.id).catch(() => []);
+    if (!confirm(pictures.length ? t("„{name}“ mit allen Objekten und den Bildern vom Bauplan löschen?", { name }) : t("„{name}“ mit allen Objekten löschen?", { name }))) return;
     this._busy = true;
     try {
       await api.deleteSiteScene(this._site.id);
@@ -1482,7 +1483,9 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${this._troubles()}
+          ? html`<sf-floor-plan .site=${this._site.id} .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
+              ?unsaved=${this._dirty || !this._saved} ?blocked=${this._busy || this._errors.length > 0} @save=${() => this._save()}
+              .modules=${this._fit?.id === plan.id ? Object.values(this._fit.drawn).reduce((sum, count) => sum + count, 0) : null}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
               @undo=${() => this._undo()} @redo=${() => this._redo()} @inside=${(event) => { this._plan = null; this._lookIn(plan.id, event.detail.floor); }}
               @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}

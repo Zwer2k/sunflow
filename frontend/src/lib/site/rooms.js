@@ -280,6 +280,36 @@ export function facadeAt(object, floor, p) {
   return best;
 }
 
+/** The building's own four corners, in order round it from the back on the left: a picture of its plan is kept by where they are in it. */
+export const houseCorners = (object) => rectangle(partOf(object, null));
+
+/**
+ * Four corners of a floor's outside to find again in a picture of its plan, in order round it from the back on the left:
+ * the building's own where all of them show, else those lying furthest apart.
+ */
+export function planCorners(object, floor) {
+  const outline = planOutline(object, floor);
+  // Only what sticks out can be told in a picture
+  const out = outline.filter((p, index) => cross(minus(p, outline[(index + outline.length - 1) % outline.length]), minus(outline[(index + 1) % outline.length], p)) > 0);
+  let best = houseCorners(object).map((corner) => out.find((p) => distance(p, corner) < BESIDE));
+  if (best.includes(undefined)) {
+    let most = 0;
+    for (let a = 0; a < out.length; a++) {
+      for (let b = a + 1; b < out.length; b++) {
+        for (let c = b + 1; c < out.length; c++) {
+          for (let d = c + 1; d < out.length; d++) {
+            const four = [out[a], out[b], out[c], out[d]];
+            const size = area(four);
+            if (size > most + 0.01) [best, most] = [four, size];
+          }
+        }
+      }
+    }
+  }
+  const first = best.reduce((found, [x, z], index) => (x + z < best[found][0] + best[found][1] ? index : found), 0);
+  return [...best.slice(first), ...best.slice(0, first)];
+}
+
 /** The plan of a floor as kept with the building, or a new one: the whole floor as one room. */
 export function planOf(object, floor) {
   const outline = planOutline(object, floor);

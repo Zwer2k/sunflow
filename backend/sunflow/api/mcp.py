@@ -264,7 +264,7 @@ TOOLS = [
     ),
     Tool(
         name="delete_site_scene", area="site_edit", destructive=True,
-        description="Löscht ein Grundstück mit seiner Szene. undo_site_scene mit derselben id holt es zurück.",
+        description="Löscht ein Grundstück mit seiner Szene. undo_site_scene mit derselben id holt es zurück, aber ohne die Fotos seiner Baupläne.",
         path="/scene/{id}", method="DELETE", params={"id": SITE_ID}, required=("id",),
     ),
     Tool(name="get_integration_state", area="live", description="Was die HA-Integration bekommt (Sensoren, Kalender).", path="/integration/state"),

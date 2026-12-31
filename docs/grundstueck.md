@@ -214,6 +214,30 @@ die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer kei
 Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Dachgeschoss und Keller lassen sich
 noch nicht einteilen.
 
+**Bauplan nachzeichnen**: „Bild unterlegen“ legt ein Foto, einen Scan oder ein Bildschirmfoto deines Bauplans
+unter den Grundriss. Am PC geht auch Hineinziehen oder Einfügen (Strg+V), am Handy die Kamera. Sunflow fragt,
+welche Seite vorn ist und wie groß das Haus laut Plan ist. Dann ziehst du die Ecken des blauen Hauses auf die
+Hausecken im Bild: Bei einem Scan genügen zwei schräg gegenüber, ein schräg aufgenommenes Foto braucht alle
+vier. Liegen die blauen Wände genau auf den Außenwänden, fährst du mit dem Werkzeug „Wand“ die Linien nach, die
+langen zuerst. Die Maße aus dem Plan tippst du danach ein: Die Zahl gilt, auch wenn die Wand dann neben der
+Linie liegt.
+
+- Zeigt das Blatt mehrere Etagen, nimmst du das Bild für die nächste mit; dann genügt meist eine Ecke.
+- War das Haus bisher falsch groß, bekommt es die Maße des Plans auch in der 3D-Ansicht. Räume, eigene Fenster
+  und Anbauten gehen im Verhältnis mit.
+- Die Fenster hat Sunflow zuerst nur verteilt, im Plan sind sie gestrichelt. Mit dem Werkzeug „Fenster“ nimmst
+  du sie alle weg und setzt sie dahin, wo sie im Bild sind.
+- „Ansehen“ zeigt das Bild, wie es aufgenommen wurde, etwa um Zahlen zu lesen. Der runde Knopf am Rand der
+  Zeichnung blendet es aus und ein.
+- Ein Foto vom Handy erscheint kurz darauf auch am PC, wenn dort derselbe Grundriss offen ist. Dafür muss das
+  Haus gespeichert sein.
+- Ein PDF öffnest du selbst und machst ein Bildschirmfoto davon. HEIC-Fotos vom iPhone liest nicht jeder
+  Browser, auch dann hilft ein Bildschirmfoto.
+
+Das Bild bleibt in deinem Sunflow: Es ist in der Sicherung von Home Assistant enthalten, aber nicht im Export,
+und Assistenten bekommen es nicht zu sehen. Ort und Zeit der Aufnahme entfernt schon der Browser. „Bild
+entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfalls weg.
+
 **Ins Haus sehen**: „3D“ im Grundriss oder das Raumsymbol unten in der Szene zeigt die Etage räumlich, wie
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
