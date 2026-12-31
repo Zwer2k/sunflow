@@ -263,8 +263,30 @@ sind gestrichelt zu sehen und lassen sich übernehmen. Ohne Auswahl stehen recht
 - **Kellertreppe**: im Untergeschoss zeichnen, das Erdgeschoss bekommt die Öffnung von selbst.
 - „3D“ zeigt den Keller von innen, ohne den Boden darüber und ringsum.
 
-Kellerfenster gibt es noch nicht, deshalb fehlt der Keller auch bei „Licht in den Räumen“. An der Verschattung der
-Module ändert er nichts. „Keller entfernen“ nimmt ihn mit Räumen und Treppe weg.
+An der Verschattung der Module ändert der Keller nichts. „Licht in den Räumen“ und das Licht auf den Fenstern
+lassen ihn noch aus. „Keller entfernen“ nimmt ihn mit Räumen, Treppe, Fenstern und Türen weg.
+
+##### Kellerfenster, Lichtschächte, Lichthöfe und Außentreppen
+
+Fenster und Türen kommen in den Keller wie in jede andere Etage: im Grundriss des UG mit „Fenster“ und „Tür“ oder in
+der Fassadenansicht über „Im Keller“. Die Fassade zeigt dafür auch das Untergeschoss und die Linie des Geländes.
+Liegt ein Fenster tiefer als der Boden davor, bekommt es von selbst einen **Lichtschacht** mit Gitterrost; am Hang
+liegt es frei. Ist es gewählt, lässt sich alles davor einstellen:
+
+- **Vorlagen**: Lichtschacht, Außentreppe und Lichthof als Anfang, jedes Maß lässt sich danach ändern.
+- **Maße**: Breite, Abstand vom Haus weg, seitlicher Versatz, wie tief der Boden unter der Unterkante liegt, Rand
+  über dem Gelände und Höhe des Geländers (0: keins).
+- **Form**: eckig, halbrund oder mit schrägen Ecken. „Oben weiter“ lässt die Wände nach außen lehnen, vorn und an den
+  Seiten.
+- **Abdeckung**: Gitterrost, Glas, Deckel oder offen.
+- **Wände und Boden**: Beton, Naturstein oder bepflanzt; der Boden mit Belag, Rasen oder Beet. Bepflanzt und oben
+  weiter wird daraus die Böschung eines Lichthofs.
+- **Treppe**: nach links, nach rechts oder vom Haus weg, mit Breite, Auftritt und Zahl der Stufen. Ohne Angabe sind es
+  so viele, dass jede etwa 18 cm hoch ist.
+
+Schacht, Hof und Treppe gehören zu ihrem Fenster oder ihrer Tür und wandern beim Verschieben mit. Andere Öffnungen, die
+darin stehen, nutzen sie mit; einfache Lichtschächte, die sich berühren, werden zu einem. „Alles automatisch“
+nimmt die eigenen Einstellungen zurück. Wege, die als Linie gezeichnet sind, werden an einem Schacht nicht ausgeschnitten.
 
 #### Treppen im Haus
 

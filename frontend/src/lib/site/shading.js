@@ -210,7 +210,7 @@ function hitsCrown(origin, direction, tree) {
   return root >= 0 && -b + Math.sqrt(root) > 0;
 }
 
-/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. skip: meshes left out. */
+/** What a ray can meet: the objects' meshes with spheres around them for a quick first look, the trees' crowns, the terrain. skip: meshes left out. Light wells lie below all that is asked for. */
 export function occluders(site, groups, ground, skip = () => false) {
   const solids = [];
   const trees = [];
@@ -218,7 +218,7 @@ export function occluders(site, groups, ground, skip = () => false) {
   const add = (root, light, without = []) => {
     const meshes = [];
     root.traverseVisible((child) => {
-      if (child.isMesh && child.castShadow && !without.includes(child) && !skip(child)) meshes.push({ mesh: child, sphere: sphereOf(child) });
+      if (child.isMesh && child.castShadow && !child.userData.well && !without.includes(child) && !skip(child)) meshes.push({ mesh: child, sphere: sphereOf(child) });
     });
     if (meshes.length) solids.push({ light, sphere: sphereOf(root), meshes });
   };

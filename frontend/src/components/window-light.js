@@ -1,7 +1,7 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import { OPENING_NAMES, floorShort, toldApart } from "./facade-editor.js";
 import { icon } from "../lib/site/icons.js";
-import { autoOpenings, facing, lightOutline, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
+import { autoOpenings, facing, inBasement, lightOutline, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
 import { AWNING, PLANNED, awningsIn } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
@@ -39,7 +39,7 @@ function windowsNow(object) {
   const found = new Map();
   for (const wing of [null, ...(object.wings ?? []).keys()]) {
     const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
-    const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening }));
+    const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening })).filter(({ opening }) => !inBasement(opening));
     const auto = Object.keys(SIDES).flatMap((side) => autoOpenings(owner, side, wing !== null).map((opening, index) => ({ key: `${side}-${index}`, opening })));
     for (const entry of [...own, ...auto]) if (lightOutline(entry.opening)) found.set(placeOf(wing, entry.opening), entry);
   }

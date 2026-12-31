@@ -47,6 +47,7 @@
   "Das Bild ist zu groß": "The picture is too large",
   "Das entspricht einer Abkühlung der {litres} l um etwa {drop} K pro Tag. Ist der Verbrauch geringer, plant Sunflow zu viel Warmwasser ein.": "This corresponds to the {litres} l cooling down by about {drop} K per day. If the actual use is lower, Sunflow plans too much hot water.",
   "Das Gebäude hat keinen Keller. Sein Grundriss bleibt erhalten, wird aber nicht gezeigt.": "The building has no basement. Its floor plan is kept, but not shown.",
+  "Das Gebäude hat keinen Keller. Seine Kellerfenster und Kellertüren werden nicht gezeigt.": "The building has no basement. Its basement windows and doors are not shown.",
   "das Gerät bzw. seine Integration selbst – nicht über Home Assistant geschaltet (z. B. eigene Regelung des Geräts oder ein anderes System, das direkt aufs Gerät schreibt)": "the device or its integration itself – not switched through Home Assistant (e.g. the device's own control or another system writing directly to the device)",
   "Das Gerät kann keine prüfbare Aktion – Test nicht möglich": "The device supports no testable action – test not possible",
   "Das Kontingent der Gerätedatenbank ist aufgebraucht. In etwa {hours} Stunden geht es weiter.": "The quota of the device database is used up. It answers again in about {hours} hours.",

@@ -3,6 +3,7 @@
  * settings it starts with; some with variants (kinds of houses). And the styles of walls and roof.
  */
 import { t } from "../i18n.js";
+import { BASEMENT, cellarWindow } from "./openings.js";
 
 const dormers = [
   { type: "dormer", surface: "roof_back", offset: -2.5, width: 2.6, height: 1.5 },
@@ -172,6 +173,13 @@ export function brightnessColor(value) {
 }
 
 /** Windows and doors to start from: a click places one, everything about it can be changed after. */
+/** What only a building with a basement is offered: they go there. */
+export const basementOpenings = (owner) => [
+  { key: "cellar", label: t("Kellerfenster"), basement: true, opening: cellarWindow(owner) },
+  { key: "cellar_door", label: t("Kellertür mit Außentreppe"), basement: true, opening: { type: "door", floor: BASEMENT, well: { stairs: { to: "right" } } } },
+  { key: "courtyard", label: t("Lichthof mit Terrassentür"), basement: true, opening: { type: "french_door", floor: BASEMENT, columns: 2, well: { width: 5, depth: 3, splay: 1.5, splay_sides: 1, walls: "planted", floor: "paving", railing: 0 } } },
+];
+
 export const OPENINGS = [
   { key: "single", label: t("Fenster"), opening: { type: "window" } },
   { key: "double", label: t("Fenster, zweiflügelig"), opening: { type: "window", width: 1.6, columns: 2 } },

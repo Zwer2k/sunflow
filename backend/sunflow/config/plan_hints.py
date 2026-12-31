@@ -146,9 +146,16 @@ def _hints(building: Building, plan: FloorPlan) -> Iterator[dict[str, Any]]:
 
 def plan_hints(scene: SiteScene) -> list[dict[str, Any]]:
     """What does not fit in a scene's floor plans: where (loc as in an error), a sentence about it, and the numbers to put it right."""
-    return [
+    hints = [
         {"loc": ["objects", at, obj.kind, "plans", index], **hint}
         for at, obj in enumerate(scene.objects) if isinstance(obj, Building)
         for index, plan in enumerate(obj.plans) if plan.rooms
         for hint in _hints(obj, plan)
     ]
+    message = t("Das Gebäude hat keinen Keller. Seine Kellerfenster und Kellertüren werden nicht gezeigt.")
+    hints += [
+        {"loc": ["objects", at, obj.kind, "openings"], "kind": "no_floor", "message": message, "floors": obj.floors}
+        for at, obj in enumerate(scene.objects) if isinstance(obj, Building) and obj.basement is None
+        if any(opening.floor < 0 for part in [obj, *obj.wings] for opening in part.openings)
+    ]
+    return hints

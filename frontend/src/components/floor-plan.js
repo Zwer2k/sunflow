@@ -1,6 +1,8 @@
 import { LitElement, html, svg, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import { confirmDialog } from "./dialog.js";
 import { doorGlassCard } from "./door-glass.js";
+import { wellCard } from "./well-card.js";
+import { wellsOn } from "../lib/site/wells.js";
 import { PlanPictures } from "./plan-picture.js";
 import { floorShort } from "./facade-editor.js";
 import { drawOpeningFor, drawStairs, floorName, stairsBelowTitle, stairsCard, stairsTitle, stairsWord, stepsText } from "./plan-stairs.js";
@@ -8,9 +10,9 @@ import { fitting, pictureIn } from "../lib/plan-photo.js";
 import { enlarged, homography, inSight, matrix3d, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
-import { BASEMENT, autoOpenings, cornerGaps, facadeLength, facing, floorHeight, floorsOf, freePlace, isLeaf, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
+import { BASEMENT, autoOpenings, cellarWindow, cornerGaps, facadeLength, facing, floorHeight, floorsOf, freePlace, inBasement, isLeaf, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
-  DOOR_LEAST, OUTER_WALL, along, clearOutline, digBasement, distance, divide, doorIn, doorWall, facadeAt, fillBasement, forth, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
+  DOOR_LEAST, OUTER_WALL, along, clearOutline, digBasement, distance, divide, doorIn, doorWall, facadeAt, facadePlace, fillBasement, forth, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
   middle, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
@@ -80,6 +82,8 @@ class SunflowFloorPlan extends LitElement {
     // Id of the property, the building and the floor of it shown
     site: {},
     object: { attribute: false },
+    // The ground's height before a facade: groundOf(wing, side) as groundAt in lib/site/build.js
+    groundOf: { attribute: false },
     floor: { type: Number },
     // The tool it opens with; null: what the floor asks for
     startTool: { attribute: false },
@@ -150,6 +154,7 @@ class SunflowFloorPlan extends LitElement {
     .glass { stroke: #3d8bd0; stroke-width: 2px; }
     .auto .thin { opacity: 0.5; }
     .open { stroke-dasharray: 5 4; }
+    .well { fill: color-mix(in srgb, var(--sf-text) 8%, transparent); }
     .halo { fill: none; stroke: var(--sf-primary); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
     .step { fill: var(--sf-surface); stroke: var(--sf-text); stroke-width: 1px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
     .walk { fill: none; stroke: var(--sf-primary); stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -723,8 +728,7 @@ class SunflowFloorPlan extends LitElement {
     const most = Math.max(0.7, 30 * this._shown().pixel);
     const inner = this._walls.filter((wall) => wall.rooms[1] !== null && !this._isOpen(wall)).map((wall) => ({ wall, ...nearest(p, wall.a, wall.b) }))
       .reduce((best, entry) => (!best || entry.away < best.away ? entry : best), null);
-    // No door leads out into the ground
-    const facade = this.floor === BASEMENT ? null : facadeAt(this.object, this.floor, p);
+    const facade = facadeAt(this.object, this.floor, p);
     const [toInner, toOuter] = [inner ? Math.max(inner.away - this._across(inner.wall) / 2, 0) : Infinity, facade ? Math.max(facade.away - (inside(this._outline, p) ? this._thick(facade.place) : 0), 0) : Infinity];
     if (toOuter < toInner) return this._openingGhost(p, "door");
     return toInner <= most ? this._doorAt(inner.wall, inner.place, DOOR) : null;
@@ -746,12 +750,14 @@ class SunflowFloorPlan extends LitElement {
     const found = facadeAt(this.object, this.floor, p);
     if (!found || found.away > Math.max(0.9, 34 * this._shown().pixel)) return null;
     const { wing, side, from, to } = found;
-    const usual = openingSize({ type }).width;
+    // In the basement a door leads to stairs up to the ground, a window is small and high under the ceiling
+    const start = this.floor !== BASEMENT ? { type } : type === "window" ? cellarWindow(this.object) : { type, well: { stairs: { to: "right" } } };
+    const usual = openingSize(start).width;
     const width = Math.min(usual, Math.floor((to - from - 0.1) * 100) / 100);
     if (width < LEAST_OPENING) return null;
     const [centre, edge] = [(from + to) / 2, Math.max((to - from - width) / 2 - Math.max(this._thick(found.a), this._thick(found.b)), 0)];
     const offset = round(Math.min(Math.max(round(found.offset, STEP), centre - edge), centre + edge));
-    const opening = freePlace({ ...this._owner(wing), openings: this._adopted(wing, side) }, { facade: side, type, floor: this.floor, offset, ...(width < usual && { width }) });
+    const opening = freePlace({ ...this._owner(wing), openings: this._adopted(wing, side) }, { ...start, facade: side, floor: this.floor, offset, ...(width < usual && { width }) });
     const way = heading(found.a, found.b);
     const at = along(found.a, way, opening.offset - from);
     return { type: "window", wing, side, opening, a: along(at, way, -width / 2), b: along(at, way, width / 2) };
@@ -889,6 +895,8 @@ class SunflowFloorPlan extends LitElement {
   /** The openings of a building's part with those Sunflow spread over a facade, which become the user's own with the first change there. */
   _adopted(wing, side) {
     const owner = this._owner(wing);
+    // Those Sunflow spread are above the basement: they stay as they are
+    if (this.floor === BASEMENT) return [...(owner.openings ?? [])];
     return [...(owner.openings ?? []), ...autoOpenings(owner, side, wing !== null)];
   }
 
@@ -904,7 +912,8 @@ class SunflowFloorPlan extends LitElement {
 
   /** A side without windows of its own stays so: Sunflow spreads none there. */
   _blanked(target, side) {
-    const kept = target.openings.some((entry) => (entry.facade ?? "front") === side);
+    if (this.floor === BASEMENT) return;
+    const kept = target.openings.some((entry) => !inBasement(entry) && (entry.facade ?? "front") === side);
     target.blank = kept ? (target.blank ?? []).filter((entry) => entry !== side) : [...new Set([...(target.blank ?? []), side])];
   }
 
@@ -1287,6 +1296,24 @@ class SunflowFloorPlan extends LitElement {
       ${chosen || ghost ? svg`<path class="halo" d=${drawn([a, b, c, d])}></path>` : nothing}</g>`;
   }
 
+  /** What lies before the basement's windows and doors: light wells, courtyards and outside stairs, dragged ones where they are now. */
+  _drawWells() {
+    if (this.floor !== BASEMENT || !this.groundOf) return nothing;
+    return [null, ...(this.object.wings ?? []).keys()].flatMap((wing) => {
+      const openings = (this._owner(wing).openings ?? []).map((opening, index) => {
+        const drag = this._drag?.type === "window" && this._drag.offset !== undefined ? this._drag : null;
+        return drag && drag.entry.wing === wing && drag.entry.index === index ? { ...opening, offset: drag.offset } : opening;
+      });
+      return Object.keys(SIDES).flatMap((side) => {
+        const place = facadePlace(this.object, wing, side);
+        return wellsOn({ ...this._owner(wing), openings }, side, this.groundOf(wing, side)).map(({ bottom, top, steps }) => {
+          const ring = (points) => drawn(points.map((point) => place(...point)));
+          return svg`<path class="thin well" d=${ring(top)}></path><path class="thin" d=${ring(bottom)}></path>${steps.map((step) => svg`<path class="thin" d=${ring(step.ring)}></path>`)}`;
+        });
+      });
+    });
+  }
+
   /** Which way round an arc goes from one place to another about a hinge. */
   _sweep(hinge, from, to) {
     const [p, q] = [minus(from, hinge), minus(to, hinge)];
@@ -1451,6 +1478,7 @@ class SunflowFloorPlan extends LitElement {
       <clipPath id="outside"><path d=${drawn(this._outline)}></path></clipPath>
       <g class="walls" clip-path="url(#outside)">${this._walls.filter((wall) => !line?.pieces.includes(wall)).map((wall) => this._drawWall(wall))}${(line?.pieces ?? []).map((wall) => this._drawWall(wall, "warm"))}</g>
       <path class="outer" d="${drawn(this._outline)}${drawn(clearOutline(this._outline, this._outline, this._outer))}"></path>
+      ${this._drawWells()}
       ${this._openings.map((entry) => this._drawOpening(entry))}
       ${this._chosen?.type === "facade" ? this._chosenFacade().pieces.map(({ a, b }) => {
         const [into, thick] = [this._deep({ a, b }), this._thick(middle(a, b))];
@@ -1484,11 +1512,12 @@ class SunflowFloorPlan extends LitElement {
     }
     if (this._tool === "wall" && this.hasAttribute("narrow")) return t("In einen Raum tippen: Eine Wand teilt ihn. Oder die Wand ziehen, wie sie laufen soll, auch um die Ecke.");
     if (this._tool === "wall") return t("In einen Raum klicken: eine Wand teilt ihn. Oder die Wand ziehen, wie sie laufen soll; um die Ecke gezogen trennt sie eine Ecke ab.");
-    if (this._tool === "door" && this.floor === BASEMENT) return this._walls.length ? t("Auf eine Wand klicken, dort kommt eine Tür hin.") : t("Für Türen zwischen Räumen zuerst den Raum mit einer Wand teilen.");
+    if (this._tool === "door" && this.floor === BASEMENT) return t("Auf eine Wand klicken, dort kommt eine Tür hin. In einer Außenwand bekommt sie eine Außentreppe.");
     if (this._tool === "door") {
       return this._walls.length ? t("Auf eine Wand klicken, dort kommt eine Tür hin. In einer Außenwand wird es eine Haustür.")
         : t("Auf eine Außenwand klicken: dort kommt eine Haustür hin. Für Türen zwischen Räumen zuerst den Raum mit einer Wand teilen.");
     }
+    if (this._tool === "window" && this.floor === BASEMENT) return t("Auf eine Außenwand klicken, dort kommt ein Kellerfenster hin, wo nötig mit Lichtschacht.");
     if (this._tool === "window") return t("Auf eine Außenwand klicken, dort kommt ein Fenster hin.");
     if (this._tool === "stairs") return t("Von der untersten Stufe aus über die Treppe ziehen. Ein Klick in den Raum setzt eine, die passt.");
     return this._chosen ? null : t("Raum, Wand, Tür, Fenster oder Treppe anklicken. Alles außer Räumen und Außenwänden lässt sich ziehen.");
@@ -1747,7 +1776,11 @@ class SunflowFloorPlan extends LitElement {
             ${isLeaf(opening) ? doorGlassCard({
               glass: opening.glass, ...size, inside: false, change: (glass) => this._changeWindow(entry, { glass }),
               number: (label, value, take, options) => this._number(label, value, take, options),
-            }) : nothing}`}
+            }) : nothing}
+            ${entry.index === null || !this.groundOf ? nothing : wellCard({
+              owner, opening, index: entry.index, ground: this.groundOf(wing, side), change: (well) => this._changeWindow(entry, { well }),
+              number: (label, value, take, options) => this._number(label, value, take, options),
+            })}`}
       <div class="pair">${this._corners(entry).map(({ end, side: towards, gap }) => this._number(t("Bis Ecke {side}", { side: SIDES[towards] }), Math.max(gap, 0),
         (value) => this._changeWindow(entry, { offset: offsetFrom(owner, opening, end, value) }), { min: 0, max: Math.max(facadeLength(owner, side) - size.width, 0) }))}</div>
       <p>${t("Bis Ecke: von der Öffnung bis zur Außenecke der Wand.")}</p>
@@ -1875,7 +1908,7 @@ class SunflowFloorPlan extends LitElement {
         ${this._size ? html`${this._renderPicture()}${this._renderDrawing()}` : nothing}
         ${hint ? html`<div class="hint" role="status">${hint}</div>` : nothing}
         <div class="tools" role="toolbar" aria-label=${t("Werkzeuge")}>
-          ${tool("pick", "pointer", t("Auswählen"))}${tool("wall", "wallTool", t("Wand"))}${tool("door", "doorTool", t("Tür"))}${this.floor === BASEMENT ? nothing : tool("window", "window", t("Fenster"))}${tool("stairs", "stairs", t("Treppe"))}</div>
+          ${tool("pick", "pointer", t("Auswählen"))}${tool("wall", "wallTool", t("Wand"))}${tool("door", "doorTool", t("Tür"))}${tool("window", "window", t("Fenster"))}${tool("stairs", "stairs", t("Treppe"))}</div>
         <div class="zoom">${this._pictures.shown?.fit ? html`<button class="sheet" aria-pressed=${!this._pictures.hidden} title=${t("Bauplan aus- und einblenden")} aria-label=${t("Bauplan aus- und einblenden")}
             @click=${() => this._pictures.look(!this._pictures.hidden)}>${icon("picture", 20)}</button>` : nothing}
           <button title=${t("Vergrößern")} aria-label=${t("Vergrößern")} @click=${() => this._zoom(1.3)}>${icon("zoomIn", 18)}</button>
