@@ -8,7 +8,8 @@
  * glass itself takes. The numbers serve to compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crossings } from "./openings.js";
+import { crossings, floorAndSill, openingBottom, wingOwner } from "./openings.js";
+import { inside, planOutline } from "./rooms.js";
 import { groundAround, horizonAt, light, occluders, skyRays, sunCells, usualLight, usualYear } from "./shading.js";
 
 const RAD = Math.PI / 180;
@@ -19,6 +20,8 @@ const ELEVATION = 2.5;
 const AZIMUTH = 5;
 // Rays start this far in front of the glass as drawn, clear of its frame
 const CLEAR = 0.06;
+// A wing stands against the wall where this far in front of the glass is inside the building
+const AGAINST = 0.3;
 const PAUSE_MS = 40;
 
 /** The cases: bit 1 with the planned modules, bit 2 with the awnings out. */
@@ -69,7 +72,8 @@ export function throughReveal(outline, [x, y], [across, up, out], reveal) {
  * The light on every window of an object: a list of {key, wing, opening or part, area, sun, light, sky}. For each
  * case (index 0 to 3, see PLANNED and AWNING): sun, per month the hours a day the sun reaches the window
  * under a clear sky, counted by the lit share of the glass; light, per month the light of a usual year
- * (kWh/m²); sky, the share of the sky's light that arrives against a window with nothing in front.
+ * (kWh/m²); sky, the share of the sky's light that arrives against the same window with nothing in front.
+ * Left out are windows a wing stands in front of: they cannot be seen from outside.
  * awnings: groups of the scene's awnings rolled in and out, {in, out}.
  */
 export async function windowLight({ site, groups, ground, location, id, awnings }, progress = () => {}) {
@@ -105,6 +109,15 @@ export async function windowLight({ site, groups, ground, location, id, awnings 
 
   const group = groups.get(id);
   group.updateMatrixWorld(true);
+  const { object } = group.userData;
+  const outlines = new Map();
+  /** Whether a wing (or the house itself) stands right in front of a place on a facade's glass, on the floor it is on. */
+  const against = (owner, height, place) => {
+    const { floor } = floorAndSill(owner, height);
+    if (!outlines.has(floor)) outlines.set(floor, planOutline(object, floor));
+    const { x, z } = group.worldToLocal(place);
+    return inside(outlines.get(floor), [x, z]);
+  };
   const panes = [];
   group.traverseVisible((child) => { if (child.userData.pane) panes.push(child); });
   const result = [];
@@ -119,21 +132,33 @@ export async function windowLight({ site, groups, ground, location, id, awnings 
     // A facade's glass is drawn from its lower edge, a roof window's and a dormer's from the middle
     const foot = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld).addScaledVector(up, part ? -tall / 2 : 0).addScaledVector(normal, CLEAR);
     const points = pointsIn(outline);
-    const cast = (direction, into) => {
+    const on = ([x, y], out = 0) => foot.clone().addScaledVector(across, x).addScaledVector(up, y).addScaledVector(normal, out);
+    const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
+    const free = points.map((point) => !opening || !against(owner, openingBottom(owner, opening) + point[1], on(point, AGAINST)));
+    if (!free.includes(true)) continue;
+    /** Sends light from a direction to the glass (seen: unless the horizon hides it); how many of its points the reveal lets it to. */
+    const cast = (direction, into, seen = true) => {
       const own = [direction.dot(across), direction.dot(up), direction.dot(normal)];
-      for (const point of points) {
+      let through = 0;
+      for (const [index, point] of points.entries()) {
         const at = throughReveal(outline, point, own, reveal);
-        if (at) arriving(foot.clone().addScaledVector(across, at[0]).addScaledVector(up, at[1]), direction, into);
+        if (!at) continue;
+        through += 1;
+        if (seen && free[index]) arriving(on(at), direction, into);
       }
+      return through;
     };
     const sky = new Float64Array(8);
-    let open = 0;
+    let [open, most] = [0, 0];
     for (const ray of skyRays(normal, across, up)) {
       if (ray.y <= 0) continue;
       open += points.length;
       const azimuth = ((site.north ?? 0) + Math.atan2(ray.x, -ray.z) / RAD + 720) % 360;
-      if (Math.asin(Math.min(ray.y, 1)) / RAD >= horizonAt(site, azimuth)) cast(ray, sky);
+      most += cast(ray, sky, Math.asin(Math.min(ray.y, 1)) / RAD >= horizonAt(site, azimuth));
     }
+    // Over the year, with leaves for one half and without for the other, against what the same window gets with nothing in front:
+    // its own reveal is nothing in front
+    const seen = CASES.map((which) => (most ? (sky[which * 2] + sky[which * 2 + 1]) / 2 / most : 1));
     for (let at = 0; at < 8; at++) sky[at] = open ? sky[at] / open : 1;
     const albedo = groundAround(site, [foot]);
     const suns = new Map();
@@ -169,8 +194,7 @@ export async function windowLight({ site, groups, ground, location, id, awnings 
       const [nx, ny] = outline[(at + 1) % outline.length];
       return sum + x * ny - nx * y;
     }, 0)) / 2;
-    // The sky over the year: with leaves for one half, without for the other
-    result.push({ key, wing, opening, part, area, sun, light: got, sky: CASES.map((which) => (sky[which * 2] + sky[which * 2 + 1]) / 2) });
+    result.push({ key, wing, opening, part, area, sun, light: got, sky: seen });
   }
   progress(1);
   return { windows: result, planned: planned.length > 0, awnings: awnings.out.length > 0 };
