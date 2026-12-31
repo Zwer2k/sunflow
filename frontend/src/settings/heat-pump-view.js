@@ -1248,7 +1248,8 @@ class SunflowHeatPump extends LitElement {
         bypass: state.bypass_pct, activity: state.activity, rooms, room: house.room_c, setpoint: house.setpoint_c, blocked: state.blocked,
       })}</div>
       <div class="tiles">
-        ${state.program == null ? nothing : tile(t("Programm"), PROGRAMS()[state.program] ?? state.program, state.program_key ?? null)}
+        ${state.program == null ? nothing : tile(t("Programm"), PROGRAMS()[state.program] ?? state.program,
+          PROGRAM_KEYS()[state.program_key] ?? (state.program_key === state.program ? null : state.program_key))}
         ${tile(t("Aktivität"), ACTIVITIES()[state.activity] ?? state.activity, state.compressor == null ? null : state.compressor ? t("Kompressor an") : t("Kompressor aus"))}
         ${tile(t("Strategie"), STRATEGIES()[state.strategy] ?? state.strategy)}
         ${state.bypass_absent ? nothing : tile(t("Bypass-Ventil"), state.bypass_pct == null ? "–" : `${Math.round(state.bypass_pct)} %`)}
