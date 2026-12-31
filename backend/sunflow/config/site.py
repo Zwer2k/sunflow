@@ -279,11 +279,6 @@ class RoofPart(Strict):
 OpeningShape = Literal["rectangle", "arch", "gable", "slant_left", "slant_right", "round", "polygon"]
 
 
-def _corners(points: list[tuple[float, float]], near: float = 1e-6) -> list[tuple[float, float]]:
-    """A closed outline's corners, each once: one given again (the first at the end, as in GeoJSON) would be a wall of no length."""
-    return [point for point, after in zip(points, [*points[1:], *points[:1]], strict=True) if math.dist(point, after) > near]
-
-
 def outline_area(points: list[tuple[float, float]]) -> float:
     """Area of a closed outline; below 0 when it runs the other way round."""
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, [*points[1:], *points[:1]], strict=True)) / 2
@@ -301,6 +296,20 @@ def _crosses_itself(points: list[tuple[float, float]]) -> bool:
         for index, (a, b) in enumerate(edges)
         for c, d in edges[index + 2 :]
     )
+
+
+def _outlined(points: list[tuple[float, float]], info: ValidationInfo, least: float, near: float = 1e-6) -> list[tuple[float, float]]:
+    """A closed outline with each corner once: one given again (the first at the end, as in GeoJSON) would be a wall of no length. Refused where it encloses less than told, but not when it is stored already."""
+    corners = [point for point, after in zip(points, [*points[1:], *points[:1]], strict=True) if math.dist(point, after) > near]
+    flaw = (
+        "at least three corners are needed" if len(corners) < 3
+        else "the outline crosses itself" if _crosses_itself(corners)
+        else "the outline has no area" if abs(outline_area(corners)) < least
+        else None
+    )
+    if flaw and info.context != STORED:
+        raise ValueError(f"points: {flaw}")
+    return points if flaw else corners
 
 
 # An outline covering less of a window's width times height is a line
@@ -340,15 +349,8 @@ class Opening(Strict):
     def _outline(self, info: ValidationInfo) -> Opening:
         if any(not 0 <= value <= 1 for point in self.points for value in point):
             raise ValueError("points: shares of width and height between 0 and 1")
-        if self.shape != "polygon":
-            return self
-        self.points = _corners(self.points)
-        if len(self.points) < 3:
-            raise ValueError("points: a polygon needs at least three corners")
-        if _crosses_itself(self.points):
-            raise ValueError("points: the outline crosses itself")
-        if abs(outline_area(self.points)) < LEAST_SHARE and info.context != STORED:
-            raise ValueError("points: the outline has no area")
+        if self.shape == "polygon":
+            self.points = _outlined(self.points, info, LEAST_SHARE)
         return self
 
 
@@ -372,17 +374,10 @@ class PlanRoom(Strict):
     )
 
     @model_validator(mode="after")
-    def _outline(self) -> PlanRoom:
-        self.points = _corners(self.points, SAME_CORNER)
-        if len(self.points) < 3:
-            raise ValueError("points: a room needs at least three corners")
-        if _crosses_itself(self.points):
-            raise ValueError("points: the outline crosses itself")
-        area = outline_area(self.points)
-        if abs(area) < 0.05:
-            raise ValueError("points: the room has no area")
+    def _outline(self, info: ValidationInfo) -> PlanRoom:
+        self.points = _outlined(self.points, info, 0.05, SAME_CORNER)
         # All run the same way round, so neighbours meet along their shared walls
-        if area < 0:
+        if outline_area(self.points) < 0:
             self.points.reverse()
         return self
 

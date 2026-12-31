@@ -1,10 +1,12 @@
 """Tests for the configuration store."""
 
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 import pytest
 from sunflow.config.models import DeviceConfig, RoleOverride, SunflowConfig
+from sunflow.config.plan_hints import plan_hints
 from sunflow.config.site import SiteScene
 from sunflow.config.store import ConfigStore
 
@@ -77,18 +79,30 @@ def test_invalid_config_raises_config_error(tmp_path: Path) -> None:
         ConfigStore(tmp_path).load()
 
 
-def test_a_rule_added_since_does_not_refuse_what_is_stored(tmp_path: Path) -> None:
-    """A window outline without area could be stored once. Sunflow still starts with it; only a scene given anew is refused."""
+@pytest.mark.parametrize(
+    ("house", "flaw"),
+    [
+        pytest.param({"openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.5, 0]]}]}, "the outline has no area", id="window-with-its-corners-in-a-line"),
+        pytest.param({"openings": [{"shape": "polygon", "points": [[0, 0], [0, 0], [0, 1]]}]}, "at least three corners are needed", id="window-of-two-corners"),
+        # Corners so near are one now; what is stored keeps them, also the one it has twice
+        pytest.param(
+            {"plans": [{"rooms": [{"id": "a", "points": [[0, 0], [12, 0], [12, 0], [12, 0.0043], [0, 0.0043]]}], "doors": [{"at": [6, 0]}]}]}, "at least three corners are needed", id="room-of-four-millimetres",
+        ),
+    ],
+)
+def test_a_rule_added_since_does_not_refuse_what_is_stored(tmp_path: Path, house: dict[str, Any], flaw: str) -> None:
+    """Outlines that could be stored once: Sunflow still starts with them, and finds its hints. Only a scene given anew is refused."""
     import json
 
-    scene = {"objects": [{"id": "h", "kind": "building", "openings": [{"shape": "polygon", "points": [[0, 0], [1, 0], [0.5, 0]]}]}]}
+    scene = {"objects": [{"id": "h", "kind": "building", **house}]}
     raw = SunflowConfig().model_dump(mode="json") | {"display": {"sites": [scene]}}
     (tmp_path / "config.json").write_text(json.dumps(raw))
 
     loaded = ConfigStore(tmp_path).load().display.site()
 
-    assert len(loaded.objects[0].openings[0].points) == 3
-    with pytest.raises(ValidationError, match="the outline has no area"):
+    assert loaded.objects[0].model_dump(exclude_unset=True, mode="json") == scene["objects"][0]
+    assert all(hint["message"] for hint in plan_hints(loaded))
+    with pytest.raises(ValidationError, match=flaw):
         SiteScene.model_validate(scene)
 
 

@@ -96,7 +96,8 @@ def _is_on(place: Point, ring: list[Point]) -> bool:
     """Whether a place lies on an outline."""
     (x, z), nearest = place, math.inf
     for (ax, az), (bx, bz) in _edges(ring):
-        at = min(max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / math.dist((ax, az), (bx, bz)) ** 2, 0), 1)
+        # What was stored may have a corner twice
+        at = min(max(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / max(math.dist((ax, az), (bx, bz)) ** 2, 1e-12), 0), 1)
         nearest = min(nearest, math.dist(place, (ax + at * (bx - ax), az + at * (bz - az))))
     return nearest <= SAME_CORNER
 
