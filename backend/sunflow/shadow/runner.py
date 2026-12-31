@@ -93,6 +93,7 @@ from .store import (
     ShadowStore,
     SlotRecorder,
     actual_action,
+    consumed_wh,
     slot_start,
 )
 
@@ -164,6 +165,8 @@ PV_RECENT_SAMPLES = 10
 PV_NOWCAST_MIN_SAMPLES = 5
 # How the day went so far: measured against raw forecast PV over this time
 PV_RECENT = timedelta(hours=3)
+# What a consumer already took of its daily need: a day, an hour longer when the clock changes, and a slot
+CONSUMED_BACK = timedelta(hours=25, minutes=15)
 
 
 PLUG_ROLES = ("connected", "transaction")
@@ -227,6 +230,7 @@ async def current_plan(
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
     day_context: DayContext = NOTHING,
+    consumed: Callable[[str, datetime], float] | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -253,6 +257,7 @@ async def current_plan(
         pv_spread,
         snow_past,
         day_context,
+        consumed,
     )
 
 
@@ -287,10 +292,14 @@ def expected_pv_w(
 
 
 async def take_sample(
-    client: HAClient, store: ConfigStore, library: ProfileLibrary, snapshots: SnapshotCache | None = None
+    client: HAClient,
+    store: ConfigStore,
+    library: ProfileLibrary,
+    snapshots: SnapshotCache | None = None,
+    commanded: dict[str, float] | None = None,
 ) -> Sample | None:
     """Read SoC, battery, grid and load of the battery inverter and the site PV; without a battery the rest (the
-    recording of PV, grid, load and consumers does not depend on one)."""
+    recording of PV, grid, load and consumers does not depend on one). commanded: see consumer_powers."""
     config = store.load()
     profiles = library.profiles
     device = planned_battery(config.devices, profiles)
@@ -307,10 +316,12 @@ async def take_sample(
                 source.ha_device_id,
                 {k: o.model_dump() for k, o in source.role_overrides.items()},
             )
+            # A role without an entity is not measured, unlike one whose entity has no value right now
+            if r.entity_id is not None or r.value is not None
         }
 
     missing: set[str] = set()
-    consumers = consumer_powers(config, profiles, values, missing)
+    consumers = consumer_powers(config, profiles, values, missing, commanded)
     # Also without a battery: the cars' SoC between their reports
     charging, plugged = vehicle_charging(config, profiles, snapshot, consumers)
     estimator.observe(config.vehicles, snapshot.states, charging, datetime.now(UTC), plugged)
@@ -393,15 +404,22 @@ def consumer_levels(config: SunflowConfig, profiles: dict[str, Any], snapshot: A
 
 
 def consumer_powers(
-    config: SunflowConfig, profiles: dict[str, Any], values: Any, missing: set[str] | None = None
+    config: SunflowConfig, profiles: dict[str, Any], values: Any, missing: set[str] | None = None,
+    commanded: dict[str, float] | None = None,
 ) -> dict[str, float]:
-    """Power of every controllable consumer by device id; missing collects those without a value (0 W)."""
+    """Power of every controllable consumer by device id; missing collects those without a value (0 W).
+
+    commanded: what Sunflow switched them on with, which counts for a load without a power sensor.
+    """
     powers = {}
     for device in config.devices:
         capabilities = profiles[device.profile]["capabilities"]
         if "loadpoint" in capabilities or "load" in capabilities:
             readings = values(device)
             power = readings.get("charge_power") if "loadpoint" in capabilities else readings.get("power")
+            if "loadpoint" not in capabilities and "power" not in readings:
+                # Not for a charger: the car may take less than it is given
+                power = (commanded or {}).get(device.id)
             powers[device.id] = max(power or 0.0, 0.0)
             if missing is not None and power is None:
                 missing.add(device.id)
@@ -556,7 +574,7 @@ class ShadowRunner:
                 self.status.last_error = f"Plan: {err}"
                 self._replan_retry_at = now + pause
         try:
-            if (sample := await take_sample(self._client, self._store, self._library, self.snapshots)) is not None:
+            if (sample := await take_sample(self._client, self._store, self._library, self.snapshots, self._commanded())) is not None:
                 self._recorder.samples.append(sample)
                 self._recent.append(sample)
                 if sample.pv_w is not None:
@@ -627,7 +645,7 @@ class ShadowRunner:
             if self.controller is None or self.snapshots is None or not self._client.connected:
                 return
             try:
-                live = await take_sample(self._client, self._store, self._library, self.snapshots)
+                live = await take_sample(self._client, self._store, self._library, self.snapshots, self._commanded())
                 snapshot = await self.snapshots.get()
                 # Not while the App stops: the devices are given back
                 if self.status.running:
@@ -714,6 +732,15 @@ class ShadowRunner:
             for wallbox_id in ended:
                 config.selected_vehicles.pop(wallbox_id)
             self._store.save(config)
+
+    def _commanded(self) -> dict[str, float]:
+        return self.controller.commanded() if self.controller is not None else {}
+
+    def consumed(self) -> Callable[[str, datetime], float]:
+        """What a consumer took since a moment of the last day (Wh)."""
+        now, running = datetime.now(UTC), self._recorder
+        rows = self.shadow.rows(now - CONSUMED_BACK)
+        return lambda device_id, since: consumed_wh(rows, running, device_id, since, now)
 
     def live_pv(self) -> float | None:
         """Mean PV of the last minutes."""
@@ -1398,6 +1425,7 @@ class ShadowRunner:
         with phase("own_data"):
             own = await asyncio.to_thread(self.own_hours)
             recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
+            consumed = await asyncio.to_thread(self.consumed)
         with phase("snow_history"):
             snow_past = await self._snow_past()
         result = await current_plan(
@@ -1418,6 +1446,7 @@ class ShadowRunner:
             pv_spread=self.pv_spread,
             snow_past=snow_past,
             day_context=self.day_context.seen_from(start, self.last_sample.persons if self.last_sample else None),
+            consumed=consumed,
         )
         self.latest = result
         self._log_snow(result.snow)

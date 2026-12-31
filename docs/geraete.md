@@ -357,6 +357,12 @@ Geräte, die Sunflow nicht von selbst erkennt, legst du in den Einstellungen unt
 | Ziel-Stromstärke | `generic/current` | Zahl (number) in A, optional Schalter | Wallbox oder Heizstab mit einstellbarem Strom | 🧪 |
 | Nur messen | `generic/meter` | keine – Leistungsmessung (sensor), optional Zähler | Herd, Waschmaschine, Trockner, Spülmaschine | – |
 
+Der **Energiebedarf pro Tag** ist, was der Verbraucher jeden Tag bekommen soll, etwa 3 kWh für eine
+Poolpumpe. Sunflow plant ihn in die günstigsten Zeiten; was er heute schon bekommen hat, zählt mit.
+Der Tag geht bis Mitternacht, mit **Fertig bis** von einer Uhrzeit bis zur nächsten. Leer lernt
+Sunflow den Bedarf aus der Leistungsmessung oder dem Zähler. Ohne Leistungsmessung rechnet es mit der
+maximalen Leistung, solange es den Verbraucher eingeschaltet hat.
+
 „Nur messen“ schaltet Sunflow nie. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am
 Wochenende getrennt); zu sehen unter Analyse → Lernen. In die Verbrauchsprognose gehen die Geräte

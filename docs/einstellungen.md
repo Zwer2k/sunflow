@@ -426,7 +426,8 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
 - **Höchstes Ziel von Hand**: bis zu diesem Wert lässt sich das Ziel in Steuerung und Live
   wählen, auch mit dem Drehregler; Sunflow lehnt höhere Werte ab. Leer: 60 °C beim Warmwasser
   (darüber Verbrühungsgefahr am Wasserhahn), 100 % beim Auto.
-- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h.
+- **Fertig bis (täglich)**: leer heißt bis zum Ende des Plans bzw. innerhalb von 24 h, bei eigenen
+  Verbrauchern mit einem Energiebedarf pro Tag bis Mitternacht.
 - **Strom aus dem Hausspeicher**: ob der Speicher in diesen Verbraucher entladen darf.
 - **Alternative Wärmequelle** (Warmwasser): Preis je kWh Wärme aus Fernwärme, Gas o. Ä.
   Elektrisch geheizt wird nur, wenn es günstiger ist.

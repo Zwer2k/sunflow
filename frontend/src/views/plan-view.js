@@ -835,6 +835,7 @@ class SunflowPlan extends LitElement {
                 <div class="small">
                   ${f.kind === "load" ? nothing : html`${fmt(f.current, f.unit)} → ${fmt(f.target, f.unit)}`}
                   ${f.need_wh > 0 ? html` · ${t("Bedarf {energy}", { energy: formatValue(f.need_wh, "Wh") })}` : nothing}
+                  ${f.taken_wh > 0 ? html` · ${t("{energy} schon bekommen", { energy: formatValue(f.taken_wh, "Wh") })}` : nothing}
                   ${f.deadline
                     ? html` · ${t("bis {time}", { time: dayTime.format(new Date(f.deadline)) })}${f.learned_departure ? ` ${t("(an 4 von 5 Tagen fährt es später, gelernt)")}` : ""}`
                     : nothing}

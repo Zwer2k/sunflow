@@ -350,6 +350,12 @@ loads". Power, meter and temperature are optional.
 | Target current | `generic/current` | number in A, optional switch | wallbox or heating rod with adjustable current | 🧪 |
 | Only measure | `generic/meter` | none – power measurement (sensor), optional meter | stove, washing machine, dryer, dishwasher | – |
 
+The **energy demand per day** is what the load should get every day, e.g. 3 kWh for a pool pump. Sunflow
+plans it at the cheapest times; what it already got today counts. The day lasts until midnight, with
+**Ready by** from one time to the next. If it is empty, Sunflow learns the need from the power
+measurement or the meter. Without a power measurement it counts the full power for as long as Sunflow
+has the load switched on.
+
 Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and
 weekends separately); shown under Analysis → Learning. The devices enter the consumption forecast

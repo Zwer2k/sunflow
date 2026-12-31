@@ -997,6 +997,10 @@ class PlanController:
             if (status := self.statuses.get(device.id)) is not None:
                 status.error = None
 
+    def commanded(self) -> dict[str, float]:
+        """Power (W) of the consumers Sunflow has switched on, by device id."""
+        return {key: s.power_w for key, s in self.statuses.items() if s.active and s.action == "charge" and s.power_w}
+
     def _consumers(self, config: SunflowConfig, plan: Any, slot: Any, ranked: list[DeviceConfig], live: Any) -> list[Consumer]:
         """The consumers in the order of the priorities, with what the slot gives them."""
         planned = getattr(slot, "flex_w", None) or {}

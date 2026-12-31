@@ -191,6 +191,8 @@ class FlexInfo:
     max_power_w: float
     # Need in every following 24 h window (hot water used, daily consumption)
     daily_wh: float = 0.0
+    # Own consumers: what of the daily need was already taken today
+    taken_wh: float = 0.0
     # May draw from the home battery (the user's setting; "only PV surplus" never does)
     uses_battery: bool = True
     # At once with full power ("Sofort", "Schnellstmöglich", below the minimum SoC): no waiting for sun or conditions
@@ -376,9 +378,11 @@ def flex_loads(
     chargers: dict[str, ChargerReady] | None = None,
     trips: dict[str, list[Trip]] | None = None,
     days_off: frozenset[date] = frozenset(),
+    consumed: Callable[[str, datetime], float] | None = None,
 ) -> tuple[list[FlexLoad], list[FlexInfo], list[str], tuple[tuple[str, float], ...]]:
     """Derive the energy need of every flexible consumer from live values and its settings.
 
+    consumed: what a consumer (device id) took since then, in Wh.
     Also returns the storages (name, Wh) the home battery waits for before charging from PV.
     """
     loads: list[FlexLoad] = []
@@ -470,8 +474,12 @@ def flex_loads(
             if not daily:
                 info.reason = t(NO_DAILY_NEED)
                 continue
-            info.need_wh = daily
-            info.deadline = min(ready_by or slot_starts[0] + HEATER_DEADLINE, horizon_end)
+            # Its day ends when it has to be done, else at midnight
+            day_end = ready_by or next_time("00:00", slot_starts[0], tz)
+            if consumed is not None:
+                info.taken_wh = consumed(device.id, day_end.astimezone(tz) - timedelta(days=1))
+            info.need_wh = max(daily - info.taken_wh, 0.0)
+            info.deadline = min(day_end, horizon_end)
             info.daily_wh = daily
         else:
             connected = roles.get("connected") is not None and roles["connected"].raw_state == "on"
@@ -591,7 +599,7 @@ def flex_loads(
 
         later_needs = daily_needs(slot_starts, info.deadline, info.daily_wh) if info.daily_wh else []
         if info.need_wh <= 0 and not later_needs:
-            info.reason = t("Ziel bereits erreicht")
+            info.reason = t("Tagesbedarf für heute gedeckt") if info.taken_wh else t("Ziel bereits erreicht")
             continue
         if paused:
             info.reason = t("pausiert")
@@ -2241,6 +2249,7 @@ async def compute_plan(
     pv_spread: PvSpread | None = None,
     snow_past: list[SnowHour] | None = None,
     day_context: DayContext = NOTHING,
+    consumed: Callable[[str, datetime], float] | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2251,7 +2260,7 @@ async def compute_plan(
     PV of whole days lands from the plan's, for the buffer and the room for more sun. house: the first
     heat pump with the house model and the room temperature, planned with the house (14); snow_past:
     the last hours (weather, measured planes) to follow snow on the modules from; day_context: days off,
-    home office and times nobody is at home.
+    home office and times nobody is at home; consumed: see flex_loads.
     """
     snow_past = snow_past or []
     warnings: list[str] = []
@@ -2592,6 +2601,7 @@ async def compute_plan(
         chargers=chargers.planning(config, snapshot.states) if chargers else None,
         trips=trips,
         days_off=day_context.days_off,
+        consumed=consumed,
     )
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")

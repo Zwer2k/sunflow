@@ -470,6 +470,7 @@ export default {
   "{count} Tage": "{count} days",
   "{days} Tage mit Zählerwerten und Preis. Hochgerechnet aufs Jahr ohne Jahreszeiten – im Winter nutzt ein Speicher weniger PV als im Sommer. Stundenwerte gleichen Bezug und Einspeisung innerhalb einer Stunde aus, die Ersparnis ist daher etwas zu hoch. Die Strategien kennen Preise und Verbrauch im Voraus – so gut wird keine Planung.": "{days} days with counter values and price. Scaled to a year without seasons – in winter a battery uses less PV than in summer. Hourly values net out import and export within an hour, so the saving is a little too high. The strategies know prices and consumption in advance – no planning gets that good.",
   "{energy} nicht erfüllbar": "{energy} cannot be met",
+  "{energy} schon bekommen": "{energy} already received",
   "{hours} h Historie": "{hours} h history",
   "{min} bis {max}": "{min} to {max}",
   "{names} soll nicht aus dem Hausspeicher laden (Einstellung des Verbrauchers). Das Haus versorgt der Speicher weiter.": "{names} shall not charge from the home battery (the consumer's setting). The battery goes on supplying the house.",

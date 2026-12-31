@@ -354,6 +354,7 @@
   "Sunflow übernimmt die Wärmepumpe (witterungsgeführt): Vorlauf-Soll ihrer Kurve {value} °C wie vorgefunden. Sunflow setzt Max T-Vorlauf auf die Obergrenze und Raumsoll 1 auf den Raum-Soll; die Heizkurve schreibt es, wenn die Regeln es verlangen.": "Sunflow takes over the heat pump (weather dependent): flow setpoint of its curve {value} °C as found. Sunflow sets Max T-Vorlauf to the upper limit and Raumsoll 1 to the room setpoint; it writes the heating curve when the rules ask for it.",
   "Sunflow übernimmt die Wärmepumpe: Max T-Vorlauf {value} °C wie vorgefunden. Das Vorlauf-Ziel folgt ab jetzt Kennlinie und Raum; geschrieben wird, wenn die Regeln es verlangen.": "Sunflow takes the heat pump over: Max T-Vorlauf {value} °C as found. From now on the flow target follows the hold curve and the room; Sunflow writes when the rules ask for it.",
   "Systemspannung in V": "System voltage in V",
+  "Tagesbedarf für heute gedeckt": "Today's need is met",
   "Temperatur oder Ziel nicht lesbar": "Temperature or target not readable",
   "Temperatur und Garantie": "Temperature and warranty",
   "Temperaturkoeffizient ab": "Temperature coefficient from",
