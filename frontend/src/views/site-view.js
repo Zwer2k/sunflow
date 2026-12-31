@@ -1,6 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/site-scene.js";
-import { KINDS, OPTIONS } from "../components/site-inspector.js";
+import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-inspector.js";
 import "../components/window-light.js";
 import "../components/floor-plan.js";
 import { isPlanned, refitPlans } from "../lib/site/rooms.js";
@@ -19,8 +19,12 @@ import { locale, t } from "../lib/i18n.js";
 const REFRESH_MS = 10 * 1000;
 const number = (value, digits = 0) => value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const CHECK_DELAY_MS = 250;
+// A check that did not get through is tried again after this
+const CHECK_AGAIN_MS = 5 * 1000;
 const SNAP = 0.25;
 const SCENES_MAX = 12;
+// How many states of rooms are remembered with the size they were drawn at, more than can be taken back
+const ORIGINS_MAX = 200;
 // The property shown last, so a reload stays on it
 const REMEMBER = "sunflow.site";
 // Whether the lines from the labels to their objects are shown, per browser
@@ -45,6 +49,11 @@ const PRESENT_PART = "#present";
 
 /** How many arrays get a colour of their own in the yield per kWp; the palette has six. */
 const MONTH_COLOURS = 6;
+
+/** The rooms and doors of plans to compare, without what the check fills in besides. */
+const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors }) => [
+  floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]), (doors ?? []).map(({ at, type, width }) => [at, type ?? "door", width ?? 0.9]),
+]));
 
 class SunflowSite extends LitElement {
   static properties = {
@@ -71,7 +80,10 @@ class SunflowSite extends LitElement {
     _editing: { state: true },
     _selected: { state: true },
     _errors: { state: true },
+    _hints: { state: true },
     _error: { state: true },
+    _unchecked: { state: true },
+    _lost: { state: true },
     _busy: { state: true },
     _preview: { state: true },
     _day: { state: true },
@@ -122,6 +134,8 @@ class SunflowSite extends LitElement {
       :host { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 120px); min-height: 520px; }
       .icon { flex-shrink: 0; }
       .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      /* The settings beside the scene list all that is wrong; below the scene they are out of view */
+      .alert.listed { display: none; }
       .bar h1 { margin: 0 6px 0 0; font-size: 22px; }
       .bar .grow { flex: 1; }
       .bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; }
@@ -287,6 +301,7 @@ class SunflowSite extends LitElement {
       }
       @media (max-width: 900px) {
         :host { height: auto; }
+        .alert.listed { display: block; }
         .stage { flex-direction: column; }
         .canvas { height: 62vh; flex: none; }
         /* Viewing on a small screen: the scene fills the screen below where it begins, above the menu at the bottom */
@@ -323,6 +338,7 @@ class SunflowSite extends LitElement {
     this._selected = null;
     this._also = [];
     this._errors = [];
+    this._hints = [];
     this._error = null;
     this._busy = false;
     // The scene shows now, or another time of day (minutes) on another day ("YYYY-MM-DD")
@@ -363,7 +379,13 @@ class SunflowSite extends LitElement {
     this._sliding = false;
     this._history = [];
     this._future = [];
+    // Why the last change is not checked yet, and the rooms a building's new size has no place for
+    this._unchecked = null;
+    this._lost = [];
+    // Buildings as their rooms were last drawn, by id and what became of those rooms at another size
+    this._origins = new Map();
     this._keys = (event) => this._onKey(event);
+    this._online = () => { if (this._unchecked) this._checkNow(); };
   }
 
   connectedCallback() {
@@ -373,6 +395,7 @@ class SunflowSite extends LitElement {
     window.addEventListener("keydown", this._keys);
     window.addEventListener("sf-site-open", this._openAsked);
     window.addEventListener("resize", this._resized);
+    window.addEventListener("online", this._online);
   }
 
   disconnectedCallback() {
@@ -383,6 +406,7 @@ class SunflowSite extends LitElement {
     window.removeEventListener("keydown", this._keys);
     window.removeEventListener("sf-site-open", this._openAsked);
     window.removeEventListener("resize", this._resized);
+    window.removeEventListener("online", this._online);
     // The menu's choice of properties belongs to this page
     window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
   }
@@ -474,6 +498,12 @@ class SunflowSite extends LitElement {
       this._shadingKey = scene.shading_key ?? null;
       this._climate = scene.climate ?? null;
       this._pvgis = Boolean(scene.pvgis);
+      // The house looked into, the plan open and what is wrong belong to the property before; this one opens with its own view
+      this._inside = null;
+      this._plan = null;
+      this._top = false;
+      this._errors = [];
+      this._hints = scene.hints ?? [];
       this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
       this._error = null;
       this._reset();
@@ -496,6 +526,8 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._lost = [];
+    this._origins.clear();
   }
 
   async _refresh() {
@@ -580,23 +612,32 @@ class SunflowSite extends LitElement {
   /** Have the backend check the scene: defaults filled in, orientations computed, or what is wrong where. */
   _check() {
     clearTimeout(this._checkTimer);
-    this._checkTimer = setTimeout(async () => {
-      const sent = this._site;
-      try {
-        const result = await api.checkSiteScene(sent);
-        // A height line being drawn has one point at first: no error yet
-        const drawing = (error) => this._drawing !== null && error.loc?.[0] === "terrain" && error.loc[1] === "lines" && error.loc[2] === this._drawing;
-        this._errors = result.errors.filter((error) => !drawing(error));
-        // A newer change waits for its own check
-        if (!result.errors.length && this._site === sent) {
-          this._site = result.site;
-          this._orientations = result.orientations;
-          this._shadingKey = result.shading_key ?? this._shadingKey;
-        }
-      } catch (err) {
-        this._errors = [{ loc: [], message: err.message }];
-      }
-    }, CHECK_DELAY_MS);
+    this._checkTimer = setTimeout(() => this._checkNow(), CHECK_DELAY_MS);
+  }
+
+  async _checkNow() {
+    const sent = this._site;
+    let result;
+    try {
+      result = await api.checkSiteScene(sent);
+    } catch (err) {
+      // Nothing is wrong with the scene for that: it is tried again, and saving checks anyway
+      this._unchecked = err.message;
+      clearTimeout(this._checkTimer);
+      if (this.isConnected) this._checkTimer = setTimeout(() => this._checkNow(), CHECK_AGAIN_MS);
+      return;
+    }
+    this._unchecked = null;
+    // A height line being drawn has one point at first: no error yet
+    const begun = (error) => this._drawing !== null && error.loc?.[0] === "terrain" && error.loc[1] === "lines" && error.loc[2] === this._drawing;
+    this._errors = result.errors.filter((error) => !begun(error));
+    // A newer change waits for its own check
+    if (!result.errors.length && this._site === sent) {
+      this._site = result.site;
+      this._hints = result.hints ?? [];
+      this._orientations = result.orientations;
+      this._shadingKey = result.shading_key ?? this._shadingKey;
+    }
   }
 
   _remembering() {
@@ -606,12 +647,14 @@ class SunflowSite extends LitElement {
     this._steps = { undo: this._history.length, redo: 0 };
   }
 
-  /** Change the site, remembering the state before for undo. */
   willUpdate(changed) {
     // Leaving the terrain or the editor ends a line being drawn
     if (this._drawing !== null && (!this._terrainEdit || !this._editing) && (changed.has("_terrainEdit") || changed.has("_editing"))) this._finishLine();
+    // The floor looked into may be gone: its rooms taken back, or the house made lower
+    if (this._inside && !this._insideNow()) this._leaveInside();
   }
 
+  /** Change the site, remembering the state before for undo. */
   _change(mutate) {
     this._remembering();
     const site = structuredClone(this._site);
@@ -621,13 +664,32 @@ class SunflowSite extends LitElement {
     this._check();
   }
 
-  /** The rooms of buildings whose outside just changed follow it. */
+  /**
+   * The rooms of buildings whose outside just changed follow it, always from where they were last drawn: so a size
+   * corrected brings back what a mistyped one had no place for.
+   */
   _refit(site) {
+    const lost = [];
     for (const object of site.objects) {
-      if (!(object.plans ?? []).length) continue;
       const before = this._site.objects.find((entry) => entry.id === object.id);
-      if (before) object.plans = refitPlans(before, object);
+      if (!before || !(object.plans ?? []).length) continue;
+      const now = roomsIn(before.plans);
+      // Drawn in this very step, they fit already
+      if (roomsIn(object.plans) !== now) continue;
+      const drawn = this._origins.get(`${object.id} ${now}`);
+      const from = drawn && (drawn.wings ?? []).length === (object.wings ?? []).length ? drawn : before;
+      object.plans = refitPlans(from, { ...object, plans: from.plans });
+      this._origins.set(`${object.id} ${roomsIn(object.plans)}`, from);
+      // A wing taken away takes its rooms along
+      if ((object.wings ?? []).length < (from.wings ?? []).length) continue;
+      for (const { floor, rooms } of from.plans) {
+        const there = new Set(object.plans.find((plan) => plan.floor === floor)?.rooms.map((room) => room.id));
+        rooms.forEach((room, index) => { if (!there.has(room.id)) lost.push(room.name || t("Raum {number}", { number: index + 1 })); });
+      }
     }
+    this._lost = lost;
+    // A slider leaves many behind
+    for (const key of [...this._origins.keys()].slice(0, -ORIGINS_MAX)) this._origins.delete(key);
   }
 
   /** From the floor plan to a window's settings: back to the building, its facade with the window chosen. */
@@ -661,6 +723,7 @@ class SunflowSite extends LitElement {
     if (!state) return;
     to.push(structuredClone(this._site));
     this._site = state;
+    this._lost = [];
     if (this._selected && !state.objects.some((object) => object.id === this._selected)) this._selected = null;
     this._steps = { undo: this._history.length, redo: this._future.length };
     this._check();
@@ -683,12 +746,21 @@ class SunflowSite extends LitElement {
       this._measure = false;
       return;
     }
-    if (!this._editing) return;
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
+    if (event.key === "Escape" && !typing && this._insideNow()) {
+      this._leaveInside();
+      return;
+    }
+    if (!this._editing) return;
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    const back = command && ["z", "y"].includes(key);
     // The floor plan has keys of its own; only taking back is shared
-    if (this.renderRoot.querySelector("sf-floor-plan") && !(command && ["z", "y"].includes(key))) return;
+    if (this.renderRoot.querySelector("sf-floor-plan") && !back) return;
+    // The house looked into stays where it is
+    if (this._insideNow() && !back) return;
+    // The facades' windows have keys of their own, too: with none chosen there the house is not meant either
+    if ((event.key.startsWith("Arrow") || ["Delete", "Backspace"].includes(event.key) || (command && key === "d")) && event.composedPath().some((element) => element.dataset?.keys === "own")) return;
     if (event.key === "Escape") {
       if (this._drawing !== null) {
         this._finishLine();
@@ -994,21 +1066,29 @@ class SunflowSite extends LitElement {
     }
   }
 
-  async _applyJson({ id, value }) {
+  async _applyJson({ id, value, taken, refused }) {
     const candidate = structuredClone(this._site);
     if (id) candidate.objects[candidate.objects.findIndex((object) => object.id === id)] = value;
     else Object.assign(candidate, value, { objects: candidate.objects, id: candidate.id });
+    let result;
     try {
-      const result = await api.checkSiteScene(candidate);
-      this._errors = result.errors;
-      if (result.errors.length) return;
-      this._remembering();
-      this._site = result.site;
-      this._orientations = result.orientations;
-      if (id) this._selected = value.id;
+      result = await api.checkSiteScene(candidate);
     } catch (err) {
-      this._errors = [{ loc: [], message: err.message }];
+      refused(err.message);
+      return;
     }
+    if (result.errors.length) {
+      refused(result.errors.map((error) => errorText(candidate, error)).join("\n"));
+      return;
+    }
+    taken();
+    this._remembering();
+    // A size typed here moves the rooms as anywhere else
+    this._refit(result.site);
+    this._site = result.site;
+    this._orientations = result.orientations;
+    if (id) this._selected = value.id;
+    this._check();
   }
 
   async _save() {
@@ -1165,7 +1245,7 @@ class SunflowSite extends LitElement {
 
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
-    this._inside = null;
+    this._leaveInside();
     this._shade = { ...this._shade, open: !this._shade.open };
     if (this._shade.open && this._learned === null) {
       this._learned = [];
@@ -1180,6 +1260,12 @@ class SunflowSite extends LitElement {
   /** Cast the rays in the scene as it stands, show the result on the modules and keep it with the property. */
   async _computeShading() {
     this._shade = { ...this._shade, busy: true, progress: 0 };
+    if (this._inside) {
+      // An opened house lets light through where walls are
+      this._leaveInside();
+      await this.updateComplete;
+      await this._scene.updateComplete;
+    }
     try {
       const key = this._shadingKey ?? "unsaved";
       const result = await this._scene.computeShading((share) => { this._shade = { ...this._shade, progress: share }; });
@@ -1199,7 +1285,7 @@ class SunflowSite extends LitElement {
   _arrayName(array) {
     const object = this._site?.objects.find((entry) => entry.id === array.object);
     const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
-    const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const surface = (owner && owner !== object ? wingSurfaces(owner) : OPTIONS.surface)[owner?.pv?.[array.index]?.surface];
     const plane = this._planes.find((entry) => entry.key === array.plane)?.name;
     const name = object?.name ?? KINDS[object?.kind] ?? array.object;
     return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface, plane].filter(Boolean).join(" · ");
@@ -1308,11 +1394,12 @@ class SunflowSite extends LitElement {
           : nothing}
       </div>` : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${this._editing && !plan ? this._renderTrouble() : nothing}
       ${!this._saved && this._site && !this._error
         ? html`<div class="alert info" role="status">${t("Vorschlag aus deiner Konfiguration: Dachflächen, Speicher und Wallboxen. Unter „Bearbeiten“ passt du ihn an und speicherst ihn.")}</div>`
         : nothing}
       <div class="stage ${this._editing ? "" : "viewing"}">
-        ${this._editing && !this._hidePalette && !plan ? this._renderPalette() : nothing}
+        ${this._editing && !this._hidePalette && !plan && !inside ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
@@ -1395,7 +1482,7 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .object=${plan} .floor=${this._plan.floor} .north=${this._site.north ?? 0} .steps=${this._steps}
+          ? html`<sf-floor-plan .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${this._troubles()}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
               @undo=${() => this._undo()} @redo=${() => this._redo()} @inside=${(event) => { this._plan = null; this._lookIn(plan.id, event.detail.floor); }}
               @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}
@@ -1403,6 +1490,27 @@ class SunflowSite extends LitElement {
           : nothing}
       </div>
     `;
+  }
+
+  /** What keeps the scene from being saved, or a change from being checked, and rooms that do not fit their building, as texts. */
+  _troubles() {
+    return [
+      ...this._errors.map((error) => errorText(this._site, error)),
+      ...(this._unchecked ? [t("Sunflow konnte die letzte Änderung noch nicht prüfen ({error}) und versucht es gleich wieder. Speichern geht trotzdem.", { error: this._unchecked })] : []),
+      // A plan for a floor the house lost waits for it to come back: nothing to do
+      ...this._hints.filter(({ kind }) => kind !== "no_floor").map(({ loc, message }) => errorText(this._site, { loc: loc.slice(0, 3), message })),
+    ];
+  }
+
+  /** Beside the buttons above: why the scene cannot be saved, where the settings with the full list are not in view, and rooms that went. */
+  _renderTrouble() {
+    const [first] = this._troubles();
+    const listed = this._errors.length > 0 && !this._hideInspector;
+    return html`
+      ${first ? html`<div class="alert warn ${listed ? "listed" : ""}" role="alert">${first}</div>` : nothing}
+      ${this._lost.length
+        ? html`<div class="alert warn" role="alert">${t("Bei dieser Größe ist kein Platz mehr für: {rooms}. Mit der richtigen Größe oder „Rückgängig“ kommen die Räume wieder.", { rooms: this._lost.join(", ") })}</div>`
+        : nothing}`;
   }
 
   _renderTabs() {
@@ -1471,7 +1579,7 @@ class SunflowSite extends LitElement {
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
         ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
         ${chosen.kind === "building" && !more
-          ? html`<button @click=${() => { this._plan = { id: chosen.id, floor: chosen.plans?.[0]?.floor ?? 0 }; }}>${t("Räume")}</button>` : nothing}
+          ? html`<button @click=${() => { this._plan = { id: chosen.id, floor: Math.max(0, storeys(chosen).findIndex((_, at) => isPlanned(chosen, at))) }; }}>${t("Räume")}</button>` : nothing}
         <button @click=${() => { this._selected = null; this._also = []; }}>${t("Fertig (Esc)")}</button></div>`;
     }
     return nothing;
@@ -1483,20 +1591,35 @@ class SunflowSite extends LitElement {
       .sort((a, b) => Number(Boolean(b.hub)) - Number(Boolean(a.hub)));
   }
 
-  /** The floor looked into, as long as it has rooms. */
+  /** The floor looked into, as long as it is there and has rooms. */
   _insideNow() {
     const object = this._inside && this._site?.objects.find((entry) => entry.id === this._inside.id);
-    return object && isPlanned(object, this._inside.floor) ? this._inside : null;
+    return object && this._inside.floor < storeys(object).length && isPlanned(object, this._inside.floor) ? this._inside : null;
+  }
+
+  /** Back outside, to the view from before. */
+  _leaveInside() {
+    if (!this._inside) return;
+    this._inside = null;
+    this._top = this._topOutside;
   }
 
   _lookIn(id = null, floor = null) {
     const object = this._open3d().find((entry) => entry.id === id) ?? this._open3d()[0];
     if (!object) return;
+    if (!this._inside) {
+      this._topOutside = this._top;
+      this._top = false;
+    }
     this._inside = { id: object.id, floor: floor ?? storeys(object).findIndex((_, at) => isPlanned(object, at)) };
     // Worked out on the closed house
     this._shade = { ...this._shade, open: false };
     this._measure = false;
-    this._top = false;
+    // Nothing is placed or drawn on the plot from in there
+    this._placing = null;
+    this._variants = null;
+    this._plotEdit = false;
+    this._terrainEdit = false;
   }
 
   /** While looking inside: the floors, back outside, and from there to the plan. */
@@ -1504,9 +1627,9 @@ class SunflowSite extends LitElement {
     const object = this._site.objects.find((entry) => entry.id === id);
     const floors = storeys(object).map((_, at) => at).filter((at) => isPlanned(object, at));
     return html`<div class="hint" role="group" aria-label=${t("Etage")}>
-      <span class="tools"><button @click=${() => { this._inside = null; }}>${t("Von außen")}</button>
+      <span class="tools"><button title=${t("Von außen (Esc)")} @click=${() => this._leaveInside()}>${t("Von außen")}</button>
         ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${at ? t("{number}. OG", { number: at }) : t("EG")}</button>`)}</span>
-      ${this._editing ? html`<button @click=${() => { this._inside = null; this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
+      ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
   }
 
   /** The tools of the view, floating over the scene. */
@@ -1524,16 +1647,16 @@ class SunflowSite extends LitElement {
       ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
       <span class="sep"></span>
       ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
-      ${this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => { if (this._inside) this._inside = null; else this._lookIn(); }, Boolean(this._insideNow())) : nothing}
+      ${this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => { if (this._inside) this._leaveInside(); else this._lookIn(); }, Boolean(this._insideNow())) : nothing}
       ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Strg beim Ziehen fein (2,5 cm), Alt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
       ${this._editing
         ? html`<span class="sep extra"></span>
-            ${tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
+            ${this._insideNow() ? nothing : tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
             ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
             ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
-            ${tool("pin", t("Diese Ansicht beim Öffnen zeigen"), () => this._keepView(), undefined, true)}
+            ${this._insideNow() ? nothing : tool("pin", t("Diese Ansicht beim Öffnen zeigen"), () => this._keepView(), undefined, true)}
             <span class="sep extra"></span>`
         : nothing}
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}

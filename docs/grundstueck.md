@@ -80,7 +80,7 @@ Palette und rechts die Einstellungen.
    Grundstück selbst.
 5. **Speichern**: „Speichern“ sichert die Szene, „Verwerfen“ kehrt zur gespeicherten zurück,
    „Fertig“ schließt den Editor. „Frühere Fassung“ holt die Fassung vor der zuletzt gespeicherten
-   zurück; Sunflow hebt bis zu 20 auf.
+   zurück; Sunflow hebt bis zu 20 auf. Lässt sich etwas so nicht speichern, steht der Grund daneben.
 
 | Taste | Wirkung |
 |---|---|
@@ -91,6 +91,9 @@ Palette und rechts die Einstellungen.
 | Strg beim Ziehen | rastet fein: ein Zehntel des Rasters (2,5 cm, beim Drehen 1,5°) |
 | Alt beim Ziehen | setzt frei statt im Raster |
 | Esc | bricht ab |
+
+In einer Fassade gelten die Tasten dem gewählten Fenster: Die Pfeiltasten verschieben es um 5 cm (Alt: 1 cm),
+Entf entfernt es, Esc hebt die Auswahl auf.
 
 ### Objekte
 
@@ -164,12 +167,17 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
   Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür, Tor) setzt
   ein Fenster an die nächste freie Stelle. Ziehen verschiebt es und rastet an den Kanten der anderen ein
-  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Die **Form**
+  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Ein Fenster
+  bleibt dabei in seiner Wand und springt über Stellen, vor denen ein Anbau steht (grau eingezeichnet).
+  Mit der Tastatur springt Tab von Fenster zu Fenster, die Eingabetaste wählt. Maße darfst du in Metern,
+  Zentimetern oder Millimetern eintippen (1,2, 120 oder 1200); was nicht in die Wand passt, wird zum
+  nächsten möglichen Wert. Die **Form**
   ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
   Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
   Flügel und Felder teilen das Glas. Ein Fenster lässt sich daneben kopieren oder auf die anderen
   Etagen übernehmen. Ein Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern), die
-  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster.
+  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster;
+  ihre Seiten, Dachflächen und Neigungen heißen danach, wohin sie schauen (vorn ist die Straße).
 - **Anbauten**, **Gauben, Dachfenster, Schornsteine**: Gebäudeteile mit
   eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
   Schornsteine bleiben die Module frei.
@@ -182,23 +190,29 @@ Der Grundriss zeigt eine Etage von oben, vorn (die Straße) ist unten. Eine Etag
 Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezeichnet, Anbauten gehören dazu.
 
 - **Wand**: Ein Klick in einen Raum setzt eine Wand quer hindurch, ausgehend von der Wand, der der Zeiger am
-  nächsten ist. Die Vorschau zeigt vorher die Maße beider Räume. **Ziehen** von einer Wand in den Raum
-  trennt eine Ecke ab, etwa ein Gäste-WC. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
+  nächsten ist. Die Vorschau zeigt vorher die Maße beider Räume. Oder du **ziehst die Wand**, wie sie laufen
+  soll: geradeaus bis zur nächsten; um die Ecke geführt trennt sie eine Ecke ab, etwa ein Gäste-WC. Die
+  anderen Wände bleiben dabei stehen. Den neuen Raum benennst du gleich rechts, ein Klick auf einen
   Vorschlag genügt.
-- **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang. „Anders
-  herum öffnen“ dreht den Anschlag.
-- **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Seine Form und Höhe änderst du in der Fassade.
-- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern.
+- **Tür**: Ein Klick auf eine Wand setzt eine Tür, wahlweise als Glastür oder offener Durchgang; in einer
+  Außenwand wird es eine Haustür. „Anders herum öffnen“ dreht den Anschlag.
+- **Fenster**: Ein Klick auf eine Außenwand setzt ein Fenster. Art, Breite, Höhe und Brüstungshöhe stehen
+  rechts, seine Form änderst du in der Fassade.
+- **Auswählen**: Raum, Wand, Tür oder Fenster anklicken und rechts ändern, oder Wände, Türen und Fenster
+  an ihren Platz ziehen.
 
-Wände, Türen und Fenster lassen sich mit jedem Werkzeug ziehen. Wände bewegen sich in Schritten von 5 cm
-und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau); die Pfeiltasten verschieben, was
-gewählt ist, Entf entfernt es. Eine gewählte Wand zeigt den lichten Abstand auf beiden Seiten, ein Raum
-seine Breite und Tiefe: **eine Zahl aus dem Bauplan eintippen**, und die Wand rückt dorthin. Eine
-Wand entfernen verbindet die Räume, so entstehen auch L-förmige.
+Wände bewegen sich in Schritten von 5 cm und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau).
+Die Pfeiltasten verschieben, was gewählt ist, am Touchscreen die Knöpfe „1 cm“; Entf entfernt es. Eine
+gewählte Wand zeigt den lichten Abstand auf beiden Seiten, ein Raum seine Breite und Tiefe: **eine Zahl aus
+dem Bauplan eintippen**, und die Wand rückt dorthin. Die Zahl darf in Metern, Zentimetern oder Millimetern
+sein (3,76, 376 oder 3760); passt sie nicht, steht dabei, wie viel möglich ist. Eine Wand entfernen
+verbindet die Räume, so entstehen auch L-förmige.
 
 Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
-Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert
-sich die Größe des Hauses, gehen die Räume mit. Dachgeschoss und Keller lassen sich noch nicht einteilen.
+Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert sich
+die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine
+Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Dachgeschoss und Keller lassen sich
+noch nicht einteilen.
 
 **Ins Haus sehen**: „3D“ im Grundriss oder das Raumsymbol unten in der Szene zeigt die Etage räumlich, wie
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
@@ -483,9 +497,15 @@ nehmen:
 
 - **Sonne**: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, gezählt nach dem besonnten Teil
   des Glases.
-- **Himmel**: wie viel vom Himmelslicht ankommt, gegenüber einem Fenster, vor dem nichts steht.
+- **Himmel**: wie viel vom Himmelslicht ankommt. 100 % bekäme das gleiche Fenster, wenn nichts davor
+  stünde.
 - **Licht**: der Verlust im Jahr durch das, was oben angehakt ist – „mit den geplanten Modulen“ (alle
-  PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“.
+  PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“. Die Spalte
+  erscheint nur, wenn etwas geplant ist oder eine Markise da ist, und etwas davon angehakt ist.
+
+„verdeckt“ steht bei Fenstern, vor denen direkt etwas steht, etwa eine angebaute Garage. Fenster hinter
+einem Anbau fehlen in der Liste. Dachfenster und Gauben heißen nach ihrer Dachseite. Namen, Farben und
+Räume kannst du danach ändern, ohne neu zu berechnen.
 
 Ein Klick auf ein Fenster zeigt es Monat für Monat, als Licht eines üblichen Jahres oder als
 Sonnenstunden, und sagt den Unterschied zwischen Sommer und Winter. „Fenster einfärben“ zeigt das

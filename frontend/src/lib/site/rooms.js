@@ -7,18 +7,31 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { autoOpenings, crossings, openingSize, storeys, wingOwner } from "./openings.js";
+import { autoOpenings, crossings, floorBase, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
-// Points nearer than this are one, and a point this near a wall is on it (metres)
-const NEAR = 0.015;
+// Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
+// this they are one, and one this near a wall is on it (metres)
+const GRID = 0.005;
+const NEAR = 0.0045;
+// Edges of a building's parts that miss each other by less stand in one line ...
+const MEET = 0.02;
+// ... so what is on one of them may be this far from the edge itself
+const BESIDE = MEET + NEAR;
 export const OUTER_WALL = 0.36;
 export const INNER_WALL = 0.12;
-// The narrowest a room may get when a wall is moved, between the middles of its walls
-const NARROWEST = 0.35;
-const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
+// The narrowest a room may get between the faces of its walls
+const NARROWEST = 0.2;
+// Walls of different thickness meet in a step where they turn by less (sine of the angle): their faces would cross far away
+const FLAT = 0.2;
+// What a door keeps clear of the walls at the ends of its own, and the narrowest one
+const DOOR_CLEAR = 0.03;
+export const DOOR_LEAST = 0.5;
+// Away from the house in a wing's own direction, in the building's frame
+const WING_AWAY = { front: [0, 1], right: [1, 0], back: [0, -1], left: [-1, 0] };
 
-const cm = (value) => Math.round(value * 100) / 100;
-const point = ([x, z]) => [cm(x), cm(z)];
+// The same half step always goes the same way, whatever was worked out with it
+const snapped = (value) => Math.round(value / GRID + 1e-6) / Math.round(1 / GRID);
+const point = ([x, z]) => [snapped(x), snapped(z)];
 const same = (a, b) => Math.abs(a[0] - b[0]) < NEAR && Math.abs(a[1] - b[1]) < NEAR;
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -32,6 +45,9 @@ export const heading = (a, b) => {
   return [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
 };
 const edges = (ring) => ring.map((a, index) => [a, ring[(index + 1) % ring.length]]);
+
+/** The way round an outline. */
+const round = (ring) => edges(ring).reduce((sum, [a, b]) => sum + distance(a, b), 0);
 
 /** Area of an outline, positive when it runs the way all of them do here. */
 export function area(ring) {
@@ -48,7 +64,7 @@ export function nearest(p, a, b) {
 }
 
 const isOn = (p, a, b) => nearest(p, a, b).away < NEAR;
-const onRing = (p, ring) => edges(ring).some(([a, b]) => isOn(p, a, b));
+const onRing = (p, ring, near = NEAR) => edges(ring).some(([a, b]) => nearest(p, a, b).away < near);
 /** Whether a stretch lies on one edge of an outline. */
 const liesOn = (a, b, ring) => edges(ring).some(([c, d]) => isOn(a, c, d) && isOn(b, c, d));
 
@@ -56,15 +72,19 @@ export function inside(ring, p) {
   return crossings(ring, 1, p[1]).some(([from, to]) => p[0] >= from && p[0] <= to);
 }
 
-/** An outline without corners that are none: points falling together or lying straight between their neighbours. */
+/** An outline without corners that are none: points falling together, lying straight between their neighbours, or at the tip of a way out and back. */
 export function tidy(ring) {
-  const apart = ring.filter((p, index) => !same(p, ring[(index + ring.length - 1) % ring.length]));
-  const kept = apart.filter((p, index) => {
-    const before = apart[(index + apart.length - 1) % apart.length];
-    const after = apart[(index + 1) % apart.length];
-    return Math.abs(cross(heading(before, p), heading(p, after))) > 0.002 || dot(heading(before, p), heading(p, after)) < 0;
-  });
-  return kept.length >= 3 ? kept : apart;
+  let kept = ring;
+  for (let count = 0; kept.length >= 3 && kept.length !== count;) {
+    count = kept.length;
+    kept = kept.filter((p, index) => !same(p, kept[(index + kept.length - 1) % kept.length]));
+    const all = kept;
+    kept = all.filter((p, index) => {
+      const [before, after] = [all[(index + all.length - 1) % all.length], all[(index + 1) % all.length]];
+      return Math.abs(cross(heading(before, p), heading(p, after))) > 0.002;
+    });
+  }
+  return kept.length >= 3 ? kept : ring;
 }
 
 /** An outline with further points put in where they lie on its edges. */
@@ -76,9 +96,9 @@ function noded(ring, points) {
   });
 }
 
-/** Whether an outline is one a room can have: not crossing itself, running the right way, not too narrow. */
-function sound(ring) {
-  if (ring.length < 3 || area(ring) < NARROWEST * NARROWEST) return false;
+/** Whether an outline is one a room can have: not crossing or touching itself, running the right way, nowhere narrower than told. */
+function sound(ring, least = 0) {
+  if (ring.length < 3 || area(ring) < Math.max(least * least, 0.001)) return false;
   const all = edges(ring);
   if (all.some(([a, b]) => distance(a, b) < NEAR)) return false;
   for (let i = 0; i < all.length; i++) {
@@ -88,17 +108,27 @@ function sound(ring) {
       if (next) continue;
       const side = (p, q, r) => cross(minus(q, p), minus(r, p));
       if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return false;
-      // Edges running back beside each other leave a sliver between them
-      const opposite = dot(heading(a, b), heading(c, d)) < -0.99;
-      if (opposite) {
-        const way = heading(a, b);
-        const [from, to] = [Math.max(0, dot(minus(d, a), way)), Math.min(distance(a, b), dot(minus(c, a), way))];
-        const apart = cross(way, minus(c, a));
-        if (to - from > NEAR && apart < NARROWEST && apart > -NARROWEST && inside(ring, along(along(a, way, (from + to) / 2), [-way[1], way[0]], apart / 2))) return false;
-      }
+      if (isOn(c, a, b) || isOn(d, a, b) || isOn(a, c, d) || isOn(b, c, d)) return false;
+      // Edges running back beside each other leave a sliver between them, or nothing at all
+      const way = heading(a, b);
+      if (dot(way, heading(c, d)) > -0.99) continue;
+      const [from, to] = [Math.max(0, dot(minus(d, a), way)), Math.min(distance(a, b), dot(minus(c, a), way))];
+      const apart = cross(way, minus(c, a));
+      if (to - from < NEAR || Math.abs(apart) >= Math.max(least - 0.001, NEAR)) continue;
+      if (Math.abs(apart) < NEAR || inside(ring, along(along(a, way, (from + to) / 2), [-way[1], way[0]], apart / 2))) return false;
     }
   }
   return true;
+}
+
+/** The outside of a floor: its outline and how thick the walls are. */
+export function shellOf(object, floor) {
+  return { outline: planOutline(object, floor), outer: object.outer_wall ?? OUTER_WALL, inner: object.inner_wall ?? INNER_WALL };
+}
+
+/** Whether an outline leaves a room between the faces of its walls. */
+function fits(points, { outline, outer, inner }) {
+  return sound(points) && sound(clearOutline(points, outline, outer, inner), NARROWEST);
 }
 
 /** Two outlines side by side as one; null when they share no wall, or one lies round the other. */
@@ -119,70 +149,132 @@ export function joined(one, other) {
   return rest.length ? null : tidy(ring);
 }
 
-/** Where a part of a building stands in the building's frame: turns its own [x, z] into the building's. */
-function placeOf(object, wing) {
-  if (wing === null) return (p) => p;
-  const { side = "right", offset = 0 } = object.wings[wing];
-  const deep = (object.wings[wing].depth ?? 4) / 2;
-  const turn = WING_TURN[side];
-  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-  const out = [sin, cos];
-  // To the right seen from outside
-  const right = [cos, -sin];
-  const half = (side === "left" || side === "right" ? object.width : object.depth) / 2 + deep;
-  const centre = [out[0] * half + right[0] * offset, out[1] * half + right[1] * offset];
-  return ([x, z]) => [centre[0] + right[0] * x + out[0] * z, centre[1] + right[1] * x + out[1] * z];
+/** Values in order, those nearer than told as one; the first of them counts. */
+function lines(values, near = NEAR) {
+  const kept = [];
+  for (const value of values) if (!kept.some((other) => Math.abs(other - value) < near)) kept.push(value);
+  return kept.sort((a, b) => a - b);
 }
 
-/** The parts of a building that reach a floor: the building itself (wing null) and its wings. */
-function partsAt(object, floor) {
-  const wings = (object.wings ?? []).map((wing, index) => ({ wing: index, owner: wingOwner(object, wing) })).filter(({ owner }) => storeys(owner).length > floor);
-  return [{ wing: null, owner: object }, ...wings];
+/** The outlines round those cells of a grid whose middle passes, the largest first; one round a hole runs the other way and is left out. */
+function traced(xs, zs, passes) {
+  const cells = xs.slice(1).map((x, i) => zs.slice(1).map((z, j) => passes([(xs[i] + x) / 2, (zs[j] + z) / 2])));
+  const from = new Map();
+  const edge = (a, b) => from.set(a.join(), [...(from.get(a.join()) ?? []), { a, b }]);
+  cells.forEach((column, i) => column.forEach((full, j) => {
+    if (!full) return;
+    if (!column[j - 1]) edge([i, j], [i + 1, j]);
+    if (!cells[i + 1]?.[j]) edge([i + 1, j], [i + 1, j + 1]);
+    if (!column[j + 1]) edge([i + 1, j + 1], [i, j + 1]);
+    if (!cells[i - 1]?.[j]) edge([i, j + 1], [i, j]);
+  }));
+  const rings = [];
+  while (from.size) {
+    let step = from.values().next().value[0];
+    const ring = [];
+    while (step) {
+      const left = from.get(step.a.join()).filter((other) => other !== step);
+      if (left.length) from.set(step.a.join(), left);
+      else from.delete(step.a.join());
+      ring.push([xs[step.a[0]], zs[step.a[1]]]);
+      // Where two cells touch with a corner only, it goes on round its own
+      const way = minus(step.b, step.a);
+      step = (from.get(step.b.join()) ?? []).reduce((best, other) => (!best || cross(way, minus(other.b, other.a)) > cross(way, minus(best.b, best.a)) ? other : best), null);
+    }
+    rings.push(tidy(ring));
+  }
+  return rings.filter((ring) => area(ring) > 0.001).sort((a, b) => area(b) - area(a));
 }
+
+/**
+ * A part of a building (wing null: the house itself) with half its size, and the ways between its own
+ * frame and the building's. A wing's own frame has x to the right seen from outside and z away from the house.
+ */
+function partOf(object, wing) {
+  if (wing === null) return { wing, name: null, owner: object, half: [object.width / 2, object.depth / 2], out: (p) => p, back: (p) => p };
+  const { side = "right", offset = 0, name = null } = object.wings[wing];
+  const owner = wingOwner(object, object.wings[wing]);
+  const away = WING_AWAY[side];
+  const right = [away[1], -away[0]];
+  const far = ((side === "left" || side === "right" ? object.width : object.depth) + owner.depth) / 2;
+  const centre = along(along([0, 0], away, far), right, offset);
+  return {
+    wing, name, owner, half: [owner.width / 2, owner.depth / 2],
+    out: ([x, z]) => along(along(centre, right, x), away, z),
+    back: (p) => [dot(minus(p, centre), right), dot(minus(p, centre), away)],
+  };
+}
+
+const rectangle = ({ half: [w, d], out }) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(out).map(point);
+
+/** The parts of a building that reach a floor: the house itself and its wings. */
+function partsAt(object, floor) {
+  return [null, ...(object.wings ?? []).keys()].map((wing) => partOf(object, wing)).filter(({ wing, owner }) => wing === null || storeys(owner).length > floor);
+}
+
+/** The outlines of those parts: [{wing, owner, outline}]. */
+export const partOutlines = (object, floor) => partsAt(object, floor).map((part) => ({ wing: part.wing, owner: part.owner, outline: rectangle(part) }));
 
 /** The outside of a floor's walls: the building with the wings that reach up to it. */
 export function planOutline(object, floor) {
-  const rect = ({ wing, owner }) => {
-    const [w, d] = [owner.width / 2, owner.depth / 2];
-    return [[-w, -d], [w, -d], [w, d], [-w, d]].map(placeOf(object, wing)).map(point);
-  };
-  return partsAt(object, floor).map(rect).reduce((whole, part) => joined(whole, part) ?? whole);
+  return outlineOf(partsAt(object, floor));
+}
+
+/** The lines the edges of a building's parts lie on, across and deep. */
+const frameOf = (parts) => [0, 1].map((axis) => lines(parts.flatMap((part) => rectangle(part).map((p) => p[axis])), MEET));
+
+function outlineOf(parts) {
+  const rects = parts.map(rectangle);
+  if (rects.length === 1) return rects[0];
+  const rings = traced(...frameOf(parts), (p) => rects.some((rect) => inside(rect, p)));
+  // A wing that does not touch the house is none of its rooms
+  return rings.find((ring) => inside(ring, [0, 0])) ?? rects[0];
 }
 
 const FACADES = {
   front: ([w, d], x) => [x, d], back: ([w, d], x) => [-x, -d], left: ([w], x) => [-w, x], right: ([w], x) => [w, -x],
 };
 
+/** Whether an opening belongs to a floor or reaches into it from the one below. */
+function reaches(owner, opening, floor) {
+  if ((opening.floor ?? 0) === floor) return true;
+  const low = openingBottom(owner, opening);
+  return low < floorBase(owner, floor + 1) - 0.1 && low + openingSize(opening).height > floorBase(owner, floor) + 0.1;
+}
+
 /** The windows and doors in a floor's outer walls as stretches from a to b on their outside; index null: spread by Sunflow. */
 export function planOpenings(object, floor) {
   const outline = planOutline(object, floor);
-  return partsAt(object, floor).flatMap(({ wing, owner }) => {
-    const place = placeOf(object, wing);
-    const half = [owner.width / 2, owner.depth / 2];
+  return partsAt(object, floor).flatMap(({ wing, owner, half, out }) => {
     const auto = ["front", "back", "left", "right"].flatMap((side) => autoOpenings(owner, side, wing !== null)).map((opening) => ({ opening, index: null }));
     return [...(owner.openings ?? []).map((opening, index) => ({ opening, index })), ...auto]
-      .filter(({ opening }) => (opening.floor ?? 0) === floor)
+      .filter(({ opening }) => reaches(owner, opening, floor))
       .map(({ opening, index }) => {
         const side = opening.facade ?? "front";
         const { width } = openingSize(opening);
-        const ends = [-1, 1].map((sign) => place(FACADES[side](half, (opening.offset ?? 0) + (sign * width) / 2)));
+        const ends = [-1, 1].map((sign) => out(FACADES[side](half, (opening.offset ?? 0) + (sign * width) / 2)));
         return { wing, index, side, opening, a: ends[0], b: ends[1] };
       });
-  }).filter(({ a, b }) => onRing(middle(a, b), outline));
+  }).filter(({ a, b }) => onRing(middle(a, b), outline, BESIDE));
 }
 
-/** The facade a place on a floor's outside belongs to: {wing, side, offset along it}; null where there is none. */
+/**
+ * The facade a place on a floor's outside belongs to: {wing, side, offset along it, from, to}, the last two the ends
+ * of its stretch there, where no wing stands against it. Null where there is none.
+ */
 export function facadeAt(object, floor, p) {
   let best = null;
-  for (const { wing, owner } of partsAt(object, floor)) {
-    const place = placeOf(object, wing);
-    const half = [owner.width / 2, owner.depth / 2];
+  const outline = planOutline(object, floor);
+  for (const { wing, owner, half, out } of partsAt(object, floor)) {
     for (const side of ["front", "back", "left", "right"]) {
       if (wing !== null && side === "back") continue;
-      const long = side === "left" || side === "right" ? owner.depth : owner.width;
-      const [a, b] = [-long / 2, long / 2].map((x) => place(FACADES[side](half, x)));
-      const found = nearest(p, a, b);
-      if (!best || found.away < best.away) best = { wing, side, away: found.away, offset: cm((found.at - 0.5) * long), length: long, place: found.place, a, b };
+      for (const [from, to] of stretches(owner, side, floor)) {
+        const [a, b] = [from, to].map((x) => out(FACADES[side](half, x)));
+        const found = nearest(p, a, b);
+        // Another wing may stand against a wing's side
+        if ((best && found.away >= best.away) || !onRing(found.place, outline, BESIDE)) continue;
+        best = { wing, side, away: found.away, offset: from + found.at * (to - from), from, to, place: found.place, a, b };
+      }
     }
   }
   return best;
@@ -190,8 +282,18 @@ export function facadeAt(object, floor, p) {
 
 /** The plan of a floor as kept with the building, or a new one: the whole floor as one room. */
 export function planOf(object, floor) {
+  const outline = planOutline(object, floor);
   const kept = (object.plans ?? []).find((plan) => plan.floor === floor && plan.rooms.length);
-  return kept ?? { floor, rooms: [{ id: "room-1", name: null, points: planOutline(object, floor) }], doors: [] };
+  if (!kept) return { floor, rooms: [{ id: "room-1", name: null, points: outline }], doors: [] };
+  // A centimetre between a room and the outside is none: that was rounded another way once
+  const rooms = kept.rooms.map((room) => ({ ...room, points: tidy(room.points.map((p) => settled(p, outline))) }));
+  return { ...kept, doors: kept.doors ?? [], rooms };
+}
+
+/** A point beside an outline put on it. */
+function settled(p, outline) {
+  const found = edges(outline).map(([a, b]) => nearest(p, a, b)).reduce((best, entry) => (entry.away < best.away ? entry : best));
+  return found.away < MEET ? point(found.place) : p;
 }
 
 const HUES = ["#4a90d9", "#e0a100", "#3aa675", "#c56bb0", "#e07b4a", "#7a7ad6", "#4fb3bf", "#a3a33c"];
@@ -237,8 +339,9 @@ export function wholeWall(walls, wall) {
   return { a: spots[0], b: spots.at(-1), pieces: found };
 }
 
-/** The plan with a wall moved sideways (to the left of its direction from a to b); null where that is not possible. */
-export function moveWall(plan, outline, wall, by) {
+/** The plan with a wall moved sideways (to the left of its direction from a to b); null where that leaves no room beside it. */
+export function moveWall(plan, shell, wall, by) {
+  const { outline } = shell;
   const line = wholeWall(innerWalls(plan, outline), wall);
   const way = heading(wall.a, wall.b);
   const normal = [-way[1], way[0]];
@@ -267,9 +370,18 @@ export function moveWall(plan, outline, wall, by) {
     });
     return { ...room, points: tidy(points) };
   });
-  if (rooms.some((room) => !sound(room.points) || !room.points.every((p) => onRing(p, outline) || inside(outline, p)))) return null;
+  if (!possible(plan, rooms, shell)) return null;
   const doors = (plan.doors ?? []).map((door) => (isOn(door.at, line.a, line.b) ? { ...door, at: point(along(door.at, normal, by)) } : door));
-  return { ...plan, rooms, doors };
+  return seated({ ...plan, rooms, doors }, shell, plan);
+}
+
+/** Whether rooms can take the place of a plan's: those that changed within the outside, and none too narrow that was not. */
+function possible(plan, rooms, shell) {
+  return rooms.every((room, index) => {
+    const before = plan.rooms[index].points;
+    if (room.points.length === before.length && room.points.every((p, at) => same(p, before[at]))) return true;
+    return sound(room.points) && room.points.every((p) => onRing(p, shell.outline) || inside(shell.outline, p)) && (fits(room.points, shell) || !fits(before, shell));
+  });
 }
 
 const freeId = (rooms) => {
@@ -278,8 +390,8 @@ const freeId = (rooms) => {
   return `room-${number}`;
 };
 
-/** The plan with a room divided along a path from wall to wall; the larger part keeps its name. Null where the path is no wall. */
-export function divide(plan, index, path) {
+/** The plan with a room divided along a path from wall to wall; the larger part keeps its name. Null where the path is no wall, or leaves no room beside it. */
+export function divide(plan, shell, index, path) {
   const room = plan.rooms[index];
   const way = path.map(point);
   const [start, end] = [way[0], way.at(-1)];
@@ -287,24 +399,24 @@ export function divide(plan, index, path) {
   const ring = noded(room.points, [start, end]);
   const [from, to] = [ring.findIndex((p) => same(p, start)), ring.findIndex((p) => same(p, end))];
   if (from < 0 || to < 0 || from === to) return null;
-  const round = (a, b) => Array.from({ length: ((b - a + ring.length) % ring.length) + 1 }, (_, step) => ring[(a + step) % ring.length]);
+  const part = (a, b) => Array.from({ length: ((b - a + ring.length) % ring.length) + 1 }, (_, step) => ring[(a + step) % ring.length]);
   const bends = way.slice(1, -1);
-  const parts = [[...round(from, to), ...[...bends].reverse()], [...round(to, from), ...bends]].map(tidy);
-  if (!parts.every(sound)) return null;
+  const parts = [[...part(from, to), ...[...bends].reverse()], [...part(to, from), ...bends]].map(tidy);
+  if (!parts.every((points) => fits(points, shell))) return null;
   parts.sort((a, b) => area(b) - area(a));
   const rooms = plan.rooms.map((entry, at) => (at === index ? { ...entry, points: parts[0] } : entry));
-  return { ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] };
+  return seated({ ...plan, rooms: [...rooms, { id: freeId(rooms), name: null, points: parts[1] }] }, shell, plan);
 }
 
-/** The plan with the wall between two rooms taken out; the named (else the larger) one stays. */
-export function join(plan, one, other, outline) {
+/** The plan with the wall between two rooms taken out; the named (else the larger) one stays. Null where the room would run all round another one. */
+export function join(plan, one, other, shell) {
   const [a, b] = [plan.rooms[one], plan.rooms[other]];
   const points = joined(a.points, b.points);
   if (!points) return null;
   const keep = Boolean(a.name) === Boolean(b.name) ? (area(a.points) >= area(b.points) ? a : b) : a.name ? a : b;
   const rooms = plan.rooms.filter((room) => room !== a && room !== b);
   rooms.splice(Math.min(one, other), 0, { ...keep, points });
-  return withoutLostDoors({ ...plan, rooms }, outline);
+  return seated({ ...plan, rooms }, shell);
 }
 
 /** The stretch of wall a door is in, or null. */
@@ -312,15 +424,45 @@ export function doorWall(walls, door) {
   return walls.find(({ a, b }) => isOn(door.at, a, b)) ?? null;
 }
 
-/** The plan without doors whose wall is gone. */
-export function withoutLostDoors(plan, outline) {
-  const walls = innerWalls(plan, outline);
-  return { ...plan, doors: (plan.doors ?? []).filter((door) => doorWall(walls, door)) };
+/** How much of a wall another one takes at its end: an outer wall all of its thickness, one between rooms half of it. */
+export const takenAt = (end, { outline, outer, inner }) => (onRing(end, outline) ? outer : inner / 2);
+
+/** A door's place in a wall, clear of the walls at its ends and narrower where it has to be: {at, width}; null where none fits. */
+export function doorIn({ a, b }, place, width, shell) {
+  const way = heading(a, b);
+  const long = distance(a, b);
+  const [from, to] = [a, b].map((end) => takenAt(end, shell) + DOOR_CLEAR);
+  const free = Math.min(width, long - from - to);
+  if (free < DOOR_LEAST) return null;
+  return { at: point(along(a, way, Math.min(Math.max(dot(minus(place, a), way), from + free / 2), long - to - free / 2))), width: Math.floor(free * 100 + 1e-6) / 100 };
+}
+
+const closest = (spots, place) => spots.reduce((best, spot) => (distance(spot.at, place) < distance(best.at, place) ? spot : best));
+
+/** The stretches a door's wall consists of now: in its line, and beside what it was. */
+function stillOf({ a, b }, at, walls) {
+  const way = heading(a, b);
+  const share = (p) => Math.min(Math.max(dot(minus(p, a), way), 0), distance(a, b));
+  return walls.filter((wall) => [wall.a, wall.b].every((p) => Math.abs(cross(way, minus(p, at))) < NEAR) && Math.abs(share(wall.a) - share(wall.b)) > NEAR);
+}
+
+/** The plan with its doors where they can be: pushed along their wall where another one now stands or it got shorter, those whose wall is gone left out. */
+function seated(plan, shell, before = plan) {
+  const [walls, were] = [plan, before].map((one) => innerWalls(one, shell.outline));
+  const doors = (plan.doors ?? []).flatMap((door, index) => {
+    const width = door.width ?? 0.9;
+    const clear = ({ a, b }) => isOn(door.at, a, b) && [a, b].every((end) => distance(door.at, end) - takenAt(end, shell) - width / 2 > -NEAR);
+    if (walls.some(clear)) return [door];
+    const was = doorWall(were, before.doors[index]);
+    const spots = was ? stillOf(was, door.at, walls).map((wall) => doorIn(wall, door.at, width, shell)).filter(Boolean) : [];
+    return spots.length ? [{ ...door, ...closest(spots, door.at) }] : [];
+  });
+  return { ...plan, doors };
 }
 
 /** The faces of a room's walls: its outline moved in by half an inner wall, or by a whole outer one. */
 export function clearOutline(points, outline, outer = OUTER_WALL, inner = INNER_WALL) {
-  const ring = noded(points, outline);
+  const ring = noded(tidy(points), outline);
   const sides = edges(ring).map(([a, b]) => ({ a, b, by: liesOn(a, b, outline) ? outer : inner / 2 }));
   // Straight on with the same thickness is one side
   const merged = sides.filter((side, index) => {
@@ -329,13 +471,13 @@ export function clearOutline(points, outline, outer = OUTER_WALL, inner = INNER_
   });
   const line = ({ a, b, by }) => {
     const way = heading(a, b);
-    return { at: along(a, [-way[1], way[0]], by), way };
+    return { at: along(a, [-way[1], way[0]], by), way, by };
   };
   return merged.flatMap((side, index) => {
     const [p, q] = [line(merged[(index + merged.length - 1) % merged.length]), line(side)];
     const turn = cross(p.way, q.way);
-    // Two sides in one line with walls of different thickness: a step
-    if (Math.abs(turn) < 0.002) return [along(p.at, p.way, dot(minus(side.a, p.at), p.way)), q.at];
+    // (Almost) in one line with a wall of another thickness: a step
+    if (Math.abs(turn) < (p.by === q.by ? 0.002 : FLAT) && dot(p.way, q.way) > 0) return [along(p.at, p.way, dot(minus(side.a, p.at), p.way)), q.at];
     return [along(p.at, p.way, cross(minus(q.at, p.at), q.way) / turn)];
   });
 }
@@ -377,40 +519,155 @@ export function labelPlace(ring) {
   return best.at;
 }
 
-/** A plan on an outside of another shape: rooms no longer there gone, new parts of the building as rooms of their own; empty where that leaves gaps. */
-function reshaped(plan, object, outline) {
-  const rooms = plan.rooms.filter((room) => inside(outline, labelPlace(room.points)));
-  for (const { wing, owner } of partsAt(object, plan.floor)) {
-    if (wing === null) continue;
-    const [w, d] = [owner.width / 2, owner.depth / 2];
-    const place = placeOf(object, wing);
-    if (rooms.some((room) => inside(room.points, place([0, 0])))) continue;
-    rooms.push({ id: freeId(rooms), name: object.wings[wing].name ?? null, points: [[-w, -d], [w, -d], [w, d], [-w, d]].map(place).map(point) });
-  }
-  const whole = area(outline);
-  const covered = rooms.reduce((sum, room) => sum + area(room.points), 0);
-  return Math.abs(covered - whole) < 0.01 * whole ? withoutLostDoors({ ...plan, rooms }, outline) : { ...plan, rooms: [], doors: [] };
+/** Which wing of a building is which of the changed one (-1: none): in order while there are as many, else those left as they were. */
+function sameWings(old = [], now = []) {
+  if (old.length === now.length) return old.map((_, index) => index);
+  const free = [...now.keys()];
+  return old.map((wing) => {
+    const at = free.findIndex((index) => JSON.stringify(now[index]) === JSON.stringify(wing));
+    return at < 0 ? -1 : free.splice(at, 1)[0];
+  });
 }
 
-/** Plans of a building whose outside changed: walls on the outside go with it, the others stay where they are as far as they can. */
-export function refitPlans(before, after) {
-  if (!(after.plans ?? []).length) return after.plans;
-  return after.plans.map((plan) => {
-    const [old, now] = [planOutline(before, plan.floor), planOutline(after, plan.floor)];
-    if (old.length === now.length && old.every((p, index) => same(p, now[index]))) return plan;
-    const lines = (ring, axis) => [...new Set(ring.map((p) => p[axis]))].sort((a, b) => a - b);
-    const maps = [0, 1].map((axis) => [lines(old, axis), lines(now, axis)]);
-    // A wing more or less: its area becomes a room or goes, the other rooms stay
-    if (maps.some(([from, to]) => from.length !== to.length)) return reshaped(plan, after, now);
-    const follow = (p, axis) => {
-      const [from, to] = maps[axis];
-      const at = from.findIndex((value) => Math.abs(value - p[axis]) < NEAR);
-      if (at >= 0 && onRing(p, old)) return to[at];
-      return Math.min(Math.max(p[axis], to[0]), to.at(-1));
-    };
-    const moved = (p) => point([follow(p, 0), follow(p, 1)]);
-    const rooms = plan.rooms.map((room) => ({ ...room, points: tidy(room.points.map(moved)) }));
-    if (rooms.some((room) => !sound(room.points))) return { ...plan, rooms: [], doors: [] };
-    return withoutLostDoors({ ...plan, rooms, doors: (plan.doors ?? []).map((door) => ({ ...door, at: moved(door.at) })) }, now);
+/**
+ * Where a part's change takes a point in it: what is on its outside goes with it, the rest stays as far
+ * as it can, in a wing as far from the house as it was; or, stretched, everything keeps its share.
+ */
+function moved(from, to, frame, stretch) {
+  const onLine = (value, axis) => {
+    const line = frame[axis].reduce((best, other) => (Math.abs(other - value) < Math.abs(best - value) ? other : best));
+    return Math.abs(line - value) < BESIDE ? line : snapped(value);
+  };
+  return (p) => to.out(from.back(p).map((value, axis) => {
+    const [old, now] = [from.half[axis], to.half[axis]];
+    if (Math.abs(Math.abs(value) - old) < BESIDE) return Math.sign(value) * now;
+    if (stretch) return (value * now) / old;
+    return Math.min(Math.max(from.wing !== null && axis === 1 ? value + old - now : value, -now), now);
+  })).map(onLine);
+}
+
+const upright = (ring) => edges(ring).every(([a, b]) => Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) < NEAR);
+
+/** Outlines with upright walls only as one, or as several where they do not meet. */
+function together(rings) {
+  const [xs, zs] = [0, 1].map((axis) => lines(rings.flatMap((ring) => ring.map((p) => p[axis]))));
+  return traced(xs, zs, (p) => rings.some((ring) => inside(ring, p)));
+}
+
+/** A plan's rooms gone with the parts of the building they are in; several outlines where a room is no longer in one. */
+function carried(plan, pairs, frame, stretch) {
+  const takes = pairs.map(({ from, to }) => ({ from, ring: rectangle(from), take: to && moved(from, to, frame, stretch) }));
+  // A place on the line between house and wing goes with the house, unless told otherwise
+  const partAt = (p) => takes.find(({ ring }) => inside(ring, p)) ?? takes.find(({ ring }) => onRing(p, ring, BESIDE));
+  const rooms = plan.rooms.map((room) => {
+    if (!upright(room.points)) {
+      const home = partAt(labelPlace(room.points));
+      const with_ = (p) => (home && (inside(home.ring, p) || onRing(p, home.ring, BESIDE)) ? home : partAt(p) ?? home);
+      return { room, rings: home?.take ? [tidy(room.points.map((p) => with_(p)?.take?.(p) ?? p))] : [] };
+    }
+    const [xs, zs] = [0, 1].map((axis) => lines([...takes.flatMap(({ ring }) => ring.map((p) => p[axis])), ...room.points.map((p) => p[axis])], MEET));
+    const pieces = takes.flatMap((part, index) => (part.take
+      ? traced(xs, zs, (p) => inside(part.ring, p) && !takes.slice(0, index).some(({ ring }) => inside(ring, p)) && inside(room.points, p)).map((ring) => tidy(ring.map(part.take)))
+      : [])).filter((ring) => area(ring) > 0.001);
+    return { room, rings: pieces.length > 1 ? together(pieces) : pieces };
+  });
+  const walls = innerWalls(plan, outlineOf(pairs.map(({ from }) => from)));
+  const doors = (plan.doors ?? []).map((door) => {
+    // Between house and wing they go with the wing
+    const ways = takes.filter(({ ring, take }) => take && (inside(ring, door.at) || onRing(door.at, ring, BESIDE)));
+    const between = doorWall(walls, door)?.rooms.map((index) => plan.rooms[index]?.id) ?? [];
+    return { door, between, places: ways.reverse().map(({ take }) => take(door.at)) };
+  });
+  return { rooms, doors };
+}
+
+/** What of a floor no room covers: [outline]; nothing where walls run askew. */
+function gaps(rooms, outline) {
+  if (![outline, ...rooms.map((room) => room.points)].every(upright)) return [];
+  const rings = rooms.map((room) => room.points);
+  const [xs, zs] = [0, 1].map((axis) => lines([outline, ...rings].flatMap((ring) => ring.map((p) => p[axis]))));
+  return traced(xs, zs, (p) => inside(outline, p) && !rings.some((ring) => inside(ring, p)));
+}
+
+/** Rooms that wings now standing in each other's way would put on top of each other: the larger one keeps the place. */
+function apart(rooms) {
+  const all = rooms.flatMap((entry) => entry.rings.map((ring, index) => ({ entry, ring, index })));
+  if (!all.every(({ ring }) => upright(ring))) return rooms;
+  // What was split off a room comes last
+  all.sort((one, other) => (one.index > 0) - (other.index > 0) || area(other.ring) - area(one.ring));
+  const placed = [];
+  for (const piece of all) {
+    const [xs, zs] = [0, 1].map((axis) => lines([...placed.flatMap(({ ring }) => ring), ...piece.ring].map((p) => p[axis])));
+    const left = traced(xs, zs, (p) => inside(piece.ring, p) && !placed.some(({ ring }) => inside(ring, p)));
+    placed.push(...left.map((ring) => ({ entry: piece.entry, ring })));
+  }
+  return rooms.map((entry) => ({ ...entry, rings: placed.filter((piece) => piece.entry === entry).map(({ ring }) => ring) }));
+}
+
+/** A plan on the changed parts of its building. */
+function refitted(plan, pairs, added, frame, shell, stretch) {
+  const { rooms: gone, doors } = carried(plan, pairs, frame, stretch);
+  const taken = plan.rooms.map(({ id }) => ({ id }));
+  const rooms = apart(gone).flatMap(({ room, rings }) => rings.map((points, index) => {
+    if (index === 0) return { ...room, points };
+    const part = { id: freeId(taken), name: null, points };
+    taken.push(part);
+    return part;
+  }));
+  // A new wing is a room of its own, and so is what else lies open now; a strip too narrow for one goes to the room beside it
+  const whole = gaps(plan.rooms, outlineOf(pairs.map(({ from }) => from))).length === 0;
+  const open = whole ? gaps(rooms, shell.outline) : added.flatMap((part) => gaps(rooms, rectangle(part)));
+  for (const points of open) {
+    const wing = added.find((part) => inside(rectangle(part), labelPlace(points)));
+    if (wing || fits(points, shell)) {
+      const room = { id: freeId(taken), name: wing?.name ?? null, points };
+      taken.push(room);
+      rooms.push(room);
+      continue;
+    }
+    // The one it has the longest wall with: joined, that wall is gone from both
+    const beside = rooms.map((room) => ({ room, rings: together([room.points, points]) })).filter(({ rings }) => rings.length === 1)
+      .map(({ room, rings: [ring] }) => ({ room, ring, shared: round(room.points) + round(points) - round(ring) }));
+    if (beside.length) {
+      const { room, ring } = beside.reduce((best, entry) => (entry.shared > best.shared ? entry : best));
+      room.points = ring;
+    }
+  }
+  const walls = innerWalls({ rooms }, shell.outline);
+  const kept = doors.flatMap(({ door, between, places }) => {
+    const spot = (wall) => wall && doorIn(wall, places[0], door.width ?? 0.9, shell);
+    const at = places.find((place) => spot(doorWall(walls, { at: place })));
+    if (at || !places.length) return at ? [{ ...door, at }] : [];
+    // Its stretch of the wall is gone, or too short by now: the nearest place between the same two rooms
+    const spots = walls.filter((wall) => between.every((id) => wall.rooms.some((index) => rooms[index]?.id === id))).map(spot).filter(Boolean);
+    return spots.length ? [{ ...door, ...closest(spots, places[0]) }] : [];
+  });
+  return seated({ ...plan, rooms, doors: kept }, shell);
+}
+
+/**
+ * Plans of a building whose outside changed. Rooms go with the part of the building they are in: walls on its outside
+ * with it, the others stay where they are, or all in proportion where they would not fit any more (or with `stretch`,
+ * for a size that is corrected). Rooms go only with a wing taken away. Plans of floors the building no longer has stay.
+ */
+export function refitPlans(before, after, { stretch = false } = {}) {
+  const floors = storeys(after).length;
+  return (after.plans ?? []).map((plan) => {
+    if (!plan.rooms.length || plan.floor >= floors) return plan;
+    const shell = shellOf(after, plan.floor);
+    const now = partsAt(after, plan.floor).filter(({ out }) => inside(shell.outline, out([0, 0])));
+    const frame = frameOf(now);
+    const wings = sameWings(before.wings, after.wings);
+    let old = partsAt(before, plan.floor);
+    // A floor that is back: as it was left, whatever the house looked like in between
+    if (plan.floor >= storeys(before).length) old = now;
+    const pairs = old.map((from) => ({ from, to: now.find(({ wing }) => wing === (from.wing === null ? null : wings[from.wing])) ?? null }));
+    const added = now.filter((part) => !pairs.some(({ to }) => to === part));
+    const alike = ({ from, to }) => to && rectangle(from).every((p, index) => same(p, rectangle(to)[index]));
+    if (!added.length && pairs.every(alike)) return plan;
+    const first = refitted(plan, pairs, added, frame, shell, stretch);
+    const held = plan.rooms.filter((room) => pairs.some(({ from, to }) => to && inside(rectangle(from), labelPlace(room.points))));
+    const lost = held.some((room) => !first.rooms.some((entry) => entry.id === room.id)) || first.rooms.some((room) => !fits(room.points, shell));
+    return lost && !stretch ? refitted(plan, pairs, added, frame, shell, true) : first;
   });
 }

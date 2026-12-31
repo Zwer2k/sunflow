@@ -77,7 +77,7 @@ left and the settings on the right.
    itself when nothing is selected.
 5. **Save**: "Save" stores the scene, "Discard" returns to the stored one, "Done" closes the
    editor. "Earlier version" brings back the version before the one last saved; Sunflow keeps up
-   to 20.
+   to 20. When something cannot be saved as it is, the reason stands beside it.
 
 | Key | Effect |
 |---|---|
@@ -88,6 +88,9 @@ left and the settings on the right.
 | Ctrl while dragging | snaps finely: a tenth of the grid (2.5 cm, 1.5° when turning) |
 | Alt while dragging | places freely instead of on the grid |
 | Esc | cancels |
+
+In a facade the keys are for the chosen window: the arrow keys move it by 5 cm (Alt: 1 cm), Del removes
+it, Esc ends the choice.
 
 ### Objects
 
@@ -158,12 +161,15 @@ An object's settings are in folding sections:
   empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
   glazing bars, arch, round, gable triangle, roof slope, front door, garage door) places it at the next
   free spot. Dragging moves a window and catches at the edges of the others (Alt: without), the dots on
-  its edges size it, "Closer" zooms in. Its **shape** is a rectangle, an arch, round, pointed (up to a
+  its edges size it, "Closer" zooms in. A window stays in its wall and leaps over
+  places a wing stands in front of (drawn grey). By keyboard, Tab goes from window to window and Enter
+  chooses. Sizes may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit
+  the wall becomes the nearest possible value. Its **shape** is a rectangle, an arch, round, pointed (up to a
   triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
   sets how high the shaped top is. Casements and panes divide the glass. A window can be copied beside
   itself or to the other floors. A name ("Kitchen", say) helps in the list of the
   [light](#light-on-the-windows), the depth of the reveal tells how far the glass sits in the wall. A floor above the last one means: in the gable. Wings have windows of
-  their own.
+  their own; their sides, roof surfaces and pitches are called by where they look (the front is the street).
 - **Wings**, **Dormers, roof windows, chimneys**: parts of a building with
   their own sizes. Wings have their own roof and can carry PV; modules keep clear of dormers, roof
   windows and chimneys.
@@ -176,21 +182,26 @@ The plan shows a floor from above with the front (the street) at the bottom. A f
 room, walls divide it. The facades' windows and front doors are drawn already, wings belong to it.
 
 - **Wall**: a click in a room puts a wall straight across it, from the wall nearest to the pointer. The
-  preview shows both rooms' measures first. **Dragging** from a wall into the room cuts off a corner, for
-  a guest toilet say. Name the new room right away at the side, a click on a suggestion will do.
-- **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like. "Open the
-  other way" turns it round.
-- **Window**: a click on an outer wall puts a window there. Its shape and height are set in the facade.
-- **Select**: click a room, wall, door or window and change it at the side.
+  preview shows both rooms' measures first. Or **drag the wall** the way it is to run: straight on to the
+  next one; led round a corner it cuts off a part of the room, for a guest toilet say. The other walls stay
+  where they are. Name the new room right away at the side, a click on a suggestion will do.
+- **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like; in an outer
+  wall it becomes a front door. "Open the other way" turns it round.
+- **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
+  the side, its shape is set in the facade.
+- **Select**: click a room, wall, door or window and change it at the side, or drag walls, doors and windows
+  to their places.
 
-Walls, doors and windows can be dragged with every tool. Walls move in steps of 5 cm and catch at other
-walls (Alt: to the centimetre); the arrow keys move what is chosen, Delete removes it. A chosen wall shows
-the clear distance on both sides, a room its width and depth: **type a number from your building plan**
-and the wall moves there. Removing a wall joins the rooms, which also makes L-shaped ones.
+Walls move in steps of 5 cm and catch at other walls (Alt: to the centimetre). The arrow keys move what is
+chosen, on a touch screen the "1 cm" buttons do; Delete removes it. A chosen wall shows the clear distance on
+both sides, a room its width and depth: **type a number from your building plan** and the wall moves there.
+It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it does not fit, you are told how
+much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
 With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
-From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the
-house changes its size the rooms follow. Attic and basement cannot be divided yet.
+From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
+or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
+a size that fits it is back. Attic and basement cannot be divided yet.
 
 **Looking into the house**: "3D" in the floor plan or the rooms symbol at the bottom of the scene shows the
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
@@ -460,9 +471,15 @@ horizon from PVGIS into the scene.
 dormers too) how much light it gets and what planned modules and awnings take from it:
 
 - **Sun**: hours a day under a clear sky, averaged over the year, counted by the sunlit part of the glass.
-- **Sky**: how much of the sky's light arrives, against a window with nothing in front.
+- **Sky**: how much of the sky's light arrives. The same window would get 100 % with nothing in front of
+  it.
 - **Light**: the loss over the year to what is ticked above: "with the planned modules" (all PV arrays
-  marked as planned, also on a fence) and "with the awning out".
+  marked as planned, also on a fence) and "with the awning out". The column only shows where something
+  is planned or there is an awning, and one of them is ticked.
+
+"covered" stands at windows with something right in front of them, a garage built onto the wall for
+example. Windows behind a wing are not in the list. Roof windows and dormers are called by their side of
+the roof. Names, colours and rooms can be changed afterwards without computing again.
 
 A click on a window shows it month by month, as light of a usual year or as hours of sun, and tells the
 difference between summer and winter. "Colour the windows" shows the light in the scene, dark for
