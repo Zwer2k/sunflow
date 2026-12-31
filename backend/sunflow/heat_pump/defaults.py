@@ -215,8 +215,11 @@ RESTART_UNKNOWN_SWINGS = 2.0
 RESTART_DEMAND_K = 0.5
 # Steady running begins this long after a start: before, the set value is only tracked, not lowered
 LOWER_AFTER_S = 10 * 60
-# The distance to the setpoint counts the peak of Tv over the last PEAK_LOOKBACK_S of running
-PEAK_LOOKBACK_S = 5 * 60
+# The distance to the setpoint counts the peak of Tv over the last PEAK_LOOKBACK_S of running: longer than a slow
+# swing of the flow, else the set value follows it up and down
+PEAK_LOOKBACK_S = 20 * 60
+# Whether anything is left to lower goes by a shorter peak: the flow just fell, the set value follows it soon
+PEAK_RECENT_S = 5 * 60
 # Wanted off (block): the room is BLOCK_ROOM_ABOVE_K above its target although the flow target is at the lowest set
 # value and nothing is left to lower; released when back within ROOM_DEADBAND_K
 BLOCK_ROOM_ABOVE_K = 0.5

@@ -1,0 +1,1 @@
+A block of Sunflow's that was not released yet is released again when the App stops or no longer answers, and the integration repeats what does not arrive. The journal no longer names someone else for Sunflow's own switching.

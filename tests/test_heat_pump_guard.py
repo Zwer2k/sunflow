@@ -346,7 +346,8 @@ def test_no_tracking_on_the_heat_of_hot_water_or_defrost() -> None:
         for i in range(8)
     ]
 
-    assert all(not r.writes for r in results) and results[-1].floor_c is None
+    # Still the peak of the heating before
+    assert all(not r.writes for r in results) and results[-1].floor_c == results[0].floor_c < 30.0
 
 
 def test_normal_writes_only_in_valid_heating() -> None:

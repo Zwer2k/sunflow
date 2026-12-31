@@ -284,7 +284,7 @@
   "issues": {
     "app_unreachable": {
       "title": "Sunflow App not reachable",
-      "description": "The Sunflow App has not answered for {minutes} minutes. The devices Sunflow controlled were handed back to their own logic. Check the App in Settings → Apps."
+      "description": "The Sunflow App has not answered for {minutes} minutes. The devices Sunflow controlled are handed back to their own logic; what does not arrive is repeated. Check the App in Settings → Apps."
     }
   },
   "exceptions": {

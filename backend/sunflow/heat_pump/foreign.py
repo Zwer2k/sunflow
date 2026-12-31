@@ -102,6 +102,8 @@ class ForeignWatch:
         self.seen_c = _float(state.get("seen_c"))
         self.expect_c = _float(state.get("expect_c"))
         self.expect_at = _time(state.get("expect_at"))
+        # From an earlier run: the time the App was away does not count
+        self._restored = self.expect_at is not None
         self.episode = Episode.from_dict(state.get("episode"))
         self.recent: list[dict[str, Any]] = [c for c in state.get("recent") or [] if isinstance(c, dict)][-GUARD_RECENT_MAX:]
         # In memory only: the value written last and how often in a row it has not shown
@@ -141,6 +143,9 @@ class ForeignWatch:
             self.episode = None
         if actual is None:
             return result
+        if self._restored and self.expect_at is not None:
+            self.expect_at = now
+        self._restored = False
         if self.seen_c is None:
             # First value: what the heat pump has, without a message
             self.seen_c = actual

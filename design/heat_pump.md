@@ -331,7 +331,11 @@ Einstellungen.
   Er ruht (und holt nichts nach), wenn Sunflow nicht heizen kann oder soll: Modus Aus, Programm ≠ Heizen,
   Sperre, Störung, Gerät nicht nutzbar, Strategie unbekannt, kein Raum zählt – und an einer Grenze, auch der
   eigenen der WP (4), oder wenn der Schutz den Stellwert hält, in deren Richtung (10, 11). Warmwasser, Abtauen, Nachlauf,
-  Bypass und Pausen des Kompressors halten ihn nicht an.
+  Bypass und Pausen des Kompressors halten ihn nicht an. Schreibt Sunflow im Programm der WP nichts (5.1), ruht er auch.
+- **Geplante Annäherung:** Ein neuer Raum-Soll braucht Stunden. Was der Raum dabei noch nicht erreicht haben kann
+  (Änderung des Solls · e^(−t/Ti)), zählt nicht für I; sonst sammelt er sich an und trägt den Raum über den Soll. Ruht
+  I oder begrenzt die Obergrenze, ist danach alles geplant, was dem Raum bis dahin fehlt. Der Soll wird dafür etwas
+  später erreicht.
 - **Über dem Soll** wird der ganze Bereich des Stellwerts genutzt, bevor die Sperre kommt: Ab 0,2 K über dem
   Soll liegt das Vorlauf-Ziel höchstens auf einer Geraden von dem Wert dort (H + I − Kp · 0,2) bis zur
   Untergrenze des Stellwerts bei 0,5 K über dem Soll.
@@ -369,7 +373,8 @@ sind gemessen, und jede Vorsicht ist ein Vielfaches der eigenen Schwankung der A
 steht kein Kelvin-Wert einer Anlage (1).
 
 **Begriffe**
-- **Spitze:** höchster Tv der letzten 5 min bei laufendem Kompressor im Heizkreis. Im Nachlauf von Warmwasser
+- **Spitze:** höchster Tv der letzten 20 min bei laufendem Kompressor im Heizkreis, seit dem letzten Start (länger als
+  eine langsame Schwankung, sonst folgt der Stellwert ihr). Im Nachlauf von Warmwasser
   und Abtauen zählt Tv nicht (Restwärme; die WP folgt dann eigenen Regeln).
 - **Abstand:** Spitze − Stellwert. Begrenzt die WP selbst (4), steht in allen Regeln ihr wirksamer Soll für den
   Stellwert.
@@ -401,7 +406,10 @@ Kalender). Stellwert heißt hier der in der WP zur Zeit des Starts oder Stopps: 
   oder Warmwasser folgt oder nach dem sie einem eigenen Soll folgt): das Doppelte ihres 95-%-Quantils, ab drei
   solchen Pausen, höchstens 5 min; bis dahin 5 min.
 
-Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“, 4).
+Zeilen, in denen Warmwasser beginnt, zählen nicht als Heizbetrieb, und ein Start für Warmwasser nicht für E.
+
+Solange s und Ü nicht gemessen sind, schreibt Sunflow keinen Stellwert („lernt noch“, 4). Die Raumthermostat-Sperre
+folgt schon dann dem Raum: Eine für das Wetter zu große WP taktet und käme sonst nie zum Dauerlauf.
 
 **Regeln**
 - **Erlaubter Abstand A** = Ü; beim **Tasten** Ü + 3 s; mit bekanntem S immer höchstens S − s.
@@ -425,20 +433,21 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   2 min vor dem Stopp gesenkt hat –, hebt Sunflow den Stellwert einmal auf den kälteren Wert von Tv und Tr + E
   (E unbekannt: 2 s). Bei stehendem Kompressor kann der Vorlauffühler Restwärme im Innengerät zeigen, der
   Rücklauf zeigt den Heizkreis. Ist der Kompressor 5 min, nachdem der Wert gilt, noch aus, wird er neu
-  gebildet, jedes Mal mit 2 s mehr Abstand. Der Grund des Aus spielt keine Rolle.
+  gebildet, jedes Mal mit 2 s mehr Abstand. Der Grund des Aus spielt keine Rolle. Zeigt die WP einen eigenen Soll
+  unter dem Stellwert (4), schreibt Sunflow nichts: Ein höherer Wert startet sie nicht.
 - Während Warmwasser und Abtauen wird nichts geschrieben.
 - **Gewollt aus:** Raum-Ist ≥ Soll + 0,5 K, das Vorlauf-Ziel an der unteren Grenze des Stellwerts (oder es
   gibt keines) und nichts mehr zu senken – der Kompressor ist aus, oder der Stellwert liegt im Dauerlauf
-  höchstens die Totzone über max(Vorlauf-Ziel in Grenzen, Untergrenze). Über die Raumthermostat-Sperre, wenn
-  das Profil eine hat; sonst (fester Vorlauf) über den kleinsten Stellwert der Entity, aber nur, wenn dieser +
-  der gelernte Einschaltabstand E nicht über dem Raum liegt (der Heizkreis kühlt nicht unter den Raum, die WP
-  bleibt also aus); sonst gar nicht. Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum – über den Stellwert
+  höchstens die Totzone über max(Vorlauf-Ziel in Grenzen, Untergrenze mit der Spitze der letzten 5 min). Über die Raumthermostat-Sperre, wenn
+  das Profil eine hat; sonst (fester Vorlauf) über den kleinsten Stellwert der Entity, aber nur, wenn dieser
+  nicht über dem Raum liegt (der Heizkreis kühlt nicht unter den Raum, und ein Start braucht einen Stellwert über dem
+  Wasser: die WP bleibt also aus) und der Wert zum Wiedereinschalten bekannt ist; sonst gar nicht. Aufgehoben bei ≤ Soll + 0,2 K oder unbekanntem Raum – über den Stellwert
   mit dem Wert des Wiederanlaufs; jeder Zustand mindestens 20 min. Eine Sperre, die Sunflow nicht gesetzt hat,
   hebt es nie auf; es zeigt sie an und regelt erst danach wieder.
 - **Rückgabe:** Ein eigenes Aus (gemerkt, bevor der Befehl hinausgeht; übersteht Neustarts) gibt Sunflow zurück,
   sobald es nicht mehr regelt: Modus Aus, „Nur Lernen“, Hauptschalter aus oder pausiert, inaktiv (z. B. Störung),
   Herunterfahren der App (auch neben der anderen Sunflow-App), WP aus der Konfiguration entfernt. Antwortet die App
-  nicht mehr, gibt es der Watchdog der Integration nach 10 min zurück. Die Sperre wird gelöst, beim Aus über den
+  nicht mehr, gibt es der Watchdog der Integration nach 10 min zurück und wiederholt, was nicht ankommt. Die Sperre wird gelöst, beim Aus über den
   Stellwert das Vorlauf-Ziel geschrieben (sonst der Stellwert vor dem Aus). Ob das Aus Sunflows ist, entscheidet allein dieser Merker, nicht
   der Zustand, den „Nur Lernen“ rechnet; zurückgegeben wird vor dieser Rechnung. Was die Rückgabe braucht
   (Entities, Vorlauf-Ziel), steht mit im Zustand: Sie gelingt auch nach einem Neustart und für eine entfernte WP,
@@ -450,12 +459,15 @@ Solange s und Ü nicht gemessen sind, schreibt Sunflow nichts („lernt noch“,
   wird erneut aufgehoben, mit wachsendem Abstand bis 1 h; ein unbekannter Zustand entscheidet nichts, auch beim
   Übernehmen nicht: Sunflows eigene Sperre bleibt seine, der Stellwert gilt ab dem ersten gezeigten Wert. Bei einer
   entfernten WP zeigt es die Entity der Sperre. Fehlt diese Entity gerade, bleibt die zuletzt bekannte gemerkt.
+  Solange die WP die aufgehobene Sperre noch zeigt, gibt es keinen Wiederanlauf; beim Beenden der App und im Watchdog
+  geht das Aufheben noch einmal hinaus. Dasselbe gilt beim Aus über den kleinsten Stellwert.
 - **Aus ohne Bestätigung:** Schlägt das Ausschalten fehl (keine Antwort, Verbindung verloren, Fehler auf dem
-  Rückweg), gilt das Aus als Sunflows, bis die WP zeigt, dass es nicht angekommen ist (nach der Bestätigungszeit
-  nicht gesperrt).
+  Rückweg), gilt das Aus als Sunflows, bis die WP zeigt, dass es nicht angekommen ist (nach 16 min nicht gesperrt:
+  länger, als Zustände von vor einem Ausfall stehen bleiben). Zeigt sie den kleinsten Stellwert nicht, schaltet Sunflow
+  erneut aus; zurückgegeben wird er in jedem Fall. Wieder einschalten über den Stellwert darf das Tagesbudget überziehen.
 
 **Fest** (1, Verfahren) sind nur Zeiten, die Schreibvorgänge sparen: 10 min bis zum Dauerlauf, 5 min als
-längste Wartezeit und zwischen zwei Versuchen des Wiederanlaufs, 5 min für die Spitze, 2 min als „kurz
+längste Wartezeit und zwischen zwei Versuchen des Wiederanlaufs, 20 min für die Spitze, 2 min als „kurz
 vorher“.
 
 ## 12. Schreiben

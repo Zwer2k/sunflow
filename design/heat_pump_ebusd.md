@@ -104,8 +104,8 @@ Budget, Grenzen). Gerätespezifisch sind noch:
 - **G6 Prüfungen aus dem Profil.** Neu `requires_values` (z. B. `room_influence: 0`, Hydraulikschema): Sunflow
   zeigt `incompatible` mit dem Grund, statt gegen den Regler zu arbeiten.
 - **G7 Sperre optional** (umgesetzt, `heat_pump.md` 11). Ohne `heating_block` schaltet Sunflow die WP bei
-  festem Vorlauf über den kleinsten Stellwert der Entity aus, wenn dieser + gelernter Einschaltabstand nicht
-  über dem Raum liegt; sonst hält es sie nicht an. Ein Profil ohne `heating_block` gilt als nie gesperrt.
+  festem Vorlauf über den kleinsten Stellwert der Entity aus, wenn dieser nicht über dem
+  Raum liegt; sonst hält es sie nicht an. Ein Profil ohne `heating_block` gilt als nie gesperrt.
 - **G8 Langsame Werte.** ebusd liest manche Werte nur zyklisch (der Bruder hat eine Automation „ebus
   auslesen“). Je Rolle zählt `last_reported`; ist ein Wert älter als `max_age` (Profil, Standard 5 min), gilt die
   Zeile nicht als gültiger Heizbetrieb (`frozen: stale_value`). Start/Stopp-Erkennung braucht den Verdichter
