@@ -116,3 +116,8 @@ def plan_of(*slots: dict[str, Any], minutes: int = 360) -> SimpleNamespace:
 def after(minutes: float) -> datetime:
     """This long after the tests' start."""
     return NOW + timedelta(minutes=minutes)
+
+
+def metered(power_w: float, minute: int) -> float:
+    """What a real meter shows of a steady power: never exactly the same twice."""
+    return power_w * (1 - 0.0001 * (minute % 2))

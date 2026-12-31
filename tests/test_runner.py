@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sunflow.config.store import ConfigStore
 from sunflow.ha import HACommandError
 from sunflow.shadow import runner as runner_module
 from sunflow.shadow.runner import ShadowRunner
@@ -26,7 +27,7 @@ async def test_sampling_goes_on_while_planning_fails(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ShadowRunner, "_replan", failing_replan)
     monkeypatch.setattr(runner_module, "take_sample", sample)
     shadow = ShadowStore(tmp_path)
-    runner = ShadowRunner(SimpleNamespace(connected=True), None, None, shadow)
+    runner = ShadowRunner(SimpleNamespace(connected=True), ConfigStore(tmp_path), None, shadow)
     try:
         await runner._tick()
         await runner._tick()

@@ -5,7 +5,8 @@ hand. By the sun it goes out while the sun stands high enough in front of it and
 sunny or partly cloudy, warm enough if asked), and comes in once it is gone; both only after the
 weather held for a while, so passing clouds do not move it. Moved by hand, it is left alone for a
 few hours. Without any wind value although a wind sensor was chosen it does not stay out. As a dry run Sunflow only tells what it would do; it moves the awning only when its mode
-is "on" and Sunflow controls at all.
+is "on" and Sunflow controls at all. One it moved out comes in once when that ends: nobody watches the wind
+for it any more.
 """
 
 from dataclasses import dataclass, field
@@ -62,6 +63,8 @@ class AwningState:
     decision: dict[str, Any] = field(default_factory=dict)
     # The move last told in the log: a dry run tells each one once, not every tick
     told: tuple[int, str] | None = None
+    # The cover Sunflow moved out and its name, None while it is in or no longer Sunflow's
+    out: tuple[str, str] | None = None
 
 
 def _number(value: Any) -> float | None:
@@ -180,7 +183,31 @@ class AwningController:
                 seen.add(key)
                 await self._one(key, scene, obj, states, location, config, now)
         for key in set(self._states) - seen:
-            del self._states[key]
+            if await self._bring_in(self._states[key], states):
+                del self._states[key]
+
+    async def roll_in(self, states: dict[str, dict[str, Any]]) -> None:
+        """Sunflow stops: from now on nobody watches the wind for the awnings it moved out."""
+        for state in self._states.values():
+            await self._bring_in(state, states)
+
+    async def _bring_in(self, state: AwningState, states: dict[str, dict[str, Any]]) -> bool:
+        """Roll an awning in that Sunflow moved out; False while that has to be tried again."""
+        if state.out is None or self.halt():
+            return True
+        entity, name = state.out
+        cover = states.get(entity)
+        if cover is None or cover.get("state") in (None, "unavailable", "unknown"):
+            return False
+        try:
+            await self._move(entity, cover, 0)
+        except HAError as err:
+            CONDITIONS.failed(f"move:{entity}", "Awning %s not moved: %s", name, err)
+            return False
+        CONDITIONS.ok(f"move:{entity}")
+        _LOGGER.info("Awning %s rolled in: Sunflow no longer controls it", name)
+        state.out = state.commanded = None
+        return True
 
     async def _one(
         self, key: str, scene: SiteScene, awning: Awning, states: dict[str, dict[str, Any]], location: tuple[float, float],
@@ -202,7 +229,7 @@ class AwningController:
             and cover.get("state") not in ("opening", "closing")
         ):
             state.manual_until = now + timedelta(hours=control.manual_hours)
-            state.commanded = None
+            state.commanded = state.out = None
             _LOGGER.info("Awning %s moved by hand: left alone until %s", awning.name or awning.id, state.manual_until.isoformat(timespec="minutes"))
         weather = read_weather(control, config.optimizer.weather_entity, states)
         target, reason = decide(control, weather, sun_position(now, *location), facing(scene, awning), position, state, now)
@@ -215,6 +242,8 @@ class AwningController:
         elif weather.wind_kmh is not None:
             CONDITIONS.ok(f"wind:{key}")
         live = control.mode == "on" and config.control.enabled and not self.halt()
+        if not live:
+            await self._bring_in(state, states)
         protect = reason in ("rain", "wind", "wind_calm")
         if target is not None and position is not None and abs(position - target) <= NEAR:
             target = None
@@ -224,17 +253,17 @@ class AwningController:
             state.moved_at = now
             if live:
                 try:
-                    await self._move(awning, cover, target)
+                    await self._move(str(awning.entity), cover, target)
                 except HAError as err:
                     # The other awnings have to come in all the same; this one is tried again
-                    CONDITIONS.failed(f"move:{key}", "Awning %s not moved: %s", name, err)
+                    CONDITIONS.failed(f"move:{awning.entity}", "Awning %s not moved: %s", name, err)
                 else:
-                    CONDITIONS.ok(f"move:{key}")
+                    CONDITIONS.ok(f"move:{awning.entity}")
                     state.commanded, state.commanded_at = target, now
+                    state.out = (str(awning.entity), name) if target > 0 else None
         self._tell(state, awning, key, target, reason, weather, live=live, position=position)
 
-    async def _move(self, awning: Awning, cover: dict[str, Any], target: int) -> None:
-        entity = awning.entity
+    async def _move(self, entity: str, cover: dict[str, Any], target: int) -> None:
         if _positions(cover):
             await self._client.call_service("cover", "set_cover_position", {"position": target}, {"entity_id": entity})
         else:

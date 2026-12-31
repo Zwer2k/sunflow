@@ -1201,11 +1201,11 @@ def test_high_soc_aging_charges_just_in_time() -> None:
     plain = optimize(inputs, BATTERY, Settings(wear_ct_per_kwh=3))
     aging = optimize(inputs, BATTERY, Settings(wear_ct_per_kwh=3, high_soc_wh=8000, high_soc_ct_per_kwh_h=0.1))
 
-    def first_full_power(plan: Plan) -> int:
-        return next(t for t, s in enumerate(plan.slots) if s.charge_w > 4000)
+    def first_charge(plan: Plan) -> int:
+        return next(t for t, s in enumerate(plan.slots) if s.charge_w > 1000)
 
-    assert first_full_power(plain) == 8
-    assert first_full_power(aging) > 8
+    assert first_charge(plain) == 8
+    assert first_charge(aging) > 8
     # The same energy is stored for the expensive hours
     assert aging.slots[27].soc_wh == pytest.approx(plain.slots[27].soc_wh)
     assert sum(s.soc_wh for s in aging.slots[8:28]) < sum(s.soc_wh for s in plain.slots[8:28])
@@ -1616,3 +1616,21 @@ def test_nothing_is_cut_while_importing_pays() -> None:
 
     assert not any(s.import_w > 1 and s.capped_w > 1 for s in plan.slots)
     assert sum(s.import_w for s in plan.slots) > 0
+
+
+@pytest.mark.parametrize(
+    ("pv_w", "price", "highest_wh"),
+    [
+        # 20 kWh of sun: it fills the battery whatever the limit says
+        pytest.param(5000.0, lambda i: 0.3, 10000, id="pv-fills-it"),
+        pytest.param(0.0, lambda i: 0.1 if i < 16 else 0.4, 8000, id="grid-keeps-to-the-limit"),
+    ],
+)
+def test_charge_limit_of_a_battery_that_cannot_limit(pv_w: float, price: callable, highest_wh: float) -> None:
+    """The plan shows what will happen: PV goes above the limit, grid charging does not."""
+    inputs = _slots(12, price=price, pv=lambda i: pv_w if i < 16 else 0.0)
+    battery = BatterySpec(
+        capacity_wh=10000, soc_wh=5000, min_soc_wh=1000, max_charge_w=5000, max_discharge_w=5000, limits_charge=False
+    )
+    plan = optimize(inputs, battery, Settings(soc_limit_wh=8000))
+    assert max(slot.soc_wh for slot in plan.slots) == pytest.approx(highest_wh, abs=20)

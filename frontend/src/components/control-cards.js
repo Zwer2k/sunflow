@@ -345,13 +345,14 @@ class SunflowBatteryControl extends ControlCard {
           </div>
           ${renderNow(this._state.takeover, b.id, this)}
           <div class="segmented" role="group" aria-label=${t("Nutzung von {name}", { name: b.name })}>
-            ${modes.map(([value, label]) => html`<button aria-pressed=${mode === value} ?disabled=${this._busy}
+            ${modes.filter(([value]) => value !== "hold" || b.can_hold !== false || mode === "hold").map(([value, label]) => html`<button aria-pressed=${mode === value} ?disabled=${this._busy}
               class=${mode === value ? "on" : ""}
               @click=${() => apply(() => (value === null
                 ? api.clearBatteryOverride(b.id)
                 : api.setBatteryOverride(b.id, { mode: value, until: untilFor(this._duration) })))}>${label}</button>`)}
           </div>
           ${mode ? html`<span class="small muted">${hints[mode]}</span>` : nothing}
+          ${b.can_hold === false ? html`<span class="small muted">${t("Dieser Speicher lässt sich nicht halten: Er deckt den Verbrauch immer selbst.")}</span>` : nothing}
         </div>`;
       })}
     </div>`;

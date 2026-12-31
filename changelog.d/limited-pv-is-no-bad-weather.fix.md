@@ -1,0 +1,1 @@
+PV that sits at a limit no longer counts as bad weather: the limit stays instead of being lifted and set again, no battery energy goes into the grid meanwhile, and the PV forecast does not learn from it.

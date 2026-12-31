@@ -74,7 +74,15 @@ change, and at most as often per day as the profile allows.
   or disable: the settings then say that it is still open. A heat pump keeps what was written
   last; had Sunflow switched it off, Sunflow releases it again.
 - **No current plan**: if the plan is older than 30 minutes or the App stops, Sunflow sets batteries to
-  self-consumption, leaves wallboxes to their own logic and switches own loads off.
+  self-consumption, leaves wallboxes to their own logic and switches own loads off. Switched on again by
+  hand, they stay on.
+- **State of charge of the battery not readable**: loads follow the last plan for up to six hours, the
+  battery runs in self-consumption. If a car comes or goes meanwhile, the wallbox regulates itself.
+- **Without a controllable battery** there is no plan: wallboxes charge by their own logic, and Sunflow
+  leaves own loads as they are. "Pause" always applies, also without a plan.
+- **The grid meter reports nothing new**: some meters only send a value every few minutes. Meanwhile
+  Sunflow does not move the charging power and the PV limit any further. If the meter shows exactly the same
+  value for ten minutes, it counts as failed, and Sunflow goes by the plan alone.
 - **Watchdog**: if the App does not respond for ten minutes, the Sunflow integration in Home
   Assistant hands the devices back itself and reports it under "Repairs" ([more](integration.md#watchdog)).
 - **Home Assistant not reachable**: devices Sunflow talks to directly (Modbus, HTTP) get their own
@@ -119,4 +127,5 @@ use the actions `sunflow_ems.set_strategy` and `sunflow_ems.set_consumer`.
 
 There, each battery can be **held** for the chosen time (it gives nothing, PV may still charge it)
 or left to run **on its own** (Sunflow only sends "auto", the battery runs its own
-self-consumption). "As planned" ends that again.
+self-consumption). "As planned" ends that again. Batteries that cannot be held (GoodWe, Growatt) do
+not offer "Hold".

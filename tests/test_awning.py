@@ -187,3 +187,52 @@ async def test_a_move_by_hand_starts_the_hold() -> None:
 
     assert controller.status()[0]["reason"] == "manual"
     assert len(client.calls) == 1
+
+
+def _cover(position: int) -> dict[str, Any]:
+    return {COVER: {"state": "open" if position else "closed", "attributes": {"current_position": position, "supported_features": 15}}}
+
+
+CALM = {WEATHER: {"state": "sunny", "attributes": {"wind_speed": 5, "wind_speed_unit": "km/h"}}}
+
+
+async def _moved_out() -> tuple[AwningController, _Client]:
+    client = _Client()
+    controller = AwningController(client)
+    for minute in range(12):
+        await controller.tick(_config("on", True), _cover(0) | CALM, None, SUNNY_NOON + timedelta(minutes=minute))
+    return controller, client
+
+
+SUNNY_NOON = datetime(2026, 6, 21, 11, 20, tzinfo=UTC)
+ROLLED_IN = ("cover", "set_cover_position", {"position": 0}, {"entity_id": COVER})
+
+
+@pytest.mark.parametrize(
+    "config", [pytest.param(("on", False), id="main-switch-off"), pytest.param(("dry_run", True), id="dry-run"), pytest.param(("off", True), id="awning-off")]
+)
+async def test_rolls_in_once_when_control_ends(config: tuple[str, bool]) -> None:
+    """Nobody watches the wind any more; moved out again by hand afterwards it is the user's."""
+    controller, client = await _moved_out()
+    before = len(client.calls)
+    for minute in range(20, 40):
+        await controller.tick(_config(*config), _cover(100) | CALM, None, SUNNY_NOON + timedelta(minutes=minute))
+    assert [tuple(call) for call in client.calls[before:]] == [ROLLED_IN]
+
+
+async def test_rolls_in_when_the_app_stops() -> None:
+    """The same when Sunflow is stopped or updated."""
+    controller, client = await _moved_out()
+    before = len(client.calls)
+    await controller.roll_in(_cover(100))
+    await controller.roll_in(_cover(100))
+    assert [tuple(call) for call in client.calls[before:]] == [ROLLED_IN]
+
+
+async def test_an_awning_moved_by_hand_stays_when_control_ends() -> None:
+    """Moved since by the user: it is no longer Sunflow's to roll in."""
+    controller, client = await _moved_out()
+    await controller.tick(_config("on", True), _cover(40) | CALM, None, SUNNY_NOON + timedelta(minutes=20))
+    before = len(client.calls)
+    await controller.tick(_config("on", False), _cover(40) | CALM, None, SUNNY_NOON + timedelta(minutes=30))
+    assert client.calls[before:] == []

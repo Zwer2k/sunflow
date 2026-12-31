@@ -137,6 +137,9 @@ class SunflowControl extends LitElement {
       </div>
       ${this._state.error ? html`<div class="alert error" role="alert">${this._state.error}</div>` : nothing}
       ${data === null && !this._state.error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
+      ${data && !data.strategy.available && data.devices.some((d) => areas.includes(d.id))
+        ? html`<p class="muted no-plan">${t("Ohne steuerbaren Speicher erstellt Sunflow keinen Plan: Wallboxen laden nach ihrer eigenen Logik, eigene Verbraucher bleiben, wie sie sind. „Pause“ gilt trotzdem.")}</p>`
+        : nothing}
       ${plugInHints(data?.plug_in_hints)}
       ${renderPvLimits(this._state.takeover)}
       ${this._rows(areas).map((row) => (Array.isArray(row)

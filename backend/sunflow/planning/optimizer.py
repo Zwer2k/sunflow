@@ -57,6 +57,8 @@ class BatterySpec:
     # The device can be forced to charge (from the grid) and to discharge (into the grid)
     force_charge: bool = True
     force_discharge: bool = True
+    # Without it PV fills the battery above the charge limit too; only the grid can keep to it
+    limits_charge: bool = True
     # Own draw of BMS and converters (W), taken from the stored energy also while idle
     standby_w: float = 0.0
     # Lost while charging, whatever the power (W); the efficiencies hold at the typical power
@@ -309,7 +311,12 @@ SIGNAL_TOLERANCE = 1e-4
 SIGNAL_TOLERANCE_EUR = 0.002
 # Cost per W of change between consecutive slots (import, export, flexible loads): far below
 # any price difference, it only picks the calm solution among equally cheap ones
-SMOOTHING_COST = 1e-8
+SMOOTHING_COST = 1e-9
+# €/kWh energy must be cheaper than its worth for a car only expected back
+EXPECTED_MARGIN = 0.001
+# The solver works with this multiple of the costs: per W they are so small that it would take the
+# tie-breakers for rounding errors
+COST_SCALE = 1e4
 
 
 @dataclass(kw_only=True)
@@ -753,13 +760,15 @@ def optimize(
         # more expensive slots and, at equal prices, earlier, so the plan does not flip
         # between auto and hold every few minutes
         tie = 0.001 * (max(prices) - prices[t]) / spread if spread > 0 else 0.0
-        tie += 0.0001 * t / n
+        tie += 0.001 * t / n
         for k in range(m):
             cost[d[k][t]] = (wear[k] + tie) * dts[t] / 1000
+    # Slightly dearer early than late: PV that is lost anyway is stored today, not on a later day that may turn out different
+    curtail_cost = CURTAIL_COST * (1.5 - 0.5 * np.arange(n) / n) * DT_H / 1000
     if capped is not None:
         # Always dearer than feeding in, so nothing is cut while the grid still takes it; cut energy costs nothing itself
         for t in range(n):
-            cost[capped[t]] = max(cost[ge[t]], 0.0) + CURTAIL_COST * DT_H / 1000
+            cost[capped[t]] = max(cost[ge[t]], 0.0) + curtail_cost[t]
     for k in range(m):
         cost[s[k][-1]] -= terminal[k] / 1000
     if full_short is not None:
@@ -776,7 +785,7 @@ def optimize(
         if index is not None:
             cost[index] = STANDBY_UNCOVERED_PENALTY / 1000
     if cu is not None:
-        cost[cu] = CURTAIL_COST * DT_H / 1000
+        cost[cu] = curtail_cost
     for k in range(m):
         if hs[k] is not None:
             cost[hs[k]] = settings.high_soc_ct_per_kwh_h / 100 * DT_H / 1000
@@ -787,7 +796,8 @@ def optimize(
     stored_value = max(terminal[k] * eta_c[k] for k in range(m))
     mean_feed_in = float(np.mean([i.feed_in for i in inputs]))
     for k, load in enumerate(flex):
-        unmet = load.unmet_cost
+        # At the same price an expected car waits until it is there
+        unmet = load.unmet_cost - (EXPECTED_MARGIN if load.expected else 0.0)
         optional = load.pv_only or unmet < 1.0
         if load.urgency and not optional:
             # Charging late must still beat not charging at all
@@ -878,6 +888,7 @@ def optimize(
             row += 1
 
     soc_upper: list[float] = []
+    grid_shares: list[float | None] = []
     soc_min: list[float] = []
     grid_charge = [settings.allow_grid_charge and b.force_charge for b in batteries]
     for k, b in enumerate(batteries):
@@ -891,9 +902,13 @@ def optimize(
         # the battery may stay there but not charge further
         limit = b.soc_limit_wh if b.soc_limit_wh is not None else settings.soc_limit_wh
         upper_k = b.capacity_wh
-        if limit is not None and not (k == 0 and full_short is not None):
+        grid_share = settings.grid_soc_limit_share if settings.soc_limit_wh is None else None
+        if limit is not None and limit < b.capacity_wh and not b.limits_charge:
+            grid_share = limit / b.capacity_wh
+        elif limit is not None and not (k == 0 and full_short is not None):
             upper_k = min(b.capacity_wh, max(limit, b.soc_wh, soc_min[k]))
         soc_upper.append(upper_k)
+        grid_shares.append(grid_share)
     lower = np.zeros(count)
     upper = np.full(count, np.inf)
     if reserve_tolerated is not None:
@@ -1031,10 +1046,10 @@ def optimize(
     battery_after = waits_for(settings.battery_gate_after)
     battery_slots = [(t, total + t) for t in range(n)] if battery_after else []
     total += len(battery_slots)
-    # Grid limit for a lifted charge limit: one binary per stretch without PV surplus (1 = above
+    # A charge limit only the grid keeps to (lifted for PV, or the device cannot limit its charge): one binary per stretch without PV surplus (1 = above
     # the limit, no grid charging in it)
     dark_runs: list[tuple[list[int], int]] = []
-    if settings.grid_soc_limit_share is not None and settings.soc_limit_wh is None:
+    if any(share is not None for share in grid_shares):
         run: list[int] = []
         for t in range(n + 1):
             if t < n and pv_rest[t] <= 0:
@@ -1066,9 +1081,9 @@ def optimize(
     if battery_slots:
         add_gate(battery_slots, c, sum(b.max_charge_w for b in batteries), None, battery_after)
     for k, b in enumerate(batteries):
-        if not dark_runs or (k == 0 and full_short is not None):
+        if not dark_runs or (share := grid_shares[k]) is None or (k == 0 and full_short is not None):
             continue
-        grid_limit = b.capacity_wh * settings.grid_soc_limit_share
+        grid_limit = b.capacity_wh * share
         for t in range(n):
             if pv_rest[t] > 0:
                 # Charge beyond the PV surplus would be grid energy above the limit
@@ -1215,6 +1230,12 @@ def optimize(
             integ = np.concatenate([integ, np.zeros(extra)])
 
         restrict_battery = any(not load.uses_battery for load in flex)
+        # Not where buying is paid for: there the PV that covers the house is cut too
+        own_pv_slots = (
+            [t for t, slot in enumerate(inputs) if slot.price + slot.grid_signal >= 0]
+            if (cu is not None or capped is not None) and not settings.allow_battery_export
+            else []
+        )
         pv_only = [k for k, load in enumerate(flex) if load.pv_only]
         split_rows = sum(2 * n for x in cg if x is not None) if m == 1 else sum(n for x in cg if x is not None)
         a_ub = lil_matrix(
@@ -1223,6 +1244,7 @@ def optimize(
                 + 2 * (size - binary_total)
                 + (n if restrict_battery else 0)
                 + (n if len(pv_only) > 1 else 0)
+                + len(own_pv_slots)
                 + split_rows
                 + len(gate_rows),
                 size,
@@ -1230,6 +1252,14 @@ def optimize(
         )
         b_ub = np.zeros(a_ub.shape[0])
         row = 0
+        for t in own_pv_slots:
+            # Export + PV cut away <= PV surplus: the battery does not feed in what the PV could
+            a_ub[row, ge[t]] = 1
+            for lost in (cu, capped):
+                if lost is not None:
+                    a_ub[row, lost[t]] = 1
+            b_ub[row] = max(inputs[t].pv_w - inputs[t].load_w, 0.0)
+            row += 1
         for k, t in enumerate(grid_binary):
             # import <= M * z, export <= M * (1 - z)
             a_ub[row, gi[t]], a_ub[row, z[k]] = 1, -upper[gi[t]]
@@ -1296,7 +1326,7 @@ def optimize(
         if cap is not None:
             constraints.append(LinearConstraint(np.concatenate([real, np.zeros(size - total)]).reshape(1, -1), -np.inf, cap))
         return milp(
-            obj,
+            obj * COST_SCALE,
             constraints=constraints,
             integrality=integ,
             bounds=Bounds(lo, up),

@@ -22,6 +22,8 @@ PV_LIMIT_PREFIX = "pv_"
 PV_SET, PV_RELEASE = f"{PV_LIMIT_PREFIX}set", f"{PV_LIMIT_PREFIX}release"
 # Planned curtailment from which the output is limited
 MIN_CURTAIL_W = 100.0
+# From this share of the limit on the output sits at it, and what the sun could give is unknown
+AT_LIMIT_SHARE = 0.95
 # Limits are written in these steps, so the minutely correction does not write every time
 LIMIT_STEP_W = 100.0
 # A limit the plant keeps in flash: the highest one needed within this time, in larger steps. Raised at once (else

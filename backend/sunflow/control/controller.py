@@ -49,7 +49,9 @@ from sunflow.control.phases import (
     phase_steps,
     phases_switchable,
 )
+from sunflow.control.grid_meter import GridMeter
 from sunflow.control.pv_limit import (
+    AT_LIMIT_SHARE,
     MIN_CURTAIL_W,
     PV_LIMIT_PREFIX,
     PV_RELEASE,
@@ -870,6 +872,7 @@ class PlanController:
         self._limit_writes: dict[str, DeviceControl] = {}
         # The limits, what the plants had before, and each plant's present output and share of the correction
         self._limits = PvLimits(marker.data_dir)
+        self._meter = GridMeter()
         self._outputs: dict[str, float | None] = {}
         self._shares: dict[str, float] = {}
         # Home Assistant calls that hand the taken-over devices back, for the integration's
@@ -922,6 +925,11 @@ class PlanController:
         self, config: SunflowConfig, plan: Any, plan_at: datetime | None, snapshot: Snapshot, now: datetime, live: Any
     ) -> None:
         self._config = config
+        live, at_reading = self._meter.read(live, now)
+        if self._meter.stands_still:
+            self._conditions.failed("grid_meter", "The grid meter has shown the same value for more than 10 minutes: the control goes by the plan alone")
+        else:
+            self._conditions.ok("grid_meter")
         self._evcc_battery = evcc_controls_battery(snapshot)
         self.paused = self.blocked or (t(EVCC_HAS_IT) if self._evcc_battery else None)
         # Disabled devices are not controlled, but one taken over earlier is handed back properly
@@ -948,7 +956,7 @@ class PlanController:
         order = config.priority_order()
         ranked = sorted(config.devices, key=lambda d: order.index(d.id))
         slot = followed_slot(plan, plan_at, now)
-        self._sun.begin(live, slot, self._consumers(config, plan, slot, ranked, live), now)
+        self._sun.begin(at_reading, slot, self._consumers(config, plan, slot, ranked, live), now)
         for device in ranked:
             if not self.wanted(config, device):
                 continue
@@ -1089,6 +1097,14 @@ class PlanController:
         except Exception as err:  # noqa: BLE001 - what can be handed back is
             _LOGGER.debug("No fallback for %s: %s", device.name, err)
 
+    def pv_at_limit(self) -> bool:
+        """Whether a plant's output sits at the limit Sunflow set: below it the sun decides again."""
+        return any(
+            (output := self._outputs.get(device_id)) is None or output >= AT_LIMIT_SHARE * status.limit_w
+            for device_id, status in self.statuses.items()
+            if status.limit_w is not None
+        )
+
     async def _limit(
         self, device: DeviceConfig, status: DeviceControl, plan: Any, plan_at: datetime | None, now: datetime,
         snapshot: Snapshot, live: Any,
@@ -1117,6 +1133,9 @@ class PlanController:
         if excess is not None:
             excess -= mine.left_to_batteries(*short_of_plan(slot, live, device.id), excess, now)
         limit = pv_limit_w(output, slot, excess, self._shares.get(device.id, 1.0))
+        if self._meter.repeated and not self._meter.stands_still and mine.limited and status.limit_w is not None:
+            # The meter does not show the last limit yet
+            limit = status.limit_w
         if not mine.limited:
             calls, states = await access.plan(PV_SET, {"limit_w": output or 0.0})
             self._limits.limiting(device.id, calls, states, output)
@@ -1227,8 +1246,19 @@ class PlanController:
         else:
             action, power, reason = desired_charge(plan, plan_at, now, device.name)
         info = next((f for f in getattr(plan, "flex", None) or [] if f.device_id == device.id), None)
-        if info is not None and info.unknown_vehicle:
+        no_plan = followed_slot(plan, plan_at, now) is None
+        if (override := self._config.overrides.get(device.id)) is not None and override.paused and override.active(now):
+            # Also without a plan
+            action, power, reason = "stop", None, t("pausiert")
+        elif info is not None and info.unknown_vehicle:
             action, power, reason = "release", None, info.reason
+        elif no_plan and off_is_safe(self._profiles()[device.profile]) and status.action != "charge" and not status.incomplete:
+            # Switched on by hand: without a plan it is only switched off once, after Sunflow had it on
+            if status.action == "stop" or getattr(getattr(plan, "plan", None), "status", None) == "no battery":
+                self._sun.decided(device.id, None)
+                status.active, status.action, status.power_w = True, "stop", None
+                status.reason = desired_charge(plan, plan_at, now, device.name, N_("bleibt, wie es ist"))[2]
+                return
         if device.charger is not None and snapshot is not None:
             # Not ready: off; a due test switches on for a moment whatever the plan says
             profile = self._profiles()[device.profile]

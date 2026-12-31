@@ -108,6 +108,12 @@ def _measured(device: DeviceConfig, name: str, reported: float | None) -> float 
     return value if low * reported <= value <= high * reported else None
 
 
+def writes_min_soc(profile: dict[str, Any]) -> bool:
+    """Sunflow sets the battery's own minimum: what is entered replaces the value in the device."""
+    steps = profile.get("battery_control", {})
+    return any("min_soc" in str(step) for action in ("auto", "release") for step in steps.get(action, []))
+
+
 def device_parameters(
     profile: dict[str, Any], device: DeviceConfig, snapshot: Snapshot, modules: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -135,6 +141,7 @@ def device_parameters(
                 "stored": stored,
                 "derived": derived,
                 "learned": "learn" in spec or measured is not None,
+                "written": name == "min_soc" and writes_min_soc(profile),
                 "reported": reported,
                 "default": default,
                 "effective": next(

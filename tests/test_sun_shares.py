@@ -10,7 +10,7 @@ import pytest
 
 from sunflow.control.sun_shares import SURPLUS_START, SURPLUS_STOP, Consumer, SunShares, steady_powers
 
-from tests.house import House, after, config_of, device_of
+from tests.house import House, after, config_of, device_of, metered
 from tests.test_control import NOW
 
 MINIMUM = 4140.0
@@ -386,7 +386,7 @@ class Loop:
             self.battery.append(battery)
             self.grid.append(battery - left)
             live = SimpleNamespace(
-                grid_w=battery - left, pv_w=pv(minute), battery_w=battery, soc_wh=5000.0, consumers=taken if measured else {},
+                grid_w=metered(battery - left, minute), pv_w=pv(minute), battery_w=battery, soc_wh=5000.0, consumers=taken if measured else {},
                 levels={}, missing=set(),
             )
             await self.controller.tick(self.config, self.plan, after(minute), self.house.snapshot(), after(minute), live)

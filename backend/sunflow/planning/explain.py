@@ -317,6 +317,14 @@ def hold_reasons(
             room -= could * DT_H
         return result
 
+    def buffer_met(first: int, last: int) -> int | None:
+        """The last slot of a run at which a buffer is due that the plan just meets."""
+        return next((t for t in range(last, first - 1, -1) if meets_buffer(t)), None)
+
+    def meets_buffer(t: int) -> bool:
+        due = buffers.get(t, 0.0)
+        return due > LIMIT_SLACK_WH and slots[t].soc_wh <= floor_wh + due + LIMIT_SLACK_WH
+
     mean_price = sum(slot.price for slot in slots) / n
     reasons = []
     # A hold over a change of the price is told per price: a mean of both would be a price there is not
@@ -338,8 +346,7 @@ def hold_reasons(
         # The time it is kept for: until the battery is down at its floor or a buffer is due that it just meets
         stop, kind = n - 1, "end"
         for t in range(last + 1, n):
-            due = buffers.get(t, 0.0)
-            if due > LIMIT_SLACK_WH and slots[t].soc_wh <= floor_wh + due + LIMIT_SLACK_WH:
+            if meets_buffer(t):
                 stop, kind = t, "buffer"
                 break
             if slots[t].soc_wh <= floor_wh + LIMIT_SLACK_WH:
@@ -353,6 +360,9 @@ def hold_reasons(
         elif later_w * DT_H >= MIN_CHARGE_WH and later_price >= price + DEARER_BY:
             # Also where a buffer ends the time: the dearer hours before it are what the energy is used for
             kind = "dearer" if kind in ("empty", "end") or later_w * DT_H >= kept_wh else kind
+        elif kind != "buffer" and (due := buffer_met(first, last)) is not None:
+            # Down at the buffer already: it is kept for it, whatever comes after
+            stop, kind, later_w, later_price = due, "buffer", 0.0, 0.0
         elif kind == "empty":
             # Used up later at the same price: a tie, not a decision; cheaper later: no single cause
             kind = "same" if later_price >= price - DEARER_BY else "cost"

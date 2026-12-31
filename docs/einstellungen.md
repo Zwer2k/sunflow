@@ -436,7 +436,8 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
   Verbrauchern mit einem Energiebedarf pro Tag bis Mitternacht.
 - **Strom aus dem Hausspeicher**: ob der Speicher in diesen Verbraucher entladen darf.
 - **Alternative Wärmequelle** (Warmwasser): Preis je kWh Wärme aus Fernwärme, Gas o. Ä.
-  Elektrisch geheizt wird nur, wenn es günstiger ist.
+  Elektrisch geheizt wird nur, wenn es günstiger ist. Ausnahme: „Sofort“ in der Steuerung heizt trotzdem,
+  bis das Ziel erreicht ist.
 
 Sunflow lernt, wann und wie viel Warmwasser verbraucht wird (je Stunde, Werktag und Wochenende
 getrennt, ab einer Woche Daten), und heizt ohne eingestellte Bereitzeit bis zur gewohnten
@@ -460,7 +461,7 @@ Wie Sunflow den Hausspeicher plant. Hintergründe stehen unter [So plant Sunflow
 | Einstellung | Bedeutung |
 |---|---|
 | Strategie | Ausgewogen, Möglichst viel PV aufnehmen, Möglichst autark oder Speichernutzung. „Was macht …?“ klappt die Erklärung auf. |
-| Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. |
+| Ladegrenze im Alltag | Höher lädt Sunflow nur für eine fällige Vollladung. 100 % = keine Grenze. Speicher, die das Laden nicht begrenzen können, nennt die Seite darunter: Dort gilt sie nur für das Laden aus dem Netz. |
 | Ladegrenze gilt | „immer“ oder „außer vor Schlechtwetter-Tagen“: Ist in der Vorschau (morgen bis 5 Tage) ein Tag mit weniger PV als Verbrauch, darf kostenloser PV-Strom den Speicher über die Grenze füllen. Aus dem Netz lädt er nur dann darüber, wenn an dem Tag mehr fehlt, als der Speicher zwischen Reserve und Grenze hält. Liegt er abends schon über der Grenze, lädt er in dieser Nacht nicht aus dem Netz. |
 | Voll laden alle … Tage | Zum Ausgleichen und Kalibrieren der Zellen, bevorzugt mit PV; reicht sie nicht, im nächsten günstigen Tarif, nach dem am Folgetag nichts eingespeist würde. Leer = nie gezielt. |
 | Spätestens nach … aus dem Netz | War der Speicher so lange nicht voll (z. B. im Winter), lädt Sunflow ihn zur günstigsten Zeit aus dem Netz voll. |

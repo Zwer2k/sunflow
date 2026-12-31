@@ -112,6 +112,8 @@ Under **"Control by Sunflow"** Sunflow moves a bound awning itself, off by defau
 - **dry run**: Sunflow decides and only tells what it would do (in the editor and the App's log),
   without moving it. So the control can be watched first.
 - **on**: Sunflow moves it through the `cover` entity, but only while Sunflow controls at all.
+  If Sunflow moved it out and the control ends (switched off, App stopped or updated), it rolls it in
+  once: nobody watches the wind after that.
 
 Wind and rain come first: from the set wind speed (wind or gusts) or with rain it rolls in and stays
 in a while after wind. The values come from the weather entity (without one of its own, planning's)
