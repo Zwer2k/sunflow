@@ -562,10 +562,13 @@ export class SfSiteScene extends LitElement {
     return this._target.lengthSq() > 0.01 || this._zoom > 1.05;
   }
 
-  /** What stays in place while the view turns, tilts or zooms: the ground under a point of the screen (none: the middle). */
+  /** What stays in place while the view turns, tilts or zooms: the ground, inside the floor, under a point of the screen (none: the middle). */
   _pivot(event = null) {
     this._camera.updateMatrixWorld();
-    return { ground: this._groundAt(event).ground, unit: this._unit };
+    const { ray, ground } = this._groundAt(event);
+    if (!this._inner) return { ground, unit: this._unit };
+    const level = this._inner.position.y + this._inner.userData.base;
+    return { ground: ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -level), new THREE.Vector3()), unit: this._unit };
   }
 
   /** Take over a new direction, tilt or scale (times the pivot's) with the pivot under the point of the screen (none: the middle). */
@@ -712,7 +715,10 @@ export class SfSiteScene extends LitElement {
   _rebuild() {
     this._comeOut();
     for (const child of [...this._scene.children]) {
-      if (child.userData.siteContent) this._scene.remove(child);
+      if (!child.userData.siteContent) continue;
+      this._scene.remove(child);
+      // The renderer holds on to what it has drawn until it is told; the materials are kept for the next ones
+      child.traverse((part) => { part.geometry?.dispose(); part.dispose?.(); });
     }
     this._objects.clear();
     for (const flow of this._flows) flow.trackMat.dispose();
