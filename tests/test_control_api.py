@@ -228,7 +228,7 @@ async def test_a_switch_during_a_control_step_is_carried_out_as_well(tmp_path: P
     runner = ShadowRunner(
         SimpleNamespace(connected=True), SimpleNamespace(load=lambda: settings[-1]), None, ShadowStore(tmp_path), SimpleNamespace(get=answer)
     )
-    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False))
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False), commanded=dict)
     runner.status.running = True
 
     runner.request_control()
@@ -259,7 +259,7 @@ async def test_a_control_step_under_way_does_not_hold_up_the_shutdown(tmp_path: 
         SimpleNamespace(connected=True), SimpleNamespace(load=lambda: "on"), None, ShadowStore(tmp_path), SimpleNamespace(get=answer)
     )
     monkeypatch.setattr(runner, "_tick", answer)
-    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False))
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False), commanded=dict)
     app = asyncio.create_task(runner.run())
     await asyncio.sleep(0)
     runner.request_control()

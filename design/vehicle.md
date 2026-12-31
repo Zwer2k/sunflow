@@ -91,6 +91,14 @@ hinweg (`control/vehicle_commands.py`). Genutzt werden heute:
 | `sync_charge_limit` | Ziel als Ladegrenze ins Auto schreiben. Ohne (empfohlen) bleibt die Grenze im Auto, wie sie ist, und begrenzt das Ziel |
 | `wake` | Wecken, wenn das Auto trotz Freigabe nicht lädt |
 
+## Bis wann
+
+„Fertig bis“, sonst die gelernte Abfahrt, sonst zwei Tage ab dem ersten Plan mit dem angesteckten Auto
+(`FlexInfo.promised`). Die nächsten Pläne halten diesen Zeitpunkt ein, sonst schöbe jeder das Laden
+wieder zwei Tage hinaus; er endet mit dem Bedarf oder einem anderen Auto. Eine Fahrt aus dem Kalender
+geht vor. „Nur PV“ hat keinen solchen Zeitpunkt. Wo keine Uhrzeit gilt, kostet Warten im Plan 0,4 ct/kWh
+je Tag (`WAIT_URGENCY`), damit bei gleichem Preis früher geladen wird.
+
 ## Wecken
 
 Gibt die Wallbox frei, lädt das Auto nach 30 s aber nicht (unter 200 W) und liegt es unter

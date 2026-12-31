@@ -75,7 +75,9 @@ Per wallbox:
 - Per vehicle **Target SoC**, **Ready by (daily)**, **Charging** (Cost-optimal, PV surplus only or
   As fast as possible) and whether the **home battery may discharge into the car** (when off, the
   car charges from PV surplus or the grid only). These apply when the car is recognized without a
-  card (sensor, selection under Control, the only vehicle).
+  card (sensor, selection under Control, the only vehicle). Without "Ready by" the learned departure
+  applies; if none is learned, Sunflow charges at most two days after the car was plugged in ("PV
+  surplus only" waits for the sun).
 - **Cards** (wallboxes with RFID): a vehicle can have several cards, each with its own number,
   name and values as above. When a card is scanned its values apply, e.g. a card "Holiday" with
   100 % by 7:00 and a card "Everyday" with 80 %. Its name is shown wherever "Card 3" would be. A

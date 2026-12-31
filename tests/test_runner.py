@@ -318,7 +318,7 @@ async def test_a_requested_plan_is_carried_out_at_once(
     runner = ShadowRunner(
         SimpleNamespace(connected=True), SimpleNamespace(load=lambda: None), None, ShadowStore(tmp_path), SimpleNamespace(get=snapshot)
     )
-    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False))
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False), commanded=dict)
     runner.status.running = running
 
     runner.request_replan()

@@ -77,7 +77,9 @@ Je Wallbox:
 - Je Fahrzeug **Ziel-Ladestand**, **Fertig bis (täglich)**, **Laden** (Kostenoptimal, Nur
   PV-Überschuss oder Schnellstmöglich) und ob der **Hausspeicher ins Auto entladen** darf (aus:
   das Auto lädt nur aus PV-Überschuss oder dem Netz). Diese Werte gelten, wenn das Auto ohne
-  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug).
+  Karte erkannt wird (Sensor, Auswahl in der Steuerung, einziges Fahrzeug). Ohne „Fertig bis“ gilt
+  die gelernte Abfahrt; ist keine gelernt, lädt Sunflow spätestens zwei Tage nach dem Anstecken
+  („Nur PV-Überschuss“ wartet auf die Sonne).
 - **Karten** (bei Wallboxen mit RFID): Einem Fahrzeug lassen sich mehrere Karten zuordnen, jede
   mit eigener Nummer, eigenem Namen und eigenen Werten wie oben. Wird eine Karte gescannt, gelten
   ihre Werte, z. B. eine Karte „Urlaub“ mit 100 % bis 7:00 und eine Karte „Alltag“ mit 80 %. Ihr
