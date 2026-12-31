@@ -28,6 +28,15 @@ const PAUSE_MS = 40;
 export const PLANNED = 1;
 export const AWNING = 2;
 const CASES = [0, 1, 2, 3];
+// The months awnings are out in where the year is worked out, April to September by the seasons of the north: in winter nobody rolls them out
+const OUT = [3, 8];
+/** The months awnings stay rolled in at a latitude, from and to (0 January). */
+export const awningsIn = (latitude) => (latitude < 0 ? [OUT[0], OUT[1]] : [OUT[1] + 1, OUT[0] - 1]);
+/** The case that holds in a month: without the awnings where they stay in. */
+export function caseIn(which, month, latitude) {
+  const season = (month + (latitude < 0 ? 6 : 0)) % 12;
+  return season >= OUT[0] && season <= OUT[1] ? which : which & ~AWNING;
+}
 
 const solidOf = (mesh) => {
   const sphere = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere());
@@ -213,9 +222,10 @@ export async function windowLight(scene, progress = () => {}) {
       }
       const leaves = moment.leaves ? 0 : 1;
       for (const which of CASES) {
-        const reaching = share ? share[which * 2 + leaves] : 0;
+        const real = caseIn(which, moment.month, location.latitude);
+        const reaching = share ? share[real * 2 + leaves] : 0;
         sun[which][moment.month] += reaching / 6 / days[moment.month].size;
-        got[which][moment.month] += usualLight(normal, moment, albedo, reaching, sky[which * 2 + leaves]);
+        got[which][moment.month] += usualLight(normal, moment, albedo, reaching, sky[real * 2 + leaves]);
       }
     }
     const area = Math.abs(outline.reduce((sum, [x, y], at) => {

@@ -21,6 +21,8 @@ const PANE = 0.5;
 // How bright what stands outside is against the sky's middle, and the dark underside of modules
 const STANDS = 0.1;
 const UNDERSIDE = 0.02;
+// and that of an awning's cloth, which lets some light through
+const CLOTH = 0.08;
 // Glass cells for the light at one place are at most this large (metres), and share their rays in so many groups
 const CELL = 0.1;
 const ACROSS = 4;
@@ -57,12 +59,13 @@ export function throughWindow({ width, height, columns = 1, rows = 1 }) {
 }
 
 /**
- * What a direction brings as it stands and with the planned modules: [now, planned]. bright: its light if the sky were free,
- * all: the same with a sky of 1; free: the share of the sky left by what stands there, modules: what the planned ones leave of it.
+ * What a direction brings as it stands, with the planned modules, with the awnings out and with both. bright: its light if the sky were free,
+ * all: the same with a sky of 1; free: the share of the sky left by what stands there, modules, awning: what the planned ones and the awnings leave of it.
  */
-export function brightness(bright, all, free, modules) {
+export function brightness(bright, all, free, modules, awning = 1) {
   const stands = all * STANDS * (1 - free);
-  return [bright * free + stands, bright * free * modules + stands + all * UNDERSIDE * free * (1 - modules)];
+  const under = (above, cloth) => bright * free * above * cloth + stands + all * free * (UNDERSIDE * (1 - above) + CLOTH * above * (1 - cloth));
+  return [under(1, 1), under(modules, 1), under(1, awning), under(modules, awning)];
 }
 
 /**

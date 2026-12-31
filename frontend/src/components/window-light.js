@@ -3,7 +3,7 @@ import { OPENING_NAMES, floorShort, toldApart } from "./facade-editor.js";
 import { icon } from "../lib/site/icons.js";
 import { autoOpenings, facing, lightOutline, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
-import { AWNING, PLANNED } from "../lib/site/window-light.js";
+import { AWNING, PLANNED, awningsIn } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -277,7 +277,8 @@ class SunflowWindowLight extends LitElement {
         ? html`
             ${result.planned ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & PLANNED)} @change=${flip(PLANNED)} /> ${t("mit den geplanten Modulen")}</label>` : nothing}
             ${result.assumed.length ? html`<p>${t("Als geplant gerechnet: {names}. Steht es schon, stell das beim Carport um.", { names: result.assumed.map((id) => this.site.objects.find((object) => object.id === id)?.name || t("Carport")).join(", ") })}</p>` : nothing}
-            ${result.awnings ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & AWNING)} @change=${flip(AWNING)} /> ${t("mit ausgefahrener Markise")}</label>` : nothing}
+            ${result.awnings ? html`<label class="check"><input type="checkbox" .checked=${Boolean(this._case & AWNING)} @change=${flip(AWNING)} /> ${t("mit ausgefahrener Markise")}</label>
+              ${this._case & AWNING && this.location ? html`<p>${t("Von {from} bis {to} gilt sie als eingefahren.", Object.fromEntries(awningsIn(this.location.latitude).map((month, at) => [["from", "to"][at], new Date(2026, month, 15).toLocaleString(locale(), { month: "long" })])))}</p>` : nothing}` : nothing}
             <label class="check"><input type="checkbox" .checked=${this._tinted} @change=${(event) => { this._tinted = event.target.checked; }} /> ${t("Fenster einfärben")}</label>
             ${isCovered(chosen)
               ? html`<p class="finding">${t("Direkt vor diesem Fenster steht etwas, zum Beispiel eine angebaute Garage. Es bekommt kein Licht.")}</p>`

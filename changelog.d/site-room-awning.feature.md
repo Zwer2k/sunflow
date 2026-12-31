@@ -1,0 +1,1 @@
+Property: the brightness of the rooms also with the awnings out, and which rooms they take how much light from. Over the year awnings count as rolled in from October to March, for the light on the windows too.
