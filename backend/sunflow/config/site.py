@@ -635,6 +635,11 @@ class Carport(WithPv):
     pitch: float = setting(5.0, description="Pitch of the roof in degrees, rising to the back.", level="basic", ge=0, le=45)
     color: str = setting("#6b5440", description="Colour of the posts and beams.", level="basic", ui="color", pattern=COLOR)
     roof_color: str = setting("#55595f", description="Colour of the roofing.", ui="color", pattern=COLOR)
+    stands: Literal["auto", "yes", "no"] = setting(
+        "auto",
+        description="Whether the carport or terrace roof is already built: yes, no (planned like its modules), or auto: planned while all its PV arrays are planned. The light on windows and in rooms is worked out without and with what is planned.",
+        level="basic",
+    )
 
     def roof_shape(self) -> Roof:
         return Roof(shape="shed", pitch_front=self.pitch)

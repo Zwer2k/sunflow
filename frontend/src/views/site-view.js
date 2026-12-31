@@ -2,6 +2,7 @@ import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js
 import "../components/site-scene.js";
 import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-inspector.js";
 import "../components/window-light.js";
+import "../components/room-light.js";
 import "../components/floor-plan.js";
 import { isPlanned, refitPlans } from "../lib/site/rooms.js";
 import { storeys } from "../lib/site/openings.js";
@@ -198,7 +199,7 @@ class SunflowSite extends LitElement {
         background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); display: flex; flex-direction: column; gap: 2px; }
       .help { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); padding: 12px 14px;
         border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg); font-size: 13px; }
-      .shade { position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
+      .shade { box-sizing: border-box; position: absolute; right: 10px; top: 10px; z-index: 2; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 80px); overflow-y: auto;
         padding: 12px 14px; border-radius: 12px; background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-lg);
         font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
       .shade .losses { margin: 6px 0; padding-left: 18px; font-size: 12px; }
@@ -372,6 +373,8 @@ class SunflowSite extends LitElement {
     this._shading = null;
     this._shadingKey = null;
     this._shade = { open: false, busy: false, progress: 0, of: "modules", tint: false, mode: "year", array: 0, leaves: true, off: [], month: null, per_kwp: false, hidden: [] };
+    // What the rooms' light has worked out and what is open in it, kept while its panel is closed
+    this._roomLight = {};
     this._learned = null;
     // Climate data of the place from PVGIS, and whether the user allowed asking for it
     this._climate = null;
@@ -1247,8 +1250,9 @@ class SunflowSite extends LitElement {
 
   /** Open or close the shading panel; what Sunflow learned from measurements is fetched once to lay beside the model. */
   _toggleShade() {
-    this._leaveInside();
-    this._shade = { ...this._shade, open: !this._shade.open };
+    // Inside it is about the rooms; the modules and windows are seen from outside
+    const of = this._insideNow() ? "rooms" : this._shade.of;
+    this._shade = { ...this._shade, open: !this._shade.open, of };
     if (this._shade.open && this._learned === null) {
       this._learned = [];
       api.pvSun().then((sun) => { this._learned = sun.planes ?? []; }).catch(() => { this._learned = []; });
@@ -1405,7 +1409,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${inside || (this._shade.open && this._shade.of === "windows") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @border-select=${(event) => this._chooseBorder(event.detail.index)}
@@ -1484,12 +1488,12 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .site=${this._site.id} .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
+          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .object=${plan} .floor=${Math.min(this._plan.floor, storeys(plan).length - 1)} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
               ?unsaved=${this._dirty || !this._saved} ?blocked=${this._busy || this._errors.length > 0} @save=${() => this._save()}
               .modules=${this._fit?.id === plan.id ? Object.values(this._fit.drawn).reduce((sum, count) => sum + count, 0) : null}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}
               @undo=${() => this._undo()} @redo=${() => this._redo()} @inside=${(event) => { this._plan = null; this._lookIn(plan.id, event.detail.floor); }}
-              @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { this._plan = null; }}
+              @floor=${(event) => { this._plan = { ...this._plan, floor: event.detail.floor }; }} @close=${() => { if (this._plan.lit) this._shade = { ...this._shade, open: true }; this._plan = null; }}
               @facade=${(event) => this._shapeWindow(plan.id, event.detail)}></sf-floor-plan>`
           : nothing}
       </div>
@@ -1616,8 +1620,9 @@ class SunflowSite extends LitElement {
       this._top = false;
     }
     this._inside = { id: object.id, floor: floor ?? storeys(object).findIndex((_, at) => isPlanned(object, at)) };
-    // Worked out on the closed house
-    this._shade = { ...this._shade, open: false };
+    // The rooms' light stays beside the picture where there is room for both
+    const wide = (this.renderRoot.querySelector(".canvas")?.clientWidth ?? 0) >= 900;
+    this._shade = { ...this._shade, open: this._shade.open && this._shade.of === "rooms" && wide };
     this._measure = false;
     // Nothing is placed or drawn on the plot from in there
     this._placing = null;
@@ -1709,12 +1714,20 @@ class SunflowSite extends LitElement {
     const names = this._arrayNames(arrays);
     const set = (changes) => { this._shade = { ...this._shade, ...changes }; };
     const windows = state.of === "windows";
+    const show = (of) => { if (of !== "rooms") this._leaveInside(); set({ of }); };
     return html`<div class="shade" role="dialog" aria-label=${t("Verschattung und Licht")}>
       <h3><span>${t("Verschattung und Licht")}</span><button class="x" aria-label=${t("Schließen")} @click=${() => set({ open: false })}>${icon("close", 16)}</button></h3>
-      <div class="seg text"><button aria-pressed=${!windows} @click=${() => set({ of: "modules" })}>${t("PV-Module")}</button>
-        <button aria-pressed=${windows} @click=${() => set({ of: "windows" })}>${t("Fenster")}</button></div>
+      <div class="seg text"><button aria-pressed=${String(state.of === "modules")} @click=${() => show("modules")}>${t("PV-Module")}</button>
+        <button aria-pressed=${String(windows)} @click=${() => show("windows")}>${t("Fenster")}</button>
+        <button aria-pressed=${String(state.of === "rooms")} @click=${() => show("rooms")}>${t("Räume")}</button></div>
       <sf-window-light ?hidden=${!windows} .site=${this._site} .scene=${this._scene} .location=${this._location} @tint=${(event) => { this._windowTint = event.detail; }}></sf-window-light>
-      ${windows ? nothing : this._renderModuleShade(shading, state, stale, arrays, chosen, names, set)}</div>`;
+      ${state.of === "rooms"
+        ? html`<sf-room-light .site=${this._site} .scene=${this._scene} .location=${this._location} .kept=${this._roomLight}
+            @look=${(event) => this._lookIn(event.detail.id, event.detail.floor)}
+            @moment=${(event) => { this._day = `${new Date().getFullYear()}-${String(event.detail.month + 1).padStart(2, "0")}-15`; this._preview = event.detail.minute; }}
+            @plan=${(event) => { this._leaveInside(); this._editing = true; this._sun = false; this._plan = { ...event.detail, lit: true }; set({ open: false }); }}></sf-room-light>`
+        : nothing}
+      ${state.of !== "modules" ? nothing : this._renderModuleShade(shading, state, stale, arrays, chosen, names, set)}</div>`;
   }
 
   /** What shade costs the modules: the button to work it out, the arrays, their months, strings and self-use. */

@@ -43,6 +43,8 @@ _LOOKS = frozenset({
     "plans", "outer_wall", "inner_wall",
     # Whether Sunflow moves an awning changes nothing it shades by itself
     "control",
+    # Whether a carport is built already only sorts its shade in the light on windows and in rooms
+    "stands",
 })
 
 

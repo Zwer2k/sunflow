@@ -45,7 +45,7 @@ The toolbar below the scene, from the left:
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |
-| Shade and light | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) and how much light the windows get (see [Light on the windows](#light-on-the-windows)) |
+| Shade and light | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) and how much light the windows get (see [Light on the windows](#light-on-the-windows)) and the rooms (see [Light in the rooms](#light-in-the-rooms)) |
 | How to use | the mouse and key commands in short |
 
 ### The sun on another day
@@ -526,6 +526,30 @@ little, yellow for much. It is worked out in the browser and not stored.
 
 The numbers are for comparing, not a proof: light thrown back by neighbouring walls or the underside of
 a canopy is not in them, nor what the glass itself takes.
+
+### Light in the rooms
+
+"Shade and light" → "Rooms" shows how bright the house is inside and what planned modules change about it. It
+needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself out, also after every change.
+
+- **Two plans**, "so far" and "with modules", colour the rooms in four steps: dark, dim, bright, very bright. An
+  evenly grey day without a lamp is meant, at the height of a table. The line shows how far it is very bright
+  without the modules. A click enlarges a plan. With nothing planned there is only one.
+- **The list** names the rooms that lose most first.
+- **An opened room** shows in a calendar in which month and at which time the sun comes in, and when the modules
+  take it away. A click on a place sets that day, "Look at it in the house" shows it in 3D. The property needs a
+  location for this.
+- **"Try out windows"** opens the floor plan with the tool "Window". "Back to the house" returns here, worked out
+  anew.
+
+PV arrays ticked as "planned" count as planned, and a carport or terrace roof when all modules on it are. If the
+roof is built already, set "Already built" to "yes" in the carport's settings.
+
+The figures are an **approximation**: furniture, curtains, light from another storey and roof windows are missing,
+glass and the colours of the walls are assumed. A room may really be one step brighter or darker, the difference
+between the two plans is more reliable. To check, measure the illuminance on the table on an evenly grey day and
+right after it outside under the open sky: inside divided by outside, in percent, is the daylight factor. Dark is
+below 0.3%, dim up to 0.7%, bright up to 1.5%. It is no proof, to EN 17037 for example.
 
 ### Comparison with the measurements
 

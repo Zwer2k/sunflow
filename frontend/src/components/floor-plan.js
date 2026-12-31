@@ -78,6 +78,8 @@ class SunflowFloorPlan extends LitElement {
     site: {},
     object: { attribute: false },
     floor: { type: Number },
+    // The tool it opens with; null: what the floor asks for
+    startTool: { attribute: false },
     // Compass direction the plot's back faces
     north: { type: Number },
     // Whether something can be taken back or done again
@@ -300,7 +302,7 @@ class SunflowFloorPlan extends LitElement {
       this._note = null;
       this._fresh = null;
       // A floor without rooms starts with what makes them
-      this._tool = isPlanned(this.object, this.floor) ? "pick" : "wall";
+      this._tool = this.startTool ?? (isPlanned(this.object, this.floor) ? "pick" : "wall");
       this._picturing = null;
     }
     this._pictures.show(this.site, this.object.id, this.floor);

@@ -96,7 +96,7 @@ function beside(outline, other) {
 }
 
 /** The openings as holes a wall can have: cut back where they reach past it or into a larger one. */
-function fitting(gaps, long, high) {
+export function fitting(gaps, long, high) {
   const edges = [[[1, 0], POST], [[-1, 0], POST - long], [[0, 1], 0], [[0, -1], 0.03 - high]];
   const within = gaps.map((gap) => ({ ...gap, outline: edges.reduce((left, [way, from]) => beyond(left, way, from), gap.outline) }));
   const reach = (outline, axis) => Math.max(...outline.map((p) => p[axis])) - Math.min(...outline.map((p) => p[axis]));
@@ -106,6 +106,22 @@ function fitting(gaps, long, high) {
     if (outline.length >= 3 && reach(outline, 0) >= LEAST && reach(outline, 1) >= LEAST) kept.push({ ...gap, outline });
   }
   return kept;
+}
+
+/** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, outline, fill, deep}, x along it and y over the floor. */
+export function gapsIn(object, floor, a, b) {
+  const way = heading(a, b);
+  return planOpenings(object, floor).filter((entry) => {
+    const at = minus(middle(entry.a, entry.b), a);
+    // A wing may stand a little back from the line of the wall it continues
+    return Math.abs(at[0] * way[1] - at[1] * way[0]) < 0.025 && dot(at, way) > 0 && dot(at, way) < distance(a, b);
+  }).map(({ opening, wing, a: p, b: q }) => {
+    const at = dot(minus(middle(p, q), a), way);
+    const foot = openingBottom(wing === null ? object : wingOwner(object, object.wings[wing]), opening) - floorBase(object, floor);
+    const door = opening.type === "door" || opening.type === "garage_door";
+    // Seen from outside its right is this wall's way back
+    return { opening, outline: openingOutline(opening).map(([x, y]) => [at - x, y + foot]), fill: door ? "leaf" : "glass", deep: opening.reveal ?? 0.15 };
+  });
 }
 
 /** A wall seen from its side with its openings as holes; it reaches a little into the floor, so no light creeps in under it. */
@@ -197,22 +213,10 @@ export function buildInterior(object, floor, shell = false) {
     } });
   };
 
-  const openings = planOpenings(object, floor);
   outline.forEach((a, index) => {
     const b = outline[(index + 1) % outline.length];
     const way = heading(a, b);
-    const gaps = openings.filter((entry) => {
-      const at = minus(middle(entry.a, entry.b), a);
-      // A wing may stand a little back from the line of the wall it continues
-      return Math.abs(at[0] * way[1] - at[1] * way[0]) < 0.025 && dot(at, way) > 0 && dot(at, way) < distance(a, b);
-    }).map(({ opening, wing, a: p, b: q }) => {
-      const at = dot(minus(middle(p, q), a), way);
-      const foot = openingBottom(wing === null ? object : wingOwner(object, object.wings[wing]), opening) - base;
-      const door = opening.type === "door" || opening.type === "garage_door";
-      // Seen from outside its right is this wall's way back
-      return { outline: openingOutline(opening).map(([x, y]) => [at - x, y + foot]), fill: door ? "leaf" : "glass", deep: opening.reveal ?? 0.15 };
-    });
-    raise(a, b, outer, 0, gaps, [way[1], -way[0]]);
+    raise(a, b, outer, 0, gapsIn(object, floor, a, b), [way[1], -way[0]]);
   });
 
   const walls = innerWalls(plan, outline);
