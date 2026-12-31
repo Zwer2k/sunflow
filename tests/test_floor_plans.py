@@ -291,11 +291,11 @@ def test_no_two_rooms_in_one_place(wings: list[dict[str, Any]], rooms: list[dict
 def test_a_door_takes_another_wall_between_its_rooms() -> None:
     """The wall goes round a corner. Where the house gets narrower, one of its two stretches has no room for the door any more."""
     code = """
-    const plan = plans.edited(house, [["corner", [3, 3], "right", "back"], ["door", [4.2, 3]]]);
+    const plan = plans.edited(house, [["corner", [3, 3], "right", "back"], ["door", [4, 3]]]);
     const after = { ...house, width: 7.3 };
     return [plan, ...rooms.refitPlans({ ...house, plans: [plan] }, { ...after, plans: [plan] })].map(({ doors }) => doors.map(({ at }) => at));
     """
-    assert js(code, house=HOUSE) == [[[4.2, 3]], [[3, 2.46]]]
+    assert js(code, house=HOUSE) == [[[4, 3]], [[3, 2.46]]]
 
 
 def test_a_slanted_wall() -> None:
