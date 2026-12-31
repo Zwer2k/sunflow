@@ -376,12 +376,62 @@ def test_rooms_run_the_same_way_round() -> None:
     assert turns == [12, 12]
 
 
+def _stairs(**values: Any) -> dict[str, Any]:
+    """A house with stairs on its ground floor, as given."""
+    return {"objects": [{"id": "h", "kind": "building", "plans": [{"stairs": [{"corners": [[0, 0], [1, 4.2]], **values}]}]}]}
+
+
+@pytest.mark.parametrize(
+    "corners",
+    [
+        pytest.param([[-1, -2], [1, 2.2]], id="in-order"),
+        pytest.param([[1, 2.2], [-1, -2]], id="the-far-one-first"),
+        pytest.param([[1, -2], [-1, 2.2]], id="the-other-two"),
+    ],
+)
+def test_corners_of_stairs_in_any_order(corners: list[list[float]]) -> None:
+    """Two opposite corners tell a rectangle whichever they are: kept is the lower one first."""
+    stairs = SiteScene.model_validate(_stairs(corners=corners)).objects[0].plans[0].stairs
+
+    assert [entry.corners for entry in stairs] == [[(-1, -2), (1, 2.2)]]
+
+
+@pytest.mark.parametrize(
+    ("values", "valid"),
+    [
+        pytest.param({}, True, id="straight"),
+        pytest.param({"form": "half", "bend": "landing", "up": "left", "turns": "left", "flight": 0.9, "risers": 17}, True, id="all-told"),
+        pytest.param({"form": "spiral", "corners": [[0, 0], [1.9, 1.9]]}, True, id="spiral"),
+        pytest.param({"corners": [[0, 0], [0.4, 4.2]]}, False, id="too-narrow"),
+        pytest.param({"corners": [[0, 0], [1, 21]]}, False, id="too-long"),
+        pytest.param({"corners": [[0, 0]]}, False, id="one-corner"),
+        pytest.param({"corners": [[0, 0], [1, 2], [2, 4]]}, False, id="three-corners"),
+        pytest.param({"up": "top"}, False, id="up-to-nowhere"),
+        pytest.param({"form": "ramp"}, False, id="unknown-form"),
+        pytest.param({"flight": 0.4}, False, id="flight-too-narrow"),
+        pytest.param({"risers": 1}, False, id="one-riser"),
+        pytest.param({"steps": 16}, False, id="unknown-field"),
+    ],
+)
+def test_stairs_as_given(values: dict[str, Any], valid: bool) -> None:
+    """Stairs of any form are taken, what makes none is refused."""
+    assert _valid(_stairs(**values)) is valid
+
+
+def test_stairs_stay_where_no_floor_is_above() -> None:
+    """A house made lower keeps them, so it can be saved and made higher again; a plan without stairs has an empty list."""
+    house = {"id": "h", "kind": "building", "floors": 1, "plans": [{"floor": 0}, {"floor": 3, "stairs": [{"corners": [[0, 0], [1, 4]]}]}]}
+    plans = SiteScene.model_validate({"objects": [house]}).objects[0].plans
+
+    assert [len(plan.stairs) for plan in plans] == [0, 1]
+
+
 def test_shading_key_ignores_windows() -> None:
     """Windows, doors and rooms: changing them leaves the modules' shading as computed."""
     house = {"id": "h", "kind": "building", "x": 0, "z": 0}
     plain, changed = (
         SiteScene.model_validate({"objects": [house | extra]}) for extra in ({}, {
-            "openings": [{"shape": "round"}], "windows": "none", "blank": ["left"], "plans": [{"rooms": [{"id": "a", "points": [[0, 0], [2, 0], [2, 2]]}]}],
+            "openings": [{"shape": "round"}], "windows": "none", "blank": ["left"], "plans": [{"rooms": [{"id": "a", "points": [[0, 0], [2, 0], [2, 2]]}], "stairs": [{"corners": [[0, 0], [1, 4]]}]}],
         })
     )
 

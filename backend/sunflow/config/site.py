@@ -333,6 +333,10 @@ class Opening(Strict):
 
 Place = tuple[Annotated[float, Field(ge=-200, le=200)], Annotated[float, Field(ge=-200, le=200)]]
 
+# Sides of the rectangle stairs take inside a building (metres)
+LEAST_STAIRS = 0.5
+MOST_STAIRS = 20
+
 
 class PlanRoom(Strict):
     """A room of a floor plan by its outline."""
@@ -367,12 +371,40 @@ class PlanDoor(Strict):
     swing: int = setting(0, description="Which way it opens, one of four: 0 and 1 to one side, 2 and 3 to the other, hinged at either end.", ge=0, le=3)
 
 
+class PlanStairs(Strict):
+    """Stairs inside a building, from the floor they are kept with up to the next one: a rectangle with a form and the way up."""
+
+    corners: list[Place] = Field(
+        min_length=2, max_length=2,
+        description="Two opposite corners of the rectangle they take, as [x, z] in metres in the building's frame. A storey of 2.8 m needs about 1.0 x 4.2 m straight, 2.7 x 2.7 quarter, 2.1 x 2.3 half with winders, 2.1 x 3.0 half with a landing, 1.9 x 1.9 spiral.",
+    )
+    form: Literal["straight", "quarter", "half", "spiral"] = setting(
+        "straight", description="One flight; two that turn a corner (quarter, an L) or turn back (half, a U); or round a post (spiral).", level="basic",
+    )
+    up: Side = setting("back", description="The way the first flight leads up: the lowest step is at the opposite edge of the rectangle.", level="basic")
+    turns: Literal["right", "left"] = setting("right", description="Which way they turn for someone going up. Turning right, the first flight lies at the left of the rectangle.", level="basic")
+    bend: Literal["winders", "landing"] = setting("winders", description="In the corners of quarter and half: angled steps or a landing.", level="basic")
+    flight: float | None = setting(None, description="Quarter and half: width of one flight in metres; none: 1.0, or what fits.", level="basic", ge=0.5, le=4)
+    risers: int | None = setting(None, description="Number of risers as building plans give it (16 in 16 x 17.5/28), one more than the steps; none: about 17.5 cm each.", level="basic", ge=2, le=60)
+
+    @model_validator(mode="after")
+    def _rectangle(self) -> PlanStairs:
+        (x0, z0), (x1, z1) = self.corners
+        self.corners = [(min(x0, x1), min(z0, z1)), (max(x0, x1), max(z0, z1))]
+        if not all(LEAST_STAIRS - 1e-6 <= abs(size) <= MOST_STAIRS + 1e-6 for size in (x1 - x0, z1 - z0)):
+            raise ValueError(f"corners: each side of the rectangle {LEAST_STAIRS} to {MOST_STAIRS} m")
+        return self
+
+
 class FloorPlan(Strict):
-    """The rooms of one floor of a building."""
+    """The rooms of one floor of a building, and the stairs that start there."""
 
     floor: int = setting(0, description="Floor, 0 the ground floor.", ge=0, le=20)
     rooms: list[PlanRoom] = setting(default_factory=list, description="The rooms; none: not divided yet.", max_length=60)
     doors: list[PlanDoor] = setting(default_factory=list, description="Doors and passages between the rooms.", max_length=120)
+    stairs: list[PlanStairs] = setting(
+        default_factory=list, description="The stairs from this floor up to the next one, each only here: the floor above gets its opening from them.", max_length=10,
+    )
 
     @model_validator(mode="after")
     def _rooms_differ(self) -> FloorPlan:
@@ -490,7 +522,7 @@ class Building(WithPv):
     )
     openings: list[Opening] = setting(default_factory=list, description="Windows and doors placed by hand on the facades.", level="basic", max_length=300)
     plans: list[FloorPlan] = setting(
-        default_factory=list, description="Floor plans: the rooms of each floor, wings included. A floor without one is not divided into rooms.", max_length=21
+        default_factory=list, description="Floor plans: the rooms of each floor, wings included, and the stairs between the floors. A floor without one is not divided into rooms.", max_length=21
     )
     outer_wall: float = setting(0.36, description="Thickness of the outer walls in metres, for the rooms inside.", ge=0.05, le=1.2)
     inner_wall: float = setting(0.12, description="Thickness of the walls between rooms in metres.", ge=0.03, le=0.6)
