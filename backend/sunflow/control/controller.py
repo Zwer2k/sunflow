@@ -1246,13 +1246,14 @@ class PlanController:
         else:
             action, power, reason = desired_charge(plan, plan_at, now, device.name)
         info = next((f for f in getattr(plan, "flex", None) or [] if f.device_id == device.id), None)
-        no_plan = followed_slot(plan, plan_at, now) is None
+        # A simple charger goes by whether something is plugged in, also without a plan
+        by_hand = device.charger is None and off_is_safe(self._profiles()[device.profile]) and followed_slot(plan, plan_at, now) is None
         if (override := self._config.overrides.get(device.id)) is not None and override.paused and override.active(now):
             # Also without a plan
             action, power, reason = "stop", None, t("pausiert")
         elif info is not None and info.unknown_vehicle:
             action, power, reason = "release", None, info.reason
-        elif no_plan and off_is_safe(self._profiles()[device.profile]) and status.action != "charge" and not status.incomplete:
+        elif by_hand and status.action != "charge" and not status.incomplete:
             # Switched on by hand: without a plan it is only switched off once, after Sunflow had it on
             if status.action == "stop" or getattr(getattr(plan, "plan", None), "status", None) == "no battery":
                 self._sun.decided(device.id, None)
