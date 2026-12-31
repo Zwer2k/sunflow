@@ -232,7 +232,10 @@ const SIDES = [["front", t("vorn (Straße)")], ["back", t("hinten")], ["left", t
 /** A wing's sides by where they look, as the building's are called and in their order; its back stands against the building. */
 const wingSides = (wing) => SIDES.flatMap(([look, label]) => ["front", "left", "right"].filter((side) => facing(wing, side) === look).map((side) => [side, label]));
 /** The same for the surfaces modules lie on. */
-const wingSurfaces = (wing) => Object.fromEntries(["roof", "facade"].flatMap((part) => Object.keys(EDGES).map((side) => [`${part}_${side}`, OPTIONS.surface[`${part}_${facing(wing, side)}`]])));
+const wingSurfaces = (wing) => ({
+  ...OPTIONS.surface,
+  ...Object.fromEntries(["roof", "facade"].flatMap((part) => Object.keys(EDGES).map((side) => [`${part}_${side}`, OPTIONS.surface[`${part}_${facing(wing, side)}`]]))),
+});
 /** And for the slopes of its roof: with the ridge along its depth the front one is its left one (roofFor in lib/site/build.js). */
 function wingPitches(wing) {
   const { shape, ridge } = wing.roof ?? { ridge: "depth" };
