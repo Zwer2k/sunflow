@@ -135,6 +135,8 @@ def _hints(building: Building, plan: FloorPlan) -> Iterator[dict[str, Any]]:
         yield {"kind": "outside", "message": message, **numbers(found["outside"]), "corners": corners[:MOST_NAMED]}
     if doors := [index for index, door in enumerate(plan.doors) if sum(_is_on(door.at, room.points) for room in plan.rooms) < 2]:
         yield {"kind": "door", "message": t("{floor}: Türen, die nicht zwischen zwei Räumen stehen: {count}.", floor=floor, count=len(doors)), "doors": doors}
+    if walls := [index for index, wall in enumerate(plan.walls) if sum(_is_on(wall.at, room.points) for room in plan.rooms) < 2]:
+        yield {"kind": "wall", "message": t("{floor}: Wandstärken, zu denen es keine Wand zwischen zwei Räumen gibt: {count}.", floor=floor, count=len(walls)), "walls": walls}
 
 
 def plan_hints(scene: SiteScene) -> list[dict[str, Any]]:

@@ -102,11 +102,11 @@ export function glassParts({ outline, x0, x1, y0, y1, reveal }, outer, px, py, d
 
 /**
  * How much light gets from p to q ([x, height, z] in the building's frame) through a floor's inner walls: 1, less in a glass
- * door, 0 where a wall or a closed door is in the way. walls: as innerWalls gives them, each with its doors.
+ * door, 0 where a wall or a closed door is in the way. walls: as innerWalls gives them, each with its doors and how thick it is.
  */
-export function throughWalls(walls, inner, p, q) {
+export function throughWalls(walls, p, q) {
   let share = 1;
-  for (const { a, b, doors } of walls) {
+  for (const { a, b, doors, thick } of walls) {
     const way = heading(a, b);
     const off = ([x, , z]) => (z - a[1]) * way[0] - (x - a[0]) * way[1];
     const [from, to] = [off(p), off(q)];
@@ -117,7 +117,7 @@ export function throughWalls(walls, inner, p, q) {
     };
     const [at] = place(0);
     if (at < 0 || at > distance(a, b)) continue;
-    const faces = [place(inner / 2), place(-inner / 2)];
+    const faces = [place(thick / 2), place(-thick / 2)];
     const door = doors.find((entry) => {
       const middle = (entry.at[0] - a[0]) * way[0] + (entry.at[1] - a[1]) * way[1];
       return doorLight(entry) > 0 && faces.every(([x, y]) => Math.abs(x - middle) < (entry.width ?? 0.9) / 2 && y < (entry.height ?? 2.05));

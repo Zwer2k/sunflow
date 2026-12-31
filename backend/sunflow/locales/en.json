@@ -417,6 +417,7 @@
   "{floor}: Nicht ganz innerhalb der Außenwände: {rooms}.": "{floor}: Not entirely within the outer walls: {rooms}.",
   "{floor}: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.": "{floor}: The building is not that high. The floor plan is kept but not shown.",
   "{floor}: Türen, die nicht zwischen zwei Räumen stehen: {count}.": "{floor}: Doors that are not between two rooms: {count}.",
+  "{floor}: Wandstärken, zu denen es keine Wand zwischen zwei Räumen gibt: {count}.": "{floor}: Wall thicknesses without a wall between two rooms: {count}.",
   "{floor}: {area} m² gehören zu keinem Raum.": "{floor}: {area} m² belong to no room.",
   "{floor}: {area} m² gehören zu mehreren Räumen zugleich.": "{floor}: {area} m² belong to several rooms at once.",
   "{hand_back}: Modus wieder „{previous}“": "{hand_back}: mode back to \"{previous}\"",

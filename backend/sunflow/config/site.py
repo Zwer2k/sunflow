@@ -404,6 +404,13 @@ class PlanDoor(Strict):
     )
 
 
+class PlanWall(Strict):
+    """A wall between rooms that is not as thick as the others."""
+
+    at: Place = Field(description="A place on the wall between its ends, clear of the walls that meet it, as [x, z] in metres in the building's frame.")
+    thickness: float = Field(description="Its thickness in metres. It counts for the whole wall as far as it goes straight on.", ge=0.03, le=0.6)
+
+
 class PlanStairs(Strict):
     """Stairs inside a building, from the floor they are kept with up to the next one: a rectangle with a form and the way up."""
 
@@ -438,6 +445,7 @@ class FloorPlan(Strict):
     stairs: list[PlanStairs] = setting(
         default_factory=list, description="The stairs from this floor up to the next one, each only here: the floor above gets its opening from them.", max_length=10,
     )
+    walls: list[PlanWall] = setting(default_factory=list, description="Walls between rooms with a thickness of their own; all others are as thick as the building's inner_wall.", max_length=120)
 
     @model_validator(mode="after")
     def _rooms_differ(self) -> FloorPlan:

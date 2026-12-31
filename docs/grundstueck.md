@@ -212,6 +212,9 @@ Raum, Wände teilen ihn. Fenster und Haustüren der Fassaden sind schon eingezei
 - **Außenwand**: Ein Klick auf eine Außenwand (Werkzeug „Auswählen“) zeigt ihre Dicke. Jede Seite kann ihre
   eigene haben: Wo ein anderes Haus direkt ansteht, fehlt meist die Dämmung, und die Wand ist dünner. Die
   Außenmaße bleiben dabei, nur die Räume dahinter ändern ihre Größe.
+- **Innenwand**: Auch jede Innenwand kann eine eigene Dicke haben, etwa eine tragende 24 cm und eine leichte
+  7 cm. Sie gilt für die ganze Wand, so weit sie geradeaus läuft. Ihre Mitte bleibt stehen, die Räume auf
+  beiden Seiten ändern sich je zur Hälfte.
 
 Wände bewegen sich in Schritten von 5 cm und rasten an anderen Wänden ein (Alt: auf den Zentimeter genau).
 Die Pfeiltasten verschieben, was gewählt ist, am Touchscreen die Knöpfe „1 cm“; Entf entfernt es. Eine

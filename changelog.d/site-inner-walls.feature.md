@@ -1,0 +1,1 @@
+Property: every inner wall can have its own thickness, such as 24 cm for a load-bearing one and 7 cm for a light one. Room sizes, doors, stairs, the inside view and the daylight in the rooms follow it.

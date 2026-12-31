@@ -6,7 +6,7 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerWalls, inside, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerMet, innerWalls, inside, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
 // Height the walls are cut at, over the floor
@@ -220,19 +220,20 @@ export function buildInterior(object, floor, shell = false) {
 
   const walls = innerWalls(plan, outline);
   // How far a wall goes on at its end: to the middle of the one it meets, so corners close; but only just into the house's own, where a window may be
-  const past = (end) => {
+  const past = (end, wall) => {
     if (outline.some((corner) => distance(corner, end) < 0.03)) return -POST;
-    return outline.some((p, index) => nearest(end, p, outline[(index + 1) % outline.length]).away < 0.03) ? POST - thickAt(outer, end) : inner / 2;
+    return outline.some((p, index) => nearest(end, p, outline[(index + 1) % outline.length]).away < 0.03) ? POST - thickAt(outer, end) : innerMet(inner, end, wall) / 2;
   };
   for (const piece of walls) {
     const way = heading(piece.a, piece.b);
-    const [a, b] = [along(piece.a, way, -past(piece.a)), along(piece.b, way, past(piece.b))];
+    const thick = innerAt(inner, piece.a, piece.b);
+    const [a, b] = [along(piece.a, way, -past(piece.a, piece)), along(piece.b, way, past(piece.b, piece))];
     const gaps = plan.doors.filter((door) => doorWall(walls, door) === piece).map((door) => {
       const at = dot(minus(door.at, a), way);
       const [w, h] = [door.width / 2, Math.min(door.height ?? 2.05, high - 0.05)];
-      return { outline: [[at - w, 0], [at + w, 0], [at + w, h], [at - w, h]], fill: { door: "leaf", glass: "glass" }[door.type ?? "door"], deep: inner / 2 - 0.02 };
+      return { outline: [[at - w, 0], [at + w, 0], [at + w, h], [at - w, h]], fill: { door: "leaf", glass: "glass" }[door.type ?? "door"], deep: thick / 2 - 0.02 };
     });
-    raise(a, b, inner, -inner / 2, gaps, null);
+    raise(a, b, thick, -thick / 2, gaps, null);
   }
 
   const treads = ["#c79c6c", "#b98d5e"].map((color) => paint(color));

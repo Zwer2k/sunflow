@@ -92,20 +92,33 @@ function thickness(house, floor, at) {
   return found.length ? Math.max(...found) : usual;
 }
 
-/** The area between the faces of an upright room's walls: without the strip each takes, what two share in a corner counted once. */
-function clearArea(ring, outline, house, floor, inner) {
-  const boxes = (house.wings ?? []).flatMap((wing) => parts({ ...house, wings: [wing] }, floor)).flat();
-  const walls = pieces(ring, [...outline, ...boxes]).map(([a, b]) => {
-    const outside = edges(outline).some((edge) => away(between(a, b, 0.5), edge) < NEAR);
-    return { way: minus(b, a).map((value) => value / apart(a, b)), long: apart(a, b), thick: outside ? thickness(house, floor, between(a, b, 0.5)) : inner / 2 };
+/** How thick the wall between rooms at a place is: that of a wall told for a place it goes straight on to, without a gap. */
+function across(plan, walls, usual, [a, b]) {
+  const [way, mid] = [minus(b, a).map((value) => value / apart(a, b)), between(a, b, 0.5)];
+  const at = (p) => dot(minus(p, mid), way);
+  const line = walls.filter((wall) => [wall.a, wall.b].every((p) => Math.abs(cross(minus(p, mid), way)) < NEAR));
+  const found = (plan.walls ?? []).filter((told) => {
+    const [from, to] = [Math.min(at(told.at), 0), Math.max(at(told.at), 0)];
+    const covered = sum(line.map((wall) => Math.max(Math.min(Math.max(at(wall.a), at(wall.b)), to) - Math.max(Math.min(at(wall.a), at(wall.b)), from), 0)));
+    return Math.abs(cross(minus(told.at, mid), way)) < NEAR && covered > to - from - NEAR;
   });
-  const corners = walls.map(({ way, thick }, index) => cross(walls.at(index - 1).way, way) * walls.at(index - 1).thick * thick);
-  return area(ring) - sum(walls.map(({ long, thick }) => long * thick)) + sum(corners);
+  return found[0]?.thickness ?? usual;
+}
+
+/** The area between the faces of an upright room's walls: without the strip each takes, what two share in a corner counted once. */
+function clearArea(ring, outline, house, floor, inner, corners) {
+  const boxes = (house.wings ?? []).flatMap((wing) => parts({ ...house, wings: [wing] }, floor)).flat();
+  const walls = pieces(ring, [...outline, ...boxes, ...corners]).map(([a, b]) => {
+    const outside = edges(outline).some((edge) => away(between(a, b, 0.5), edge) < NEAR);
+    return { way: minus(b, a).map((value) => value / apart(a, b)), long: apart(a, b), thick: outside ? thickness(house, floor, between(a, b, 0.5)) : inner([a, b]) / 2 };
+  });
+  const shared = walls.map(({ way, thick }, index) => cross(walls.at(index - 1).way, way) * walls.at(index - 1).thick * thick);
+  return area(ring) - sum(walls.map(({ long, thick }) => long * thick)) + sum(shared);
 }
 
 /** What does not hold in a plan, in words. Rooms fill their floor once, walls and doors are between two of them, and the faces of its walls inside each. */
 export function problems(house, floor, plan, { faces = true } = {}) {
-  const { outline, outer, inner } = R.shellOf(house, floor);
+  const { outline, outer, inner } = R.shellFor(plan, R.shellOf(house, floor));
   const rings = plan.rooms.map((room) => room.points);
   const names = plan.rooms.map((room) => room.name ?? room.id);
   const found = [];
@@ -125,9 +138,16 @@ export function problems(house, floor, plan, { faces = true } = {}) {
   const key = (rooms, ends) => JSON.stringify([rooms, ends.map(String).sort()]);
   const shared = rings.flatMap((ring, index) => pieces(ring, corners).map((ends) => [[index, rings.findIndex((other) => round(other, beyond(ends)))], ends])).filter(([[one, other]]) => other > one);
   holds(shared.map(([rooms, ends]) => key(rooms, ends)).sort().join() === walls.map(({ a, b, rooms }) => key(rooms, [a, b])).sort().join(), "walls between other rooms:", walls);
+  const thick = (ends) => across(plan, walls, house.inner_wall ?? 0.12, ends);
+  (plan.walls ?? []).forEach(({ at, thickness: told }, index) => {
+    const on = walls.filter(({ a, b }) => away(at, [a, b]) < NEAR);
+    holds(on.length === 1 && thick([on[0].a, on[0].b]) === told, "a thickness for no wall, or one that has two:", plan.walls[index]);
+  });
+
   (plan.doors ?? []).forEach(({ at, width = 0.9 }) => {
     const wall = walls.find(({ a, b }) => away(at, [a, b]) < NEAR);
-    const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? thickness(house, floor, end) : inner / 2);
+    const met = (end) => walls.filter(({ a, b }) => away(end, [a, b]) < NEAR && Math.abs(cross(minus(b, a), minus(wall.b, wall.a))) > 0.05 * apart(a, b) * apart(wall.a, wall.b));
+    const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? thickness(house, floor, end) : Math.max(...met(end).map(({ a, b }) => thick([a, b]))) / 2);
     holds(wall && [wall.a, wall.b].every((end) => apart(at, end) > taken(end) + width / 2 - 0.005), "a door in no wall, or in the one at its end:", at, width, wall ?? "");
   });
 
@@ -135,7 +155,7 @@ export function problems(house, floor, plan, { faces = true } = {}) {
     const clear = R.clearOutline(ring, outline, outer, inner);
     const upright = edges(ring).every(([a, b]) => a[0] === b[0] || a[1] === b[1]);
     holds(simple(clear) && clear.every((p) => round(ring, p)), names[index], "has faces outside itself:", clear, "of", ring);
-    holds(!upright || Math.abs(area(clear) - clearArea(ring, outline, house, floor, inner)) < 0.001, names[index], `has ${area(clear)} m² between its walls:`, clear, "of", ring);
+    holds(!upright || Math.abs(area(clear) - clearArea(ring, outline, house, floor, thick, corners)) < 0.001, names[index], `has ${area(clear)} m² between its walls:`, clear, "of", ring);
   });
   return found;
 }
@@ -171,11 +191,15 @@ const STEPS = {
     const place = wall ? R.doorIn(wall, at, width, shell) : null;
     return place && { ...plan, doors: [...plan.doors, { type: "door", ...place }] };
   },
+  thick(plan, shell, at, by) {
+    const wall = wallAt(plan, shell, at);
+    return wall ? R.thickenWall(plan, shell, wall, by) : null;
+  },
   name: (plan, shell, at, name) => ({ ...plan, rooms: plan.rooms.map((room, index) => (index === roomAt(plan, at) ? { ...room, name } : room)) }),
 };
 
 /** A plan after a step [what, where, ...]; null where that changes nothing. */
-export const step = (house, floor, plan, [what, at, ...more]) => STEPS[what](plan, R.shellOf(house, floor), at, ...more);
+export const step = (house, floor, plan, [what, at, ...more]) => STEPS[what](plan, R.shellFor(plan, R.shellOf(house, floor)), at, ...more);
 
 /** A floor's plan after a user's steps. */
 export const edited = (house, steps, floor = 0) => steps.reduce((plan, next) => step(house, floor, plan, next) ?? plan, R.planOf(house, floor));
