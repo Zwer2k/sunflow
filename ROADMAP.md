@@ -312,20 +312,21 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        Treppenöffnungen. Ansicht einer Etage: Dach und obere Etagen ausgeblendet, ihr Schatten bleibt.
        *Umgesetzt: Grundriss je Etage mit Räumen, Wänden, Türen, Durchgängen und Treppen, Maße zum Eintippen,
        ein Bild vom Bauplan zum Nachzeichnen darunter; die Etage räumlich, mit der Sonne auf dem Boden.
-       Offen: Dachgeschoss; der Keller ist als Nächstes dran (Stufe 5).*
+       Offen: Dachgeschoss; Keller siehe Stufe 5.*
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
        Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
        *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum, Helligkeit nach Monat,
        Uhrzeit und Himmel (trüb, sonnig), auch mit ausgefahrener Markise. Offen: Prüfung
        an einem echten Haus, Helligkeit auf dem Boden der 3D-Ansicht, Lichtdurchlass des Glases und der
        Module, Rollladen, Licht aus anderen Geschossen, Dachfenster.*
-    5. **Unterkellerung** (als Nächstes), in drei Teilen, jeder für sich nutzbar:
+    5. **Unterkellerung**, in drei Teilen, jeder für sich nutzbar:
        1. **Keller anlegen**: beim Gebäude „Unterkellert“ einschalten, mit Raumhöhe und eigener Stärke der
           Außenwände. Im Grundriss kommt links vom EG der Reiter „UG“ dazu, mit denselben Werkzeugen wie in jeder
           Etage; Wände lassen sich vom EG übernehmen. Ein Teilkeller entsteht mit den Wänden: ein Raum wird als
           „nicht unterkellert“ markiert. Treppen führen vom UG ins EG. „Ins Haus sehen“ zeigt das UG, der Boden
-          ringsum ist dafür ausgeschnitten.
-       2. **Kellerfenster und Lichtschächte**: Fenster und Türen im UG in der Fassadenansicht, mit der Linie des
+          ringsum ist dafür ausgeblendet.
+          *Umgesetzt.*
+       2. **Kellerfenster und Lichtschächte** (als Nächstes): Fenster und Türen im UG in der Fassadenansicht, mit der Linie des
           Geländes. Liegt ein Fenster tiefer als der Boden davor, bekommt es einen Lichtschacht (Breite, Tiefe,
           Gitterrost), der auch in der Szene zu sehen ist. Am Hang oder an einem Kellerabgang liegt es frei.
        3. **Licht im Keller**: Gelände, Schacht und Rost nehmen Licht weg, bei Fenstern und bei Räumen. Ohne
