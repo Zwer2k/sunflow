@@ -1210,7 +1210,7 @@ class SunflowApp extends LitElement {
       return;
     }
     try {
-      await api.removeDevice(device.id);
+      const { warning } = await api.removeDevice(device.id);
       const remaining = { ...this._configDevices };
       delete remaining[device.ha_device_id];
       this._configDevices = remaining;
@@ -1221,7 +1221,7 @@ class SunflowApp extends LitElement {
       if (owner && !this._configuredOf(owner).length && !owner.optimizers_used) {
         this._selected = new Set([...this._selected].filter((id) => id !== owner.entry_id));
       }
-      this._error = null;
+      this._error = warning ?? null;
     } catch (err) {
       this._error = t("Gerät konnte nicht entfernt werden: {error}", { error: err.message });
     }
@@ -1369,8 +1369,10 @@ class SunflowApp extends LitElement {
     }
     this._busy = new Set([...this._busy, integration.entry_id]);
     try {
+      const warnings = [];
       for (const device of devices) {
-        await api.removeDevice(device.id);
+        const { warning } = await api.removeDevice(device.id);
+        if (warning) warnings.push(warning);
         const remaining = { ...this._configDevices };
         delete remaining[device.ha_device_id];
         this._configDevices = remaining;
@@ -1379,7 +1381,7 @@ class SunflowApp extends LitElement {
         await api.useOptimizers(integration.entry_id, false);
         this._integrations = this._integrations.map((i) => (i.entry_id === integration.entry_id ? { ...i, optimizers_used: false } : i));
       }
-      this._error = null;
+      this._error = warnings.join(" ") || null;
       return true;
     } catch (err) {
       this._error = t("Nicht alles entfernt: {error}", { error: err.message });
@@ -3370,11 +3372,11 @@ class SunflowApp extends LitElement {
     }))) return;
     this._busy = new Set([...this._busy, device.device_id]);
     try {
-      await api.setDeviceProfile(this._configDevices[device.device_id].id, profile);
+      const { warning } = await api.setDeviceProfile(this._configDevices[device.device_id].id, profile);
       this._configDevices = configuredDevices(await api.config());
       this._loadCategories();
       await this._loadDiscovery();
-      this._error = null;
+      this._error = warning ?? null;
     } catch (err) {
       this._error = t("Gerät nicht umgestellt: {error}", { error: err.message });
     } finally {
@@ -3396,10 +3398,10 @@ class SunflowApp extends LitElement {
     }
     this._busy = new Set([...this._busy, device.device_id]);
     try {
-      await api.setDeviceEnabled(stored.id, enabled);
+      const { warning } = await api.setDeviceEnabled(stored.id, enabled);
       this._configDevices = configuredDevices(await api.config());
       this._loadCategories();
-      this._error = null;
+      this._error = warning ?? null;
     } catch (err) {
       this._error = t("Gerät nicht umgeschaltet: {error}", { error: err.message });
       input.checked = !enabled;

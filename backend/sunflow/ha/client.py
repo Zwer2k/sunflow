@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 import itertools
 import logging
 import time
@@ -69,6 +70,8 @@ class HAClient:
         self.ha_version: str | None = None
         # Increases with every successful connect so caches can detect reconnects
         self.generation = 0
+        # Entity -> last action sent to it, its data and when: what changes by it is no change by others
+        self.sent: dict[str, tuple[str, dict[str, Any], datetime]] = {}
         self._recorder_checked = float("-inf")
         self._recorder_paused_until = float("-inf")
         self._recorder_pause_reason = ""
@@ -296,6 +299,8 @@ class HAClient:
             msg["target"] = target
         if return_response:
             msg["return_response"] = True
+        if entity_id := (target or {}).get("entity_id"):
+            self.sent[entity_id] = (service, data or {}, datetime.now(UTC))
         return await self.command("call_service", **msg)
 
     async def _read_loop(self) -> None:

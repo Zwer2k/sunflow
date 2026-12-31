@@ -211,7 +211,10 @@ class DirectHub:
                 address=address,
             )
         for device_id, device in self.devices.items():
-            if wanted.get(device_id) is not device:
+            if device_id not in wanted and device.held:
+                # Switched off or removed, but it still has to be given back
+                wanted[device_id] = device
+            elif wanted.get(device_id) is not device:
                 await self._close(device)
         self.devices = wanted
 

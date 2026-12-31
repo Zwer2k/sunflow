@@ -14,6 +14,7 @@ from sunflow.devices.device_test import (
     run_device_test,
 )
 from sunflow.devices.executor import PlannedCall
+from sunflow.ha import HATimeout
 
 FAST = Timings(baseline=0.03, hold=0.06, settle=0.02, verify_restore=0.02, sample=0.01)
 
@@ -133,18 +134,28 @@ async def test_failure_restores() -> None:
 class FakeMode:
     """Select entity with the device's operating mode."""
 
-    def __init__(self, current: str) -> None:
-        """Initialize."""
+    def __init__(self, current: str, lost: bool = False) -> None:
+        """Initialize; lost: the answer to the switch into the control mode does not come back."""
         self.current = current
+        self.lost = lost
         self.writes: list[str] = []
 
-    async def ensure(self) -> str | None:
-        """Switch to passive mode, returning the previous mode if switched."""
+    @property
+    def control(self) -> ModeControl:
+        """What the test gets."""
+        return ModeControl(current=self.previous, ensure=self.ensure, set=self.set)
+
+    async def previous(self) -> str | None:
+        """The mode to go back to."""
+        return self.current if self.current != "Passive Mode" else None
+
+    async def ensure(self) -> None:
+        """Switch to passive mode."""
         if self.current == "Passive Mode":
-            return None
-        previous = self.current
+            return
         await self.set("Passive Mode")
-        return previous
+        if self.lost:
+            raise HATimeout("No answer to call_service within 60 s")
 
     async def set(self, option: str) -> None:
         """Select an option."""
@@ -165,13 +176,23 @@ async def test_control_mode(initial: str, writes: list[str]) -> None:
     fake_mode = FakeMode(initial)
     state = DeviceTestState(device_id="sofar")
 
-    await run_device_test(
-        state, inverter.read, inverter.run_action, FAST, ModeControl(ensure=fake_mode.ensure, set=fake_mode.set)
-    )
+    await run_device_test(state, inverter.read, inverter.run_action, FAST, fake_mode.control)
 
     assert state.phase == "done"
     assert fake_mode.writes == writes
     assert fake_mode.current == initial
+
+
+async def test_mode_is_restored_when_the_answer_to_the_switch_is_lost() -> None:
+    """The inverter switched all the same: it must not stay in the control mode."""
+    inverter = FakeInverter(2000)
+    fake_mode = FakeMode("Self Use", lost=True)
+    state = DeviceTestState(device_id="sofar")
+
+    await run_device_test(state, inverter.read, inverter.run_action, FAST, fake_mode.control)
+
+    assert (state.phase, state.previous_mode_restored) == ("failed", True)
+    assert fake_mode.current == "Self Use"
 
 
 async def test_abort_restores_mode() -> None:
@@ -182,7 +203,7 @@ async def test_abort_restores_mode() -> None:
     slow = Timings(baseline=0.02, hold=10, settle=5, verify_restore=1, sample=0.01)
 
     task = asyncio.create_task(
-        run_device_test(state, inverter.read, inverter.run_action, slow, ModeControl(ensure=fake_mode.ensure, set=fake_mode.set))
+        run_device_test(state, inverter.read, inverter.run_action, slow, fake_mode.control)
     )
     while state.phase != "command":
         await asyncio.sleep(0.01)

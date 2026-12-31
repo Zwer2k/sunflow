@@ -25,6 +25,8 @@ KEEP = timedelta(days=14)
 TRIM_EVERY = timedelta(hours=6)
 # Sunflow's write shows up in a later snapshot; the same value until then is Sunflow's
 OWN_WRITE_WINDOW = timedelta(minutes=3)
+# Devices round what is written to them, some coarser than the step of their entity
+ROUNDING = 0.01
 # Entities that set something; sensors change all the time
 WATCHED_DOMAINS = ("select", "switch", "number", "input_select", "input_boolean", "input_number", "button")
 # Not a change anybody made: the entity could not be read
@@ -33,13 +35,13 @@ IDENTITY_REFRESH = timedelta(hours=1)
 CAUSERS = {"automation", "script", "scene"}
 
 
-def expected_state(call: PlannedCall) -> str | None:
-    """The state the entity shows after the call, None if it cannot be told."""
-    if call.service in ("turn_on", "turn_off"):
-        return call.service.removeprefix("turn_")
+def expected_state(service: str, data: dict[str, Any]) -> str | None:
+    """The state the entity shows after the action, None if it cannot be told."""
+    if service in ("turn_on", "turn_off"):
+        return service.removeprefix("turn_")
     for key in ("option", "value"):
-        if key in call.data:
-            return str(call.data[key])
+        if key in data:
+            return str(data[key])
     return None
 
 
@@ -49,6 +51,17 @@ def same_state(a: str | None, b: str | None) -> bool:
         return True
     try:
         return a is not None and b is not None and float(a) == float(b)
+    except ValueError:
+        return False
+
+
+def shows(written: str | None, state: dict[str, Any]) -> bool:
+    """The state is what was written, as far as a device rounds a number."""
+    if written is None or same_state(written, state.get("state")):
+        return True
+    try:
+        off = abs(float(written) - float(state["state"]))
+        return off < max(float(state.get("attributes", {}).get("step") or 0), ROUNDING * abs(float(written)))
     except ValueError:
         return False
 
@@ -138,7 +151,7 @@ class ControlJournal:
             self._failing.pop(device_id, None)
         for call in calls:
             if call.entity_id and call.status == "done":
-                self._own[call.entity_id] = (expected_state(call), now)
+                self._own[call.entity_id] = (expected_state(call.service, call.data), now)
                 self.written.setdefault(device_id, set()).add(call.entity_id)
         if quiet:
             return
@@ -181,18 +194,23 @@ class ControlJournal:
             })
 
     def _by_sunflow(self, entity_id: str, state: dict[str, Any], now: datetime) -> bool:
-        context = state.get("context") or {}
-        if self.own_user and context.get("user_id") == self.own_user:
-            return True
-        # Directly connected devices and an unknown own user: by the value just written
-        own = self._own.get(entity_id)
-        return own is not None and now - own[1] <= OWN_WRITE_WINDOW and (own[0] is None or same_state(own[0], state.get("state")))
+        """By the value just written: all Apps act as the one user Sunflow has in Home Assistant, and so does everybody
+        whose access token Sunflow uses."""
+        writes = [own for own in (self._own.get(entity_id), self._sent(entity_id)) if own is not None]
+        return any(now - at <= OWN_WRITE_WINDOW and shows(value, state) for value, at in writes)
+
+    def _sent(self, entity_id: str) -> tuple[str | None, datetime] | None:
+        """What Sunflow last sent to the entity, also outside the plan (control mode, heat pump, device test)."""
+        if self._client is None or (sent := self._client.sent.get(entity_id)) is None:
+            return None
+        service, data, at = sent
+        return expected_state(service, data), at
 
     def source(self, context: dict[str, Any], states: dict[str, dict[str, Any]]) -> str:
         """Who made a change, as far as Home Assistant's context tells."""
         if user := context.get("user_id"):
             if user == self.own_user:
-                return "Sunflow"
+                return t("eine andere App von Home Assistant oder jemand mit demselben Zugang wie Sunflow (z. B. Node-RED)")
             name = self.users[user] if user in self.users else t("Kennung {id}", id=user[:8])
             return t("Benutzer „{name}“ – oder ein Programm mit dessen Zugangstoken (z. B. evcc, Node-RED)", name=name)
         if parent := context.get("parent_id"):

@@ -246,6 +246,12 @@
           "required": ["key"],
           "additionalProperties": false,
           "properties": {"key": {"type": "string"}, "domain": {"enum": ["select", "number"], "default": "select"}}
+        },
+        "renamed": {
+          "description": "Options newer versions of the integration no longer have: old option -> what replaces it, as option by the key of its select. Used when the select no longer offers the old one; a select the device does not have counts as off.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}
         }
       }
     },
@@ -597,7 +603,7 @@
       "properties": {
         "key": {"type": "string"},
         "role": {"description": "Entity of this role instead of a key (devices whose entities the user chose).", "type": "string"},
-        "optional": {"description": "With role: leave the step out when the role is not bound.", "type": "boolean"},
+        "optional": {"description": "Leave the step out when its role is not bound or the device has no such entity, or it is unavailable.", "type": "boolean"},
         "storage": {"$ref": "#/$defs/storage"},
         "write": {"enum": ["always", "if_differs"]},
         "readback": {"type": "string"}

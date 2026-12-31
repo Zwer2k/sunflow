@@ -30,7 +30,7 @@ from sunflow.devices.executor import (
     plan_battery,
 )
 from sunflow.devices.profiles import battery_actions, controls_battery
-from sunflow.devices.resolver import device_entities, preview
+from sunflow.devices.resolver import UNAVAILABLE_STATES, device_entities, preview
 from sunflow.ha import HAClient
 from sunflow.i18n import t
 
@@ -56,6 +56,9 @@ def _device_control(
         roles = {r.role: r.value for r in preview(profile, snapshot, device.ha_device_id, overrides)}
         return roles.get("battery_power"), roles.get("battery_soc")
 
+    async def states() -> dict[str, dict[str, Any]]:
+        return (await fetch_snapshot(client, request.app.state.direct)).states
+
     async def apply_action(action: str, runtime: dict[str, float]) -> list[PlannedCall]:
         snapshot = await fetch_snapshot(client, request.app.state.direct)
         # As in control: profiles taking percent (Growatt VPP, Fronius) need P_pct
@@ -64,21 +67,27 @@ def _device_control(
         direct = request.app.state.direct.by_ha_device(device.ha_device_id)
         # Going back after the test must not fail for the day's flash writes
         reserve = -EXTRA_WRITES if action == "auto" else 0
-        await execute(client, planned, snapshot.states, guard, dry_run=False, direct=direct, reserve=reserve)
+        await execute(client, planned, snapshot.states, guard, dry_run=False, direct=direct, reserve=reserve, read=states)
         return planned
 
     if not (control_mode := profile.get("control_mode")):
         return read, apply_action, None
 
-    async def set_mode(option: str, reserve: int = 0) -> str | None:
-        """Select option if needed; return the previous option when switched."""
+    async def shown_mode() -> tuple[str, str, dict[str, dict[str, Any]]]:
+        """The selector of the mode, the option it shows, and all states."""
         snapshot = await fetch_snapshot(client, request.app.state.direct)
         entities = device_entities(snapshot, device.ha_device_id)
         if (entity_id := find_entity(entities, "select", control_mode["key"])) is None:
             raise ExecutorError(no_entity("select", control_mode["key"]))
         current = snapshot.states.get(entity_id, {}).get("state")
+        if current is None or current in UNAVAILABLE_STATES:
+            raise ExecutorError(t("Modus von {entity} nicht lesbar – das Gerät antwortet gerade nicht", entity=entity_id))
+        return entity_id, current, snapshot.states
+
+    async def set_mode(option: str, reserve: int = 0) -> None:
+        entity_id, current, states = await shown_mode()
         if current == option:
-            return None
+            return
         call = PlannedCall(
             domain="select",
             service="select_option",
@@ -87,19 +96,22 @@ def _device_control(
             storage="eeprom",
             write="always",
         )
-        await execute(client, [call], snapshot.states, guard, dry_run=False, reserve=reserve)
+        await execute(client, [call], states, guard, dry_run=False, reserve=reserve)
         calls.append(call)
         if call.status != "done":
             raise ExecutorError(failure(call))
-        return current
 
-    async def ensure_mode() -> str | None:
-        return await set_mode(control_mode["option"])
+    async def current_mode() -> str | None:
+        _, current, _ = await shown_mode()
+        return current if current != control_mode["option"] else None
+
+    async def ensure_mode() -> None:
+        await set_mode(control_mode["option"])
 
     async def restore_mode(option: str) -> None:
         await set_mode(option, -EXTRA_WRITES)
 
-    return read, apply_action, ModeControl(ensure=ensure_mode, set=restore_mode)
+    return read, apply_action, ModeControl(current=current_mode, ensure=ensure_mode, set=restore_mode)
 
 
 @router.get("/device-test/pending-restore")

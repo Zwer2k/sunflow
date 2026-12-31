@@ -59,16 +59,18 @@ class FakeDevice:
                 call.status = "done"
             self.writes.append(("window", dict(self.values)))
 
-        async def ensure_mode() -> str | None:
-            previous, self.mode = self.mode, "Passive Mode"
+        async def current_mode() -> str | None:
+            return self.mode if self.mode != "Passive Mode" else None
+
+        async def ensure_mode() -> None:
+            self.mode = "Passive Mode"
             self.modes.append(self.mode)
-            return previous if previous != "Passive Mode" else None
 
         async def set_mode(option: str) -> None:
             self.mode = option
             self.modes.append(option)
 
-        return DeviceAccess(plan=plan, run=run, ensure_mode=ensure_mode, set_mode=set_mode)
+        return DeviceAccess(plan=plan, run=run, current_mode=current_mode, ensure_mode=ensure_mode, set_mode=set_mode)
 
 
 def _config(enabled: bool = True, device: bool = True, tested: bool = True) -> SunflowConfig:
@@ -272,7 +274,7 @@ class FakeCharger:
             self.option = option
 
         if self.remember:
-            return DeviceAccess(plan=plan, run=run, ensure_mode=current_option, set_mode=restore, release=None)
+            return DeviceAccess(plan=plan, run=run, current_mode=current_option, set_mode=restore, release=None)
         return DeviceAccess(plan=plan, run=run, release="release")
 
 
@@ -487,7 +489,9 @@ async def test_battery_window_gets_the_smart_grid_target(tmp_path: Path) -> None
         seen.append(runtime)
         return await base.plan(action, runtime)
 
-    access = DeviceAccess(plan=plan, run=base.run, ensure_mode=base.ensure_mode, set_mode=base.set_mode)
+    access = DeviceAccess(
+        plan=plan, run=base.run, current_mode=base.current_mode, ensure_mode=base.ensure_mode, set_mode=base.set_mode
+    )
     profile = SOFAR | {"parameters": {"grid_offset": {"unit": "W", "default": -200}}}
     controller = PlanController(TakeoverMarker(tmp_path), lambda d: access, lambda: {"sofar": profile})
     slot_plan = _plan("auto", None)
@@ -648,7 +652,7 @@ class RememberingCharger(FakeCharger):
             self.restored.append(value)
 
         return DeviceAccess(
-            plan=base.plan, run=base.run, ensure_mode=current_value, set_mode=restore, release="release", remember_value=True
+            plan=base.plan, run=base.run, current_mode=current_value, set_mode=restore, release="release", remember_value=True
         )
 
 

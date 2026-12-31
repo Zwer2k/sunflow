@@ -52,7 +52,7 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | SolarEdge without battery (all models) | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters | – | – | Switch on the meter in the integration | 🧪 | – |
 | SolarEdge without battery (all models) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters; several inverters one by one | – | – | – | 🧪 | – |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Enable "Detect batteries" and "Storage Control" in the integration (meters are detected by default); charging from the grid needs an AC charge policy other than "Disabled" | ✅ | ✅ |
-| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter | 🧪 | 🧪 |
+| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter; to curtail, enter "Max. AC power" in the parameters (rated power) | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV per string, battery, grid, consumption | Auto, Hold | yes | – | 🧪 | 🧪 |
 | Victron ESS (GX with Multi/Quattro) | direct, Modbus TCP | `modbus/victron_gx` | PV (MPPT and AC-coupled), battery, grid | Auto, Hold, Charge (full power only) | – | Enable Modbus TCP in the GX | 🧪 | 🧪 |
@@ -125,7 +125,7 @@ source can be changed under "Balance check".
 
 | Device | Connection | Profile | Control | Phase switching | Vehicle release | Measuring tested | Control tested |
 |---|---|---|---|---|---|---|---|
-| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off"; evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
+| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off" (from evcc 0.316 "Now", "Smart", "Off"); evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
 | go-e Charger with API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | charge/stop, charging current following PV surplus (amp, at most every 3 min) | 1 ↔ 3 phases by Sunflow (thresholds, delays, minimum interval, daily limit in the parameters) | charging card of the detected vehicle | ✅ | 🧪 (phases), otherwise – (not confirmed yet) |
 | go-e Charger V4 via MQTT (without an extra integration) | mqtt (Core), switch on "MQTT Homeassistant" in the go-e app | `mqtt/goe_v4` | charge/stop, charging current following PV surplus (amp sent to the charger's MQTT topic, at most every 3 min). **The HACS integration goecharger_mqtt is recommended** (row above) | 1 ↔ 3 phases by Sunflow | – | 🧪 | 🧪 |
 | go-e Charger with API v1 (HOME, older firmware) | goecharger (HTTP) | `goecharger/charger` | allow/lock charging, charging current every minute following PV surplus (amx, no flash writes) | – (fixed phases in the parameters) | – | – (not confirmed yet) | – (not confirmed yet) |
@@ -184,7 +184,7 @@ Below the configured limit (default 12.2 V) the wallbox charges for the configur
 12 V battery. Afterwards the plan applies again. It starts again at the earliest after the pause
 (default 60 min), so that a rarely updated sensor does not trigger constantly. If the wallbox is
 charging according to plan anyway, that continues. An evcc loadpoint charges in "Min+PV" mode for
-this. Only effective while Sunflow controls the wallbox.
+this (from evcc 0.316 "Smart" with "always charge"). Only effective while Sunflow controls the wallbox.
 
 ### Directly over Modbus TCP
 

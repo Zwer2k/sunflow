@@ -56,8 +56,10 @@ switched on or off.
 - **Hot water and own loads**: switched on and off, or power level or current set, as planned.
 - **PV curtailment**: only for released systems and only when exporting costs money (negative
   feed-in tariff or above the grid-friendly limit). Sunflow never exceeds a limit the inverter already
-  had (e.g. the grid operator's 70 %) and sets it again afterwards. While PV is curtailed, the page
-  "Control" says so at the top.
+  had (e.g. the grid operator's 70 %) and sets it again afterwards; while that limit cannot be read,
+  curtailing waits. When the plan also charges a battery at another inverter, enough PV is left for it. If
+  the battery does not take it, it is curtailed after five minutes and offered to the battery again an hour
+  later. While PV is curtailed, the page "Control" says so at the top.
 
 Values the device stores permanently in flash (e.g. operating mode) Sunflow only writes when they
 change, and at most as often per day as the profile allows.
@@ -68,7 +70,8 @@ change, and at most as often per day as the profile allows.
   state back right away: battery to self-consumption and its previous mode, wallbox with its previous
   current and phase mode, evcc to its previous mode, and a PV limit is lifted. Own loads without a
   control of their own (heating rod, socket) go off. While a device does not answer, it says "Not handed
-  back yet" with what it still does; Sunflow tries again every minute. A heat pump keeps what was written
+  back yet" with what it still does; Sunflow tries again every minute. The same goes for a device you remove
+  or disable: the settings then say that it is still open. A heat pump keeps what was written
   last; had Sunflow switched it off, Sunflow releases it again.
 - **No current plan**: if the plan is older than 30 minutes or the App stops, Sunflow sets batteries to
   self-consumption, leaves wallboxes to their own logic and switches own loads off.
@@ -77,9 +80,11 @@ change, and at most as often per day as the profile allows.
 - **Home Assistant not reachable**: devices Sunflow talks to directly (Modbus, HTTP) get their own
   control back after 30 minutes.
 - **A command does not arrive**: when Home Assistant shows a device as unavailable, Sunflow says so with the
-  device and tries again every minute. If a stopped device still draws power after five minutes, Sunflow
+  device and tries again every minute. Wallboxes that offer some switches only with a car plugged in show no
+  error without one. If a stopped device still draws power after five minutes, Sunflow
   stops it once more and warns.
-- **Other controllers**: while evcc controls the home battery itself, Sunflow pauses. If a wallbox is also
+- **Other controllers**: while evcc controls the home battery itself (every battery mode except "normal"),
+  Sunflow pauses, also when the App stops: evcc keeps it. If a wallbox is also
   controlled elsewhere (automation, schedule), switch that off there; changes by others are in the log.
 - **Inverter restart**: on the Sofar the control values live in RAM only. After a restart the
   battery idles until Sunflow writes the values again in the next minute.
@@ -92,7 +97,7 @@ devices: time, action, power, reason, the values written and errors reported by 
 the heat pump (action "Heat pump", with value and reason); it can be filtered by too.
 
 If someone else changes a setting of a controlled device, e.g. in the manufacturer's app, in an
-automation or in Home Assistant, the log shows that too, with what Home Assistant knows about the
+automation, another App (e.g. Node-RED) or in Home Assistant, the log shows that too, with what Home Assistant knows about the
 trigger. The log covers 14 days and is part of the data export.
 
 ## Changed settings

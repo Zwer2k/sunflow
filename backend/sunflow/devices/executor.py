@@ -1,6 +1,8 @@
 """Translate profile actions into Home Assistant action calls and run them."""
 
-from dataclasses import dataclass, field
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 import json
 import logging
@@ -26,6 +28,8 @@ STEP_DOMAINS = {"number": "number", "select": "select", "press": "button", "swit
 # limited, because the day's writes are used up. Handing a device back may even exceed the day's limit by EXTRA_WRITES
 RESERVED_WRITES = 2
 EXTRA_WRITES = 10
+# How long an integration takes to offer an entity that depends on what was just written (s)
+OFFERED_AFTER = 1.0
 
 
 class ExecutorError(Exception):
@@ -46,6 +50,8 @@ class PlannedCall:
     reason: str | None = None
     # A number this close to the current value counts as already set (spares flash writes)
     tolerance: float = 0.0
+    # Left out without an error when its entity is not available
+    optional: bool = False
 
 
 def service_call(call: PlannedCall) -> dict[str, Any]:
@@ -125,8 +131,8 @@ def plan_steps(
     """Turn profile steps into planned action calls.
 
     A step names its entity by key (unique id suffix) or by role; the latter for
-    devices whose entities the user chose (own consumers). A step with an optional
-    role that is not bound is left out.
+    devices whose entities the user chose (own consumers). An optional step is left
+    out when its role is not bound or the device has no such entity.
     """
     calls: list[PlannedCall] = []
     for step in steps:
@@ -180,6 +186,8 @@ def plan_steps(
             domain = STEP_DOMAINS[kind]
             entity_id = find_entity(entities, domain, spec["key"])
             if entity_id is None:
+                if spec.get("optional"):
+                    continue
                 raise ExecutorError(no_entity(domain, spec["key"]))
         match kind:
             case "number":
@@ -207,6 +215,7 @@ def plan_steps(
                 storage=storage,
                 write=write,
                 tolerance=spec.get("tolerance", 0.0),
+                optional=bool(spec.get("optional")),
             )
         )
     return calls
@@ -391,6 +400,48 @@ def current_matches(
     return False
 
 
+def by_present_names(
+    calls: list[PlannedCall], renamed: dict[str, dict[str, str]], entities: list[dict[str, Any]], states: dict[str, dict[str, Any]]
+) -> list[PlannedCall]:
+    """The calls with the options as the installed version of the integration has them.
+
+    renamed: an option older versions have -> the options that replace it, by the key of their selector (evcc's
+    "minpv" is "smart" now, with a second selector for charging without sun). A selector the device does not have is off.
+    """
+    result = []
+    for call in calls:
+        option = call.data.get("option")
+        offered = states.get(call.entity_id or "", {}).get("attributes", {}).get("options") or []
+        if call.service != "select_option" or option not in renamed or not offered or option in offered:
+            result.append(call)
+            continue
+        for key, new in renamed[option].items():
+            if (entity_id := find_entity(entities, "select", key)) is not None:
+                result.append(replace(call, data={"option": new}, entity_id=entity_id, optional=new == "off"))
+            elif new != "off":
+                raise ExecutorError(no_entity("select", key))
+    return result
+
+
+def remembered_name(
+    option: str, renamed: dict[str, dict[str, str]], entities: list[dict[str, Any]], states: dict[str, dict[str, Any]]
+) -> str:
+    """The option to remember: by its old name (see by_present_names) if the device shows all that replaced it."""
+    for old, now in renamed.items():
+        if all(states.get(find_entity(entities, "select", key) or "", {}).get("state") == new for key, new in now.items()):
+            return old
+    return option
+
+
+def within_maximum(calls: list[PlannedCall], states: dict[str, dict[str, Any]]) -> list[PlannedCall]:
+    """The calls with no number above what its entity takes: Home Assistant would refuse it altogether."""
+    for call in calls:
+        most = states.get(call.entity_id or "", {}).get("attributes", {}).get("max")
+        if call.service == "set_value" and isinstance(most, int | float):
+            call.data["value"] = min(call.data["value"], most)
+    return calls
+
+
 def unreachable(call: PlannedCall, states: dict[str, dict[str, Any]]) -> bool:
     """The call would reach nobody: Home Assistant leaves out an entity that is unavailable, disabled or gone, and
     still answers with success."""
@@ -433,6 +484,7 @@ async def execute(
     force: bool = False,
     at: datetime | None = None,
     reserve: int = 0,
+    read: Callable[[], Awaitable[dict[str, dict[str, Any]]]] | None = None,
 ) -> None:
     """Run planned calls in order, honoring if_differs and the EEPROM guard.
 
@@ -443,9 +495,14 @@ async def execute(
     at is the time recorded for an EEPROM write (default: now), reserve the flash writes
     of the day this action leaves to others (see EepromGuard.allowed). An unavailable
     entity is left out, the other calls still run; without states none counts as such.
+    read: the states as they are now, for entities an earlier call makes available (the
+    Homevolt offers its mode in local mode only).
     """
-    wrote_since_press = False
+    wrote_since_press = outdated = False
     for call in calls:
+        if outdated and read is not None and states and unreachable(call, states):
+            await asyncio.sleep(OFFERED_AFTER)
+            states, outdated = await read(), False
         # A refresh renews what the device forgets, never values kept in flash
         if call.write == "if_differs" and not (force and call.storage == "volatile"):
             if call.service == "press":
@@ -462,7 +519,7 @@ async def execute(
                 continue
             CONDITIONS.ok(f"eeprom:{call.entity_id}")
         if states and not dry_run and unreachable(call, states):
-            call.status, call.reason = "unavailable", "not available in Home Assistant"
+            call.status, call.reason = "skipped" if call.optional else "unavailable", "not available in Home Assistant"
             continue
         if dry_run:
             call.status = "dry_run"
@@ -481,7 +538,7 @@ async def execute(
                     if call.storage == "eeprom" and call.entity_id:
                         guard.record(call.entity_id, at)
                     raise
-            call.status = "done"
+            call.status, outdated = "done", True
             if call.storage == "eeprom" and call.entity_id:
                 guard.record(call.entity_id, at)
         wrote_since_press = call.service != "press"
