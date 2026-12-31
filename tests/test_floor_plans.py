@@ -139,6 +139,26 @@ def test_faces_of_the_walls(wings: list[dict[str, Any]], points: list[list[float
     assert js(code, house=HOUSE | {"wings": wings}, points=points) == faces
 
 
+@pytest.mark.parametrize(
+    ("house", "wings", "faces"),
+    [
+        pytest.param({"left": 0.24}, [], [[-4.76, -3.64], [4.64, -3.64], [4.64, 3.64], [-4.76, 3.64]], id="a-side-of-the-house"),
+        # The back wall goes over into that of the wing, which is 24 cm: the face steps where the wing begins
+        pytest.param(
+            {}, [WING | {"offset": 2, "outer_walls": {"right": 0.24}}],
+            [[-4.64, -3.64], [5, -3.64], [5, -3.76], [7.64, -3.76], [7.64, -0.36], [4.64, -0.36], [4.64, 3.64], [-4.64, 3.64]], id="a-side-of-a-flush-wing",
+        ),
+    ],
+)
+def test_outer_walls_of_their_own_thickness(house: dict[str, float], wings: list[dict[str, Any]], faces: list[list[float]]) -> None:
+    """A facade against a neighbour's house is thinner than the others; the outside stays where it is."""
+    code = """
+    const { outline, outer, inner } = rooms.shellOf(house, 0);
+    return plans.shown(rooms.clearOutline(outline, outline, outer, inner));
+    """
+    assert js(code, house=HOUSE | {"wings": wings, "outer_walls": house}) == faces
+
+
 # Two walls 4 m apart from side to side, and one between them for a door
 BETWEEN = (["wall", [-2, 0], "z"], ["wall", [2, 0], "z"], ["wall", [0, 0], "x"])
 

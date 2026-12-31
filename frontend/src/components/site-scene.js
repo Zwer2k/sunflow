@@ -45,7 +45,7 @@ const GAP_TEXT = html`<span class="gap-text"></span>`;
 const COVERING = new Set(["path", "street", "stairs"]);
 
 // What of a site none of its meshes is built from: its brightness, and what only shows inside a house
-const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "inner_wall"]);
+const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall"]);
 
 // With only live values changing, shadows follow the sun this often
 const SHADOWS_EVERY_MS = 60 * 1000;
@@ -509,6 +509,8 @@ export class SfSiteScene extends LitElement {
     }
     const reshaped = changed.has("site") && this._siteKey !== this._shapeKey();
     const replanned = changed.has("site") && !reshaped && Boolean(this._inner);
+    // The meshes stay, but the light in the rooms is worked out from the rooms and walls as they are now
+    if (changed.has("site") && !reshaped) for (const object of this.site?.objects ?? []) this._objects.get(object.id).userData.object = object;
     // Shadows and what hides the energy dots are worked out again only when shapes or the sun can have moved:
     // a new scene, another moment, snow; live values only once a minute, for the sun's slow path
     const shaping = reshaped || replanned || ["inside", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));

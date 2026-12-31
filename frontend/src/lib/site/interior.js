@@ -6,7 +6,7 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerWalls, inside, labelPlace, middle, nearest, partOutlines, planOf, planOpenings, roomHue, shellOf, tidy, without } from "./rooms.js";
+import { along, area, clearOutline, distance, doorWall, heading, innerWalls, inside, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
 // Height the walls are cut at, over the floor
@@ -213,17 +213,16 @@ export function buildInterior(object, floor, shell = false) {
     } });
   };
 
-  outline.forEach((a, index) => {
-    const b = outline[(index + 1) % outline.length];
+  outerWalls({ outline, outer }).forEach(({ a, b, by }) => {
     const way = heading(a, b);
-    raise(a, b, outer, 0, gapsIn(object, floor, a, b), [way[1], -way[0]]);
+    raise(a, b, by, 0, gapsIn(object, floor, a, b), [way[1], -way[0]]);
   });
 
   const walls = innerWalls(plan, outline);
   // How far a wall goes on at its end: to the middle of the one it meets, so corners close; but only just into the house's own, where a window may be
   const past = (end) => {
     if (outline.some((corner) => distance(corner, end) < 0.03)) return -POST;
-    return outline.some((p, index) => nearest(end, p, outline[(index + 1) % outline.length]).away < 0.03) ? POST - outer : inner / 2;
+    return outline.some((p, index) => nearest(end, p, outline[(index + 1) % outline.length]).away < 0.03) ? POST - thickAt(outer, end) : inner / 2;
   };
   for (const piece of walls) {
     const way = heading(piece.a, piece.b);

@@ -76,11 +76,28 @@ const pieces = (ring, corners) => edges(ring).flatMap(([a, b]) => {
   return edges(on.filter((p, index) => !index || apart(p, on[index - 1]) > NEAR)).slice(0, -1);
 });
 
+const AROUND = ["front", "right", "back", "left"];
+/** How thick the outer wall at a place is: that of the rectangles it is on the edge of, the thicker one at a corner. */
+function thickness(house, floor, at) {
+  const usual = house.outer_wall ?? 0.36;
+  // The edges of a rectangle in the order parts() gives them, by the building's sides
+  const looks = ["back", "right", "front", "left"];
+  const standing = [house, ...(house.wings ?? []).filter((wing) => (wing.floors ?? house.floors) > floor)];
+  const boxes = standing.map((part, index) => (index ? parts({ ...house, wings: [part] }, floor)[1] : parts({ ...house, wings: [] }, floor)[0]));
+  const found = boxes.flatMap((box, index) => (box ? edges(box) : []).flatMap((edge, number) => {
+    if (away(at, edge) >= MEET) return [];
+    const turned = index ? AROUND[(AROUND.indexOf(looks[number]) - AROUND.indexOf(standing[index].side) + 4) % 4] : looks[number];
+    return index && turned === "back" ? [] : [standing[index].outer_walls?.[turned] ?? usual];
+  }));
+  return found.length ? Math.max(...found) : usual;
+}
+
 /** The area between the faces of an upright room's walls: without the strip each takes, what two share in a corner counted once. */
-function clearArea(ring, outline, outer, inner) {
-  const walls = pieces(ring, outline).map(([a, b]) => {
+function clearArea(ring, outline, house, floor, inner) {
+  const boxes = (house.wings ?? []).flatMap((wing) => parts({ ...house, wings: [wing] }, floor)).flat();
+  const walls = pieces(ring, [...outline, ...boxes]).map(([a, b]) => {
     const outside = edges(outline).some((edge) => away(between(a, b, 0.5), edge) < NEAR);
-    return { way: minus(b, a).map((value) => value / apart(a, b)), long: apart(a, b), thick: outside ? outer : inner / 2 };
+    return { way: minus(b, a).map((value) => value / apart(a, b)), long: apart(a, b), thick: outside ? thickness(house, floor, between(a, b, 0.5)) : inner / 2 };
   });
   const corners = walls.map(({ way, thick }, index) => cross(walls.at(index - 1).way, way) * walls.at(index - 1).thick * thick);
   return area(ring) - sum(walls.map(({ long, thick }) => long * thick)) + sum(corners);
@@ -110,7 +127,7 @@ export function problems(house, floor, plan, { faces = true } = {}) {
   holds(shared.map(([rooms, ends]) => key(rooms, ends)).sort().join() === walls.map(({ a, b, rooms }) => key(rooms, [a, b])).sort().join(), "walls between other rooms:", walls);
   (plan.doors ?? []).forEach(({ at, width = 0.9 }) => {
     const wall = walls.find(({ a, b }) => away(at, [a, b]) < NEAR);
-    const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? outer : inner / 2);
+    const taken = (end) => (edges(outline).some((edge) => away(end, edge) < NEAR) ? thickness(house, floor, end) : inner / 2);
     holds(wall && [wall.a, wall.b].every((end) => apart(at, end) > taken(end) + width / 2 - 0.005), "a door in no wall, or in the one at its end:", at, width, wall ?? "");
   });
 
@@ -118,7 +135,7 @@ export function problems(house, floor, plan, { faces = true } = {}) {
     const clear = R.clearOutline(ring, outline, outer, inner);
     const upright = edges(ring).every(([a, b]) => a[0] === b[0] || a[1] === b[1]);
     holds(simple(clear) && clear.every((p) => round(ring, p)), names[index], "has faces outside itself:", clear, "of", ring);
-    holds(!upright || Math.abs(area(clear) - clearArea(ring, outline, outer, inner)) < 0.001, names[index], `has ${area(clear)} m² between its walls:`, clear, "of", ring);
+    holds(!upright || Math.abs(area(clear) - clearArea(ring, outline, house, floor, inner)) < 0.001, names[index], `has ${area(clear)} m² between its walls:`, clear, "of", ring);
   });
   return found;
 }

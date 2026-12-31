@@ -126,7 +126,7 @@ export function wingOwner(object, wing) {
     width: wing.width ?? 5, depth: wing.depth ?? 4, floors, floor_height: heights[0], plinth: object.plinth ?? 0.3,
     // A wing as high as the main house keeps its floors' heights
     floor_heights: floors === heights.length ? heights : [],
-    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], blank: wing.blank ?? [], windows: object.windows,
+    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], blank: wing.blank ?? [], windows: object.windows, outer_walls: wing.outer_walls ?? {},
   };
 }
 

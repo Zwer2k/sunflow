@@ -64,6 +64,14 @@ def test_brightness_of_usual_rooms(size: tuple[float, float], openings: list[dic
     assert planned == now
 
 
+def test_every_facade_has_its_own_thickness() -> None:
+    """Four thinner facades are the same as a house with thinner walls, and not as one with the usual ones."""
+    house = _house(BEDROOM, [_window()])
+    sides = _medians(house | {"outer_walls": dict.fromkeys(["front", "back", "left", "right"], 0.2)})
+    assert sides == _medians(house | {"outer_wall": 0.2})
+    assert sides != _medians(house)
+
+
 @pytest.mark.parametrize(("away", "share"), [(0.5, 20.05), (1, 9.18), (2, 2.11), (3, 0.691), (4, 0.294)])
 def test_light_through_a_bare_opening(away: float, share: float) -> None:
     """Straight in front of an opening of 1.2 x 1.3 m that begins just over the table: the values of a closed formula with the angle of the glass."""

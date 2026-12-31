@@ -46,6 +46,7 @@ RoofShape = Literal["gable", "hip", "shed", "flat"]
 RoofMaterial = Literal["tiles", "slate", "metal", "bitumen", "green", "gravel"]
 WallMaterial = Literal["plaster", "brick", "wood", "concrete"]
 Side = Literal["front", "back", "left", "right"]
+OuterWall = Annotated[float, Field(ge=0.05, le=1.2)]
 # Compass turn of a side against the object's front: left is +90, right -90
 SIDE_TURN = {"front": 0, "back": 180, "left": 90, "right": -90}
 Surface = Literal[
@@ -464,6 +465,9 @@ class Wing(Strict):
         default_factory=list, description="Windows and doors placed by hand on its facades (not the back, which is built onto the building).", level="basic", max_length=300
     )
     blank: list[Side] = setting(default_factory=list, description="Its facades that stay without windows.", max_length=4)
+    outer_walls: dict[Literal["front", "left", "right"], OuterWall] = setting(
+        default_factory=dict, description="Thickness of single outer walls of the wing in metres, by facade; the others have the building's outer_wall."
+    )
 
     @model_validator(mode="after")
     def _surfaces_exist(self) -> Wing:
@@ -571,6 +575,10 @@ class Building(WithPv):
     )
     outer_wall: float = setting(
         0.36, description="Thickness of the outer walls in metres. A room's outline runs along their outside, so inside it is smaller by this at every outer wall.", ge=0.05, le=1.2
+    )
+    outer_walls: dict[Side, OuterWall] = setting(
+        default_factory=dict,
+        description="Thickness of single outer walls in metres, by facade, where it differs from outer_wall: a wall against a neighbour's house mostly has no insulation and is thinner.",
     )
     inner_wall: float = setting(
         0.12, description="Thickness of the walls between rooms in metres. A room's outline runs along their middle, so inside it is smaller by half of this at every such wall.", ge=0.03, le=0.6

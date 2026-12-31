@@ -28,7 +28,7 @@ const LESS = [
   { from: -1, text: (rooms) => t("Mit den geplanten Modulen viel dunkler: {rooms}", { rooms }) },
 ];
 // What is inside and how the walls are counts here, unlike for the windows alone
-const COUNTS = new Set(["plans", "inner_wall", "outer_wall", "openings", "windows", "blank"]);
+const COUNTS = new Set(["plans", "inner_wall", "outer_wall", "outer_walls", "openings", "windows", "blank"]);
 const WAIT_MS = 300;
 // The bar's scale (percent of the light outside), the plan's pixels (metres), and the most names in a sentence
 const [LOW, HIGH] = [0.1, 5];

@@ -33,6 +33,7 @@ const LEANS_LEAST = 0.2;
 const STRETCHES = 0.5;
 const NARROW_STAIRS = 0.6;
 // Away from the house in a wing's own direction, in the building's frame
+const SIDES = ["front", "back", "left", "right"];
 const WING_AWAY = { front: [0, 1], right: [1, 0], back: [0, -1], left: [-1, 0] };
 
 // The same half step always goes the same way, whatever was worked out with it
@@ -127,9 +128,45 @@ function sound(ring, least = 0) {
   return true;
 }
 
-/** The outside of a floor: its outline and how thick the walls are. */
+/**
+ * How thick the outer walls of some parts of a building are: a number where all are alike, else the usual thickness with
+ * the facades [{a, b, by}] each has one for. Read with thickAt.
+ */
+function outersOf(object, parts) {
+  const usual = object.outer_wall ?? OUTER_WALL;
+  if (!parts.some(({ owner }) => Object.keys(owner.outer_walls ?? {}).length)) return usual;
+  const facades = parts.flatMap(({ wing, owner, half, out }) => SIDES.filter((side) => wing === null || side !== "back").map((side) => {
+    const reaches = side === "left" || side === "right" ? half[1] : half[0];
+    const [a, b] = [-reaches, reaches].map((x) => out(FACADES[side](half, x)));
+    return { a, b, by: owner.outer_walls?.[side] ?? usual };
+  }));
+  return { usual, facades };
+}
+
+/** How thick the outer wall is at a place on a floor's outside; at a corner the thicker of the two. */
+export function thickAt(outer, p) {
+  if (typeof outer === "number") return outer;
+  const here = outer.facades.filter(({ a, b }) => nearest(p, a, b).away < BESIDE).map(({ by }) => by);
+  return here.length ? Math.max(...here) : outer.usual;
+}
+
+/** Where the thickness of the outer walls may change besides at corners: a wing can continue a facade straight on. */
+const joints = (outer) => (typeof outer === "number" ? [] : outer.facades.flatMap(({ a, b }) => [a, b]));
+
+/** The outer walls of a floor as stretches of one thickness, in order round it: [{a, b, by}]. */
+export function outerWalls({ outline, outer }) {
+  return edges(outline).flatMap(([from, to]) => {
+    const places = [from, ...joints(outer).filter((p) => nearest(p, from, to).away < BESIDE).map((p) => nearest(p, from, to)).filter(({ place }) => !same(place, from) && !same(place, to))
+      .sort((p, q) => p.at - q.at).map(({ place }) => place), to];
+    return places.slice(1).map((b, index) => ({ a: places[index], b, by: thickAt(outer, middle(places[index], b)) })).filter(({ a, b }) => !same(a, b))
+      .reduce((walls, wall) => (walls.at(-1)?.by === wall.by ? [...walls.slice(0, -1), { ...walls.at(-1), b: wall.b }] : [...walls, wall]), []);
+  });
+}
+
+/** The outside of a floor: its outline and how thick the walls are (outer: see outersOf). */
 export function shellOf(object, floor) {
-  return { outline: planOutline(object, floor), outer: object.outer_wall ?? OUTER_WALL, inner: object.inner_wall ?? INNER_WALL };
+  const parts = partsAt(object, floor);
+  return { outline: outlineOf(parts), outer: outersOf(object, parts), inner: object.inner_wall ?? INNER_WALL };
 }
 
 /** Whether an outline leaves a room between the faces of its walls. */
@@ -335,6 +372,15 @@ export function facadeAt(object, floor, p) {
   return best;
 }
 
+/** The facades that show on a floor's outside, each {wing, side, pieces}: its stretches [{a, b}] no wing stands against. */
+export function outerFacades(object, floor) {
+  const outline = planOutline(object, floor);
+  return partsAt(object, floor).flatMap(({ wing, owner, half, out }) => SIDES.filter((side) => wing === null || side !== "back").map((side) => ({
+    wing, side,
+    pieces: stretches(owner, side, floor).map((ends) => ends.map((x) => out(FACADES[side](half, x)))).map(([a, b]) => ({ a, b })).filter(({ a, b }) => onRing(middle(a, b), outline, BESIDE)),
+  }))).filter(({ pieces }) => pieces.length);
+}
+
 /** The building's own four corners, in order round it from the back on the left: a picture of its plan is kept by where they are in it. */
 export const houseCorners = (object) => rectangle(partOf(object, null));
 
@@ -467,12 +513,12 @@ export function moveWall(plan, shell, wall, by) {
 
 /** The faces of a plan's walls that run straight across or deep, each a line {axis, at, from, to} with its wall's own line and which way the room lies. */
 export function wallFaces(plan, { outline, outer, inner }) {
-  return plan.rooms.flatMap((room) => edges(noded(tidy(room.points), [...outline, ...plan.rooms.flatMap(({ points }) => points)])).flatMap(([a, b]) => {
+  return plan.rooms.flatMap((room) => edges(noded(tidy(room.points), [...outline, ...joints(outer), ...plan.rooms.flatMap(({ points }) => points)])).flatMap(([a, b]) => {
     const axis = [0, 1].find((at) => Math.abs(a[at] - b[at]) < NEAR);
     if (axis === undefined) return [];
     const into = Math.sign(axis ? b[0] - a[0] : a[1] - b[1]);
     const outside = liesOn(a, b, outline);
-    return [{ axis, wall: a[axis], into, outside, at: a[axis] + into * (outside ? outer : inner / 2), from: Math.min(a[1 - axis], b[1 - axis]), to: Math.max(a[1 - axis], b[1 - axis]) }];
+    return [{ axis, wall: a[axis], into, outside, at: a[axis] + into * (outside ? thickAt(outer, middle(a, b)) : inner / 2), from: Math.min(a[1 - axis], b[1 - axis]), to: Math.max(a[1 - axis], b[1 - axis]) }];
   }));
 }
 
@@ -558,7 +604,7 @@ export function doorWall(walls, door) {
 }
 
 /** How much of a wall another one takes at its end: an outer wall all of its thickness, one between rooms half of it. */
-export const takenAt = (end, { outline, outer, inner }) => (onRing(end, outline) ? outer : inner / 2);
+export const takenAt = (end, { outline, outer, inner }) => (onRing(end, outline) ? thickAt(outer, end) : inner / 2);
 
 /** A door's place in a wall, clear of the walls at its ends and narrower where it has to be: {at, width}; null where none fits. */
 export function doorIn({ a, b }, place, width, shell) {
@@ -595,8 +641,8 @@ function seated(plan, shell, before = plan) {
 
 /** The faces of a room's walls: its outline moved in by half an inner wall, or by a whole outer one. */
 export function clearOutline(points, outline, outer = OUTER_WALL, inner = INNER_WALL) {
-  const ring = noded(tidy(points), outline);
-  const sides = edges(ring).map(([a, b]) => ({ a, b, by: liesOn(a, b, outline) ? outer : inner / 2 }));
+  const ring = noded(tidy(points), [...outline, ...joints(outer)]);
+  const sides = edges(ring).map(([a, b]) => ({ a, b, by: liesOn(a, b, outline) ? thickAt(outer, middle(a, b)) : inner / 2 }));
   // Straight on with the same thickness is one side
   const merged = sides.filter((side, index) => {
     const before = sides[(index + sides.length - 1) % sides.length];
@@ -788,20 +834,25 @@ function refitted(plan, pairs, added, frame, shell, stretch) {
 function stairsGone(plan, pairs, frame, was, shell, stretch, scaled) {
   const takes = pairs.map(({ from, to }) => ({ from, to, ring: rectangle(from), take: to && moved(from, to, frame, stretch) }));
   const faces = wallFaces(plan.rooms.length ? plan : { rooms: [{ points: was.outline }] }, was);
-  const thicker = (face) => face.into * (face.outside ? shell.outer - was.outer : (shell.inner - was.inner) / 2);
   return plan.stairs.flatMap((stairs) => {
     const centre = middle(...stairs.corners);
     const home = takes.find(({ ring }) => inside(ring, centre));
     if (!home) return [stairs];
     if (!home.take) return [];
     const by = (p) => minus(home.take(p), point(p));
+    const thicker = (face) => {
+      const at = (face.from + face.to) / 2;
+      const p = face.axis ? [at, face.wall] : [face.wall, at];
+      return face.into * (face.outside ? thickAt(shell.outer, home.take(p)) - thickAt(was.outer, p) : (shell.inner - was.inner) / 2);
+    };
     const gone = following(stairs, faces.map((face) => ({ ...face, by: by(face.axis ? [centre[0], face.wall] : [face.wall, centre[1]])[face.axis] + thicker(face) })),
       scaled ? stairs.corners.map(by) : [by(centre), by(centre)]);
     if (alike(home.from, home.to)) return [gone];
     // Back in from where the house does not reach any more
     const ring = rectangle(home.to);
     const inwards = [0, 1].map((axis) => {
-      const [low, high] = [Math.min(...ring.map((p) => p[axis])) + shell.outer, Math.max(...ring.map((p) => p[axis])) - shell.outer];
+      const [first, last] = [Math.min, Math.max].map((most) => most(...ring.map((p) => p[axis])));
+      const [low, high] = [[first, 1], [last, -1]].map(([at, into]) => at + into * thickAt(shell.outer, middle(...ring.filter((p) => p[axis] === at))));
       const [from, to] = gone.corners.map((corner) => corner[axis]);
       return to - from > high - low ? 0 : from < low - LEANS ? low - from : to > high + LEANS ? high - to : 0;
     });
@@ -830,9 +881,9 @@ export function refitPlans(before, after, { stretch = false } = {}) {
     if (plan.floor >= storeys(before).length) old = now;
     const pairs = old.map((from) => ({ from, to: now.find(({ wing }) => wing === (from.wing === null ? null : wings[from.wing])) ?? null }));
     const added = now.filter((part) => !pairs.some(({ to }) => to === part));
-    const was = { outline: outlineOf(old), outer: before.outer_wall ?? OUTER_WALL, inner: before.inner_wall ?? INNER_WALL };
+    const was = { outline: outlineOf(old), outer: outersOf(before, old), inner: before.inner_wall ?? INNER_WALL };
     const withStairs = (next, share) => (plan.stairs?.length ? { ...next, stairs: stairsGone(plan, pairs, frame, was, shell, share, stretch) } : next);
-    if (!added.length && pairs.every(({ from, to }) => alike(from, to))) return was.outer === shell.outer && was.inner === shell.inner ? plan : withStairs(plan, false);
+    if (!added.length && pairs.every(({ from, to }) => alike(from, to))) return JSON.stringify(was.outer) === JSON.stringify(shell.outer) && was.inner === shell.inner ? plan : withStairs(plan, false);
     if (!plan.rooms.length) return withStairs(plan, stretch);
     const first = refitted(plan, pairs, added, frame, shell, stretch);
     const held = plan.rooms.filter((room) => pairs.some(({ from, to }) => to && inside(rectangle(from), labelPlace(room.points))));
