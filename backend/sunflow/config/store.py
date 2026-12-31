@@ -15,6 +15,7 @@ from sunflow.i18n import t
 
 from .changes import SettingsLog
 from .models import CONFIG_VERSION, DeviceConfig, FlexSettings, SunflowConfig, VehicleDetection
+from .site import STORED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -244,7 +245,7 @@ def _repaired(raw: dict[str, Any], version: int) -> SunflowConfig:
     """Load a newer configuration after a downgrade; values this version rejects get their default."""
     for _ in range(MAX_REPAIRS):
         try:
-            return SunflowConfig.model_validate(raw)
+            return SunflowConfig.model_validate(raw, context=STORED)
         except ValidationError as err:
             for error in err.errors():
                 _drop(raw, error["loc"])
@@ -257,7 +258,7 @@ def _repaired(raw: dict[str, Any], version: int) -> SunflowConfig:
                         version,
                         field,
                     )
-    return SunflowConfig.model_validate(raw)
+    return SunflowConfig.model_validate(raw, context=STORED)
 
 
 def _drop(raw: Any, loc: tuple[int | str, ...]) -> None:
@@ -319,7 +320,7 @@ class ConfigStore:
                 return self._migrate(raw, version)
             if version > CONFIG_VERSION:
                 return _repaired(raw, version)
-            return SunflowConfig.model_validate(raw)
+            return SunflowConfig.model_validate(raw, context=STORED)
         except (ValueError, AttributeError, KeyError) as err:
             raise ConfigError(
                 t(
@@ -336,7 +337,7 @@ class ConfigStore:
         for step in range(version, CONFIG_VERSION):
             raw = MIGRATIONS[step](raw)
             raw["version"] = step + 1
-        config = SunflowConfig.model_validate(raw)
+        config = SunflowConfig.model_validate(raw, context=STORED)
         self.save(config)
         _LOGGER.info("Configuration migrated from version %s to %s (original in %s)", version, CONFIG_VERSION, kept.name)
         return config

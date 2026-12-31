@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sunflow.config.store import ConfigStore
 from sunflow.ha import HACommandError
 from sunflow.shadow import runner as runner_module
 from sunflow.shadow.runner import ShadowRunner
@@ -26,7 +27,7 @@ async def test_sampling_goes_on_while_planning_fails(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ShadowRunner, "_replan", failing_replan)
     monkeypatch.setattr(runner_module, "take_sample", sample)
     shadow = ShadowStore(tmp_path)
-    runner = ShadowRunner(SimpleNamespace(connected=True), None, None, shadow)
+    runner = ShadowRunner(SimpleNamespace(connected=True), ConfigStore(tmp_path), None, shadow)
     try:
         await runner._tick()
         await runner._tick()
@@ -285,6 +286,47 @@ async def test_plan_request_does_not_wait_for_the_replan_after_a_change(
 
     assert during == ("old", True)
     assert (await runner.ensure_plan(), runner.replanning) == ("new", False)
+
+
+@pytest.mark.parametrize(
+    ("running", "steps"),
+    [
+        pytest.param(True, [("new", "snapshot", "live")], id="running"),
+        # The App stops: the devices are given back, no step may take them over again
+        pytest.param(False, [], id="stopping"),
+    ],
+)
+async def test_a_requested_plan_is_carried_out_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: bool, steps: list[tuple[str, str, str]]
+) -> None:
+    """The user switched something on: it starts with its plan, not up to a minute later."""
+    done: list[tuple[Any, Any, Any]] = []
+
+    async def replan(self: ShadowRunner, start: Any, trigger: str = "slot") -> None:
+        self.latest = "new"
+
+    async def tick(config: Any, plan: Any, plan_at: Any, snapshot: Any, now: Any, live: Any) -> None:
+        done.append((plan, snapshot, live))
+
+    async def sample(*args: Any) -> str:
+        return "live"
+
+    async def snapshot() -> str:
+        return "snapshot"
+
+    monkeypatch.setattr(ShadowRunner, "_replan", replan)
+    monkeypatch.setattr(runner_module, "take_sample", sample)
+    runner = ShadowRunner(
+        SimpleNamespace(connected=True), SimpleNamespace(load=lambda: None), None, ShadowStore(tmp_path), SimpleNamespace(get=snapshot)
+    )
+    runner.controller = SimpleNamespace(tick=tick, chargers=SimpleNamespace(changed=False), commanded=dict)
+    runner.status.running = running
+
+    runner.request_replan()
+    await runner._replan_task
+    await runner._control_task
+
+    assert done == steps
 
 
 async def test_first_plan_request_waits_for_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

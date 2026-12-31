@@ -10,6 +10,7 @@ import { settingName, settingValue } from "../lib/setting-names.js";
 import { toggleSheet } from "../lib/display-toggles.js";
 import "../components/control-cards.js";
 import { apply, subscribe } from "../lib/control-store.js";
+import { renderPvLimits } from "../lib/control-status.js";
 import { DEVICE_LOG, SECTIONS, announceSections, areasOf, controlSections, hiddenOf } from "../lib/sections.js";
 import "../settings/heat-pump-view.js";
 
@@ -104,12 +105,15 @@ class SunflowControl extends LitElement {
     }
   }
 
-  _move(index, step) {
+  async _move(index, step) {
     const order = this._data.priorities.map((p) => p.id);
     const target = index + step;
-    if (target < 0 || target >= order.length) return undefined;
     [order[index], order[target]] = [order[target], order[index]];
-    return apply(() => api.setPriorities(order));
+    if (!(await apply(() => api.setPriorities(order)))) return;
+    await this.updateComplete;
+    // The next press moves the same entry on, not the one now in its place
+    const buttons = [...(this.renderRoot.querySelectorAll(".priorities > li")[target]?.querySelectorAll(".move") ?? [])];
+    (step < 0 ? buttons : buttons.reverse()).find((button) => !button.disabled)?.focus();
   }
 
   render() {
@@ -122,18 +126,22 @@ class SunflowControl extends LitElement {
       <div class="heading">
         <div>
           <div class="title-row">
-            <h1>${t("Steuerung")}</h1>
+            <h1>${t("Steuerung")}<span class="small muted pending" role="status">${data?.pending ? t("Plant neu …") : nothing}</span></h1>
             <sf-display-toggles placement="title" help></sf-display-toggles>
           </div>
           ${areas.some((area) => !["log", "settings"].includes(area))
             ? html`<p class="muted help">${t("Eingriffe in Strategie, Ziel und Speichermodus gelten vorübergehend (Dauer im jeweiligen Rahmen), danach gilt wieder der Standard aus den Einstellungen. Steuerung und Priorität gelten dauerhaft.")}
-                ${t("Sunflow plant nach jeder Änderung sofort neu.")}</p>`
+                ${t("Sunflow plant nach jeder Änderung sofort neu und setzt den neuen Plan gleich um.")}</p>`
             : nothing}
         </div>
       </div>
       ${this._state.error ? html`<div class="alert error" role="alert">${this._state.error}</div>` : nothing}
       ${data === null && !this._state.error ? html`<p class="muted">${t("Lade …")}</p>` : nothing}
+      ${data && !data.strategy.available && data.devices.some((d) => areas.includes(d.id))
+        ? html`<p class="muted no-plan">${t("Ohne steuerbaren Speicher erstellt Sunflow keinen Plan: Wallboxen laden nach ihrer eigenen Logik, eigene Verbraucher bleiben, wie sie sind. „Pause“ gilt trotzdem.")}</p>`
+        : nothing}
       ${plugInHints(data?.plug_in_hints)}
+      ${renderPvLimits(this._state.takeover)}
       ${this._rows(areas).map((row) => (Array.isArray(row)
         ? html`<div class="devices" style="--columns: ${this.columns}">${row.map((area) => html`<div class="device">${this._renderSection(area, data, ownLog)}</div>`)}</div>`
         : this._renderSection(row, data, ownLog)))}
@@ -249,8 +257,8 @@ class SunflowControl extends LitElement {
                   ? html`<button class="text" aria-expanded=${editing} ?disabled=${this._busy}
                       @click=${() => (this._editing = editing ? null : p.id)}>${t("Grenzen")}</button>`
                   : nothing}
-                <button aria-label=${t("{name} nach oben", { name: p.name })} ?disabled=${i === 0 || this._busy} @click=${() => this._move(i, -1)}>▲</button>
-                <button aria-label=${t("{name} nach unten", { name: p.name })} ?disabled=${i === priorities.length - 1 || this._busy}
+                <button class="move" aria-label=${t("{name} nach oben", { name: p.name })} ?disabled=${i === 0 || this._busy} @click=${() => this._move(i, -1)}>▲</button>
+                <button class="move" aria-label=${t("{name} nach unten", { name: p.name })} ?disabled=${i === priorities.length - 1 || this._busy}
                   @click=${() => this._move(i, 1)}>▼</button>
               </div>
               ${editing
@@ -292,6 +300,7 @@ class SunflowControl extends LitElement {
     * { box-sizing: border-box; }
     button { font: inherit; color: inherit; }
     h1 { margin: 0; font-size: 20px; }
+    .pending { margin-left: 10px; font-weight: 400; }
     h2 { margin: 0; font-size: 17px; }
     h3 { margin: 0; font-size: 14px; font-weight: 600; }
     p { margin: 0; }

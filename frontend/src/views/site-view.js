@@ -1,6 +1,6 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import "../components/site-scene.js";
-import { KINDS, OPTIONS, errorText } from "../components/site-inspector.js";
+import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-inspector.js";
 import "../components/window-light.js";
 import "../components/floor-plan.js";
 import { isPlanned, refitPlans } from "../lib/site/rooms.js";
@@ -80,6 +80,7 @@ class SunflowSite extends LitElement {
     _editing: { state: true },
     _selected: { state: true },
     _errors: { state: true },
+    _hints: { state: true },
     _error: { state: true },
     _unchecked: { state: true },
     _lost: { state: true },
@@ -337,6 +338,7 @@ class SunflowSite extends LitElement {
     this._selected = null;
     this._also = [];
     this._errors = [];
+    this._hints = [];
     this._error = null;
     this._busy = false;
     // The scene shows now, or another time of day (minutes) on another day ("YYYY-MM-DD")
@@ -501,6 +503,7 @@ class SunflowSite extends LitElement {
       this._plan = null;
       this._top = false;
       this._errors = [];
+      this._hints = scene.hints ?? [];
       this._site = structuredClone(scene.site ?? proposeSite(scene.planes, live));
       this._error = null;
       this._reset();
@@ -631,6 +634,7 @@ class SunflowSite extends LitElement {
     // A newer change waits for its own check
     if (!result.errors.length && this._site === sent) {
       this._site = result.site;
+      this._hints = result.hints ?? [];
       this._orientations = result.orientations;
       this._shadingKey = result.shading_key ?? this._shadingKey;
     }
@@ -756,7 +760,7 @@ class SunflowSite extends LitElement {
     // The house looked into stays where it is
     if (this._insideNow() && !back) return;
     // The facades' windows have keys of their own, too: with none chosen there the house is not meant either
-    if ((event.key.startsWith("Arrow") || ["Delete", "Backspace"].includes(event.key)) && event.composedPath().some((element) => element.dataset?.keys === "own")) return;
+    if ((event.key.startsWith("Arrow") || ["Delete", "Backspace"].includes(event.key) || (command && key === "d")) && event.composedPath().some((element) => element.dataset?.keys === "own")) return;
     if (event.key === "Escape") {
       if (this._drawing !== null) {
         this._finishLine();
@@ -1282,7 +1286,7 @@ class SunflowSite extends LitElement {
   _arrayName(array) {
     const object = this._site?.objects.find((entry) => entry.id === array.object);
     const owner = array.wing === null || array.wing === undefined ? object : object?.wings?.[array.wing];
-    const surface = OPTIONS.surface[owner?.pv?.[array.index]?.surface];
+    const surface = (owner && owner !== object ? wingSurfaces(owner) : OPTIONS.surface)[owner?.pv?.[array.index]?.surface];
     const plane = this._planes.find((entry) => entry.key === array.plane)?.name;
     const name = object?.name ?? KINDS[object?.kind] ?? array.object;
     return [name, owner !== object ? owner?.name ?? t("Anbau {number}", { number: array.wing + 1 }) : null, surface, plane].filter(Boolean).join(" · ");
@@ -1491,11 +1495,13 @@ class SunflowSite extends LitElement {
     `;
   }
 
-  /** What keeps the scene from being saved, or a change from being checked, as texts. */
+  /** What keeps the scene from being saved, or a change from being checked, and rooms that do not fit their building, as texts. */
   _troubles() {
     return [
       ...this._errors.map((error) => errorText(this._site, error)),
       ...(this._unchecked ? [t("Sunflow konnte die letzte Änderung noch nicht prüfen ({error}) und versucht es gleich wieder. Speichern geht trotzdem.", { error: this._unchecked })] : []),
+      // A plan for a floor the house lost waits for it to come back: nothing to do
+      ...this._hints.filter(({ kind }) => kind !== "no_floor").map(({ loc, message }) => errorText(this._site, { loc: loc.slice(0, 3), message })),
     ];
   }
 

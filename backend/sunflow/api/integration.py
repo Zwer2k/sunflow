@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from sunflow.config.models import IntegrationSettings, SunflowConfig
 from sunflow.control.controller import PlanController
+from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.i18n import N_, number, t
 from sunflow.planning.one_time import OneTimeLoad, OneTimeLoads
 
@@ -83,7 +84,7 @@ def calendar(slots: list[Any], consumers: list[Any], loads: list[dict[str, Any]]
 
 def integration_state(
     config: SunflowConfig, result: Any, plan_at: datetime | None, sample: Any, controller: PlanController | None,
-    now: datetime, last_error: str | None = None, loads: OneTimeLoads | None = None,
+    now: datetime, last_error: str | None = None, loads: OneTimeLoads | None = None, heat_pump: FlowShadow | None = None,
 ) -> dict[str, Any]:
     """Everything the integration shows as entities, from the latest plan and measurement."""
     slots = list(result.plan.slots) if result is not None and result.plan is not None else []
@@ -118,7 +119,7 @@ def integration_state(
                 "id": info.device_id,
                 "name": info.name,
                 "kind": info.kind,
-                "level": info.current,
+                "level": None if info.soc_assumed else info.current,
                 "target": info.target,
                 "unit": info.unit,
                 "vehicle": info.vehicle,
@@ -138,8 +139,11 @@ def integration_state(
     load_list = loads.as_list() if loads is not None else []
     return {
         "calendar": calendar(ahead, consumers_of(result), load_list),
-        # Only while Sunflow controls: what hands the devices back if the App stops
-        "fallback": controller.fallback if controller is not None and config.control.enabled else [],
+        # What hands the devices back if the App stops: those Sunflow controls, and a heat pump it switched off
+        "fallback": [
+            *(controller.fallback if controller is not None and config.control.enabled else []),
+            *(heat_pump.fallback_calls(now) if heat_pump is not None else []),
+        ],
         "time": now.isoformat(),
         "loads": load_list,
         "control": {"enabled": config.control.enabled, "paused": controller.paused if controller else None},
@@ -252,6 +256,7 @@ async def get_integration_state(request: Request) -> dict[str, Any]:
         datetime.now(UTC),
         runner.status.last_error,
         getattr(request.app.state, "loads", None),
+        getattr(getattr(runner, "heat_pump", None), "flow", None),
     ) | {
         # Climate entity "Haus" (design/heat_pump.md, 6, 16); None: no rooms and no heat pump
         "house": house_status(request, config),

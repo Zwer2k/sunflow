@@ -40,6 +40,7 @@ from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.i18n import t
 from sunflow.integration_link import announce, eebus_token, integration_token, running_peer
+from sunflow.log_state import Conditions
 from sunflow.mcp_key import McpKey
 from sunflow.planning.one_time import OneTimeLoads
 from sunflow.planning.vehicle_soc import estimator
@@ -52,6 +53,8 @@ from . import mcp
 from .analysis import keep_energy_today
 from .common import _LOGGER, DEFAULT_MAX_EEPROM_WRITES, router
 
+# On shutdown: longest time for giving all devices back
+HAND_BACK_TIMEOUT_S = 15
 RECONNECT_DELAYS = (1, 2, 5, 10, 30)
 PEER_CHECK_SECONDS = 60
 RELOAD_CHECK_SECONDS = 60
@@ -63,7 +66,9 @@ def _plan_controller(app: FastAPI, settings: Settings) -> PlanController:
     def access_for(device: DeviceConfig) -> DeviceAccess:
         profile = app.state.profiles.profiles[device.profile]
         limit = profile.get("eeprom_guard", {}).get("max_writes_per_day", DEFAULT_MAX_EEPROM_WRITES)
-        access = device_access(app.state.ha, profile, device, EepromGuard(settings.data_dir, limit), app.state.direct)
+        guard = EepromGuard(settings.data_dir, limit)
+        read = app.state.snapshots.current if device.connection is None else app.state.snapshots.current_direct
+        access = device_access(app.state.ha, profile, device, guard, app.state.direct, read)
         return replace(access, journal=journal)
 
     vehicles = VehicleCommander(
@@ -78,6 +83,33 @@ def _place(config: SunflowConfig) -> dict[str, float] | None:
         ({"latitude": s.latitude, "longitude": s.longitude} for s in config.display.sites if s.latitude is not None and s.longitude is not None),
         None,
     )
+
+
+async def _hand_back_all(app: FastAPI) -> None:
+    """Without Sunflow running no plan is followed: the devices go back to their own logic, all at once.
+
+    The Supervisor kills the App after a while (timeout in its config.yaml), so nothing may wait for long.
+    """
+
+    async def devices() -> None:
+        await app.state.controller.release_all(app.state.store.load())
+
+    async def heat_pump() -> None:
+        # One this App switched off gets back to heating, also while the other App runs (design/heat_pump.md 11)
+        flow = getattr(app.state.runner.heat_pump, "flow", None)
+        if flow is not None:
+            await flow.hand_back_all(datetime.now(UTC))
+
+    async def awnings() -> None:
+        runner = app.state.runner
+        if runner.awnings is not None and runner.snapshots is not None:
+            await runner.awnings.roll_in((await runner.snapshots.get()).states)
+
+    results = await asyncio.gather(
+        *(asyncio.wait_for(job(), HAND_BACK_TIMEOUT_S) for job in (devices, heat_pump, awnings)), return_exceptions=True
+    )
+    for err in (r for r in results if isinstance(r, Exception)):
+        _LOGGER.error("Handing back on shutdown failed: %s", str(err) or type(err).__name__, exc_info=err)
 
 
 async def _keep_connected(client: HAClient) -> None:
@@ -115,13 +147,15 @@ async def _watch_integrations(app: FastAPI) -> None:
 async def _watch_peer(app: FastAPI, supervisor_token: str, port: int) -> None:
     """Stand aside while the other Sunflow App (stable or Edge) runs; announce to the integration otherwise."""
     announced = False
+    conditions = Conditions(_LOGGER)
     while True:
         try:
             peer = await running_peer(supervisor_token)
-        except Exception:  # noqa: BLE001 - the watcher must never die; without an answer nothing changes
-            _LOGGER.exception("Checking for another Sunflow App failed")
+        except Exception as err:  # noqa: BLE001 - the watcher must never die; without an answer nothing changes
+            conditions.failed("peer", "Checking for another Sunflow App failed: %s", str(err) or type(err).__name__)
             await asyncio.sleep(PEER_CHECK_SECONDS)
             continue
+        conditions.ok("peer")
         if peer:
             if not app.state.controller.blocked:
                 _LOGGER.warning("%s is running as well: not controlling and not announcing", peer)
@@ -221,14 +255,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner_task.cancel()
             with suppress(asyncio.CancelledError):
                 await runner_task
-            # Without Sunflow running no plan is followed: leave the batteries in self-consumption
-            with suppress(Exception):
-                await asyncio.wait_for(app.state.controller.release_all(app.state.store.load()), 15)
-            # A heat pump Sunflow switched off gets back to heating (design/heat_pump.md 11)
-            with suppress(Exception):
-                flow = getattr(app.state.runner.heat_pump, "flow", None)
-                if flow is not None and not app.state.controller.blocked:
-                    await asyncio.wait_for(flow.hand_back_all(datetime.now(UTC)), 15)
+            await _hand_back_all(app)
+            estimator.save()
             shadow.close()
             # A running device test restores self-consumption when cancelled
             for _, task in app.state.device_tests.values():

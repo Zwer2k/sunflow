@@ -10,11 +10,11 @@ from sunflow.config.models import DeviceConfig, ForecastPlane, SunflowConfig, Ta
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.ha import HACommandError
-from sunflow.planning.plan import PlanResult, SlotOutlook, compute_plan
+from sunflow.planning.plan import FlexInfo, PlanResult, SlotOutlook, compute_plan
 from sunflow.planning.optimizer import Plan
 from sunflow.shadow import runner as runner_module
 from sunflow.shadow.runner import ShadowRunner
-from sunflow.shadow.store import ShadowStore
+from sunflow.shadow.store import SLOT, Sample, ShadowStore, SlotRecorder, slot_start
 
 START = datetime(2026, 12, 30, 11, 0, tzinfo=UTC)
 WATTS = {"south": 3.0, "west": 1.5, "other": 2.0}
@@ -90,6 +90,24 @@ def test_outlook_keeps_a_plan_already_stored(tmp_path: Path) -> None:
     assert (outlook["planned_action"], outlook["planned_price"], outlook["forecast_pv_w"]) == (None, 0.3, 4500.0)
 
 
+def _runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plan: Any) -> ShadowRunner:
+    """A runner that learns nothing and plans with this function."""
+    async def nothing(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def timezone(*args: Any) -> Any:
+        return UTC
+
+    monkeypatch.setattr(runner_module, "current_plan", plan)
+    monkeypatch.setattr(runner_module, "local_timezone", timezone)
+    monkeypatch.setattr(runner_module.i18n, "update_language", nothing)
+    for step in ("_update_learned_standby", "_update_measured_capacity", "_update_learned_overhead", "pv_correction", "_snow_past"):
+        monkeypatch.setattr(ShadowRunner, step, nothing)
+    for step in ("learn_house", "learn_sun", "pv_recent", "sun_corrections", "house_input"):
+        monkeypatch.setattr(ShadowRunner, step, lambda *args, **kwargs: None)
+    return ShadowRunner(SimpleNamespace(connected=True), SimpleNamespace(load=SunflowConfig), None, ShadowStore(tmp_path))
+
+
 async def test_runner_records_the_outlook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The runner stores the forecast beside the measurement, so the next learning finds both."""
     async def no_plan(*args: Any, **kwargs: Any) -> PlanResult:
@@ -98,27 +116,39 @@ async def test_runner_records_the_outlook(tmp_path: Path, monkeypatch: pytest.Mo
             outlook=SlotOutlook(price=0.3, pv_w=4500.0, planes={"solcast:south": 4500.0}, cloud=40.0, temperature=2.0),
         )
 
-    async def nothing(*args: Any, **kwargs: Any) -> None:
-        return None
-
-    async def timezone(*args: Any) -> Any:
-        return UTC
-
-    monkeypatch.setattr(runner_module, "current_plan", no_plan)
-    monkeypatch.setattr(runner_module, "local_timezone", timezone)
-    monkeypatch.setattr(runner_module.i18n, "update_language", nothing)
-    for step in ("_update_learned_standby", "_update_measured_capacity", "_update_learned_overhead", "pv_correction", "_snow_past"):
-        monkeypatch.setattr(ShadowRunner, step, nothing)
-    for step in ("learn_house", "learn_sun", "pv_recent", "sun_corrections", "house_input"):
-        monkeypatch.setattr(ShadowRunner, step, lambda *args, **kwargs: None)
-    shadow = ShadowStore(tmp_path)
-    runner = ShadowRunner(SimpleNamespace(connected=True), SimpleNamespace(load=SunflowConfig), None, shadow)
+    runner = _runner(tmp_path, monkeypatch, no_plan)
     try:
         await runner._replan_steps(START)
-        shadow.store_actual(START, {"actual_pv_w": 4000.0})
-        [row] = shadow.rows(START)
+        runner.shadow.store_actual(START, {"actual_pv_w": 4000.0})
+        [row] = runner.shadow.rows(START)
     finally:
-        shadow.close()
+        runner.shadow.close()
 
     assert (row["forecast_pv_w"], row["actual_pv_w"], row["weather_cloud"], row["planned_price"]) == (4500.0, 4000.0, 40.0, 0.3)
     assert row["plane_forecasts"] == {"solcast:south": 4500.0}
+
+
+async def test_a_plan_knows_what_was_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the consumers took since a moment, and until when the plan before promised to charge the cars."""
+    told: list[dict[str, Any]] = []
+    car = FlexInfo(
+        device_id="wb", name="Wallbox", kind="vehicle", current=20.0, target=80.0, unit="%", need_wh=40000.0, deadline=None,
+        max_power_w=11000.0, vehicle_id="car", promised=START + timedelta(hours=48),
+    )
+
+    async def plan(*args: Any, **kwargs: Any) -> PlanResult:
+        told.append(kwargs)
+        return PlanResult(plan=Plan(status="no battery"), flex=[car])
+
+    runner = _runner(tmp_path, monkeypatch, plan)
+    now = datetime.now(UTC)
+    taken = Sample(soc_wh=None, battery_w=None, grid_w=None, pv_w=None, load_w=None, consumers={"pump": 1000.0})
+    runner.shadow.store_actual(slot_start(now) - SLOT, SlotRecorder(start=slot_start(now) - SLOT, samples=[taken]).summary())
+    try:
+        await runner._replan_steps(START)
+        await runner._replan_steps(START)
+    finally:
+        runner.shadow.close()
+
+    assert [kwargs["promised"] for kwargs in told] == [None, {"wb": ("car", car.promised)}]
+    assert told[0]["consumed"]("pump", now - timedelta(hours=1)) == pytest.approx(250)

@@ -126,6 +126,8 @@ def test_row_values(changes: dict[str, Any], expected: tuple[float, float, float
         pytest.param({"rooms": {}}, id="no room"),
         pytest.param({"tv_c": None}, id="heating without a flow temperature"),
         pytest.param({"flags": {"ventilation": [ROOM]}}, id="the only room changes fast"),
+        pytest.param({"activity": "unknown"}, id="what the heat pump did not known"),
+        pytest.param({"activity": None}, id="no activity"),
     ],
 )
 def test_rows_that_cannot_be_used(changes: dict[str, Any]) -> None:
@@ -269,6 +271,24 @@ def test_a_point_of_the_user_replaces_what_its_range_knew() -> None:
     assert with_point.hold_k(SETPOINT + 6.0) == pytest.approx(_hold(SETPOINT + 6.0), abs=0.6)
 
 
+@pytest.mark.parametrize(
+    ("share", "flow"),
+    [
+        pytest.param(0.5, 35.0, id="keeps the flow"),
+        # Set before the share was kept: the mean over time stays, as it always did
+        pytest.param(None, 28.0, id="older point"),
+    ],
+)
+def test_a_point_of_the_user_keeps_its_flow_when_the_heat_pump_heats_longer(share: float | None, flow: float) -> None:
+    # Set at 35 °C while the heat pump heated half of the time: a mean excess of 7 K over the room of 21 °C
+    x = range_center(5)
+    knowledge = Knowledge(key="k", since=NOW, served=[(NOW - timedelta(hours=h), 12, 12) for h in range(1, 25)])
+
+    curve = fit(knowledge, [UserPoint(at=NOW, x_k=x, excess_k=7.0, share=share)], START, NOW)
+
+    assert (curve.share, curve.flow_c(21.0, 21.0 - x)) == (1.0, pytest.approx(flow, abs=0.01))
+
+
 def test_newer_observations_displace_a_point_of_the_user() -> None:
     """A point 4 K too high, then days of measurements in its range: it counts less and less."""
     x = SETPOINT - 3.0
@@ -313,6 +333,7 @@ def test_limits_of_the_fit() -> None:
         pytest.param({"activity": "hot_water"}, 0.75, id="a quarter of the rows hot water"),
         pytest.param({"activity": "idle", "flags": {"blocked": True}}, 1.0, id="blocked rows do not count"),
         pytest.param({"activity": "defrost"}, 0.75, id="a quarter of the rows defrost"),
+        pytest.param({"activity": "unknown"}, 1.0, id="rows without values of the heat pump do not count"),
     ],
 )
 def test_share_of_the_time_the_heating_circuit_is_served(changes: dict[str, Any], share: float) -> None:
@@ -651,6 +672,8 @@ async def test_curve_chart_points_and_restart_api(tmp_path: Path, library: Any) 
         cleared = client.delete("/api/v1/heat_pump/hp/curve/points").json()
         client.put("/api/v1/heat_pump/hp/curve/point", json={"outside_c": 1.5, "flow_c": 27.0})
         restarted = client.post("/api/v1/heat_pump/hp/curve/restart").json()
+        # The page reads the chart right after it
+        begun = client.get("/api/v1/heat_pump/hp/curve").json()
         after = store.load().devices[0]
         missing = client.get("/api/v1/heat_pump/nope/curve").status_code
     finally:
@@ -666,13 +689,14 @@ async def test_curve_chart_points_and_restart_api(tmp_path: Path, library: Any) 
     assert chart["now"] == {"outside_c": 5.0, "flow_c": 29.0, "target_c": 29.0}
     assert next(h for h in moved["handles"] if h["outside_c"] == 1.5) == {"outside_c": 1.5, "flow_c": 27.0, "hours": 24.0, "user": True}
     # A second point in the same range replaces the first
-    assert [(p.x_k, p.excess_k) for p in stored] == [(18.5, 7.0)]
+    assert [(p.x_k, p.excess_k, p.share) for p in stored] == [(18.5, 7.0, 1.0)]
     assert [(p["outside_c"], p["flow_c"]) for p in again["points"]] == [(2.5, 28.0)]
     # The flow target follows at once
     assert status["curve_c"] < 29.0
     assert refused == [422, 422, 422] and missing == 404
     assert (cleared["points"], next(h for h in cleared["handles"] if h["outside_c"] == 1.5)["user"]) == ([], False)
     assert (after.curve_points, after.curve_learn_since.isoformat()) == ([], restarted["since"])
+    assert (begun["since"], begun["points"], begun["handles"]) == (restarted["since"], [], chart["handles"])
     assert after.curve_learn_since > NOW
 
 

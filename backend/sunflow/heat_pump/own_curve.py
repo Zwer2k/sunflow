@@ -55,8 +55,15 @@ class OwnCurve:
 
     def flow(self, parameters: Parameters, outside_c: float) -> float:
         """The flow setpoint the heat pump works out."""
-        distance = max(parameters.room_c - outside_c, 0.0)
+        distance = parameters.room_c - outside_c
+        if distance <= 0:
+            return parameters.room_c
         return parameters.room_c + self.factor * parameters.slope * distance**self.exponent
+
+    def reach(self, room_c: float, outside_c: float) -> tuple[float, float]:
+        """Lowest and highest flow setpoint the slope's range gives at this outside temperature."""
+        least, most = (self.flow(Parameters(slope=s, room_c=room_c), outside_c) for s in (self.slope_min, self.slope_max))
+        return least, most
 
     def room(self, setpoint_c: float) -> float:
         """Room setpoint of the curve for Sunflow's room setpoint: on its step, in its range."""

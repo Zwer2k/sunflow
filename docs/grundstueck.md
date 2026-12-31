@@ -92,6 +92,9 @@ Palette und rechts die Einstellungen.
 | Alt beim Ziehen | setzt frei statt im Raster |
 | Esc | bricht ab |
 
+In einer Fassade gelten die Tasten dem gewählten Fenster: Die Pfeiltasten verschieben es um 5 cm (Alt: 1 cm),
+Entf entfernt es, Esc hebt die Auswahl auf.
+
 ### Objekte
 
 | Gruppe | Was es gibt |
@@ -115,10 +118,14 @@ Unter **„Steuerung durch Sunflow“** fährt Sunflow eine gebundene Markise se
 - **Probelauf**: Sunflow entscheidet und sagt nur, was es täte (im Editor und im Log der App), ohne sie
   zu bewegen. So lässt sich die Steuerung erst einmal beobachten.
 - **an**: Sunflow fährt sie über die `cover`-Entität, aber nur, solange Sunflow überhaupt steuert.
+  Hat Sunflow sie ausgefahren und endet die Steuerung (ausgeschaltet, App beendet oder aktualisiert), fährt es
+  sie einmal ein: Danach achtet niemand mehr auf den Wind.
 
 Wind und Regen gehen vor: ab der eingestellten Windgeschwindigkeit (Wind oder Böen) oder bei Regen fährt
 sie ein und bleibt nach Wind noch eine Weile drin. Die Werte kommen aus der Wetter-Entität (ohne eigene
-die der Planung) oder aus einem eigenen Wind- und Regensensor. Nach der Sonne fährt sie aus, wenn die
+die der Planung) oder aus einem eigenen Wind- und Regensensor; meldet der nichts, zählt solange die
+Wetter-Entität. Hat auch sie keinen Windwert, fährt die Markise nach einer Viertelstunde ein und bleibt
+drin. Nach der Sonne fährt sie aus, wenn die
 Sonne hoch genug vor ihr steht (die Vorderseite der Markise zeigt ihre Richtung) und das Wetter sonnig
 oder heiter ist, auf Wunsch erst ab einer Temperatur; ist die Sonne weg, fährt sie wieder ein. Beides
 erst nach einigen Minuten, damit vorbeiziehende Wolken nichts bewegen. Bewegst du sie von Hand, lässt
@@ -160,12 +167,17 @@ Die Einstellungen eines Objekts stehen in aufklappbaren Abschnitten:
   Fenster“ lässt sie leer. Ein Klick auf eine der **Vorlagen** (ein- und zweiflügelig, bodentief,
   Terrassentür, Fensterband, Sprossen, Rundbogen, rund, Giebeldreieck, Dachschräge, Haustür, Tor) setzt
   ein Fenster an die nächste freie Stelle. Ziehen verschiebt es und rastet an den Kanten der anderen ein
-  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Die **Form**
+  (Alt: ohne Einrasten), die Punkte an den Kanten ändern die Größe, „Näher“ vergrößert. Ein Fenster
+  bleibt dabei in seiner Wand und springt über Stellen, vor denen ein Anbau steht (grau eingezeichnet).
+  Mit der Tastatur springt Tab von Fenster zu Fenster, die Eingabetaste wählt. Maße darfst du in Metern,
+  Zentimetern oder Millimetern eintippen (1,2, 120 oder 1200); was nicht in die Wand passt, wird zum
+  nächsten möglichen Wert. Die **Form**
   ist Rechteck, Bogen, rund, spitz (bis zum Dreieck), Schräge links oder rechts, oder eine **eigene
   Form** mit frei ziehbaren Ecken; ein Punkt an der Seite stellt ein, wie hoch die Form oben reicht.
   Flügel und Felder teilen das Glas. Ein Fenster lässt sich daneben kopieren oder auf die anderen
   Etagen übernehmen. Ein Name (etwa „Küche“) hilft in der Liste beim [Licht](#licht-an-den-fenstern), die
-  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster.
+  Tiefe der Laibung sagt, wie weit das Glas in der Wand sitzt. Geschoss über dem letzten heißt: im Giebel. Anbauten haben ihre eigenen Fenster;
+  ihre Seiten, Dachflächen und Neigungen heißen danach, wohin sie schauen (vorn ist die Straße).
 - **Anbauten**, **Gauben, Dachfenster, Schornsteine**: Gebäudeteile mit
   eigenen Maßen. Anbauten haben ein eigenes Dach und können PV tragen; um Gauben, Dachfenster und
   Schornsteine bleiben die Module frei.
@@ -509,9 +521,15 @@ nehmen:
 
 - **Sonne**: Stunden am Tag bei klarem Himmel, im Mittel des Jahres, gezählt nach dem besonnten Teil
   des Glases.
-- **Himmel**: wie viel vom Himmelslicht ankommt, gegenüber einem Fenster, vor dem nichts steht.
+- **Himmel**: wie viel vom Himmelslicht ankommt. 100 % bekäme das gleiche Fenster, wenn nichts davor
+  stünde.
 - **Licht**: der Verlust im Jahr durch das, was oben angehakt ist – „mit den geplanten Modulen“ (alle
-  PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“.
+  PV-Felder, die als geplant markiert sind, auch auf einem Zaun) und „mit ausgefahrener Markise“. Die Spalte
+  erscheint nur, wenn etwas geplant ist oder eine Markise da ist, und etwas davon angehakt ist.
+
+„verdeckt“ steht bei Fenstern, vor denen direkt etwas steht, etwa eine angebaute Garage. Fenster hinter
+einem Anbau fehlen in der Liste. Dachfenster und Gauben heißen nach ihrer Dachseite. Namen, Farben und
+Räume kannst du danach ändern, ohne neu zu berechnen.
 
 Ein Klick auf ein Fenster zeigt es Monat für Monat, als Licht eines üblichen Jahres oder als
 Sonnenstunden, und sagt den Unterschied zwischen Sommer und Winter. „Fenster einfärben“ zeigt das

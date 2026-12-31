@@ -18,12 +18,12 @@ class Conditions:
         self._logger = logger
         self._active: dict[str, str] = {}
 
-    def failed(self, key: str, message: str, *args: Any) -> None:
-        """Something failed: logged as a warning unless it already is."""
+    def failed(self, key: str, message: str, *args: Any, exc_info: BaseException | None = None) -> None:
+        """Something failed: logged as a warning unless it already is; exc_info: an unexpected error, with its traceback."""
         if key in self._active:
             return
         self._active[key] = message % args if args else message
-        self._logger.warning(message, *args)
+        self._logger.warning(message, *args, exc_info=exc_info)
 
     def ok(self, key: str) -> None:
         """It works (again): logged as an info if it had failed."""
@@ -48,3 +48,11 @@ def load_json(path: Path, default: Any) -> Any:
         return default
     _STATE_FILES.ok(str(path))
     return data
+
+
+def save_json(path: Path, data: Any) -> None:
+    """Write a state file whole or not at all, so that a crash leaves the previous one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)

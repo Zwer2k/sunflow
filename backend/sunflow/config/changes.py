@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import CONFIG_VERSION, SunflowConfig
+from .site import STORED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def diff(old: SunflowConfig, new: SunflowConfig) -> list[dict[str, Any]]:
         changes.append(change)
 
     def walk(path: tuple[str, ...], items: tuple[str, ...], before: Any, after: Any) -> None:
-        if before == after:
+        if before == after or path[-1:] == ("car_seen",):
             return
         if path in WHOLE:
             add(path, items, before, after)
@@ -121,7 +122,7 @@ class SettingsLog:
             # Another version differs by its format, not by what somebody changed
             if raw.get("version") != CONFIG_VERSION:
                 return
-            changes = diff(SunflowConfig.model_validate(raw), config)
+            changes = diff(SunflowConfig.model_validate(raw, context=STORED), config)
             if changes:
                 self._write(changes)
         except Exception:

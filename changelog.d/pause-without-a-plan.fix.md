@@ -1,0 +1,1 @@
+"Pause" also holds when there is no plan. Without the battery's values the loads follow the last plan for up to six hours, and a heating rod switched on by hand is no longer switched off every minute when there is no plan.

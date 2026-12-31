@@ -37,7 +37,8 @@ under Control or in the settings.
 | In the plan | cost, buffer for 4 days in 5 | every exported kWh counts 5 ct less | every kWh from the grid counts €1 extra | grid power in expensive periods counts 10 ct extra, buffer for 19 days in 20 |
 | Suits | dynamic and time-of-use tariffs | lots of PV, small battery | fixed price, independence | time-of-use tariffs, varying consumption |
 
-- **Balanced** keeps energy for expensive hours and discharges there.
+- **Balanced** keeps energy for expensive hours and discharges there. At the same price the battery
+  covers the demand at once instead of saving it for later.
 - **Absorb PV** only differs from "Balanced" when energy would be exported, so hardly in winter.
   It knows no export limit; use "grid-friendly" for that.
 - **Self-sufficient** covers every demand from the battery immediately and gives loads PV surplus
@@ -119,7 +120,9 @@ differences. This is intended, not a bug.
 
 ## Protecting the battery
 
-- **Everyday charge limit**: Sunflow only charges above it for a due full charge.
+- **Everyday charge limit**: Sunflow only charges above it for a due full charge. Some batteries cannot
+  limit their charging: there the limit only applies to charging from the grid, PV keeps filling them.
+  The plan counts on that and says so.
 - **Full charge every … days**: to balance the cells, preferably with PV. If PV is not enough, the
   full charge waits for the next cheap tariff (e.g. night rate) after which nothing would be fed in
   the next day. Sunflow never charges from the grid at the normal price for it.
@@ -170,7 +173,10 @@ each battery's state of charge, power and current planned action.
 Wallboxes, hot water and own loads are planned in the same calculation as the battery. Each load
 has a mode:
 
-- **Cost-optimal**: PV surplus or cheap hours, so that the target is reached in time.
+- **Cost-optimal**: PV surplus or cheap hours, so that the target is reached in time. Without a time
+  ("Ready by" empty and no departure or use learned) that means: a car at most two days after it was
+  plugged in, hot water and batteries within 24 hours, and at nearly the same price rather sooner
+  than later.
 - **PV surplus only**: never from the grid or the home battery.
 - **As fast as possible** ("Now" under Control): now at full power until the target is reached, even
   when a cheaper tariff comes later. Only limits such as the grid power slow it down.
@@ -238,6 +244,9 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
   (half-life 30 days). "Relearn from today" discards old values of a plane.
   This works without a battery too: Sunflow then makes no plan, but records forecast, weather and
   electricity price per quarter hour beside the measurements.
+  While the PV sits at a limit (cut by Sunflow or at the fixed feed-in limit), its power says nothing
+  about the sun: Sunflow then keeps planning with the forecast and learns nothing from these quarter
+  hours. Once it delivers less than the limit, the measurement counts again.
 - **Snow on the modules**: snow is no soiling: it comes with a snowfall and is gone within hours.
   Sunflow follows it per plane hour by hour, looking back (36 hours) and ahead with the weather
   forecast:

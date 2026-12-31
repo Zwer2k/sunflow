@@ -392,7 +392,10 @@ def test_solaredge_reads_attached_battery_and_meter(library: ProfileLibrary) -> 
     assert values["pv_power"] == 4000
     assert derive_parameter(profile["parameters"]["capacity_wh"], snapshot, "dev") == 9700
     hold = plan_battery(profile, "hold", {}, {"max_charge": 5000}, entities)
-    assert [c.data for c in hold] == [{"option": "maximize_self_consumption"}, {"value": 5000}, {"value": 0}]
+    default, command, *limits = hold
+    assert default.entity_id == "select.7E123456_storage_default_mode"
+    assert default.data == command.data == {"option": "maximize_self_consumption"}
+    assert [c.data for c in limits] == [{"value": 5000}, {"value": 0}]
 
 
 @pytest.mark.parametrize(

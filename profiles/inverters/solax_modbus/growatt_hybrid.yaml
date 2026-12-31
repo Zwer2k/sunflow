@@ -70,7 +70,8 @@ battery_control:
   auto:
     - select: {key: vpp_remote_control, option: "Disabled", write: if_differs}
   force_charge:
-    - select: {key: vpp_allow_ac_charging, option: "Enabled", write: if_differs}
+    # Until solax_modbus 2026.12.01 vpp_allow_ac_charging
+    - select: {key: "*allow_ac_charging", option: "Enabled", write: if_differs}
     - number: {key: vpp_power, value: "{{ P_pct }}", min: 0, max: 100, tolerance: 2, write: if_differs}
     # Written with every refresh so the time starts again
     - number: {key: vpp_time, value: "{{ vpp_time_min }}"}

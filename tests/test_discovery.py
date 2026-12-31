@@ -7,6 +7,7 @@ import pytest
 from sunflow.devices.discovery import Snapshot, as_sub_device, discover, energy_entity_ids
 from sunflow.devices.profiles import ProfileLibrary
 from sunflow.devices.resolver import bind_roles
+from sunflow.ha import HAError
 
 SOFAR_KEYS = ["charger_use_mode", "passive_mode_battery_charge_discharge", "battery_capacity_total"]
 
@@ -262,6 +263,7 @@ async def test_snapshot_cache_follows_state_changes() -> None:
 
     class Client:
         generation = 1
+        connected = True
 
         async def command(self, msg_type: str, **data: object) -> list:
             return []
@@ -296,6 +298,16 @@ async def test_snapshot_cache_follows_state_changes() -> None:
     callbacks[-1](change("90", "2026-11-06T09:59:00+00:00"))
     assert (await cache.get()).states["sensor.pv"]["state"] == "250"
     assert fetches == [1]
+
+    # What a write is decided with: an entity just gone unavailable is, no gap bridged and nothing fetched again
+    callbacks[-1](change("unavailable", "2026-11-06T10:00:10+00:00"))
+    assert (await cache.current()).states["sensor.pv"]["state"] == "unavailable"
+    assert (await cache.get()).states["sensor.pv"]["state"] == "250"
+    assert fetches == [1]
+    client.connected = False
+    with pytest.raises(HAError):
+        await cache.current()
+    client.connected = True
 
     # After a reconnect the old subscription is gone: subscribe and fetch again
     client.generation = 2

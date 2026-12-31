@@ -276,21 +276,18 @@ def test_no_flow_setpoint_is_no_limit(profile: dict[str, Any], block: str, setpo
     for minute in range(11):
         evaluation = track.evaluate(reading(profile, block=block, setpoint=setpoint), NOW + minute * MIN, usable=True)
 
-    assert not evaluation.self_limited and "self_limited" not in evaluation.frozen
+    assert not evaluation.self_limited
 
 
 def test_self_limit_after_five_minutes_ends_at_once(profile: dict[str, Any]) -> None:
-    """0.6 K below: valid for 4 minutes, not after 6; back within 0.5 K it is valid right away."""
+    """0.6 K below: a limit of its own after 6 minutes, over as soon as it is back within 0.5 K. It heats validly all the while."""
     track = tracker(profile)
     results = {minute: track.evaluate(reading(profile, setpoint=29.4), NOW + minute * MIN, usable=True) for minute in range(7)}
     back = track.evaluate(reading(profile, setpoint=29.6), NOW + 7 * MIN, usable=True)
 
-    assert results[4].valid
-    assert not results[6].valid
-    assert results[6].self_limited
-    assert results[6].frozen == ("self_limited",)
-    assert back.valid
+    assert [results[minute].self_limited for minute in (4, 6)] == [False, True]
     assert not back.self_limited
+    assert all(result.valid for result in (*results.values(), back))
 
 
 def test_self_limit_counts_from_an_own_write(profile: dict[str, Any]) -> None:
@@ -299,8 +296,8 @@ def test_self_limit_counts_from_an_own_write(profile: dict[str, Any]) -> None:
     track.evaluate(reading(profile, setpoint=28.0), NOW, usable=True)
     track.written_at = NOW + 4 * MIN
 
-    assert track.evaluate(reading(profile, setpoint=28.0), NOW + 8 * MIN, usable=True).valid
-    assert not track.evaluate(reading(profile, setpoint=28.0), NOW + 10 * MIN, usable=True).valid
+    assert not track.evaluate(reading(profile, setpoint=28.0), NOW + 8 * MIN, usable=True).self_limited
+    assert track.evaluate(reading(profile, setpoint=28.0), NOW + 10 * MIN, usable=True).self_limited
 
 
 @pytest.mark.parametrize(
@@ -319,6 +316,6 @@ def test_self_limit_with_the_own_curve(profile: dict[str, Any], curve: dict[str,
             reading(profile, strategy="weather_dependent", setpoint=25.7, max_setpoint=40.0, curve=curve), NOW + minute * MIN, usable=True,
         )
 
-    assert (evaluation.valid, evaluation.self_limited) == (not limited, limited)
+    assert (evaluation.valid, evaluation.self_limited) == (True, limited)
 
 

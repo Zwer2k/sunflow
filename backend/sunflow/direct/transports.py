@@ -5,11 +5,15 @@ from typing import Any, Protocol
 import aiohttp
 
 from .codec import decode, decode_text, encode, words
-from .modbus import ModbusError, ModbusTcpClient
+from .modbus import ModbusError, ModbusTcpClient, ModbusUnreachable
 
 
 class TransportError(Exception):
     """A value could not be read or written."""
+
+
+class Unreachable(TransportError):
+    """The device does not answer at all: the next request would wait for its timeout too."""
 
 
 class Transport(Protocol):
@@ -43,6 +47,8 @@ class ModbusTransport:
                 regs = await self.client.read(point["address"], point["length"], point.get("type", "holding"))
                 return state_name(decode_text(regs), point)
             regs = await self.client.read(point["address"], words(encoding), point.get("type", "holding"))
+        except ModbusUnreachable as err:
+            raise Unreachable(str(err)) from err
         except ModbusError as err:
             raise TransportError(str(err)) from err
         raw = decode(regs, encoding, 1.0, self._word_order)
@@ -133,7 +139,9 @@ class HttpTransport:
             if isinstance(value, str):
                 return state_name(value, point)
             return mapped(float(value) * point.get("scale", 1.0), point)
-        except (aiohttp.ClientError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as err:
+        except (aiohttp.ClientConnectionError, TimeoutError) as err:
+            raise Unreachable(f"{path}: {err or type(err).__name__}") from err
+        except (aiohttp.ClientError, KeyError, IndexError, TypeError, ValueError) as err:
             raise TransportError(f"{path}: {err}") from err
 
     async def write(self, spec: dict[str, Any], value: Any) -> None:

@@ -59,8 +59,8 @@ treffen (`charge_current_limit`, nicht `current`).
 | `stop` | ja | nicht laden, Sunflow behält die Wallbox |
 | `release` | ja² | zurück an die eigene Logik der Wallbox |
 | `authorize` | nein | Ladevorgang für die Karte `{{ transaction }}` freigeben |
-| `follow` | nein | die Wallbox folgt dem PV-Überschuss selbst (z. B. evcc „PV“) |
-| `minimum` | nein | kleinste Leistung (12-V-Batterie des Autos) |
+| `follow` | nein | die Wallbox folgt dem PV-Überschuss selbst (z. B. evcc „PV“), wenn der Plan nur Sonne vorsieht |
+| `minimum` | nein | kleinste Leistung, dazu PV-Überschuss (evcc „Min+PV“): wenn der Plan einen Teil kauft, und für die 12-V-Batterie des Autos |
 | `wake` | nein | ein schlafendes Auto wecken, z. B. durch kurzes Unterbrechen des CP-Signals (siehe `design/vehicle.md`) |
 
 ² Oder `remember`: ein Wert, den Sunflow beim Übernehmen merkt und beim Zurückgeben wiederherstellt.

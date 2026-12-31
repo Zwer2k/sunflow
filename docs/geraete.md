@@ -54,7 +54,7 @@ Laden aus dem Netz.
 | SolarEdge ohne Speicher (alle Modelle) | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_without_battery` | PV, mit Zähler auch Netz und Verbrauch (aus PV und Netz berechnet), Zähler | – | – | In der Integration den Zähler einschalten | 🧪 | – |
 | SolarEdge ohne Speicher (alle Modelle) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/without_battery` | PV, mit Zähler auch Netz und Verbrauch (aus PV und Netz berechnet), Zähler; mehrere Wechselrichter einzeln | – | – | – | 🧪 | – |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, Speicher, Netz (mit Zähler), Verbrauch (aus AC-Leistung und Zähler berechnet), Zähler | alle | – | In der Integration „Batterien erkennen“ und „Storage Control“ aktivieren (der Zähler wird standardmäßig erkannt); Laden aus dem Netz braucht eine AC-Ladeerlaubnis ≠ „Disabled“ | ✅ | ✅ |
-| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Halten, Laden begrenzen, Entladen begrenzen | ja | Modbus TCP mit Speichersteuerung im Wechselrichter freigeben | 🧪 | 🧪 |
+| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Halten, Laden begrenzen, Entladen begrenzen | ja | Modbus TCP mit Speichersteuerung im Wechselrichter freigeben; fürs Abregeln „Max. AC-Leistung“ in den Kenndaten eintragen (Nennleistung) | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, Speicher, Netz, Verbrauch, Zähler | Automatik, Laden, Entladen (nur volle Leistung) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV je String, Speicher, Netz, Verbrauch | Automatik, Halten | ja | – | 🧪 | 🧪 |
 | Victron ESS (GX mit Multi/Quattro) | direkt, Modbus TCP | `modbus/victron_gx` | PV (MPPT und AC-gekoppelt), Speicher, Netz | Automatik, Halten, Laden (nur volle Leistung) | – | Modbus TCP im GX freigeben | 🧪 | 🧪 |
@@ -69,7 +69,10 @@ Hinweise:
 
 - **Flash-Werte:** Huawei, GoodWe, Kostal, Victron und der Betriebsmodus des Sofar speichern ihre
   Einstellungen dauerhaft im Flash. Sunflow schreibt sie nur, wenn sie sich ändern, und
-  höchstens so oft am Tag, wie das Profil erlaubt.
+  höchstens so oft am Tag, wie das Profil erlaubt. Zurückgeben (Speicher auf Eigenverbrauch,
+  Abregelung aufheben) geht immer, auch wenn das aufgebraucht ist.
+- **Direkt angebundene Geräte (Modbus TCP, HTTP):** Antwortet eines nicht, laufen die anderen normal weiter.
+  Ist Home Assistant 30 Minuten nicht erreichbar, bekommen sie ihre eigene Regelung zurück.
 - **SolarEdge:** Der Wechselrichter verwirft den Befehl der Speicher-Fernsteuerung manchmal von
   sich aus: nach einer Modbus-Unterbrechung von etwa 25 s oder mehr (er kommt mit seinen
   Standardwerten zurück) und beim Wechsel des Status auf MPPT während des Netzladens. Das
@@ -92,7 +95,9 @@ Hinweise:
   Leistung. Die Planung rechnet noch mit der geplanten Leistung; die Abweichung fängt die
   nächste Neuplanung auf.
 - **Abregeln:** Sunflow regelt nur Anlagen ab, die unter „Sunflow steuert“ freigegeben sind, und
-  nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze).
+  nur wenn Einspeisen kostet (negative Vergütung, über der netzdienlichen Grenze). Eine Grenze, die der
+  Wechselrichter schon hatte (z. B. 70 % vom Netzbetreiber), überschreitet Sunflow nie und stellt sie danach
+  wieder ein. Liegt die Grenze im Flash (Huawei, Kostal), ändert Sunflow sie erst, wenn der Bedarf anhält.
 - **Hybridwechselrichter ohne Speicher:** Viele Integrationen legen die Werte des Speichers auch an, wenn keiner
   angeschlossen ist; der Ladestand steht dann auf genau 0 %. Sunflow wählt in dem Fall das Profil ohne Speicher, wo es
   eines gibt. Wurde das Gerät schon mit Speicher übernommen oder kommt später einer dazu, bietet die Seite des Geräts
@@ -124,7 +129,7 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 
 | Gerät | Anbindung | Profil | Steuerung | Phasenumschaltung | Fahrzeug-Freigabe | Messen geprüft | Steuern geprüft |
 |---|---|---|---|---|---|---|---|
-| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“; evcc folgt dem PV-Überschuss selbst | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
+| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“ (ab evcc 0.316 „Sofort“, „Smart“, „Aus“); evcc folgt dem PV-Überschuss selbst. Kauft der Plan nur einen Teil der Leistung: „Min+PV“ | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
 | go-e Charger mit API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp, höchstens alle 3 min) | 1 ↔ 3 Phasen durch Sunflow (Schwellen, Verzögerungen, Mindestabstand, Tageslimit in den Kenndaten) | Ladekarte des erkannten Fahrzeugs | ✅ | 🧪 (Phasen), sonst – (noch nicht bestätigt) |
 | go-e Charger V4 über MQTT (ohne Zusatz-Integration) | mqtt (Core), in der go-e-App „MQTT Homeassistant“ einschalten | `mqtt/goe_v4` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp direkt an das MQTT-Thema der Box, höchstens alle 3 min). **Empfohlen ist die HACS-Integration goecharger_mqtt** (Zeile darüber) | 1 ↔ 3 Phasen durch Sunflow | – | 🧪 | 🧪 |
 | go-e Charger mit API v1 (HOME, ältere Firmware) | goecharger (HTTP) | `goecharger/charger` | Laden erlauben/sperren, Ladestrom minütlich nach PV-Überschuss (amx, ohne Flash-Schreiben) | – (feste Phasen in den Kenndaten) | – | – (noch nicht bestätigt) | – (noch nicht bestätigt) |
@@ -183,7 +188,7 @@ eingestellte Zeit (Vorgabe 5 min) mit dem kleinsten Strom und – wenn sie umsch
 einphasig; dabei lädt das Auto auch die 12-V-Batterie nach. Danach gilt wieder der Plan. Frühestens
 nach der Pause (Vorgabe 60 min) beginnt es erneut, damit ein selten aktualisierter Sensor nicht
 ständig neu auslöst. Lädt die Wallbox nach Plan ohnehin, bleibt es dabei. Ein evcc-Ladepunkt
-lädt dafür im Modus „Min+PV“. Wirkt nur, solange Sunflow die Wallbox steuert.
+lädt dafür im Modus „Min+PV“ (ab evcc 0.316 „Smart“ mit „Immer laden“). Wirkt nur, solange Sunflow die Wallbox steuert.
 
 ### Direkt über Modbus TCP
 
@@ -230,10 +235,14 @@ Der Standard steht in `design/vehicle.md`.
 
 Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden):
 
-- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz; ein
-  unbekannter Ladestand gilt dann als leer.
+- **Mindestladestand:** darunter lädt das Auto sofort bis dahin, notfalls aus dem Netz.
+- **Unbekannter Ladestand:** Meldet das Auto nichts, zählt Sunflow ab dem Anstecken von leer, was die
+  Wallbox lädt. Nimmt das Auto trotz Freigabe nichts mehr (10 Minuten nach dem Laden, 12 Minuten ganz
+  ohne Start), gilt es als voll. So kann es über sein Ziel hinaus laden, bis 100 % oder bis zu seiner
+  eigenen Ladegrenze. Fehlt die Akkukapazität, regelt die Wallbox selbst; „Pause“ gilt trotzdem.
 - **Phasen des Bordladers und kleinster Ladestrom:** zusammen mit der Wallbox gilt das größere
-  Minimum, das kleinere Maximum und die kleinere Zahl Phasen.
+  Minimum, das kleinere Maximum und die kleinere Zahl Phasen. Ohne Eintrag misst Sunflow die Phasen:
+  Lädt das Auto 30 Minuten mit der Leistung von weniger Phasen, als die Wallbox gibt, gilt das.
 - **Wiederbeginn nach einer Ladepause kostet** (Vorgabe 2 kWh): gemeint ist, dass das Laden ganz
   stoppt und später wieder beginnt, nicht eine Phasenumschaltung oder ein kleinerer Strom. Nach so
   einer Pause heizt das Auto seinen Akku oft erneut. Der Plan unterbricht das Laden nur, wo die
@@ -251,9 +260,11 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
 - **Befehle an das Auto erlauben** (aus als Vorgabe): Sunflow schickt sie höchstens so oft, wie das
   Profil erlaubt. Mit **Ziel als Ladegrenze ins Auto schreiben** setzt Sunflow die Grenze im Auto auf
   das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
+  Nach dem Abstecken, oder wenn Sunflow die Wallbox nicht mehr steuert, bekommt das Auto seine Grenze zurück.
 - **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
   (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
-  Warnung.
+  Warnung. Lässt sich das Auto nicht wecken, kommt die Warnung nach derselben Zeit (gut 12 Minuten):
+  Meist hält dann eine Ladegrenze oder Abfahrtszeit im Auto das Laden zurück.
 - **Beim Anstecken frische Werte holen** (aus, mit erlaubten Befehlen): für Autos, deren Cloud
   selten meldet. Ist der Ladestand älter als das Anstecken an der Wallbox, weckt Sunflow das Auto
   einmal je Steckvorgang, nicht aber bei 12-V-Batterie unter ihrer Grenze. Ob ein Auto angesteckt
@@ -313,12 +324,12 @@ du in der Integration unter „Vor- und Rücklauf (CAN/UART)“ gewählt hast. D
   Zuständen (Tabelle `heat_pump_samples`, ein Jahr lang; im Export enthalten). Als **gültiger
   Heizbetrieb** zählt nur: Modus Heizen/Absenken/Automatik, Betriebsart Heizen, Bypass-Ventil seit
   10 Minuten auf 0 %, kein Nachlauf (10 Minuten nach Warmwasser oder Abtauen), keine
-  Raumthermostat-Sperre, keine Störung (Fehlercode mit E; Warnungen mit W zählen nicht), die HPSU
-  begrenzt den Vorlauf nicht selbst (Vorlauf-Soll länger als 5 Minuten mehr als 0,5 K unter Max
-  T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Heizkurve; z. B. T-Vorlauf Nacht), bei
+  Raumthermostat-Sperre, keine Störung (Fehlercode mit E; Warnungen mit W zählen nicht), bei
   „Witterungsgeführt“ liegt die Außentemperatur nicht über der Heizgrenze, und das Gerät ist erreichbar
-  und kompatibel. Nur dann
-  wird geregelt und gelernt. Das Protokoll nennt unbekannte Zustände, Beginn und Ende einer
+  und kompatibel. Nur dann wird geregelt und gelernt. Begrenzt die HPSU den Vorlauf selbst (Vorlauf-Soll länger
+  als 5 Minuten mehr als 0,5 K unter Max T-Vorlauf, bei „Witterungsgeführt“ unter dem Wert ihrer Heizkurve;
+  z. B. T-Vorlauf Tag oder Nacht), senkt Sunflow von diesem Wert aus; einen höheren schreibt es nicht, er hätte
+  keine Wirkung. Das Protokoll nennt unbekannte Zustände, Beginn und Ende einer
   Störung, die Sperre an und aus und den Beginn einer Begrenzung durch die HPSU; den aktuellen Stand
   zeigt `GET /api/v1/heat_pump/status` und Einstellungen → Wärmepumpe.
 - **Modus Aus / Nur Lernen / Lernen + Regeln:** Aus Raum-Soll (Thermostat „Haus“) und Raum-Ist berechnet
@@ -350,6 +361,12 @@ Geräte, die Sunflow nicht von selbst erkennt, legst du in den Einstellungen unt
 | Relais je Phase | `generic/relays` | 1–3 Schalter, je einer pro Phase, mit gleicher Leistung | Heizstab mit 1–3 Heizelementen | 🧪 |
 | Ziel-Stromstärke | `generic/current` | Zahl (number) in A, optional Schalter | Wallbox oder Heizstab mit einstellbarem Strom | 🧪 |
 | Nur messen | `generic/meter` | keine – Leistungsmessung (sensor), optional Zähler | Herd, Waschmaschine, Trockner, Spülmaschine | – |
+
+Der **Energiebedarf pro Tag** ist, was der Verbraucher jeden Tag bekommen soll, etwa 3 kWh für eine
+Poolpumpe. Sunflow plant ihn in die günstigsten Zeiten; was er heute schon bekommen hat, zählt mit.
+Der Tag geht bis Mitternacht, mit **Fertig bis** von einer Uhrzeit bis zur nächsten. Leer lernt
+Sunflow den Bedarf aus der Leistungsmessung oder dem Zähler. Ohne Leistungsmessung rechnet es mit der
+maximalen Leistung, solange es den Verbraucher eingeschaltet hat.
 
 „Nur messen“ schaltet Sunflow nie. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am

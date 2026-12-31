@@ -52,7 +52,7 @@ If a device cannot perform an action, Sunflow does not plan it or uses the close
 | SolarEdge without battery (all models) | solaredge_modbus (HACS, binsentsu) | `solaredge_modbus/binsentsu_without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters | – | – | Switch on the meter in the integration | 🧪 | – |
 | SolarEdge without battery (all models) | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/without_battery` | PV, with a meter also grid and consumption (from PV and grid), meters; several inverters one by one | – | – | – | 🧪 | – |
 | SolarEdge StorEdge / Home Hub | solaredge_modbus_multi (HACS, WillCodeForCats) | `solaredge_modbus_multi/storedge` | PV, battery, grid (with meter), consumption (from AC power and meter), meters | all | – | Enable "Detect batteries" and "Storage Control" in the integration (meters are detected by default); charging from the grid needs an AC charge policy other than "Disabled" | ✅ | ✅ |
-| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter | 🧪 | 🧪 |
+| Fronius Symo/Primo GEN24 Plus | fronius (Core) | `fronius/gen24` | PV, battery, grid, consumption, meters | Auto, Hold, Limit charging, Limit discharging | yes | Enable Modbus TCP with battery control in the inverter; to curtail, enter "Max. AC power" in the parameters (rated power) | 🧪 | 🧪 |
 | GoodWe ET/EH/BT | goodwe (Core) | `goodwe/hybrid` | PV, battery, grid, consumption, meters | Auto, Charge, Discharge (full power only) | – | – | 🧪 | 🧪 |
 | Kostal Plenticore plus / G3 | kostal_plenticore (Core) | `kostal_plenticore/plenticore` | PV per string, battery, grid, consumption | Auto, Hold | yes | – | 🧪 | 🧪 |
 | Victron ESS (GX with Multi/Quattro) | direct, Modbus TCP | `modbus/victron_gx` | PV (MPPT and AC-coupled), battery, grid | Auto, Hold, Charge (full power only) | – | Enable Modbus TCP in the GX | 🧪 | 🧪 |
@@ -67,7 +67,10 @@ Notes:
 
 - **Flash values:** Huawei, GoodWe, Kostal, Victron and the operating mode of the Sofar store
   their settings permanently in flash. Sunflow only writes them when they change, and at most as
-  often per day as the profile allows.
+  often per day as the profile allows. Giving back (battery to self-consumption, lifting a
+  curtailment) always works, also when that is used up.
+- **Devices connected directly (Modbus TCP, HTTP):** If one does not answer, the others carry on as usual.
+  When Home Assistant is out of reach for 30 minutes, they get their own control back.
 - **SolarEdge:** The inverter sometimes drops the storage remote control command by itself: after a
   Modbus interruption of about 25 s or more (it comes back with its defaults) and when its status
   changes to MPPT while charging from the grid. The control log shows this as an outside change;
@@ -88,7 +91,9 @@ Notes:
 - **Full power only:** GoodWe and Victron always charge or discharge at full power on command.
   Planning still uses the planned power; the next replan absorbs the difference.
 - **Curtailment:** Sunflow only curtails systems released under "Sunflow controls", and only
-  when exporting costs money (negative feed-in tariff, above the grid-friendly limit).
+  when exporting costs money (negative feed-in tariff, above the grid-friendly limit). Sunflow never
+  exceeds a limit the inverter already had (e.g. 70 % set by the grid operator) and sets it again
+  afterwards. Where the limit is kept in flash (Huawei, Kostal), Sunflow changes it only when the need lasts.
 - **Hybrid inverters without a battery:** Many integrations create the battery's values even when none is
   connected; the state of charge then reads exactly 0 %. Sunflow then picks the profile without a battery where there
   is one. If the device was already taken over with a battery, or one is added later, the device's page under
@@ -120,7 +125,7 @@ source can be changed under "Balance check".
 
 | Device | Connection | Profile | Control | Phase switching | Vehicle release | Measuring tested | Control tested |
 |---|---|---|---|---|---|---|---|
-| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off"; evcc follows the PV surplus itself | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
+| evcc loadpoint (wallbox or heating rod) | evcc_intg | `evcc_intg/loadpoint` | mode "Now", "PV", "Off" (from evcc 0.316 "Now", "Smart", "Off"); evcc follows the PV surplus itself. When the plan buys only a part of the power: "Min+PV" | by evcc itself (in PV mode) | – | ✅ | – (not confirmed yet) |
 | go-e Charger with API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | charge/stop, charging current following PV surplus (amp, at most every 3 min) | 1 ↔ 3 phases by Sunflow (thresholds, delays, minimum interval, daily limit in the parameters) | charging card of the detected vehicle | ✅ | 🧪 (phases), otherwise – (not confirmed yet) |
 | go-e Charger V4 via MQTT (without an extra integration) | mqtt (Core), switch on "MQTT Homeassistant" in the go-e app | `mqtt/goe_v4` | charge/stop, charging current following PV surplus (amp sent to the charger's MQTT topic, at most every 3 min). **The HACS integration goecharger_mqtt is recommended** (row above) | 1 ↔ 3 phases by Sunflow | – | 🧪 | 🧪 |
 | go-e Charger with API v1 (HOME, older firmware) | goecharger (HTTP) | `goecharger/charger` | allow/lock charging, charging current every minute following PV surplus (amx, no flash writes) | – (fixed phases in the parameters) | – | – (not confirmed yet) | – (not confirmed yet) |
@@ -179,7 +184,7 @@ Below the configured limit (default 12.2 V) the wallbox charges for the configur
 12 V battery. Afterwards the plan applies again. It starts again at the earliest after the pause
 (default 60 min), so that a rarely updated sensor does not trigger constantly. If the wallbox is
 charging according to plan anyway, that continues. An evcc loadpoint charges in "Min+PV" mode for
-this. Only effective while Sunflow controls the wallbox.
+this (from evcc 0.316 "Smart" with "always charge"). Only effective while Sunflow controls the wallbox.
 
 ### Directly over Modbus TCP
 
@@ -225,10 +230,14 @@ entity can be replaced by your own, e.g. an OBD dongle. The standard is `design/
 
 Per car you can also set (Settings → Vehicles → Charging):
 
-- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be; an unknown
-  SoC then counts as empty.
+- **Minimum SoC:** below it the car charges at once up to it, from the grid if need be.
+- **Unknown state of charge:** while the car reports nothing, Sunflow counts from empty since it was
+  plugged in. Once the car takes no more although released (10 minutes after charging, 12 minutes
+  without starting at all), it counts as full. It may therefore charge beyond its target, up to 100 % or
+  its own limit. Without a battery capacity the wallbox regulates itself; "Pause" still applies.
 - **Phases of the on-board charger and smallest charge current:** together with the wallbox the
-  larger minimum, the smaller maximum and the fewer phases apply.
+  larger minimum, the smaller maximum and the fewer phases apply. Without an entry Sunflow measures the
+  phases: if the car charges for 30 minutes with the power of fewer phases than the wallbox gives, that counts.
 - **Resuming after a charging pause costs** (2 kWh by default): meant is charging that stops
   completely and starts again later, not a phase switch or a lower current. After such a pause the
   car often heats its battery again. The plan pauses charging only where that saves more than this
@@ -246,8 +255,11 @@ Per car you can also set (Settings → Vehicles → Charging):
 - **Allow commands to the car** (off by default): Sunflow sends them at most as often as the profile
   allows. With **Write the target into the car as its charge limit** Sunflow sets the car's limit to
   the target; recommended is to leave the car at 100 % and stop at the target through the wallbox.
+  After unplugging, or when Sunflow no longer controls the wallbox, the car gets its own limit back.
 - **Wake:** if the car does not charge although allowed, Sunflow tries up to six times after 30 s
-  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns.
+  (the wallbox if its profile can, else “Wake” and “Start charging” to the car), then warns. If there is no
+  way to wake the car, the warning comes after the same time (some 12 minutes): usually a charge limit or a
+  departure time set in the car keeps it from charging.
 - **Fetch fresh values when plugged in** (off, with commands allowed): for cars whose cloud rarely
   reports. When the SoC is older than the plug-in at the wallbox, Sunflow wakes the car once per
   plug-in, but not with the 12 V battery below its limit. The vehicle view shows a car as plugged in
@@ -306,11 +318,12 @@ return (CAN/UART)". The entities' keys (end of the
   (table `heat_pump_samples`, kept for a year; part of the export). Only this counts as **valid
   heating**: mode heating/setback/automatic, mode of operation heating, bypass valve at 0 % for
   10 minutes, no after-run (10 minutes after hot water or defrosting), no room thermostat block, no
-  fault (error code starting with E; warnings with W do not count), the HPSU does not limit the flow
-  itself (flow setpoint more than 0.5 K below Max T-Vorlauf for longer than 5 minutes, with "weather
-  dependent" below the value of its heating curve; e.g. T-Vorlauf Nacht), with "weather dependent" the
-  outside temperature is not above the heating limit, and the device is reachable and compatible. Only then does Sunflow control and
-  learn. The log names unknown states, the start and end of a fault, the block on and off and the start
+  fault (error code starting with E; warnings with W do not count), with "weather dependent" the outside
+  temperature is not above the heating limit, and the device is reachable and compatible. Only then does
+  Sunflow control and learn. While the HPSU limits the flow itself (flow setpoint more than 0.5 K below Max
+  T-Vorlauf for longer than 5 minutes, with "weather dependent" below the value of its heating curve; e.g.
+  T-Vorlauf Tag or Nacht), Sunflow lowers from that value; a higher one is not written, it would have no
+  effect. The log names unknown states, the start and end of a fault, the block on and off and the start
   of the HPSU limiting the flow; `GET /api/v1/heat_pump/status` and Settings → Heat pump show the
   current state.
 - **Mode off / learning only / learning + control:** From the room setpoint (thermostat "Haus") and the
@@ -341,6 +354,12 @@ loads". Power, meter and temperature are optional.
 | Relay per phase | `generic/relays` | 1–3 switches, one per phase, with equal power | heating rod with 1–3 elements | 🧪 |
 | Target current | `generic/current` | number in A, optional switch | wallbox or heating rod with adjustable current | 🧪 |
 | Only measure | `generic/meter` | none – power measurement (sensor), optional meter | stove, washing machine, dryer, dishwasher | – |
+
+The **energy demand per day** is what the load should get every day, e.g. 3 kWh for a pool pump. Sunflow
+plans it at the cheapest times; what it already got today counts. The day lasts until midnight, with
+**Ready by** from one time to the next. If it is empty, Sunflow learns the need from the power
+measurement or the meter. Without a power measurement it counts the full power for as long as Sunflow
+has the load switched on.
 
 Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and

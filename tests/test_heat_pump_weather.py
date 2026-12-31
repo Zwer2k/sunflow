@@ -100,7 +100,9 @@ class FakeHA:
         self.now = NOW
 
     async def get_state(self, entity_id: str) -> dict[str, Any] | None:
-        return None
+        hpsu = self.hpsu
+        shown = {MAX_ENTITY: str(hpsu.max_setpoint), SLOPE_ENTITY: str(hpsu.slope), ROOM1_ENTITY: str(hpsu.room1), BLOCK_ENTITY: "on" if hpsu.blocked else "off"}
+        return {"entity_id": entity_id, "state": shown[entity_id]}
 
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None,
                            target: dict[str, Any] | None = None, return_response: bool = False) -> None:

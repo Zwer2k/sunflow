@@ -1,6 +1,7 @@
 """The configuration: devices, tariff, forecast planes, planning and control settings."""
 
 from datetime import UTC, date, datetime, time
+from itertools import count
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 import uuid
@@ -418,13 +419,15 @@ class ChargerSettings(BaseModel):
 
 class CurvePoint(BaseModel):
     """A point of a heat pump's hold curve the user set (design/heat_pump.md, 8): at room − outside x_k the
-    flow excess over the room (mean over time) excess_k holds the room."""
+    flow excess over the room (mean over time) excess_k holds the room. share: the share of the time the heat pump
+    heated then, so the flow the user set stays when that share changes (None: set before it was kept)."""
 
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     at: AwareDatetime
     x_k: float = Field(gt=0, le=60)
     excess_k: float = Field(ge=CURVE_POINT_RANGE_K[0], le=CURVE_POINT_RANGE_K[1])
+    share: float | None = Field(None, gt=0, le=1)
 
 
 class DeviceConfig(BaseModel):
@@ -843,6 +846,8 @@ class DeviceOverride(BaseModel):
     until: datetime | None = None
     # At a wallbox: ends when the car is unplugged (the charging session is over)
     until_done: bool = False
+    # Its car was plugged in, so a wallbox without one ends it, also when nobody saw the car leave
+    car_seen: bool = False
 
     def active(self, now: datetime) -> bool:
         """Return True while the override applies."""
@@ -1135,6 +1140,18 @@ class SunflowConfig(BaseModel):
     migration_notes: MigrationNotes = Field(default_factory=MigrationNotes)
     # Devices left out when loading because their profile is unknown (config/store.py); saved again
     _set_aside: dict[str, list[DeviceConfig]] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _names_apart(self) -> SunflowConfig:
+        # The plan gives every consumer its power by name: two of the same name would both follow one plan
+        names, seen = {d.name for d in self.devices}, set()
+        for device in self.devices:
+            if device.name in seen:
+                number = next(n for n in count(2) if f"{device.name} {n}" not in names)
+                device.name = f"{device.name} {number}"
+                names.add(device.name)
+            seen.add(device.name)
+        return self
 
     @property
     def set_aside(self) -> dict[str, list[DeviceConfig]]:

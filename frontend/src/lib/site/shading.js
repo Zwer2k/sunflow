@@ -266,6 +266,17 @@ raycaster.near = 0.02;
 raycaster.far = 400;
 const hits = [];
 
+/** Whether the ray meets a mesh, from either side of its faces: a window may look into the back of a garage's wall, a door up to a thin roof. */
+function meets(mesh) {
+  const { material } = mesh;
+  const { side } = material;
+  material.side = THREE.DoubleSide;
+  hits.length = 0;
+  mesh.raycast(raycaster, hits);
+  material.side = side;
+  return hits.length > 0;
+}
+
 /** The direct light reaching a point from a direction: 1 free, 0 blocked, between through trees and open fences; with leaves on and off. */
 export function light(origin, direction, world) {
   let on = 1;
@@ -279,10 +290,7 @@ export function light(origin, direction, world) {
   for (const solid of world.solids) {
     if (!hitsSphere(origin, direction, solid.sphere)) continue;
     for (const { mesh, sphere } of solid.meshes) {
-      if (!hitsSphere(origin, direction, sphere)) continue;
-      hits.length = 0;
-      mesh.raycast(raycaster, hits);
-      if (!hits.length) continue;
+      if (!hitsSphere(origin, direction, sphere) || !meets(mesh)) continue;
       if (!solid.light) return BLOCKED;
       // An open fence dims the light once, however many of its parts the ray meets
       on *= solid.light;

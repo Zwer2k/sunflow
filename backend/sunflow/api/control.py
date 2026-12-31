@@ -11,6 +11,7 @@ from sunflow.config.changes import KEEP
 from sunflow.config.models import (
     BATTERY_PRIORITY_ID,
     BatteryOverride,
+    DeviceConfig,
     DeviceOverride,
     PriorityCondition,
     StrategyOverride,
@@ -19,17 +20,19 @@ from sunflow.config.models import (
 )
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
-from sunflow.control.controller import PlanController
-from sunflow.devices.profiles import controls_battery
+from sunflow.control.controller import DeviceControl, PlanController
+from sunflow.devices.profiles import battery_actions, charges_by_current, controls_battery
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_category, device_kind
+from sunflow.heat_pump.link import links_heat_pump
 from sunflow.i18n import t
 from sunflow.planning.plan import DEFAULT_HOT_WATER_C, FlexInfo
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import METHODS, scanned_card, vehicle_at
 from sunflow.shadow.runner import ShadowRunner
 
-from .common import _configured_device, _library, _replan, _snapshot
+from .common import _carry_out, _configured_device, _library, _replan, _snapshot, _snapshot_if_connected
+from .heat_pump import writing_paused
 from .plan import _flex_windows
 
 router = APIRouter()
@@ -100,11 +103,13 @@ async def get_control(request: Request) -> dict[str, Any]:
                 "level": vehicle_soc
                 if vehicle_soc is not None
                 else info.current
-                if info and info.vehicle_id
+                if info and info.vehicle_id and not info.soc_assumed
                 else roles["vehicle_soc"].value
                 if "vehicle_soc" in roles
                 else None,
                 "level_estimated": vehicle is not None and vehicle_soc is not None and estimator.soc(vehicle, snapshot.states)[1],
+                # Plugged in, but nobody knows its level: the plan counts from empty
+                "level_unknown": bool(info and info.soc_assumed and vehicle_soc is None),
                 "target": info.target if info else None,
                 "default_target": _default_target(config, device.id, kind, info, vehicle, roles),
                 "vehicles": [{"id": v.id, "name": v.name} for v in config.vehicles_at(device.id)],
@@ -155,6 +160,8 @@ async def get_control(request: Request) -> dict[str, Any]:
                 "override": override.model_dump(mode="json")
                 if (override := config.battery_overrides.get(d.id)) is not None and override.active(now)
                 else None,
+                "can_hold": bool(battery_actions(profiles[d.profile]) & {"hold", "limit_discharge"}),
+                "can_limit_charge": "limit_charge" in battery_actions(profiles[d.profile]),
             }
             for d in config.devices
             if controls_battery(profiles[d.profile])
@@ -182,6 +189,8 @@ async def get_control(request: Request) -> dict[str, Any]:
             if d["kind"] in ("vehicle", "heater")
         ],
         "plan_computed": runner.status.last_plan.isoformat() if runner.status.last_plan else None,
+        # A change is still being planned or carried out: what is shown is about to change
+        "pending": runner.pending,
         "plug_in_hints": latest.plug_in_hints if latest else [],
     }
 
@@ -280,23 +289,51 @@ class ControlSwitch(BaseModel):
     device_enabled: bool | None = None
 
 
+def _regulated(config: SunflowConfig, device: DeviceConfig) -> bool:
+    """Sunflow writes to this heat pump while the main switch is on ("Lernen + Regeln")."""
+    return device.flow_active and config.house.climate.mode == "heat"
+
+
+def _heat_pump_control(request: Request, config: SunflowConfig, device: DeviceConfig) -> dict[str, Any]:
+    """A heat pump among the controlled devices: it has a mode on its page instead of a switch here."""
+    enabled = _regulated(config, device)
+    paused = writing_paused(request, config)
+    if not device.flow_active:
+        reason = t("„Nur Lernen“: Sunflow schreibt nichts")
+    elif not enabled:
+        reason = t("Modus „Aus“: Sunflow regelt nicht")
+    else:
+        reason = paused or t("„Lernen + Regeln“: Sunflow stellt den Vorlauf")
+    status = DeviceControl(device_id=device.id, name=device.name, active=enabled and paused is None, reason=reason)
+    return {
+        "device_id": device.id, "name": device.name, "enabled": enabled, "blocked": None, "status": asdict(status),
+        "kind": "heat_pump", "category": "heat",
+    }
+
+
 async def _control_status(request: Request, config: SunflowConfig) -> dict[str, Any]:
     controller: PlanController = request.app.state.controller
-    snapshot = await _snapshot(request)
+    # A switch is answered as it was saved, also while Home Assistant is away
+    snapshot = await _snapshot_if_connected(request)
     devices = []
     for device in config.devices:
+        profile = _library(request).profiles[device.profile]
+        if links_heat_pump(profile):
+            devices.append(_heat_pump_control(request, config, device))
         if not controller.controllable(device):
             continue
-        status = controller.statuses.get(device.id)
+        status = asdict(controller.statuses[device.id]) if device.id in controller.statuses else None
+        if status is not None and not charges_by_current(profile):
+            status["current_a"] = None
         devices.append(
             {
                 "device_id": device.id,
                 "name": device.name,
                 "enabled": config.control.devices.get(device.id, False),
                 "blocked": controller.eligible(config, device),
-                "status": asdict(status) if status else None,
-                "kind": "loadpoint" if "charge_control" in _library(request).profiles[device.profile] else "battery",
-                "category": device_category(_library(request).profiles[device.profile], device, snapshot),
+                "status": status,
+                "kind": "loadpoint" if "charge_control" in profile else "battery" if controls_battery(profile) else "pv",
+                "category": device_category(profile, device, snapshot),
             }
         )
     return {"enabled": config.control.enabled, "paused": controller.paused, "devices": devices}
@@ -340,11 +377,12 @@ async def set_takeover(request: Request, body: ControlSwitch, confirm: bool = Fa
     if body.enabled is not None:
         config.control.enabled = body.enabled
     # Only switching on needs the confirmation; switching off hands the devices back
-    switching_on = (body.enabled or body.device_enabled) and config.control.enabled and any(config.control.devices.values())
+    controlled = any(config.control.devices.values()) or any(_regulated(config, d) for d in config.devices)
+    switching_on = (body.enabled or body.device_enabled) and config.control.enabled and controlled
     if switching_on and not confirm:
         raise HTTPException(status_code=400, detail="Control writes to the devices; pass confirm=true")
     store.save(config)
-    # Applied (or handed back) within the next minute by the background loop
+    _carry_out(request)
     return await _control_status(request, config)
 
 
