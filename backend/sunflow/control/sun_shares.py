@@ -111,6 +111,10 @@ class SunShares:
         """The consumer is planned with sun and follows it."""
         return device_id in self._targets
 
+    def bought(self, device_id: str) -> float:
+        """Part of a consumer's planned power from the grid or the battery (all of it where the plan limits the PV)."""
+        return self._steady.get(device_id, 0.0)
+
     def own(self, device_id: str) -> float:
         """Power a consumer takes now; what it was set to where that is not measured."""
         measured = (getattr(self._live, "consumers", None) or {}).get(device_id)
@@ -212,12 +216,17 @@ def _cut(slot: Any) -> float:
     return (getattr(slot, "curtail_w", 0.0) or 0.0) + (getattr(slot, "capped_w", 0.0) or 0.0)
 
 
+def curtailed(slot: Any) -> bool:
+    """The plan limits the PV: there is more sun than the meter shows."""
+    return slot is not None and _cut(slot) >= CURTAILED_W
+
+
 def steady_powers(slot: Any, consumers: list[Consumer]) -> dict[str, float]:
     """Part of every consumer's planned power that is not sun but bought or from the battery: held, whatever the sun does.
 
     The house comes first, then the consumers in their order.
     """
-    if slot is None or _cut(slot) >= CURTAILED_W:
+    if slot is None or curtailed(slot):
         return {c.device_id: c.planned_w for c in consumers}
     heat = sum((getattr(slot, "heat_w", None) or {}).values())
     sun = max(sun_of(slot) - (getattr(slot, "load_w", 0.0) or 0.0) - heat, 0.0)

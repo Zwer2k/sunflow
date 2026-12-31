@@ -193,6 +193,8 @@ class FlexInfo:
     daily_wh: float = 0.0
     # May draw from the home battery (the user's setting; "only PV surplus" never does)
     uses_battery: bool = True
+    # At once with full power ("Sofort", "Schnellstmöglich", below the minimum SoC): no waiting for sun or conditions
+    fast: bool = False
     # The deadline is the departure learned from the history
     learned_departure: bool = False
     # Vehicles: the trip from its calendar this charge is for (departure, km, soc_pct)
@@ -600,6 +602,7 @@ def flex_loads(
             # Done earlier by what the last percent take longer
             end = max(end - timedelta(hours=info.slower_h), (info.expected_arrival or slot_starts[0]) + SLOT)
         info.uses_battery = settings.uses_battery and settings.strategy != "pv_only"
+        info.fast = settings.strategy == "fast"
         by_device[device.id] = load = (
             FlexLoad(
                 name=device.name,
@@ -612,7 +615,7 @@ def flex_loads(
                 if settings.alternative_cost_ct is not None
                 else MUST_HAVE_COST,
                 pv_only=settings.strategy == "pv_only",
-                urgency=FAST_URGENCY if settings.strategy == "fast" else 0.0,
+                urgency=FAST_URGENCY if info.fast else 0.0,
                 # "Only PV surplus" excludes the home battery as a source
                 uses_battery=info.uses_battery,
                 # 0.1 ct/kWh per rank: decides only when loads compete for the same energy
@@ -631,7 +634,8 @@ def flex_loads(
             )
         )
         loads.append(load)
-    loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, slot_starts[0], unknown).values())
+    fast = {i.device_id for i in infos if i.fast}
+    loads = list(with_conditions(config, by_device, storages, battery_capacity_wh, unknown, fast).values())
     return loads, infos, warnings, storage_gates(config, BATTERY_PRIORITY_ID, by_device, storages)
 
 
@@ -665,18 +669,17 @@ def with_conditions(
     by_device: dict[str, FlexLoad],
     storages: dict[str, tuple[float, float, float]],
     battery_capacity_wh: float | None,
-    now: datetime,
     unknown: set[str] | frozenset[str] = frozenset(),
+    fast: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, FlexLoad]:
     """Apply the priority conditions as gates; storages map to (current, target, Wh per unit).
 
-    A condition on a vehicle that is plugged in with an unknown level keeps the gate closed.
+    A condition on a vehicle that is plugged in with an unknown level keeps the gate closed. Those in fast ("Sofort")
+    ignore their conditions.
     """
     result = {}
     for device_id, load in by_device.items():
-        # "Sofort" ignores the conditions
-        device = config.device(device_id)
-        if device is None or config.effective_flex(device, now)[0].strategy == "fast":
+        if config.device(device_id) is None or device_id in fast:
             result[device_id] = load
             continue
         battery_wh: float | None = None

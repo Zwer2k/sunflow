@@ -129,7 +129,7 @@ Vorrang vor der Netzmessung des Wechselrichters; unter „Bilanzprüfung“ läs
 
 | Gerät | Anbindung | Profil | Steuerung | Phasenumschaltung | Fahrzeug-Freigabe | Messen geprüft | Steuern geprüft |
 |---|---|---|---|---|---|---|---|
-| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“ (ab evcc 0.316 „Sofort“, „Smart“, „Aus“); evcc folgt dem PV-Überschuss selbst | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
+| evcc-Ladepunkt (Wallbox oder Heizstab) | evcc_intg | `evcc_intg/loadpoint` | Modus „Sofort“, „PV“, „Aus“ (ab evcc 0.316 „Sofort“, „Smart“, „Aus“); evcc folgt dem PV-Überschuss selbst. Kauft der Plan nur einen Teil der Leistung: „Min+PV“ | durch evcc selbst (im PV-Modus) | – | ✅ | – (noch nicht bestätigt) |
 | go-e Charger mit API v2 (Gemini, HOME+, HOMEfix) | goecharger_mqtt | `goecharger_mqtt/charger` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp, höchstens alle 3 min) | 1 ↔ 3 Phasen durch Sunflow (Schwellen, Verzögerungen, Mindestabstand, Tageslimit in den Kenndaten) | Ladekarte des erkannten Fahrzeugs | ✅ | 🧪 (Phasen), sonst – (noch nicht bestätigt) |
 | go-e Charger V4 über MQTT (ohne Zusatz-Integration) | mqtt (Core), in der go-e-App „MQTT Homeassistant“ einschalten | `mqtt/goe_v4` | Laden/Stopp, Ladestrom nach PV-Überschuss (amp direkt an das MQTT-Thema der Box, höchstens alle 3 min). **Empfohlen ist die HACS-Integration goecharger_mqtt** (Zeile darüber) | 1 ↔ 3 Phasen durch Sunflow | – | 🧪 | 🧪 |
 | go-e Charger mit API v1 (HOME, ältere Firmware) | goecharger (HTTP) | `goecharger/charger` | Laden erlauben/sperren, Ladestrom minütlich nach PV-Überschuss (amx, ohne Flash-Schreiben) | – (feste Phasen in den Kenndaten) | – | – (noch nicht bestätigt) | – (noch nicht bestätigt) |
@@ -258,7 +258,8 @@ Je Auto lassen sich außerdem einstellen (Einstellungen → Fahrzeuge → Laden)
   das Ziel; empfohlen ist, das Auto auf 100 % zu lassen und am Ziel über die Wallbox aufzuhören.
 - **Wecken:** lädt das Auto trotz Freigabe nicht, versucht Sunflow es nach 30 s bis zu sechsmal
   (Wallbox, wenn ihr Profil das kann, sonst „Wecken“ und „Laden starten“ an das Auto), danach eine
-  Warnung.
+  Warnung. Lässt sich das Auto nicht wecken, kommt die Warnung nach derselben Zeit (gut 12 Minuten):
+  Meist hält dann eine Ladegrenze oder Abfahrtszeit im Auto das Laden zurück.
 - **Beim Anstecken frische Werte holen** (aus, mit erlaubten Befehlen): für Autos, deren Cloud
   selten meldet. Ist der Ladestand älter als das Anstecken an der Wallbox, weckt Sunflow das Auto
   einmal je Steckvorgang, nicht aber bei 12-V-Batterie unter ihrer Grenze. Ob ein Auto angesteckt

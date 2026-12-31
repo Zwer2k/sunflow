@@ -97,7 +97,8 @@ Gibt die Wallbox frei, lädt das Auto nach 30 s aber nicht (unter 200 W) und lie
 min(Ziel, Grenze im Auto), versucht Sunflow es bis zu sechsmal im Abstand von 2 min, abwechselnd
 über die Wallbox (Aktion `wake` im Wallbox-Profil, z. B. eine CP-Unterbrechung) und mit `wake`
 und `start_charging` an das Auto. Danach steht eine Warnung im Log und in der Steuerung, bis das
-Auto lädt, abgesteckt wird oder die Wallbox nicht mehr freigibt. Nach einer Phasenumschaltung
+Auto lädt, abgesteckt wird oder die Wallbox nicht mehr freigibt. Ohne einen Weg zum Wecken (oder mit
+abgeschaltetem Wecken) kommt die Warnung nach derselben Zeit. Nach einer Phasenumschaltung
 bekommt das Auto seine 30 s wieder (`control/wake.py`).
 
 ## Was andere Projekte zeigen

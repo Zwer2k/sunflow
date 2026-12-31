@@ -364,7 +364,7 @@ class Loop:
         ]
         flex = [
             SimpleNamespace(
-                device_id=n, name=n, unknown_vehicle=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=20000.0,
+                device_id=n, name=n, unknown_vehicle=False, fast=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=20000.0,
                 current=40.0, target=80.0, min_soc_charge=False,
             )
             for n in planned

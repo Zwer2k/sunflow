@@ -4,7 +4,8 @@ Many cars fall asleep plugged in, or hang after a phase switch, and then ignore 
 (as evcc and openWB found). After a short wait Sunflow tries a few times, alternating the
 wallbox (an interruption of the control pilot, if its profile has one) and the car's own
 command (wake, then start charging), and then gives up with a warning until the car is
-unplugged, starts charging or the wallbox stops giving power.
+unplugged, starts charging or the wallbox stops giving power. Without a way to wake it the
+warning comes after the same time: the car's own limit or timer may keep it from charging.
 """
 
 from dataclasses import dataclass
@@ -47,8 +48,13 @@ def wake_step(
         state.since = now
         return None
     ways = [way for way, can in ((WALLBOX, wallbox_can), (CAR, car_can)) if can]
-    if state.given_up or not ways or now - state.since < WAKE_AFTER:
+    if state.given_up or now - state.since < WAKE_AFTER:
         return None
+    if not ways:
+        if now - state.since < WAKE_AFTER + WAKE_ATTEMPTS * WAKE_RETRY:
+            return None
+        state.given_up = True
+        return GIVE_UP
     if state.last is not None and now - state.last < WAKE_RETRY:
         return None
     if state.attempts >= WAKE_ATTEMPTS:

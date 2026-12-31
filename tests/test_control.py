@@ -394,7 +394,7 @@ async def test_authorizes_only_surely_recognized_vehicles(tmp_path: Path, method
     config.vehicles = [Vehicle(id="tesla", name="Model 3", capacity_wh=60000)]
     config.charging = [ChargingProfile(vehicle_id="tesla", wallbox_id="wb", cards=[ChargingCard(number=2)])]
     plan = _charge_plan(11000)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, vehicle_id="tesla", vehicle_method=method, reason=None)]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="tesla", vehicle_method=method, reason=None)]
 
     await controller.tick(config, plan, NOW, SNAPSHOT, NOW)
 
@@ -407,7 +407,7 @@ async def test_unknown_vehicle_leaves_the_wallbox_to_itself(tmp_path: Path) -> N
     charger = FakeCharger()
     controller = PlanController(TakeoverMarker(tmp_path), lambda d: charger.access(), lambda: {"goe": GOE})
     plan = _charge_plan(0)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=True, vehicle_id=None, vehicle_method=None, reason="Fahrzeug nicht erkannt – Wallbox regelt selbst")]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=True, fast=False, vehicle_id=None, vehicle_method=None, reason="Fahrzeug nicht erkannt – Wallbox regelt selbst")]
     charger.option = "dont_charge"
 
     await controller.tick(_charger_config("goe"), plan, NOW, SNAPSHOT, NOW)
@@ -599,7 +599,7 @@ async def test_current_within_wallbox_and_car(tmp_path: Path, phases: int, expec
     config = _charger_config("goe")
     config.vehicles = [Vehicle(id="fiat", name="500e", capacity_wh=37000, max_power_1p_w=7400, max_power_3p_w=11000)]
     plan = _charge_plan({1: 4800, 3: 22000}[phases], 0, 22000)
-    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, vehicle_id="fiat", vehicle_method="single", reason=None)]
+    plan.flex = [SimpleNamespace(device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="fiat", vehicle_method="single", reason=None)]
 
     await controller.tick(config, plan, NOW, SNAPSHOT, NOW)
 
@@ -961,7 +961,7 @@ def _surplus_plan() -> SimpleNamespace:
     plan = _charge_plan(0, pv=700)
     plan.flex = [
         SimpleNamespace(
-            device_id="wb", unknown_vehicle=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=13750.0,
+            device_id="wb", unknown_vehicle=False, fast=False, vehicle_id=None, vehicle_method="card", reason=None, need_wh=13750.0,
             current=47.0, target=80.0,
         )
     ]
@@ -1092,7 +1092,7 @@ async def test_car_gets_its_limit_and_is_woken(tmp_path: Path, library: ProfileL
     config = _charger_config("goe").model_copy(update={"vehicles": [car], "charging": [ChargingProfile(vehicle_id="m3", wallbox_id="wb")]})
     plan = _charge_plan(4100)
     plan.flex = [SimpleNamespace(
-        device_id="wb", unknown_vehicle=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
+        device_id="wb", unknown_vehicle=False, fast=False, vehicle_id="m3", vehicle_method="sensor", target=80.0, current=50.0,
         min_soc_charge=False, reason=None,
     )]
 
