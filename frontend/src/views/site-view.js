@@ -50,9 +50,10 @@ const PRESENT_PART = "#present";
 /** How many arrays get a colour of their own in the yield per kWp; the palette has six. */
 const MONTH_COLOURS = 6;
 
-/** The rooms and doors of plans to compare, without what the check fills in besides. */
-const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors }) => [
+/** The rooms, doors and stairs of plans to compare, without what the check fills in besides. */
+const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs }) => [
   floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]), (doors ?? []).map(({ at, type, width }) => [at, type ?? "door", width ?? 0.9]),
+  (stairs ?? []).map(({ corners, form, up, turns, bend, flight, risers }) => [corners, form ?? "straight", up ?? "back", turns ?? "right", bend ?? "winders", flight ?? null, risers ?? null]),
 ]));
 
 class SunflowSite extends LitElement {
