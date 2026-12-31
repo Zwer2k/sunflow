@@ -1329,6 +1329,8 @@ class ShadowRunner:
                 continue
             if (value := battery_standby.standby_of(estimate)) is not None:
                 values[device.id] = value
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         if battery_standby.store_learned(config, values):
             _LOGGER.info("Learned battery standby draw: %s", values)
             self._store.save(config)
@@ -1364,6 +1366,8 @@ class ShadowRunner:
                 continue
             if (value := battery_measured.measured_capacity(history["months"])) is not None:
                 values[device.id] = value
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         if changed := battery_measured.store_learned(config, values):
             for name, before, value in changed:
                 _LOGGER.info(
@@ -1383,9 +1387,14 @@ class ShadowRunner:
         if not batteries:
             return
         rows = await asyncio.to_thread(self.shadow.rows, now - battery_overhead.HISTORY)
+        results = {
+            d.id: await asyncio.to_thread(battery_overhead.learn, battery_overhead.battery_series(rows, d.id)) for d in batteries
+        }
+        # Changed while this waited: only the learned values are added
+        config = self._store.load()
         changed = False
-        for device in batteries:
-            result = await asyncio.to_thread(battery_overhead.learn, battery_overhead.battery_series(rows, device.id))
+        for device in config.devices:
+            result = results.get(device.id)
             if result is not None and battery_overhead.store_learned(device.learned, result):
                 changed = True
                 _LOGGER.info(
