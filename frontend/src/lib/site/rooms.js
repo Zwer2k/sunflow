@@ -476,6 +476,14 @@ export function planOf(object, floor) {
   return { ...kept, doors: kept.doors ?? [], stairs, rooms };
 }
 
+/** All that is drawn in some plans, to compare them; what the check fills in where nothing is told makes no difference. */
+export const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
+  floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]),
+  (doors ?? []).map(({ at, type, width, height, swing }) => [at, type ?? "door", width ?? 0.9, height ?? 2.05, swing ?? 0]),
+  (stairs ?? []).map(({ corners, form, up, turns, bend, flight, risers }) => [corners, form ?? "straight", up ?? "back", turns ?? "right", bend ?? "winders", flight ?? null, risers ?? null]),
+  (walls ?? []).map(({ at, thickness }) => [at, thickness]), unwalled ?? [],
+]));
+
 /** A point beside an outline put on it. */
 function settled(p, outline) {
   const found = edges(outline).map(([a, b]) => nearest(p, a, b)).reduce((best, entry) => (entry.away < best.away ? entry : best));
