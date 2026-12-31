@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.84.23
+
+### New
+
+Property: a photo, scan or screenshot of your building plan can lie under the floor plan, so you only have to trace the walls. Sunflow asks which side is the front and how large the house is, then you pull the corners of the house onto those in the picture; photos taken at a slant are straightened. One sheet can serve several floors, and a photo taken with the phone shows up on the computer. The picture stays in your Sunflow and is not part of the export.
+
+Property: how bright the rooms are. Under "Shade and light" a new tab shows the rooms of a house on a grey day, side by side without and with the planned modules, names those that get darker, and tells for each room in which month and at which time the sun comes in. A carport or terrace roof counts as planned while all modules on it are, for the windows as well; its new setting "Already built" changes that.
+
+Property: stairs in the floor plan, straight, L-shaped, U-shaped or spiral. A click puts them along the nearest wall, or you draw them from the lowest step on; the number and depth of the steps can be typed from the building plan. The floor above gets its opening by itself, and in the 3D view of a floor the light falls through it.
+
+### Fixed
+
+Property scene, floor plans: rooms stay with a building when it or one of its wings changes its size, side or place. A room that no longer finds a place is named beside "Save", and it is back once the size fits again.
+
+Property scene, floor plans: walls are drawn the way you lead them, without moving the walls already there; doors can be put into outer walls too; the usual wall thicknesses such as 36.5 cm can be entered, and sizes in metres, centimetres or millimetres. A size that does not fit says how much is possible, and what keeps the property from being saved stands beside "Save". The plan no longer flickers on tablets.
+
+Property scene, looking inside: the house is shown whole and lit right, with the shadows of neighbouring buildings and of its own upper floors, and leaving it brings back the view you had. Windows that touch or stand above one another are no longer missing. Snow on carports and garages casts its shadow.
+
+Property scene, windows: keys pressed in a facade move or remove the chosen window, never the building. Windows stay in their wall and can be chosen by keyboard, small ones can be pulled by their middle, and sizes may be typed in metres, centimetres or millimetres. A wing's sides are named by where they look. The light list leaves out windows behind a wing, marks covered ones, and gives a free window 100 % of the sky's light.
+
+Property scene: rooms that do not fill their building or reach outside are pointed out, on the page and to assistants connected by MCP.
+
 ## 0.84.22
 
 ### New
