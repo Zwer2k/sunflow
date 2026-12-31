@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.84.29
+
+### New
+
+Light in the rooms: the plans, the bars and the calendar over the year now use a smooth range of colours instead of four fixed ones, so small differences show, such as the light behind a glass door. The words dark, dim, bright and very bright stay, marked in the legend.
+
+### Documentation
+
+Roadmap: a basement for houses in the property scene is next, with rooms, stairs, windows with light wells and the light in it.
+
 ## 0.84.28
 
 ### Fixed

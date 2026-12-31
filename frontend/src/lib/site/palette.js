@@ -156,6 +156,21 @@ export function lightColor(share) {
   return `#${LIGHTS[from].map((value, channel) => Math.round(value + (LIGHTS[from + 1][channel] - value) * (at - from)).toString(16).padStart(2, "0")).join("")}`;
 }
 
+// The light at a place in a room, percent of the light outside: each colour stands in the middle of a step of LEVELS
+// (daylight.js), the last one only tells very bright from brighter still
+const BRIGHTNESS = [[0.15, LIGHTS[0]], [0.46, LIGHTS[1]], [1.02, LIGHTS[2]], [3, LIGHTS[3]], [12, [255, 236, 170]]];
+/** The scale brightness is shown on, from the darkest colour to the lightest. */
+export const BRIGHTNESS_SCALE = [BRIGHTNESS[0][0], BRIGHTNESS.at(-1)[0]];
+
+/** The colour of a brightness (percent of the light outside), without steps: the eye tells ratios, so it runs with the logarithm. */
+export function brightnessColor(value) {
+  const at = Math.min(Math.max(value, BRIGHTNESS_SCALE[0]), BRIGHTNESS_SCALE[1]);
+  const next = Math.max(BRIGHTNESS.findIndex(([from]) => from >= at), 1);
+  const [[low, dark], [high, light]] = [BRIGHTNESS[next - 1], BRIGHTNESS[next]];
+  const share = Math.log(at / low) / Math.log(high / low);
+  return `#${dark.map((channel, index) => Math.round(channel + (light[index] - channel) * share).toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** Windows and doors to start from: a click places one, everything about it can be changed after. */
 export const OPENINGS = [
   { key: "single", label: t("Fenster"), opening: { type: "window" } },

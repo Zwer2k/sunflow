@@ -618,8 +618,9 @@ eines Vordachs zurückwerfen, fehlt darin, ebenso, was das Glas selbst schluckt.
 Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird von selbst, auch nach jeder
 Änderung.
 
-- **Zwei Pläne**, „bisher“ und „mit Modulen“, färben die Räume in vier Stufen: dunkel, gedämpft, hell, sehr
-  hell. Gemeint ist ein gleichmäßig grauer Tag ohne Lampe, in Tischhöhe. Die Linie zeigt, bis wohin es ohne
+- **Zwei Pläne**, „bisher“ und „mit Modulen“, färben die Räume fließend von dunkel über gedämpft und hell
+  bis sehr hell; die Striche in der Legende zeigen, wo eine Stufe endet. Zeigst du auf eine Stelle, stehen dort Lux
+  und Stufe. Gemeint ist ein gleichmäßig grauer Tag ohne Lampe, in Tischhöhe. Die Linie zeigt, bis wohin es ohne
   die Module sehr hell ist. Ein Klick vergrößert einen Plan. Ist nichts geplant, gibt es nur einen.
 - **„Vergleich“, „Trüb“, „Sonnig“**: „Vergleich“ rechnet immer mit demselben trüben Tag (10 000 Lux draußen) und
   eignet sich, um Räume und Planungen zu vergleichen. „Trüb“ und „Sonnig“ zeigen die Räume zu einem **Monat und
@@ -629,8 +630,8 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
   steht, welchen Räumen die Markise wie viel Licht nimmt. Von Oktober bis März gilt sie als eingefahren (auf der
   Südhalbkugel von April bis September), außer im „Vergleich“, der keinen Monat kennt.
 - **Offene Räume, Durchgänge und Glastüren** geben Licht weiter: Räume ohne Wand dazwischen zählen dafür wie ein
-  einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet, und
-  der Raum dahinter bleibt in derselben Stufe.
+  einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet: Der
+  Raum dahinter bleibt oft in derselben Stufe, der Farbverlauf zeigt den Unterschied trotzdem.
 - **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
 - **Ein geöffneter Raum** zeigt über das Jahr, wann es ohne Lampe hell genug ist (mindestens „hell“, neben dem
   Sonnenfleck). Ein zweiter Kalender zeigt, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint

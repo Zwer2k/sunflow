@@ -591,8 +591,8 @@ a canopy is not in them, nor what the glass itself takes.
 "Shade and light" → "Rooms" shows how bright the house is inside and what planned modules change about it. It
 needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself out, also after every change.
 
-- **Two plans**, "so far" and "with modules", colour the rooms in four steps: dark, dim, bright, very bright. An
-  evenly grey day without a lamp is meant, at the height of a table. The line shows how far it is very bright
+- **Two plans**, "so far" and "with modules", colour the rooms smoothly from dark through dim and bright to very
+  bright; the marks in the legend show where a step ends. Point at a place to read its lux and its step. An evenly grey day without a lamp is meant, at the height of a table. The line shows how far it is very bright
   without the modules. A click enlarges a plan. With nothing planned there is only one.
 - **"Comparison", "Overcast", "Sunny"**: "Comparison" always takes the same overcast day (10,000 lux outside) and is
   the one to compare rooms and plans by. "Overcast" and "Sunny" show the rooms in a **month and at a time of day**,
@@ -602,8 +602,8 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
   which rooms the awning takes how much light from. From October to March it counts as rolled in (in the southern
   hemisphere from April to September), except in "Comparison", which knows no month.
 - **Open rooms, passages and glass doors** pass light on: rooms without a wall between them count as one for it, behind
-  a glass door or a passage it is brightest at the door. Mostly that is less than expected, and the room behind stays
-  in the same step.
+  a glass door or a passage it is brightest at the door. Mostly that is less than expected: the room behind often
+  stays in the same step, but the colours still show the difference.
 - **The list** names the rooms that lose most first.
 - **An opened room** shows over the year when it is bright enough without a lamp (at least "bright", beside the patch
   of sun). A second calendar shows in which month and at which time the sun comes in, and when the modules
