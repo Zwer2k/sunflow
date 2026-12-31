@@ -1,15 +1,13 @@
 import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
 import { OPENING_NAMES, floorShort, toldApart } from "./facade-editor.js";
 import { icon } from "../lib/site/icons.js";
-import { autoOpenings, facing, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
+import { autoOpenings, facing, lightOutline, openingOutline, openingSize, wingOwner } from "../lib/site/openings.js";
 import { lightColor } from "../lib/site/palette.js";
 import { AWNING, PLANNED } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
 
 const SIDES = { front: t("vorn"), back: t("hinten"), left: t("links"), right: t("rechts") };
-// What of the openings lets light in; doors do not
-const GLASS = new Set(["window", "french_door"]);
 const ROOF_NAMES = { skylight: t("Dachfenster"), dormer: t("Gaube") };
 // How deep the glass sits where a window does not say (REVEAL in lib/site/build.js)
 const REVEAL = 0.15;
@@ -33,7 +31,7 @@ export function litBuildings(site) {
 
 /** Where a window is and how it is formed: the same for one of Sunflow's before and after it became the user's own. */
 const placeOf = (wing, opening) => JSON.stringify([
-  wing, opening.facade ?? "front", opening.floor ?? 0, opening.offset ?? 0, openingSize(opening).sill, openingOutline(opening), opening.reveal ?? REVEAL,
+  wing, opening.facade ?? "front", opening.floor ?? 0, opening.offset ?? 0, openingSize(opening).sill, openingOutline(opening), lightOutline(opening), opening.reveal ?? REVEAL,
 ]);
 
 /** The windows in the facades of a building and its wings as they are now, by their place: {key, opening}, the key as the scene gives it to their glass. */
@@ -43,7 +41,7 @@ function windowsNow(object) {
     const owner = wing === null ? object : wingOwner(object, object.wings[wing]);
     const own = (owner.openings ?? []).map((opening, index) => ({ key: `${index}`, opening }));
     const auto = Object.keys(SIDES).flatMap((side) => autoOpenings(owner, side, wing !== null).map((opening, index) => ({ key: `${side}-${index}`, opening })));
-    for (const entry of [...own, ...auto]) if (GLASS.has(entry.opening.type ?? "window")) found.set(placeOf(wing, entry.opening), entry);
+    for (const entry of [...own, ...auto]) if (lightOutline(entry.opening)) found.set(placeOf(wing, entry.opening), entry);
   }
   return found;
 }

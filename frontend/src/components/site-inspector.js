@@ -1,12 +1,13 @@
 import { LitElement, html, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import "./device-search.js";
+import { doorGlassCard } from "./door-glass.js";
 import { floorShort, keepInWall, meant, openingThumb } from "./facade-editor.js";
 import "./picker.js";
 import { uiSheet } from "../lib/ui.js";
 import { buildingHeights, heightAt, plotCorners } from "../lib/site/build.js";
 import { icon, objectIcon } from "../lib/site/icons.js";
-import { sizeNote } from "../lib/site/lengths.js";
-import { RISING, autoOpenings, cornerGaps, facadeLength, facing, freePlace, hasRoom, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
+import { metres, sizeNote, typed } from "../lib/site/lengths.js";
+import { RISING, autoOpenings, cornerGaps, facadeLength, facing, freePlace, hasRoom, isLeaf, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, slopesOf } from "../lib/site/palette.js";
 import { clearOutline, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { freeArea, takenOn } from "../lib/site/stairs.js";
@@ -383,6 +384,10 @@ export class SfSiteInspector extends LitElement {
       .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 999px; border: 1px solid var(--sf-border);
         background: var(--sf-surface); color: var(--sf-text); font-size: 12px; cursor: pointer; }
       .chip:hover { background: var(--sf-subtle); }
+      .chips.glazing { grid-column: 1 / -1; align-items: center; font-size: 12px; color: var(--sf-muted); }
+      .cut { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font: inherit; cursor: pointer; }
+      .cut:hover { background: var(--sf-subtle); }
+      .cut[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
       .chip i { width: 18px; height: 18px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
       .floor { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: var(--sf-subtle); color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
       .thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -391,6 +396,7 @@ export class SfSiteInspector extends LitElement {
       .thumbs button[aria-pressed="true"] { border-color: var(--sf-primary); box-shadow: 0 0 0 1px var(--sf-primary); }
       .thumb path { fill: #9cc3e6; stroke: var(--sf-text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
       .thumb.door path { fill: #8a6a4e; }
+      .thumb.door path.glass { fill: #9cc3e6; stroke-width: 1; }
       .thumb line { stroke: var(--sf-text); stroke-width: 1; vector-effect: non-scaling-stroke; }
       .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; background: var(--sf-subtle); }
       .card > * { grid-column: 1 / -1; min-width: 0; }
@@ -895,6 +901,15 @@ export class SfSiteInspector extends LitElement {
       <p>${t("Bis Ecke: von der Öffnung bis zur Außenecke der Wand.")}</p>
       <p>${sizeNote(opening)}</p>
       <p>${t("Abstand von der Mitte: von der Mitte der Wand bis zur Mitte der Öffnung, von außen gesehen. Nach rechts positiv, nach links negativ.")}</p>
+      ${isLeaf(opening) ? doorGlassCard({
+        glass: opening.glass, ...openingSize(opening), inside: false, change: (glass) => change((target) => { target.openings[index].glass = glass; }),
+        number: (label, value, take, { min, max }) => html`<label class="field"><span>${label}</span><span class="num"><input type="text" inputmode="decimal" autocomplete="off" .value=${metres(value)}
+          @change=${(event) => {
+            const next = typed(event.target.value, "m", min, max);
+            event.target.value = metres(value);
+            if (!Number.isNaN(next)) take(Math.min(Math.max(next, min), max));
+          }} /><span class="unit">m</span></span></label>`,
+      }) : nothing}
       ${shape === "polygon" ? html`<p>${t("Oben in der Fassade: Ecken ziehen, die kleinen Punkte dazwischen fügen eine ein, ein Doppelklick entfernt sie.")}</p>` : nothing}
       ${others.length
         ? html`<button class="secondary wide" @click=${() => step((target) => target.openings.push(...others))}>${t("Auf die anderen Etagen übernehmen ({count})", { count: others.length })}</button>`

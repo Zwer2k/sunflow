@@ -6,7 +6,7 @@
  * A window's frame: x to the right seen from outside, y up from the floor, both on the wall's outside, and out.
  */
 import { crossings } from "./openings.js";
-import { distance, heading } from "./rooms.js";
+import { distance, doorPane, heading } from "./rooms.js";
 
 // Height of a table (metres); everything about brightness is meant there
 export const TABLE = 0.85;
@@ -40,10 +40,13 @@ export const angled = (c) => 1.018 * c * (1 + Math.max(1 - c * c, 0) ** 1.5);
 /** How bright the grey sky is at a height (its sine), against a white surface outside. */
 export const greySky = (sine) => (3 / 7) * (1 + 2 * sine);
 
+/** What a pane without a frame of its own lets through, as in a door. */
+export const BARE = GLASS * DIRT;
+
 /** The share of a window's light its frame and its glass leave. */
 export function throughWindow({ width, height, columns = 1, rows = 1 }) {
   const clear = (size, count) => size - RIM - (count - 1) * (size / count >= PANE ? POST : BAR);
-  return GLASS * DIRT * Math.max((clear(width, columns) * clear(height, rows)) / (width * height), 0.2);
+  return BARE * Math.max((clear(width, columns) * clear(height, rows)) / (width * height), 0.2);
 }
 
 /**
@@ -58,20 +61,26 @@ export function brightness(bright, all, free, modules) {
 /**
  * The parts of a window a place inside sees, each {sky, all, x, y, dir, at}: the light it brings with the grey sky and with one
  * of 1, its middle on the glass, the direction [across, up, out] there and where the ray leaves the wall [x, y].
- * px, py: the place in the window's frame, deep: its distance to the wall's outside.
+ * px, py: the place in the window's frame, deep: its distance to the wall's outside. hole: the opening in the wall in the same
+ * terms, where the glass is only a part of it.
  */
-export function glassParts({ outline, x0, x1, y0, y1, reveal }, outer, px, py, deep) {
+export function glassParts(window, outer, px, py, deep) {
+  const { outline, x0, x1, y0, y1, reveal, hole = window } = window;
   if (deep <= outer) return [];
   const dz = deep - reveal;
   // The wall's inner and outer edge cut the glass, as seen from the place
   const [near, far] = [(outer - reveal) / dz, reveal / dz];
-  const from = (edge, p) => Math.max(edge, (edge - p * near) / (1 - near), (edge + p * far) / (1 + far));
-  const to = (edge, p) => Math.min(edge, (edge - p * near) / (1 - near), (edge + p * far) / (1 + far));
-  const [ax, bx, ay, by] = [from(x0, px), to(x1, px), Math.max(from(y0, py), py), to(y1, py)];
+  const from = (edge, wall, p) => Math.max(edge, (wall - p * near) / (1 - near), (wall + p * far) / (1 + far));
+  const to = (edge, wall, p) => Math.min(edge, (wall - p * near) / (1 - near), (wall + p * far) / (1 + far));
+  const [ax, bx, ay, by] = [from(x0, hole.x0, px), to(x1, hole.x1, px), Math.max(from(y0, hole.y0, py), py), to(y1, hole.y1, py)];
   if (bx - ax < 1e-4 || by - ay < 1e-4) return [];
   const on = (value, a, b) => Math.abs(value - a) < 1e-6 || Math.abs(value - b) < 1e-6;
-  const plain = outline.length === 4 && outline.every(([x, y]) => on(x, x0, x1) && on(y, y0, y1));
-  const open = (x, y) => plain || crossings(outline, 1, y).some(([a, b]) => x >= a && x <= b);
+  const within = (ring, [left, right, low, high]) => {
+    const plain = ring.length === 4 && ring.every(([x, y]) => on(x, left, right) && on(y, low, high));
+    return (x, y) => plain || crossings(ring, 1, y).some(([a, b]) => x >= a && x <= b);
+  };
+  const clear = within(outline, [x0, x1, y0, y1]);
+  const open = within(hole.outline, [hole.x0, hole.x1, hole.y0, hole.y1]);
   const [columns, rows] = [Math.max(ACROSS, Math.ceil((bx - ax) / CELL)), Math.max(UP, Math.ceil((by - ay) / CELL))];
   const cell = ((bx - ax) * (by - ay)) / columns / rows;
   const sums = Array.from({ length: ACROSS * UP }, () => ({ sky: 0, all: 0 }));
@@ -79,7 +88,7 @@ export function glassParts({ outline, x0, x1, y0, y1, reveal }, outer, px, py, d
     for (let column = 0; column < columns; column++) {
       const [x, y] = [ax + ((bx - ax) * (column + 0.5)) / columns, ay + ((by - ay) * (row + 0.5)) / rows];
       const [dx, dy] = [x - px, y - py];
-      if (!open(x, y) || !open(x - dx * near, y - dy * near) || !open(x + dx * far, y + dy * far)) continue;
+      if (!clear(x, y) || !open(x - dx * near, y - dy * near) || !open(x + dx * far, y + dy * far)) continue;
       const square = dx * dx + dy * dy + dz * dz;
       const long = Math.sqrt(square);
       const light = ((dy / long) * (dz / long) * cell * angled(dz / long)) / square / Math.PI;
@@ -120,7 +129,8 @@ export function throughWalls(walls, p, q) {
     const faces = [place(thick / 2), place(-thick / 2)];
     const door = doors.find((entry) => {
       const middle = (entry.at[0] - a[0]) * way[0] + (entry.at[1] - a[1]) * way[1];
-      return doorLight(entry) > 0 && faces.every(([x, y]) => Math.abs(x - middle) < (entry.width ?? 0.9) / 2 && y < (entry.height ?? 2.05));
+      const pane = doorPane(entry, way);
+      return pane && faces.every(([x, y]) => x - middle > pane[0] && x - middle < pane[2] && y >= pane[1] && y < pane[3]);
     });
     if (!door) return 0;
     share *= doorLight(door);

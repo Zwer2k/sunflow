@@ -7,7 +7,7 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { autoOpenings, crossings, floorBase, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
+import { STILE, autoOpenings, crossings, floorBase, glassIn, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
 // Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
 // this they are one, and one this near a wall is on it (metres)
@@ -479,7 +479,9 @@ export function planOf(object, floor) {
 /** All that is drawn in some plans, to compare them; what the check fills in where nothing is told makes no difference. */
 export const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
   floor, rooms.map(({ id, name, points }) => [id, name ?? null, points]),
-  (doors ?? []).map(({ at, type, width, height, swing }) => [at, type ?? "door", width ?? 0.9, height ?? 2.05, swing ?? 0]),
+  (doors ?? []).map(({ at, type, width, height, swing, glass }) => [
+    at, type ?? "door", width ?? 0.9, height ?? 2.05, swing ?? 0, glass ? [glass.width, glass.height, glass.bottom ?? STILE, glass.offset ?? 0] : null,
+  ]),
   (stairs ?? []).map(({ corners, form, up, turns, bend, flight, risers }) => [corners, form ?? "straight", up ?? "back", turns ?? "right", bend ?? "winders", flight ?? null, risers ?? null]),
   (walls ?? []).map(({ at, thickness }) => [at, thickness]), unwalled ?? [],
 ]));
@@ -499,6 +501,20 @@ export function roomHue(room) {
 
 /** Whether a floor has been divided into rooms (or named) at all. */
 export const isPlanned = (object, floor) => (object.plans ?? []).some((plan) => plan.floor === floor && plan.rooms.length > 0);
+
+/** A direction or the one back, whichever runs to the right, or to the front where a wall runs along the depth. */
+export const forth = (way) => ((Math.abs(way[0]) > Math.abs(way[1]) ? way[0] : way[1]) < 0 ? [-way[0], -way[1]] : way);
+
+/** Where light gets through a door inside, [x0, y0, x1, y1] from the middle of its lower edge along its wall's direction; null where it does not. */
+export function doorPane(door, way) {
+  const [width, height] = [door.width ?? 0.9, door.height ?? 2.05];
+  if ((door.type ?? "door") === "door") return null;
+  if (door.type === "open" || !door.glass) return [-width / 2, 0, width / 2, height];
+  const pane = glassIn(door.glass, width, height);
+  // Its offset is told towards the handle, across from the hinges
+  const towards = ((door.swing ?? 0) % 2 ? -1 : 1) * (forth(way) === way ? 1 : -1);
+  return pane && (towards > 0 ? pane : [-pane[2], pane[1], -pane[0], pane[3]]);
+}
 
 /** The stretches of wall between rooms, each {a, b, rooms: [index, index or null]}: from one junction to the next. */
 export function innerWalls(plan, outline) {

@@ -159,14 +159,16 @@ An object's settings are in folding sections:
 - **Windows and doors**: a facade seen from outside, its side chosen above. At first Sunflow spreads
   windows by itself; a click on one makes all of that side editable, "Wall without windows" leaves it
   empty. A click on one of the **ready ones** (one or two casements, full height, glass door, ribbon,
-  glazing bars, arch, round, gable triangle, roof slope, front door, garage door) places it at the next
+  glazing bars, arch, round, gable triangle, roof slope, front door without and with glass, garage door) places it at the next
   free spot. Dragging moves a window and catches at the edges of the others (Alt: without), the dots on
   its edges size it, "Closer" zooms in. A window stays in its wall and leaps over
   places a wing stands in front of (drawn grey). By keyboard, Tab goes from window to window and Enter
   chooses. Sizes may be typed in metres, centimetres or millimetres (1.2, 120 or 1200); what does not fit
   the wall becomes the nearest possible value. Its **shape** is a rectangle, an arch, round, pointed (up to a
   triangle), slanted to the left or right, or an **own outline** with corners to drag; a dot at the side
-  sets how high the shaped top is. Casements and panes divide the glass. Width and
+  sets how high the shaped top is. Casements and panes divide the glass. Front doors
+  and garage doors can have **glass**: "Strip", "Upper half" and "All over" are starting points, its width, height,
+  lower edge and place sideways are set freely after. Width and
   height mean the **opening in the wall**, from reveal to reveal, not the pane: Sunflow takes off the frame itself for
   the light. The **distance from the middle** runs from the middle of the wall (outer size) to the middle of the
   opening, seen from outside: to the right positive, to the left negative. Easier are **To corner left**
@@ -191,7 +193,8 @@ room, walls divide it. The facades' windows and front doors are drawn already, w
   where they are. Name the new room right away at the side, a click on a suggestion will do.
 - **Door**: a click on a wall puts a door there, as a glass door or an open passage if you like; in an outer
   wall it becomes a front door. "Opens into" sets the room it swings into, "Swap the
-  hinges" puts them on the other side.
+  hinges" puts them on the other side. In a glass door and in the front door the **glass** can be sized and
+  placed, in a glass door sideways towards the handle; without that a glass door is glass all over.
 - **Window**: a click on an outer wall puts a window there. Its kind, width, height and sill height are at
   the side, its shape is set in the facade.
 - **Stairs**: a click in a room puts stairs along the nearest wall, the lowest step where you clicked. Or drag a
@@ -262,7 +265,7 @@ deletes it, the rooms stay; it also goes with the property.
 floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
 are cut low. All of them still cast their shadows, planned modules and awnings too. So
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
-inner doors let no light through; glass doors, passages and the opening above stairs do.
+inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
 
 ### Lines
 

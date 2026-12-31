@@ -317,6 +317,17 @@ def _outlined(points: list[tuple[float, float]], info: ValidationInfo, least: fl
 LEAST_SHARE = 0.001
 
 
+class DoorGlass(Strict):
+    """The glass in a door, a rectangle; what reaches past the door is cut off."""
+
+    width: float = Field(description="Width of the glass in metres.", ge=0.05, le=20)
+    height: float = Field(description="Height of the glass in metres.", ge=0.05, le=10)
+    bottom: float = setting(0.05, description="Height of its lower edge over the door's lower edge in metres.", ge=0, le=10)
+    offset: float = setting(
+        0.0, description="How far its middle is from the door's middle in metres: to the right seen from outside, in an inner door towards the handle; to the other side negative.", ge=-10, le=10,
+    )
+
+
 class Opening(Strict):
     """A window or door set by hand on a facade."""
 
@@ -345,6 +356,7 @@ class Opening(Strict):
     reveal: float = setting(0.15, description="How deep the glass sits behind the wall's outside, in metres: a deep one takes light that comes in at an angle.", level="basic", ge=0, le=1)
     columns: int = setting(1, description="Panes side by side, divided by the frame.", level="basic", ge=1, le=12)
     rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
+    glass: DoorGlass | None = setting(None, description="Front and garage doors: the glass in it, which lets light in; none: a closed door.", level="basic")
 
     @model_validator(mode="after")
     def _outline(self, info: ValidationInfo) -> Opening:
@@ -402,6 +414,7 @@ class PlanDoor(Strict):
         ),
         ge=0, le=3,
     )
+    glass: DoorGlass | None = setting(None, description="Glass doors: the glass in it, the rest is closed; none: glass all over.", level="basic")
 
 
 class PlanWall(Strict):

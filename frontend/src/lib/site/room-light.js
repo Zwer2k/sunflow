@@ -7,10 +7,10 @@
  * compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { TABLE, READING, angled, brightness, doorLight, glassParts, greySky, median, solved, throughWalls, throughWindow } from "./daylight.js";
+import { BARE, TABLE, READING, angled, brightness, doorLight, glassParts, greySky, median, solved, throughWalls, throughWindow } from "./daylight.js";
 import { fitting, gapsIn } from "./interior.js";
-import { floorBase, isSpread, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerWalls, inside, isOpen, isPlanned, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
+import { floorBase, isSpread, lightOutline, storeys, wingOwner } from "./openings.js";
+import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerWalls, inside, isOpen, isPlanned, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
 import { openingsIn, stairsOn } from "./stairs.js";
 import { AWNING, PLANNED, pointsIn, surroundings, throughReveal } from "./window-light.js";
@@ -44,23 +44,29 @@ function windowsOf(object, floor, group, plan, shell, high) {
   return outerWalls(shell).flatMap(({ a, b, by: outer }) => {
     const way = heading(a, b);
     const into = [-way[1], way[0]];
-    return fitting(gapsIn(object, floor, a, b), distance(a, b), high).filter(({ fill }) => fill === "glass").map(({ opening, outline: gap }) => {
+    return fitting(gapsIn(object, floor, a, b), distance(a, b), high).flatMap((entry) => {
+      const { opening, fill, outline: opened } = entry;
+      const gap = fill === "glass" ? opened : entry.glass;
+      if (!gap) return [];
       const xs = gap.map(([x]) => x);
       const ys = gap.map(([, y]) => y);
       const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
       // Seen from outside its right is this wall's way back
       const own = gap.map(([x, y]) => [middle - x, y]);
+      const hole = opened.map(([x, y]) => [middle - x, y]);
+      const span = (axis) => [Math.min(...hole.map((p) => p[axis])), Math.max(...hole.map((p) => p[axis]))];
+      const [[left, right_], [low, top]] = [span(0), span(1)];
       const right = [-way[0], -way[1]];
       const mid = along(a, way, middle);
       const [x1, y0, y1] = [Math.max(...xs) - middle, Math.min(...ys), Math.max(...ys)];
       const points = pointsIn(own);
-      return {
-        outline: own, x0: -x1, x1, y0, y1, reveal: Math.min(opening.reveal ?? 0.15, outer - 0.02), outer, mid, into, right, points, area: Math.abs(area(own)),
-        through: throughWindow({ width: 2 * x1, height: y1 - y0, columns: opening.columns, rows: opening.rows }),
+      return [{
+        outline: own, x0: -x1, x1, y0, y1, hole: { outline: hole, x0: left, x1: right_, y0: low, y1: top }, reveal: Math.min(opening.reveal ?? 0.15, outer - 0.02), outer, mid, into, right, points, area: Math.abs(area(own)),
+        through: fill === "glass" ? throughWindow({ width: 2 * x1, height: y1 - y0, columns: opening.columns, rows: opening.rows }) : BARE,
         across: turn(right[0], 0, right[1]), up: turn(0, 1, 0), out: turn(-into[0], 0, -into[1]),
         // Which room is behind each of its points: a wall may end at a window
         behind: points.map(([x]) => plan.rooms.findIndex((room) => inside(room.points, along(along(mid, right, x), into, outer + 0.05)))),
-      };
+      }];
     });
   });
 }
@@ -122,7 +128,7 @@ function thrownBack({ site }, group, view, clears, seen) {
     for (const ray of rays) {
       const own = [ray.x, ray.y, ray.z];
       for (const point of window.points) {
-        const at = throughReveal(window.outline, point, own, window.reveal);
+        const at = throughReveal(window.hole.outline, point, own, window.reveal);
         if (at) seen(window, at, own, angled(ray.z) * greySky(ray.y), angled(ray.z), got);
       }
     }
@@ -149,10 +155,11 @@ function thrownBack({ site }, group, view, clears, seen) {
     return { kept, flux: CASES.map((which) => down[index][which] * mean(BACK.floor, HALFWAY) + lift[index] * mean(BACK.ceiling, Math.max(high - HALFWAY, 0.5))) };
   });
   const matrix = rooms.map((room, a) => rooms.map((_, b) => (a === b ? room.kept : 0)));
-  for (const { rooms: [one, other], doors } of walls) {
+  for (const { a, b, rooms: [one, other], doors } of walls) {
     if (one === null || other === null || one === undefined || other === undefined) continue;
     for (const door of doors) {
-      const open = (door.width ?? 0.9) * (door.height ?? 2.05) * doorLight(door);
+      const [x0, y0, x1, y1] = doorPane(door, heading(a, b)) ?? [0, 0, 0, 0];
+      const open = (x1 - x0) * (y1 - y0) * doorLight(door);
       matrix[one][other] -= open;
       matrix[other][one] -= open;
     }
@@ -240,7 +247,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
       done += 1;
       const chosen = counted.length ? counted : every;
       const own = behind(index);
-      const glass = own.filter(({ opening }) => ["window", "french_door"].includes(opening.type ?? "window"));
+      const glass = own.filter(({ opening }) => lightOutline(opening));
       const owner = (wing) => (wing === null ? object : wingOwner(object, object.wings[wing]));
       rooms.push({
         id: room.id, name: room.name, clear, grid, values,
@@ -248,11 +255,11 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
         read: CASES.map((which) => every.filter((at) => values[which][at] >= READING).length * grid.dx * grid.dz),
         windows: windows.filter((window) => window.behind.includes(index)).length,
         assumed: glass.some(({ index: at, opening, wing }) => at === null || isSpread(owner(wing), opening, wing !== null)),
-        frontDoor: own.some(({ opening }) => opening.type === "door"),
+        frontDoor: own.some(({ opening }) => opening.type === "door" && !lightOutline(opening)),
         stairs: [...stairsOn(object, floor).map(({ corners }) => corners.flat()), ...holes].some(([x0, z0, x1, z1]) => inside(clear, [(x0 + x1) / 2, (z0 + z1) / 2])),
       });
     }
-    result.push({ floor, footprints, holes, windows: openings.map(({ a, b, opening }) => ({ a, b, glass: ["window", "french_door"].includes(opening.type ?? "window") })), rooms });
+    result.push({ floor, footprints, holes, windows: openings.map(({ a, b, opening }) => ({ a, b, glass: Boolean(lightOutline(opening)) })), rooms });
   }
   progress(1);
   const others = site.objects.some((other) => other.id !== id && ["building", "obstacle", "tree", "garage"].includes(other.kind)) || (site.horizon ?? []).length > 0;
@@ -297,8 +304,8 @@ export async function roomSun(scene, floor, roomId, progress = () => {}, alive =
         const found = new Float64Array(8);
         if (own[2] < 0.01) return found;
         for (const point of window.points) {
-          const leaves = throughReveal(window.outline, point, own, window.reveal);
-          if (!leaves || !throughReveal(window.outline, point, [-own[0], -own[1], own[2]], window.outer - window.reveal)) continue;
+          const leaves = throughReveal(window.hole.outline, point, own, window.reveal);
+          if (!leaves || !throughReveal(window.hole.outline, point, [-own[0], -own[1], own[2]], window.outer - window.reveal)) continue;
           const got = ask(window, leaves, own);
           if (!got) continue;
           for (const which of cases) {

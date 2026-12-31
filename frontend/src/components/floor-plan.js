@@ -1,14 +1,15 @@
 import { LitElement, html, svg, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import { confirmDialog } from "./dialog.js";
+import { doorGlassCard } from "./door-glass.js";
 import { PlanPictures } from "./plan-picture.js";
 import { drawOpeningFor, drawStairs, floorName, stairsBelowTitle, stairsCard, stairsTitle, stairsWord, stepsText } from "./plan-stairs.js";
 import { fitting, pictureIn } from "../lib/plan-photo.js";
 import { enlarged, homography, inSight, matrix3d, taken } from "../lib/site/homography.js";
 import { icon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
-import { autoOpenings, cornerGaps, facadeLength, facing, freePlace, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
+import { autoOpenings, cornerGaps, facadeLength, facing, freePlace, isLeaf, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
-  DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
+  DOOR_LEAST, OUTER_WALL, along, clearOutline, distance, divide, doorIn, doorWall, facadeAt, forth, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
   middle, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
@@ -57,8 +58,6 @@ const drawn = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const left = ([x, z]) => [-z, x];
-/** A direction or the one back, whichever runs to the right, or to the front where a wall runs along the depth. */
-const forth = (way) => ((Math.abs(way[0]) > Math.abs(way[1]) ? way[0] : way[1]) < 0 ? [-way[0], -way[1]] : way);
 
 // The sides of stairs with the axis they lie across and which end of the rectangle they are
 const EDGES = { left: [0, 0], right: [0, 1], back: [1, 0], front: [1, 1] };
@@ -1694,6 +1693,10 @@ class SunflowFloorPlan extends LitElement {
       ${door.type === "open" ? nothing : html`<div class="chips"><span>${t("Öffnet in:")}</span>${this._doorRooms(door, wall).map((index, side) => html`<button aria-pressed=${swing >> 1 === side}
           @click=${() => change({ swing: side * 2 + (swing % 2) })}>${this._name(index)}</button>`)}</div>
         <button class="secondary wide" @click=${() => change({ swing: swing ^ 1 })}>${icon("swap", 16)}${flat ? t("Anschlag links/rechts tauschen") : t("Anschlag vorn/hinten tauschen")}</button>`}
+      ${door.type === "glass" ? doorGlassCard({
+        glass: door.glass, width: door.width ?? 0.9, height: door.height ?? 2.05, inside: true, change: (glass) => change({ glass }),
+        number: (label, value, take, options) => this._number(label, value, take, options),
+      }) : nothing}
       ${this._renderSteps(heading(wall.a, wall.b))}
       <button class="secondary wide danger" @click=${() => this._remove()}>${icon("trash", 16)}${t("Entfernen")}</button>`;
   }
@@ -1727,7 +1730,11 @@ class SunflowFloorPlan extends LitElement {
             ${this._number(t("Breite"), size.width, (width) => this._changeWindow(entry, { width: round(width) }), { min: LEAST_OPENING, max: Math.max(most, size.width) })}
             ${this._number(t("Höhe"), size.height, (height) => upright({ height: round(height), ...(opening.rise > height && { rise: round(height) }) }), { min: LEAST_OPENING, max: 10 })}
             ${type === "window" ? this._number(t("Brüstungshöhe"), size.sill, (sill) => upright({ sill: round(sill) }), { min: 0, max: 8 }) : nothing}</div>
-            <p>${sizeNote(opening)}</p>`}
+            <p>${sizeNote(opening)}</p>
+            ${isLeaf(opening) ? doorGlassCard({
+              glass: opening.glass, ...size, inside: false, change: (glass) => this._changeWindow(entry, { glass }),
+              number: (label, value, take, options) => this._number(label, value, take, options),
+            }) : nothing}`}
       <div class="pair">${this._corners(entry).map(({ end, side: towards, gap }) => this._number(t("Bis Ecke {side}", { side: SIDES[towards] }), Math.max(gap, 0),
         (value) => this._changeWindow(entry, { offset: offsetFrom(owner, opening, end, value) }), { min: 0, max: Math.max(facadeLength(owner, side) - size.width, 0) }))}</div>
       <p>${t("Bis Ecke: von der Öffnung bis zur Außenecke der Wand.")}</p>

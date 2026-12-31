@@ -5,8 +5,8 @@
  * above the floor, so the sun falls in as it would.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { crossings, floorBase, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
-import { along, area, clearOutline, distance, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
+import { crossings, floorBase, isLeaf, lightOutline, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
 // Height the walls are cut at, over the floor
@@ -103,12 +103,14 @@ export function fitting(gaps, long, high) {
   const kept = [];
   for (const gap of within.sort((a, b) => Math.abs(area(b.outline)) - Math.abs(area(a.outline)))) {
     const outline = tidy(kept.reduce((left, other) => beside(left, other.outline), gap.outline));
-    if (outline.length >= 3 && reach(outline, 0) >= LEAST && reach(outline, 1) >= LEAST) kept.push({ ...gap, outline });
+    // The glass in a door that is cut back is left out where it no longer fits
+    const glass = gap.glass?.every((p) => inside(outline, p)) ? gap.glass : null;
+    if (outline.length >= 3 && reach(outline, 0) >= LEAST && reach(outline, 1) >= LEAST) kept.push({ ...gap, outline, glass });
   }
   return kept;
 }
 
-/** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, outline, fill, deep}, x along it and y over the floor. */
+/** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, outline, fill, glass, deep}, x along it and y over the floor; glass: the outline of that in a door. */
 export function gapsIn(object, floor, a, b) {
   const way = heading(a, b);
   return planOpenings(object, floor).filter((entry) => {
@@ -118,9 +120,10 @@ export function gapsIn(object, floor, a, b) {
   }).map(({ opening, wing, a: p, b: q }) => {
     const at = dot(minus(middle(p, q), a), way);
     const foot = openingBottom(wing === null ? object : wingOwner(object, object.wings[wing]), opening) - floorBase(object, floor);
-    const door = opening.type === "door" || opening.type === "garage_door";
+    const door = isLeaf(opening);
     // Seen from outside its right is this wall's way back
-    return { opening, outline: openingOutline(opening).map(([x, y]) => [at - x, y + foot]), fill: door ? "leaf" : "glass", deep: opening.reveal ?? 0.15 };
+    const placed = (outline) => outline?.map(([x, y]) => [at - x, y + foot]);
+    return { opening, outline: placed(openingOutline(opening)), fill: door ? "leaf" : "glass", glass: door ? placed(lightOutline(opening)) : null, deep: opening.reveal ?? 0.15 };
   });
 }
 
@@ -179,10 +182,16 @@ export function buildInterior(object, floor, shell = false) {
       pieces.push([mesh, looks]);
     };
     add(new THREE.ExtrudeGeometry(wallShape(long, high, kept), { depth: thick, bevelEnabled: false }), wall, { z: shift });
-    for (const { outline: gap, fill, deep } of kept) {
+    for (const { outline: gap, fill, deep, glass: pane } of kept) {
       const shape = new THREE.Shape(gap.map(([x, y]) => new THREE.Vector2(x, y)));
-      if (fill === "leaf") add(new THREE.ExtrudeGeometry(shape, { depth: 0.045, bevelEnabled: false }), wood, { z: shift + deep });
-      else if (fill === "glass") {
+      if (fill === "leaf") {
+        if (pane) {
+          const cut = pane.map(([x, y]) => new THREE.Vector2(x, y));
+          shape.holes = [new THREE.Path(cut)];
+          add(new THREE.ShapeGeometry(new THREE.Shape(cut)), glass, { cast: false, z: shift + deep + 0.0225 });
+        }
+        add(new THREE.ExtrudeGeometry(shape, { depth: 0.045, bevelEnabled: false }), wood, { z: shift + deep });
+      } else if (fill === "glass") {
         add(new THREE.ShapeGeometry(shape), glass, { cast: false, z: shift + deep + FRAME / 2 });
         const middle_ = [gap.reduce((sum, [x]) => sum + x, 0) / gap.length, gap.reduce((sum, [, y]) => sum + y, 0) / gap.length];
         const ring = new THREE.Shape(gap.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -231,7 +240,12 @@ export function buildInterior(object, floor, shell = false) {
     const gaps = plan.doors.filter((door) => doorWall(walls, door) === piece).map((door) => {
       const at = dot(minus(door.at, a), way);
       const [w, h] = [door.width / 2, Math.min(door.height ?? 2.05, high - 0.05)];
-      return { outline: [[at - w, 0], [at + w, 0], [at + w, h], [at - w, h]], fill: { door: "leaf", glass: "glass" }[door.type ?? "door"], deep: thick / 2 - 0.02 };
+      const [x0, y0, x1, y1] = (door.type === "glass" && door.glass && doorPane({ ...door, height: h }, way)) || [];
+      const pane = x1 === undefined ? null : [[at + x0, y0], [at + x1, y0], [at + x1, y1], [at + x0, y1]];
+      return {
+        outline: [[at - w, 0], [at + w, 0], [at + w, h], [at - w, h]], glass: pane, deep: thick / 2 - 0.02,
+        fill: { door: "leaf", glass: door.glass ? "leaf" : "glass" }[door.type ?? "door"],
+      };
     });
     raise(a, b, thick, -thick / 2, gaps, null);
   }

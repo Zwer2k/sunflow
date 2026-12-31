@@ -1,0 +1,1 @@
+Property: front doors, garage doors and glass doors inside can have glass of any size and place, with ready cuts to start from. It lets light into the rooms and counts in their brightness, hours of sun and the light on the windows.

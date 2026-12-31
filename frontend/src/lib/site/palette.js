@@ -170,5 +170,6 @@ export const OPENINGS = [
   { key: "slant", label: t("Fenster an der Dachschräge"), opening: { type: "window", shape: "slant_left", width: 1.4, height: 1.6, rise: 0.8 } },
   { key: "own", label: t("Eigene Form"), opening: { type: "window", shape: "polygon", width: 1.6, height: 1.6, points: [[0, 0], [1, 0], [1, 0.6], [0.6, 1], [0, 0.8]] } },
   { key: "door", label: t("Haustür"), opening: { type: "door" } },
+  { key: "glazed", label: t("Haustür mit Glas"), opening: { type: "door", glass: { width: 0.25, height: 1.6, bottom: 0.25, offset: 0 } } },
   { key: "garage", label: t("Garagentor"), opening: { type: "garage_door" } },
 ];
