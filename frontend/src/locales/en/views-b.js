@@ -556,6 +556,7 @@ export default {
   "Kein Modul dieses Felds passt auf die Fläche, darum ist es nicht zu sehen. Reihen, Spalten, Ausrichtung der Module oder den Abstand von der Traufe ändern.": "No module of this array fits on the surface, so it is not shown. Change the rows, columns, the modules' orientation or the distance from the eaves.",
   "kein Optimierer": "no optimizer",
   "Kein Standort bekannt: Der Sonnenstand ist nur geschätzt. Trage die Koordinaten des Grundstücks ein.": "No location known: the sun's position is only estimated. Enter the property's coordinates.",
+  "kein Windwert, deshalb nicht draußen": "no wind value, so it does not stay out",
   "Kein Zeitfenster geplant": "No time window planned",
   "Keine": "None",
   "keine (einfache Stufe)": "none (a plain step)",

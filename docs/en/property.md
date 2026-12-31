@@ -115,7 +115,8 @@ Under **"Control by Sunflow"** Sunflow moves a bound awning itself, off by defau
 
 Wind and rain come first: from the set wind speed (wind or gusts) or with rain it rolls in and stays
 in a while after wind. The values come from the weather entity (without one of its own, planning's)
-or from an own wind and rain sensor. By the sun it goes out when the sun stands high enough in front
+or from an own wind and rain sensor; while that one says nothing, the weather entity counts. If it has
+no wind value either, the awning rolls in after a quarter of an hour and stays in. By the sun it goes out when the sun stands high enough in front
 of it (the awning's front shows its direction) and the weather is sunny or partly cloudy, if wanted
 only from a temperature on; once the sun is gone it rolls in. Both only after a few minutes, so
 passing clouds move nothing. Moved by hand, Sunflow leaves it alone for a few hours – wind and rain
