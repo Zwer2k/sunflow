@@ -315,7 +315,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        Offen: Dachgeschoss und Keller.*
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
        Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
-       *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum. Offen: Prüfung
+       *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum, Helligkeit nach Monat,
+       Uhrzeit und Himmel (trüb, sonnig). Offen: Markisen in der Helligkeit, Prüfung
        an einem echten Haus, Helligkeit auf dem Boden der 3D-Ansicht, Lichtdurchlass des Glases und der
        Module, Rollladen, Licht aus anderen Geschossen, Dachfenster.*
     5. **Später**: Räume mit Bereichen aus Home Assistant verbinden (Temperatur, Licht, Rollläden,

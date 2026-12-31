@@ -582,9 +582,14 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 - **Zwei Pläne**, „bisher“ und „mit Modulen“, färben die Räume in vier Stufen: dunkel, gedämpft, hell, sehr
   hell. Gemeint ist ein gleichmäßig grauer Tag ohne Lampe, in Tischhöhe. Die Linie zeigt, bis wohin es ohne
   die Module sehr hell ist. Ein Klick vergrößert einen Plan. Ist nichts geplant, gibt es nur einen.
+- **„Vergleich“, „Trüb“, „Sonnig“**: „Vergleich“ rechnet immer mit demselben trüben Tag (10 000 Lux draußen) und
+  eignet sich, um Räume und Planungen zu vergleichen. „Trüb“ und „Sonnig“ zeigen die Räume zu einem **Monat und
+  einer Uhrzeit**, „Jetzt“ stellt beides auf den Augenblick. Bei „Sonnig“ siehst du den Sonnenfleck in Tischhöhe,
+  dazu kommt das Licht, das Boden, Wände und der Boden draußen zurückwerfen. Die Szene stellt ihren Sonnenstand mit.
 - **Die Liste** nennt die Räume, die am meisten verlieren, zuerst.
-- **Ein geöffneter Raum** zeigt im Kalender, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint
-  und wann die Module sie wegnehmen. Ein Klick auf eine Stelle stellt diesen Tag ein, „Im Haus ansehen“ zeigt
+- **Ein geöffneter Raum** zeigt über das Jahr, wann es ohne Lampe hell genug ist (mindestens „hell“, neben dem
+  Sonnenfleck). Ein zweiter Kalender zeigt, in welchem Monat und zu welcher Uhrzeit die Sonne hereinscheint
+  und wann die Module sie wegnehmen. Ein Klick auf eine Stelle stellt diese Zeit ein, „Im Haus ansehen“ zeigt
   ihn räumlich. Dafür braucht das Grundstück einen Standort.
 - **„Fenster ausprobieren“** öffnet den Grundriss mit dem Werkzeug „Fenster“. „Zurück zum Haus“ führt wieder
   hierher, neu gerechnet.
@@ -593,7 +598,8 @@ Als geplant zählen PV-Felder mit dem Häkchen „geplant“, und ein Carport od
 darauf geplant sind. Steht das Dach schon, stellst du beim Carport „Steht schon“ auf „ja“.
 
 Die Werte sind eine **Näherung**: Möbel, Vorhänge, Licht aus einem anderen Geschoss und Dachfenster fehlen,
-Glas und Wandfarben sind angenommen. Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein, der
+Glas und Wandfarben sind angenommen, ebenso das übliche Licht draußen; Dämmerung und durchziehende Wolken
+zählen nicht. Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein, der
 Unterschied zwischen beiden Plänen ist verlässlicher. Zum Nachprüfen misst du an einem gleichmäßig grauen Tag
 die Beleuchtungsstärke auf dem Tisch und kurz danach draußen unter freiem Himmel: innen geteilt durch außen,
 in Prozent, ist der Tageslichtquotient. Dunkel heißt unter 0,3 %, gedämpft bis 0,7 %, hell bis 1,5 %. Ein

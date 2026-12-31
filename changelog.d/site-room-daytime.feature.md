@@ -1,0 +1,1 @@
+Property: the brightness of the rooms for a month and a time of day, under an overcast or a sunny sky, with the patch of sun and what it throws back. Each room shows over the year when it is bright enough without a lamp.

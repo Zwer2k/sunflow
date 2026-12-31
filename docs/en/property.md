@@ -554,9 +554,14 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 - **Two plans**, "so far" and "with modules", colour the rooms in four steps: dark, dim, bright, very bright. An
   evenly grey day without a lamp is meant, at the height of a table. The line shows how far it is very bright
   without the modules. A click enlarges a plan. With nothing planned there is only one.
+- **"Comparison", "Overcast", "Sunny"**: "Comparison" always takes the same overcast day (10,000 lux outside) and is
+  the one to compare rooms and plans by. "Overcast" and "Sunny" show the rooms in a **month and at a time of day**,
+  "Now" sets both to this moment. "Sunny" shows the patch of sun at the height of a table, and adds the light that
+  floor, walls and the ground outside throw back. The scene moves its sun along.
 - **The list** names the rooms that lose most first.
-- **An opened room** shows in a calendar in which month and at which time the sun comes in, and when the modules
-  take it away. A click on a place sets that day, "Look at it in the house" shows it in 3D. The property needs a
+- **An opened room** shows over the year when it is bright enough without a lamp (at least "bright", beside the patch
+  of sun). A second calendar shows in which month and at which time the sun comes in, and when the modules
+  take it away. A click on a place sets that time, "Look at it in the house" shows it in 3D. The property needs a
   location for this.
 - **"Try out windows"** opens the floor plan with the tool "Window". "Back to the house" returns here, worked out
   anew.
@@ -565,7 +570,8 @@ PV arrays ticked as "planned" count as planned, and a carport or terrace roof wh
 roof is built already, set "Already built" to "yes" in the carport's settings.
 
 The figures are an **approximation**: furniture, curtains, light from another storey and roof windows are missing,
-glass and the colours of the walls are assumed. A room may really be one step brighter or darker, the difference
+glass and the colours of the walls are assumed, as is the usual light outside; twilight and passing clouds do not
+count. A room may really be one step brighter or darker, the difference
 between the two plans is more reliable. To check, measure the illuminance on the table on an evenly grey day and
 right after it outside under the open sky: inside divided by outside, in percent, is the daylight factor. Dark is
 below 0.3%, dim up to 0.7%, bright up to 1.5%. It is no proof, to EN 17037 for example.
