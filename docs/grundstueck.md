@@ -79,7 +79,8 @@ Palette und rechts die Einstellungen.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
    Grundstück selbst.
 5. **Speichern**: „Speichern“ sichert die Szene, „Verwerfen“ kehrt zur gespeicherten zurück,
-   „Fertig“ schließt den Editor. „Frühere Fassung“ holt die Fassung vor der zuletzt gespeicherten
+   „Fertig“ schließt den Editor und fragt vorher nach, wenn noch Änderungen offen sind: speichern,
+   verwerfen oder weiter bearbeiten. „Frühere Fassung“ holt die Fassung vor der zuletzt gespeicherten
    zurück; Sunflow hebt bis zu 20 auf. Lässt sich etwas so nicht speichern, steht der Grund daneben.
 
 | Taste | Wirkung |

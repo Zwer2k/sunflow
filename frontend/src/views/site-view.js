@@ -8,6 +8,7 @@ import { isPlanned, refitPlans } from "../lib/site/rooms.js";
 import { storeys } from "../lib/site/openings.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
+import { showModal } from "../lib/modal.js";
 import { poll } from "../lib/poll.js";
 import { footprint, plotCorners } from "../lib/site/build.js";
 import { icon } from "../lib/site/icons.js";
@@ -80,6 +81,8 @@ class SunflowSite extends LitElement {
     _inside: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
+    // "Done" was chosen with changes not saved: the dialog asks what becomes of them
+    _asking: { state: true },
     _selected: { state: true },
     _errors: { state: true },
     _hints: { state: true },
@@ -142,6 +145,13 @@ class SunflowSite extends LitElement {
       .bar .grow { flex: 1; }
       .bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; }
       .bar .square { width: 38px; padding: 0; justify-content: center; }
+      dialog.leaving { padding: 0; border: 0; border-radius: 12px; width: min(440px, calc(100vw - 32px)); background: var(--sf-surface); color: var(--sf-text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); }
+      dialog.leaving::backdrop { background: rgb(0 0 0 / 0.4); }
+      .leaving .box { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+      .leaving h2 { margin: 0; font-size: 18px; }
+      .leaving p { margin: 0; }
+      .leaving .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+      .leaving .choices button { min-height: 44px; padding: 0 16px; }
       .tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--sf-subtle); max-width: 100%; overflow-x: auto; }
       .tabs button { border: 0; border-radius: 8px; background: none; color: var(--sf-muted); min-height: 32px; padding: 0 12px; cursor: pointer;
         font-weight: 500; white-space: nowrap; }
@@ -337,6 +347,7 @@ class SunflowSite extends LitElement {
     this._snow = false;
     this._snowPlanes = null;
     this._editing = false;
+    this._asking = false;
     this._selected = null;
     this._also = [];
     this._errors = [];
@@ -415,7 +426,8 @@ class SunflowSite extends LitElement {
     window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
   }
 
-  updated() {
+  updated(changed) {
+    if (changed.has("_asking") && this._asking) showModal(this.renderRoot.querySelector("dialog.leaving"));
     // A newly bound entity shows its state at once, not only at the next poll
     const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
     if (this._site && ids !== this._entityIds) this._refreshEntities();
@@ -530,6 +542,7 @@ class SunflowSite extends LitElement {
     this._variants = null;
     this._plotEdit = false;
     this._terrainEdit = false;
+    this._asking = false;
     this._lost = [];
     this._origins.clear();
   }
@@ -746,6 +759,8 @@ class SunflowSite extends LitElement {
   }
 
   _onKey(event) {
+    // The keys belong to the question, not to the scene behind it
+    if (this._asking) return;
     if (event.key === "Escape" && this._measure) {
       this._measure = false;
       return;
@@ -1134,6 +1149,33 @@ class SunflowSite extends LitElement {
     }
   }
 
+  /** "Done": closes the editor, but asks first about changes not saved. */
+  _done() {
+    // A line with a single point is no change
+    this._finishLine();
+    // An untouched proposal has nothing to lose: it is made anew each time
+    if (this._saved ? this._dirty : this._steps.undo > 0) this._asking = true;
+    else this._leaveEditor();
+  }
+
+  _leaveEditor() {
+    this._editing = false;
+    this._plan = null;
+    this._reset();
+  }
+
+  async _saveAndLeave() {
+    if (await this._save()) this._leaveEditor();
+    // The reason stands above the scene, still being edited
+    else this._asking = false;
+  }
+
+  _discardAndLeave() {
+    this._discard();
+    this._error = null;
+    this._leaveEditor();
+  }
+
   _discard() {
     this._site = structuredClone(this._saved ?? proposeSite(this._planes, this._live));
     this._reset();
@@ -1396,9 +1438,10 @@ class SunflowSite extends LitElement {
               <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
-                @click=${() => { this._editing = false; this._plan = null; this._reset(); }}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
+                @click=${() => this._done()}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
           : nothing}
       </div>` : nothing}
+      ${this._asking ? this._renderAsking() : nothing}
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
       ${this._editing && !plan ? this._renderTrouble() : nothing}
       ${!this._saved && this._site && !this._error
@@ -1498,6 +1541,25 @@ class SunflowSite extends LitElement {
           : nothing}
       </div>
     `;
+  }
+
+  /** What becomes of the changes not saved; Esc or a click beside it goes on editing. */
+  _renderAsking() {
+    const [wrong] = this._errors;
+    const stay = () => { if (!this._busy) this._asking = false; };
+    return html`<dialog class="leaving" aria-labelledby="leaving-title" @cancel=${(event) => { event.preventDefault(); stay(); }}
+      @click=${(event) => { if (event.target.tagName === "DIALOG") stay(); }}>
+      <div class="box">
+        <h2 id="leaving-title">${t("Änderungen speichern?")}</h2>
+        <p>${t("Deine Änderungen am Grundstück sind noch nicht gespeichert.")}</p>
+        ${wrong ? html`<div class="alert warn">${t("Speichern geht so noch nicht: {reason}", { reason: errorText(this._site, wrong) })}</div>` : nothing}
+        <div class="choices">
+          <button class="secondary" ?disabled=${this._busy} @click=${stay}>${t("Weiter bearbeiten")}</button>
+          <button class="secondary" ?disabled=${this._busy} @click=${() => this._discardAndLeave()}>${t("Verwerfen")}</button>
+          <button class="primary" ?autofocus=${!wrong} ?disabled=${this._busy || Boolean(wrong)} @click=${() => this._saveAndLeave()}>${t("Speichern")}</button>
+        </div>
+      </div>
+    </dialog>`;
   }
 
   /** What keeps the scene from being saved, or a change from being checked, and rooms that do not fit their building, as texts. */
