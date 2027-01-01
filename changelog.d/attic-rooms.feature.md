@@ -1,1 +1,0 @@
-Property scene: the attic of a house with a pitched roof can be divided into rooms. The plan shows where it is 1 m and 2 m high and counts living space; knee wall and a level ceiling can be set, gable windows, stairs and the 3D view work there, too.
