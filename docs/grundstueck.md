@@ -687,6 +687,13 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 - **„mit ausgefahrener Markise“** (nur mit einer Markise in der Szene) gilt für Pläne, Liste und Kalender. Darunter
   steht, welchen Räumen die Markise wie viel Licht nimmt. Von Oktober bis März gilt sie als eingefahren (auf der
   Südhalbkugel von April bis September), außer im „Vergleich“, der keinen Monat kennt.
+- **„Rollläden“** (nur wenn Fenster das Häkchen „mit Rollladen“ haben) stellt, wie weit sie offen sind, für alle
+  zusammen. Der geschlossene Teil deckt das Glas von oben ab und gilt für Pläne, Liste und Kalender. Darunter steht, welchen
+  Räumen die Rollläden wie viel Licht nehmen. **„Rollläden wie jetzt“** übernimmt einmal die Stellung aus Home Assistant, für jeden
+  [verbundenen Raum](#räume-mit-home-assistant-verbinden) den Mittelwert seiner Rollläden. Sunflow bewegt dabei keinen Rollladen. Licht durch
+  die Schlitze und gekippte Lamellen zählen nicht. Was die geplanten Module nehmen, steht weiter für offene Rollläden da.
+  Das Häkchen setzt du im Grundriss am gewählten Fenster, „Alle Fenster haben Rollläden“ setzt es überall an den Wänden; bei
+  Dachfenstern und Gauben steht es in den Einstellungen des Gebäudes.
 - **Offene Räume, Durchgänge und Glastüren** geben Licht weiter: Räume ohne Wand dazwischen zählen dafür wie ein
   einziger, hinter Glastür und Durchgang ist es an der Tür am hellsten. Meist ist das weniger, als man erwartet: Der
   Raum dahinter bleibt oft in derselben Stufe, der Farbverlauf zeigt den Unterschied trotzdem.

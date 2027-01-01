@@ -1013,6 +1013,27 @@ class SunflowFloorPlan extends LitElement {
     this._chosen = { type: "window", wing, side, index, offset };
   }
 
+  /** Whether any window of the building, also of its wings and those Sunflow spread, is without a shutter. */
+  get _unshuttered() {
+    return this._everyWindow().some(({ openings }) => openings.some((opening) => !isLeaf(opening) && !opening.shutter));
+  }
+
+  /** The openings of the building and its wings, with those Sunflow spread over facades. */
+  _everyWindow() {
+    return [null, ...(this.object.wings ?? []).keys()].map((wing) => {
+      const owner = this._owner(wing);
+      const spread = Object.keys(SIDES).map((side) => autoOpenings(owner, side, wing !== null)).filter((openings) => openings.some((opening) => !isLeaf(opening)));
+      return { wing, openings: [...(owner.openings ?? []), ...spread.flat()] };
+    });
+  }
+
+  _shutterAll() {
+    const all = this._everyWindow();
+    this._edit((object) => all.forEach(({ wing, openings }) => {
+      (wing === null ? object : object.wings[wing]).openings = structuredClone(openings).map((opening) => (isLeaf(opening) ? opening : { ...opening, shutter: true }));
+    }));
+  }
+
   // Moving a wall
 
   /** Where on a wall its distances are told: a quarter along it from the back or left, clear of the names in the rooms' middle. */
@@ -1869,6 +1890,8 @@ class SunflowFloorPlan extends LitElement {
             ${this._number(t("Höhe"), size.height, (height) => upright({ height: round(height), ...(opening.rise > height && { rise: round(height) }) }), { min: LEAST_OPENING, max: 10 })}
             ${type === "window" ? this._number(t("Brüstungshöhe"), size.sill, (sill) => upright({ sill: round(sill) }), { min: 0, max: 8 }) : nothing}</div>
             <p>${sizeNote(opening)}</p>
+            ${isLeaf(opening) ? nothing : html`<label class="check"><input type="checkbox" .checked=${Boolean(opening.shutter)} @change=${(event) => this._changeWindow(entry, { shutter: event.target.checked })} /> ${t("mit Rollladen")}</label>
+              ${opening.shutter && this._unshuttered ? html`<button class="secondary wide" @click=${() => this._shutterAll()}>${t("Alle Fenster haben Rollläden")}</button>` : nothing}`}
             ${isLeaf(opening) ? doorGlassCard({
               glass: opening.glass, ...size, inside: false, change: (glass) => this._changeWindow(entry, { glass }),
               number: (label, value, take, options) => this._number(label, value, take, options),

@@ -1,0 +1,1 @@
+"Light in the rooms" knows shutters: tick "with a shutter" at a window (or at all at once) and set how far they are open, or take their position from Home Assistant. The plans, the list and the calendars show how dark it gets; no shutter is moved.

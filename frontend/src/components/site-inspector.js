@@ -104,6 +104,7 @@ const FIELDS = {
   side: t("Seite"),
   floor: t("Geschoss (0 = Erdgeschoss)"),
   window: t("mit Fenster"),
+  shutter: t("mit Rollladen"),
   sidewalks: t("Gehwege"),
   markings: t("Mittellinie"),
   slope: t("Gefälle"),
@@ -736,7 +737,7 @@ export class SfSiteInspector extends LitElement {
         <div class="card-head">${icon(part.icon, 16)}<span class="grow">${item.name || t(part.item, { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
             @click=${() => this._edit((site) => this._target(site)[key].splice(index, 1))}>${icon("trash", 15)}</button></div>
-        ${this._fields(definition, item, `${key}.${index}.`)}
+        ${this._fields(definition, item, `${key}.${index}.`, (name) => name !== "shutter" || item.type === "skylight" || (item.type !== "chimney" && item.window !== false))}
         ${key === "wings" ? html`<h4>${t("Dach")}</h4>${this._fields(resolve(this.schema, definition.properties.roof), item.roof ?? {}, `${key}.${index}.roof.`, undefined, wingPitches(item))}
           <h4>${t("Fenster und Türen")}</h4>${this._renderOpenings(object, index)}
           <h4>${t("PV-Felder")}</h4>${this._renderArrays(object, index)}` : nothing}
@@ -898,7 +899,7 @@ export class SfSiteInspector extends LitElement {
         : strays ? html`<div class="orientation warn">${t("Liegt ganz oder zum Teil hinter einem Anbau.")}</div>` : nothing}
       <div class="field"><span>${t("Form")}</span><div class="thumbs">
         ${Object.entries(OPENING_SHAPES).map(([value, label]) => html`<button title=${label} aria-label=${label} aria-pressed=${value === shape} @click=${(event) => pick(value, event.detail)}>${openingThumb({ ...example, shape: value })}</button>`)}</div></div>
-      ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)),
+      ${this._fields(definition, opening, path, (key) => !["facade", "shape"].includes(key) && (key !== "rise" || RISING.has(shape)) && (key !== "shutter" || !isLeaf(opening)),
         { offset: t("Abstand von der Mitte"), sill: t("Brüstungshöhe"), reveal: t("Tiefe der Laibung"), rise: t("Höhe der Form oben"), columns: t("Flügel nebeneinander"), rows: t("Felder übereinander") })}
       <div class="pair">${[t("links"), t("rechts")].map((side, end) => {
         const most = Math.max(facadeLength(owner, opening.facade ?? "front") - openingSize(opening).width, 0);

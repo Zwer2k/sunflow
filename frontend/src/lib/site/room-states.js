@@ -52,6 +52,14 @@ export function roomStates(room, areas, states) {
   };
 }
 
+/** How far down the shutters of each room are by what Home Assistant tells: {"floor/room": 0 to 1}, several in a room on average; only rooms with any. */
+export function shuttersNow(object, areas, states) {
+  return Object.fromEntries((object.plans ?? []).flatMap(({ floor, rooms }) => rooms.flatMap((room) => {
+    const down = roomStates(room, areas, states).covers.map(({ state, position }) => 1 - (position ?? (state === "closed" ? 0 : 100)) / 100);
+    return down.length ? [[`${floor}/${room.id}`, down.reduce((sum, value) => sum + value, 0) / down.length]] : [];
+  })));
+}
+
 /** Whether a light is on in a room. */
 export const isLit = ({ lights }) => lights.some(({ state }) => state === "on");
 
