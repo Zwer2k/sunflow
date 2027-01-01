@@ -43,6 +43,7 @@ from sunflow.i18n import t
 from sunflow.integration_link import announce, eebus_token, integration_token, running_peer
 from sunflow.log_state import Conditions
 from sunflow.mcp_key import McpKey
+from sunflow.planning.legionella import LegionellaWatch
 from sunflow.planning.one_time import OneTimeLoads
 from sunflow.planning.vehicle_soc import estimator
 from sunflow.settings import Settings
@@ -226,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.snapshots.add_state_listener(app.state.runner.heat_pump.on_state_changed)
         app.state.runner.awnings = AwningController(app.state.ha)
         app.state.runner.awnings.halt = lambda: app.state.controller.blocked
+        app.state.runner.legionella = LegionellaWatch(settings.data_dir)
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
         config = app.state.store.load()

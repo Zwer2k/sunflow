@@ -422,6 +422,14 @@ Defaults for wallboxes without assigned vehicles, hot water and own loads:
 - **Alternative heat source (district heating, gas …)** (hot water): price per kWh of heat from
   district heating, gas or similar. Sunflow only heats electrically when that is cheaper.
   Exception: "Now" on the control page heats anyway until the target is reached.
+- **Legionella protection** (hot water, off until you switch it on): heats the tank to the set temperature after
+  the set number of days at the latest (usual: 60 °C, every 7 days). Once the time falls into the plan, Sunflow
+  puts the run into the cheapest contiguous hours before it, with PV surplus if possible, otherwise from the grid –
+  also with "PV surplus only" and with an alternative heat source. The measured temperature counts: if the tank was
+  that hot anyway, the time starts anew. After switching it on the first run comes within a day. Sunflow has to
+  control the device, and its thermostat or the limit in evcc must allow the temperature; if it is not reached, the
+  plan shows a warning. Only the place of the sensor is measured, and pipes are not heated through. Above 60 °C
+  there is a risk of scalding at the tap: switch it on only with a mixing valve.
 
 Sunflow learns when and how much hot water is used (per hour, weekdays and weekends separately,
 from one week of data) and, without a set ready time, heats up before the usual main usage time.
