@@ -48,6 +48,7 @@ from .habits import (
     learn_usage_from_energy,
 )
 from .hot_water import HotWaterUsage, learn_hot_water
+from .legionella import LegionellaWatch, plan_runs, show_runs, with_runs
 from .house_plan import ACTIVE as HOUSE_ACTIVE, HouseInput, HousePlan, house_plan, house_setup
 from .load_forecast import (
     LoadForecast,
@@ -249,6 +250,13 @@ class FlexInfo:
     min_soc_charge: bool = False
     # Its SoC is unknown: current counts from empty when it was plugged in
     soc_assumed: bool = False
+    # Tanks with the legionella protection on: its temperature, when it was last reached, by when it has to be
+    # again, and the run in this plan
+    legionella_c: float | None = None
+    legionella_reached: datetime | None = None
+    legionella_due: datetime | None = None
+    legionella_start: datetime | None = None
+    legionella_wh: float = 0.0
 
 
 def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> list[dict[str, Any]]:
@@ -2314,6 +2322,7 @@ async def compute_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    legionella: LegionellaWatch | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2672,6 +2681,9 @@ async def compute_plan(
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")
     warnings += flex_warnings
+    runs, run_warnings = plan_runs(config, flex_infos, inputs, legionella, datetime.now(UTC), tz)
+    inputs, loads = with_runs(inputs, loads, runs)
+    warnings += run_warnings
     care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
         settings,
@@ -2750,6 +2762,7 @@ async def compute_plan(
     plan, heating = await timed(
         "solver", optimize_with_house(config, house, inputs, weather["temperature"], batteries, settings, loads)
     )
+    show_runs(plan.slots, runs)
     device_actions(plan, profile, battery_device.id)
     for device, _ in others:
         device_actions(plan, profiles[device.profile], device.id)

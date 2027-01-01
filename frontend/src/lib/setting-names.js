@@ -46,6 +46,8 @@ const FLEX = {
   ready_by: t("Fertig bis (täglich)"),
   uses_battery: t("Strom aus dem Hausspeicher"),
   alternative_cost_ct: t("Preis der alternativen Wärmequelle"),
+  legionella_c: t("Temperatur des Legionellenschutzes"),
+  legionella_days: t("Tage zwischen zwei Durchheizungen"),
   heating_mode: t("Betrieb in der Heizperiode"),
   summer_mode: t("Betrieb außerhalb der Heizperiode"),
 };
