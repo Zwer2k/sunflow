@@ -4827,7 +4827,9 @@ class SunflowApp extends LitElement {
     }
     /* The areas as a column: the page stays in the middle with the column at its left edge (128px, half of the column
        and the gap, further left than both centred together); without the room for it both move right as far as needed */
-    @media (min-width: 701px) { :host(:not([tree])) .layout.beside { margin-left: max(0px, (100% - 1240px) / 2 - 128px); } }
+    @media (min-width: 701px) { :host(:not([tree])) .layout.beside:not(:has(sunflow-site[editing])) { margin-left: max(0px, (100% - 1240px) / 2 - 128px); } }
+    /* Editing the property takes all the width there is */
+    .layout:has(sunflow-site[editing]) { max-width: none; }
     /* The areas as a bar above the page: as wide as the content, wider where the areas need it and the window has room */
     .subtabs {
       position: relative; width: max-content; margin: 0 auto;
