@@ -1,4 +1,4 @@
-"""Switches: Sunflow controls the devices (main switch), each device, and starts an appliance."""
+"""Switches: Sunflow controls the devices (main switch), each device, starts an appliance, pauses a consumer."""
 
 from typing import Any
 
@@ -11,7 +11,7 @@ from . import SunflowConfigEntry
 from .api import SunflowError
 from .const import CONF_KIND, KIND_FORECAST
 from .coordinator import SunflowCoordinator
-from .entity import SunflowEntity, add_per_item
+from .entity import SunflowConsumerControl, SunflowEntity, add_per_item
 
 PARALLEL_UPDATES = 1
 
@@ -40,6 +40,14 @@ async def async_setup_entry(
         lambda a: [SunflowApplianceSwitch(state, entry, a)],
         async_add_entities,
         lambda a: a["startable"],
+    )
+    add_per_item(
+        entry,
+        state,
+        "consumers",
+        lambda c: [SunflowConsumerPauseSwitch(state, entry, c)],
+        async_add_entities,
+        lambda c: "paused" in c,
     )
 
 
@@ -180,3 +188,31 @@ class SunflowApplianceSwitch(SunflowEntity, SwitchEntity):
         except SunflowError as err:
             raise HomeAssistantError(str(err)) from err
         await self.coordinator.async_request_refresh()
+
+
+class SunflowConsumerPauseSwitch(SunflowConsumerControl, SwitchEntity):
+    """On while a consumer is paused: nothing is planned for it."""
+
+    _attr_translation_key = "consumer_pause"
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: SunflowConfigEntry,
+        consumer: dict[str, Any],
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator, entry, consumer, "pause")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Whether it is paused."""
+        return self.consumer.get("paused")
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Pause it for a while."""
+        await self.change(paused=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Plan it again."""
+        await self.change(paused=False)

@@ -95,6 +95,13 @@ async def async_setup_entry(
         lambda a: [SunflowApplianceStartNow(state, entry, a)],
         async_add_entities,
     )
+    add_per_item(
+        entry,
+        state,
+        "health",
+        lambda d: [SunflowDeviceProblem(state, entry, d)],
+        async_add_entities,
+    )
 
 
 class SunflowBinarySensor(SunflowEntity, BinarySensorEntity):
@@ -181,3 +188,42 @@ class SunflowApplianceStartNow(SunflowEntity, BinarySensorEntity):
         """Unknown without a typical run or a plan that reaches far enough."""
         start = (self.item("appliances", self._id) or {}).get("start")
         return start["state"] == "now" if start else None
+
+
+class SunflowDeviceProblem(SunflowEntity, BinarySensorEntity):
+    """A device cannot be controlled, its values stand still or do not come."""
+
+    _attr_translation_key = "device_problem"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: SunflowConfigEntry,
+        device: dict[str, Any],
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            entry,
+            f"device_{device['id']}_problem",
+            {"name": device["name"]},
+        )
+        self._id = device["id"]
+
+    @property
+    def available(self) -> bool:
+        """Unavailable once the device is removed from Sunflow."""
+        return super().available and self.item("health", self._id) is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        """Whether something is wrong."""
+        device = self.item("health", self._id)
+        return device["problem"] is not None if device else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What is wrong, in words, and since when."""
+        device = self.item("health", self._id) or {}
+        return {k: device.get(k) for k in ("problem", "reason", "since")}

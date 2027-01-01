@@ -39,6 +39,9 @@ class SunflowClient:
             ) as response:
                 if response.status in (401, 403):
                     raise SunflowAuthError(f"{path}: access refused")
+                if response.status == 422:
+                    # Refused, and the App says why
+                    raise SunflowError((await response.json()).get("detail"))
                 response.raise_for_status()
                 return await response.json()
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -105,6 +108,14 @@ class SunflowClient:
             await self.request("DELETE", f"/control/devices/{quote(device_id, safe='')}")
         else:
             await self.request("PUT", f"/control/devices/{quote(device_id, safe='')}", override)
+
+    async def change_consumer(
+        self, device_id: str, changes: dict[str, Any]
+    ) -> None:
+        """Change single settings of a consumer for a while; the others stay."""
+        await self.request(
+            "PATCH", f"/control/devices/{quote(device_id, safe='')}", changes
+        )
 
     async def add_load(self, load: dict[str, Any]) -> dict[str, Any]:
         """Place a one-time run; returns it with its start."""

@@ -1170,6 +1170,12 @@ class SunflowConfig(BaseModel):
         """How a consumer is planned (defaults when nothing was set)."""
         return self.planning.get(device_id) or FlexSettings()
 
+    def charging_flex(self, device_id: str, vehicle_id: str | None, card: int | None = None) -> FlexSettings:
+        """How a consumer is planned without a change by hand: a car's (or its card's) own settings at a wallbox come first."""
+        profile = self.charging_profile(vehicle_id, device_id) if vehicle_id else None
+        own = profile.card(card) if profile is not None and card is not None else None
+        return own.flex if own else profile.flex if profile else self.flex_of(device_id)
+
     def battery_mode(self, device_id: str, now: datetime) -> str | None:
         """The active temporary mode of a battery ("hold", "self"), None when it follows the plan."""
         override = self.battery_overrides.get(device_id)

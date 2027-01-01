@@ -161,6 +161,9 @@
       },
       "appliance_start_now": {
         "name": "{name} cheap to start now"
+      },
+      "device_problem": {
+        "name": "{name} problem"
       }
     },
     "switch": {
@@ -172,6 +175,9 @@
       },
       "appliance_start": {
         "name": "{name} start when cheapest"
+      },
+      "consumer_pause": {
+        "name": "{name} pause"
       }
     },
     "select": {
@@ -182,6 +188,14 @@
           "pv_absorption": "Take up PV",
           "autarky": "Autarky",
           "storage": "Battery use"
+        }
+      },
+      "consumer_strategy": {
+        "name": "{name} strategy",
+        "state": {
+          "cost": "Cheapest",
+          "pv_only": "PV only",
+          "fast": "As fast as possible"
         }
       }
     },
@@ -198,6 +212,11 @@
     "climate": {
       "house": {
         "name": "House"
+      }
+    },
+    "number": {
+      "consumer_target": {
+        "name": "{name} target"
       }
     }
   },

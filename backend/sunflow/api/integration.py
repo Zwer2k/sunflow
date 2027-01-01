@@ -10,12 +10,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from sunflow.config.models import IntegrationSettings, SunflowConfig
 from sunflow.control.controller import PlanController
+from sunflow.devices.problems import device_problems
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.i18n import N_, number, t
 from sunflow.planning.appliances import RUNNING_W, START_WITHIN, Appliances, appliance_states
 from sunflow.planning.one_time import OneTimeLoad, OneTimeLoads, best_start
 
-from .common import _replan
+from .common import _library, _replan, _snapshot_if_connected
+from .control import default_flex
 from .heat_pump import house_status
 
 router = APIRouter()
@@ -25,6 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 RUNS_FROM_W = 100.0
 # A PV surplus below this is not worth switching a load for
 SURPLUS_FROM_W = 300.0
+# What a target by hand may be; hot water above 60 °C only when set as the maximum in the settings (scalding)
+TARGET_RANGE = {"vehicle": (10.0, 100.0), "heater": (30.0, 60.0)}
 
 
 def _start(slot: Any) -> datetime:
@@ -83,6 +87,27 @@ def calendar(slots: list[Any], consumers: list[Any], loads: list[dict[str, Any]]
     return sorted(events, key=lambda e: e["start"])
 
 
+def _by_hand(config: SunflowConfig, info: Any, now: datetime) -> dict[str, Any]:
+    """What Home Assistant can change on a consumer: as it applies now, and until when a change lasts."""
+    if (device := config.device(info.device_id)) is None:
+        return {}
+    settings, paused = config.effective_flex(device, now, default_flex(config, device.id, info))
+    override = config.overrides.get(device.id)
+    changed = override is not None and override.active(now)
+    low, high = TARGET_RANGE.get(info.kind, (None, None))
+    return {
+        "strategy": settings.strategy,
+        "paused": paused,
+        # At once what was chosen, not only with the next plan
+        "target": override.target if changed and override.target is not None else info.target,
+        "target_min": low,
+        "target_max": (config.flex_of(device.id).target_max or high) if high is not None else None,
+        "changed": changed,
+        "changed_until": override.until.isoformat() if changed and override.until else None,
+        "until_unplugged": changed and override.until_done,
+    }
+
+
 def integration_state(
     config: SunflowConfig, result: Any, plan_at: datetime | None, sample: Any, controller: PlanController | None,
     now: datetime, last_error: str | None = None, loads: OneTimeLoads | None = None, heat_pump: FlowShadow | None = None,
@@ -130,6 +155,7 @@ def integration_state(
                 "next_start": _start(runs[0]).isoformat() if runs else None,
                 "running": current is not None and (current.flex_w or {}).get(info.name, 0.0) >= RUNS_FROM_W,
                 "reason": info.reason,
+                **_by_hand(config, info, now),
             }
         )
     if loads is not None:
@@ -299,4 +325,8 @@ async def get_integration_state(request: Request) -> dict[str, Any]:
     ) | {
         # Climate entity "Haus" (design/heat_pump.md, 6, 16); None: no rooms and no heat pump
         "house": house_status(request, config),
+        # Devices that are controlled or measure, each with what is wrong with it
+        "health": device_problems(
+            config, _library(request).profiles, getattr(request.app.state, "controller", None), await _snapshot_if_connected(request), now
+        ),
     }

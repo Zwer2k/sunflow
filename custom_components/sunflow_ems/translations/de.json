@@ -161,6 +161,9 @@
       },
       "appliance_start_now": {
         "name": "{name} jetzt günstig starten"
+      },
+      "device_problem": {
+        "name": "{name} Störung"
       }
     },
     "switch": {
@@ -172,6 +175,9 @@
       },
       "appliance_start": {
         "name": "{name} günstig starten"
+      },
+      "consumer_pause": {
+        "name": "{name} Pause"
       }
     },
     "select": {
@@ -182,6 +188,14 @@
           "pv_absorption": "PV aufnehmen",
           "autarky": "Autarkie",
           "storage": "Speichernutzung"
+        }
+      },
+      "consumer_strategy": {
+        "name": "{name} Strategie",
+        "state": {
+          "cost": "Kostenoptimal",
+          "pv_only": "Nur PV",
+          "fast": "Sofort"
         }
       }
     },
@@ -198,6 +212,11 @@
     "climate": {
       "house": {
         "name": "Haus"
+      }
+    },
+    "number": {
+      "consumer_target": {
+        "name": "{name} Ziel"
       }
     }
   },

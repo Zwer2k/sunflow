@@ -4,9 +4,11 @@ from collections.abc import Callable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import SunflowError
 from .const import DOMAIN
 from .coordinator import SunflowCoordinator
 
@@ -51,6 +53,54 @@ class SunflowEntity(CoordinatorEntity[SunflowCoordinator]):
             (i for i in self.state_data.get(collection, []) if i["id"] == item_id),
             None,
         )
+
+
+class SunflowConsumerControl(SunflowEntity):
+    """One setting of a consumer that can be changed for a while."""
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: ConfigEntry,
+        consumer: dict[str, Any],
+        key: str,
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            entry,
+            f"consumer_{consumer['id']}_{key}",
+            {"name": consumer["name"]},
+        )
+        self._id = consumer["id"]
+
+    @property
+    def consumer(self) -> dict[str, Any]:
+        """The consumer as the App sees it."""
+        return self.item("consumers", self._id) or {}
+
+    @property
+    def available(self) -> bool:
+        """Unavailable once the consumer is gone."""
+        return super().available and bool(self.consumer)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Whether something was changed by hand and how long that lasts."""
+        return {
+            k: self.consumer.get(k)
+            for k in ("changed", "changed_until", "until_unplugged")
+        }
+
+    async def change(self, **changes: Any) -> None:
+        """Change one setting; the others stay as they are."""
+        try:
+            await self.coordinator.config_entry.runtime_data.client.change_consumer(
+                self._id, changes
+            )
+        except SunflowError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.coordinator.async_request_refresh()
 
 
 def add_per_item(

@@ -74,6 +74,8 @@ sensors "Prognose heute" (today), "Prognose Rest heute" (rest of today), "Progno
 | Plan aktualisiert, Nächste einmalige Last (plan updated, next one-off load) | timestamps |
 | *device* Aktion | what Sunflow does with a controllable device (reason, power, phases as attributes) |
 | *load* nächster Start, geplante Energie, jetzt eingeplant (next start, planned energy, planned now) | per wallbox, heating rod, own load |
+| *load* Strategie, Ziel, Pause (strategy, target, pause) | select (cheapest, PV only, as fast as possible), number (charge level in %, hot water in °C) and switch per wallbox, heating rod, own load; only cars and hot water have a target. As on the page "Control" a change applies until the car is unplugged, without plug detection until midnight (attributes `changed`, `changed_until`, `until_unplugged`). Choosing a strategy also ends the pause. For another duration: action `sunflow_ems.set_consumer` |
+| *device* Störung (problem) | per device Sunflow controls or that measures: on when controlling has failed for three minutes (`control`), its values stand still (`frozen`), or a battery, grid or load meter has given no values for five minutes (`no_values`). Attributes: `problem`, `reason` (in words), `since` |
 | *appliance* cheapest start, cheap to start now | per "Only measure" device with "Show the cheapest start time" or a remote start: the time (empty when waiting saves nothing or it runs; cost, energy and duration as attributes), and on while a start now is as good as later |
 | *appliance* start when cheapest | switch, only with a remote start chosen: on asks for one run at the cheapest time, off drops it; goes off by itself after the start. Attributes: start, end, cost, `problem` |
 | Sunflow steuert, *device* steuern (Sunflow controls, control *device*) | main switch and one switch per device |
@@ -132,6 +134,23 @@ rather than a low setpoint.
           From {{ as_timestamp(trigger.event.data.start) | timestamp_custom('%H:%M') }}
           {{ trigger.event.data.energy_kwh }} kWh are planned,
           {{ trigger.event.data.pv_kwh }} kWh of it PV surplus.
+```
+
+### Example: message when something is wrong
+
+```yaml
+- alias: Report a Sunflow problem
+  triggers:
+    - trigger: state
+      entity_id:
+        - binary_sensor.sunflow_sofar_problem
+        - binary_sensor.sunflow_wallbox_problem
+      to: "on"
+  actions:
+    - action: notify.mobile_app_phone
+      data:
+        title: "{{ trigger.to_state.name }}"
+        message: "{{ trigger.to_state.attributes.reason }}"
 ```
 
 ### Example: washing machine at the cheapest time
