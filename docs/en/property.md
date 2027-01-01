@@ -363,11 +363,18 @@ are cut low. All of them still cast their shadows, planned modules and awnings t
 inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
 The ground outside stays without shadows, since the things casting them are not in the picture.
 
-At the top of the scene you switch between three views:
+In the toolbar below you switch between four views:
 
 - **Low walls**: the walls towards the viewer and those between rooms are cut low, so you see into every room.
 - **Full walls**: all walls at their full height, with windows and doors. Turning and tilting shows what is behind them.
-- **Room plan**: from above, with the size of each room (in the attic its living space).
+- **View from above**: the floor from above, with the size of each room (in the attic its living space).
+- **Floor plan**: the drawing with walls, doors, windows and stairs, the outer measures of the house and the size of each
+  room. Nothing is changed here; dragging moves it, the mouse wheel or two fingers zoom.
+
+In the floor plan the button with the dimension arrow shows and hides the measures of rooms, windows and doors. "Measure a
+length" measures between two points, "Measure an area" (on a phone under "More") between any number of corners until you
+click the first one again. The points catch at corners, walls and openings; with Alt you set them freely. Esc first removes
+the measure begun, then the finished ones, then ends measuring.
 
 The browser remembers whether the walls are low or full.
 

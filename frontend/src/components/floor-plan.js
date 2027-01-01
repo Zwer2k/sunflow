@@ -85,7 +85,7 @@ export { floorName };
  *
  * Events: "edit" {mutate(object)}, "floor" {floor}, "close", "undo", "redo", "save", "inside" {floor} to look at it in 3D, "facade" {wing, side, index} to shape a window.
  */
-class SunflowFloorPlan extends LitElement {
+export class SunflowFloorPlan extends LitElement {
   static properties = {
     // Id of the property, the building and the floor of it shown
     site: {},

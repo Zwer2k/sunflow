@@ -375,11 +375,18 @@ Der Boden draußen bleibt dabei ohne Schatten: Was sie wirft, ist ja nicht im Bi
 Geschlossene Innentüren lassen kein Licht durch, Glastüren (so weit sie Glas haben) und Durchgänge schon, ebenso die Öffnung über
 einer Treppe.
 
-Oben in der Szene wechselst du zwischen drei Ansichten:
+In der Leiste unten wechselst du zwischen vier Ansichten:
 
 - **Halbe Wände**: die Wände zum Betrachter hin und die Innenwände niedrig geschnitten, so siehst du in jeden Raum.
 - **Volle Wände**: alle Wände in voller Höhe, mit Fenstern und Türen. Drehen und Neigen zeigt, was dahinter liegt.
-- **Raumplan**: von oben, mit der Fläche jedes Raums (im Dachgeschoss der Wohnfläche).
+- **Draufsicht**: die Etage von oben, mit der Fläche jedes Raums (im Dachgeschoss der Wohnfläche).
+- **Grundriss**: die Zeichnung mit Wänden, Türen, Fenstern und Treppen, den Außenmaßen des Hauses und der Fläche jedes
+  Raums. Hier wird nichts verändert; ziehen verschiebt, das Mausrad oder zwei Finger zoomen.
+
+Im Grundriss blendet der Knopf mit dem Maßpfeil die Maße der Räume, Fenster und Türen ein und wieder aus. „Strecke messen“
+misst zwischen zwei Punkten, „Fläche messen“ (auf dem Smartphone unter „Mehr“) zwischen beliebig vielen Ecken, bis du
+wieder die erste anklickst. Die Punkte fangen an Ecken, Wänden und Öffnungen; mit Alt setzt du sie frei. Esc entfernt erst
+die angefangene Messung, dann die fertigen, dann endet das Messen.
 
 Ob die Wände halb oder voll sind, merkt sich der Browser.
 

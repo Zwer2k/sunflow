@@ -1,1 +1,1 @@
-Property: looking into a house offers three views: walls cut low as before, all walls at their full height, and a room plan from above with the size of each room
+Property: looking into a house, the toolbar offers four views: walls cut low as before, all walls at their full height, from above with the size of each room, and the floor plan as a drawing with the measures of the house, on demand also those of rooms, windows and doors, and with tools to measure lengths and areas
