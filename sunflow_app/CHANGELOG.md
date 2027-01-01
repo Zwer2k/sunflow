@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.85.3
+
+### New
+
+Property: single parts of a building can be clicked while editing. The first click chooses the building, a second one on a window, door, light well, roof window, dormer, array of modules or wing marks that part and opens its settings; Esc leads back to the whole building, Del removes the part
+
+Property scene: in the floor plan a wall that runs along several rooms can be moved at one of them only, e.g. the bathroom's part without the bedroom's. Choose it under "Moves" at the wall, or with the tick at the sizes of a room.
+
 ## 0.85.2
 
 ### New

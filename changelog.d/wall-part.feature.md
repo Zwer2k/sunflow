@@ -1,1 +1,0 @@
-Property scene: in the floor plan a wall that runs along several rooms can be moved at one of them only, e.g. the bathroom's part without the bedroom's. Choose it under "Moves" at the wall, or with the tick at the sizes of a room.

@@ -1,1 +1,0 @@
-Property: single parts of a building can be clicked while editing. The first click chooses the building, a second one on a window, door, light well, roof window, dormer, array of modules or wing marks that part and opens its settings; Esc leads back to the whole building, Del removes the part
