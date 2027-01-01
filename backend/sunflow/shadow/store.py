@@ -5,7 +5,7 @@ finished slot is stored with its averages and the plan is recomputed. The
 first slot of a fresh plan is what Sunflow would command right now.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -154,6 +154,8 @@ JSON_COLUMNS = (
     "plane_forecasts", "actual_strings", "actual_consumers", "actual_levels", "planned_batteries", "actual_batteries",
     "ahead_batteries", "actual_vehicles", "unused_plane_forecasts", "dayahead_planes",
 )  # fmt: skip
+# each_row() reads this much at once
+ROWS_AT_ONCE = timedelta(days=30)
 # The plan a slot is compared with: every replan starts from the measured SoC, so the latest one
 # matches the measurement by construction
 PLAN_AHEAD = timedelta(hours=6)
@@ -808,8 +810,24 @@ class ShadowStore:
             rows = self._db.execute("SELECT start FROM slots WHERE pv_cut = 1").fetchall()
         return {datetime.fromisoformat(start).astimezone(UTC).replace(minute=0, second=0, microsecond=0) for (start,) in rows}
 
-    def rows(self, since: datetime) -> list[dict[str, Any]]:
-        """Return all slots starting at or after since, oldest first."""
+    def each_row(self, since: datetime) -> Iterator[dict[str, Any]]:
+        """All slots starting at or after since, oldest first, read month by month: years at once fill the memory."""
+        with self._lock:
+            first = self._db.execute("SELECT min(start) FROM slots WHERE start >= ?", (since.astimezone(UTC).isoformat(),)).fetchone()[0]
+        if first is None:
+            return
+        begin, now = datetime.fromisoformat(first), datetime.now(UTC)
+        # A gap across the border is seen whole from both sides
+        margin = GAP_MAX + 2 * SLOT
+        while begin <= now:
+            end = begin + ROWS_AT_ONCE
+            for row in self.rows(begin - margin, end + margin):
+                if begin <= datetime.fromisoformat(row["start"]) < end:
+                    yield row
+            begin = end
+
+    def rows(self, since: datetime, until: datetime | None = None) -> list[dict[str, Any]]:
+        """Return all slots starting at or after since (and before until), oldest first."""
         with self._lock:
             cursor = self._db.execute(
                 "SELECT slots.*, plan_ahead.soc_wh AS ahead_soc_wh, plan_ahead.batteries AS ahead_batteries,"
@@ -818,8 +836,8 @@ class ShadowStore:
                 " plan_dayahead.load_w AS dayahead_load_w, plan_dayahead.soc_wh AS dayahead_soc_wh,"
                 " plan_dayahead.planes AS dayahead_planes"
                 " FROM slots LEFT JOIN plan_ahead USING (start) LEFT JOIN plan_dayahead USING (start)"
-                " WHERE start >= ? ORDER BY start",
-                (since.astimezone(UTC).isoformat(),),
+                " WHERE start >= ? AND start < ? ORDER BY start",
+                (since.astimezone(UTC).isoformat(), until.astimezone(UTC).isoformat() if until is not None else "9999"),
             )
             names = [c[0] for c in cursor.description]
             rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]

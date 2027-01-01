@@ -126,10 +126,12 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    DC/DC-Wandler je Modul). Sunflow meidet dann sehr kleine Lade- und Entladeleistungen, wo sie sich
    nicht lohnen.
    *Umgesetzt fürs Laden: fester Ladeverlust aus den Aufzeichnungen gelernt, der Plan lädt aus dem
-   Netz gebündelt. Offen: kleinen PV-Überschuss einspeisen statt laden, wo es sich lohnt. Beim
-   Entladen war an der Testanlage nichts zu gewinnen: der Wechselrichter zieht dann weniger.*
+   Netz gebündelt. Kleinen PV-Überschuss einzuspeisen statt zu laden lohnt sich an der
+   Testanlage nicht: bei 81 W Ladeverlust erst unter etwa 120 W, in zehn Wochen rund 2 kWh. Beim
+   Entladen war dort auch nichts zu gewinnen: der Wechselrichter zieht dann weniger.*
 3. **Temperatur**: Im Winter begrenzen manche Speicher die Ladeleistung; aus den Messwerten lernen
-   und einplanen.
+   und einplanen. Braucht Messwerte einer Anlage, deren Speicher das tut: An der Testanlage kam bis −5 °C
+   die geplante Leistung an.
 
 ## 5. Preise und Netz
 
@@ -180,8 +182,9 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    *Umgesetzt: PV-, Last- und Speichermodelle entstehen sofort aus der importierten Aufzeichnung neu, der
    Rest (Autos, Akkus an Steckdosen, String-Zähler) kommt mit der Konfiguration mit.* Was aus dem Verlauf
    von Home Assistant gelernt wird, braucht diesen Verlauf.
-3. **Aufzeichnung über Jahre**: Größe der Datenbank im Blick behalten, ältere Viertelstunden zu
-   Stunden verdichten.
+3. **Aufzeichnung über Jahre**: Die Statistik liest die Aufzeichnung monatsweise. Ältere Viertelstunden zu
+   Stunden zu verdichten lohnt sich nicht: Ein Jahr braucht rund 30 MB, und die Ladevorgänge der Statistik
+   würden ungenauer.
 4. **Integration übersetzen**: Eintragstitel und Gerätemodelle der Home-Assistant-Integration auf
    Englisch.
 5. **CI**: Image bei jedem Push probeweise bauen (ohne Veröffentlichung); GitHub Actions auf
