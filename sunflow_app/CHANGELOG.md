@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.84.31
+
+### New
+
+Property scene: the attic of a house with a pitched roof can be divided into rooms. The plan shows where it is 1 m and 2 m high and counts living space; knee wall and a level ceiling can be set, gable windows, stairs and the 3D view work there, too.
+
+Property scene: light now passes the openings of stairs between floors, down and up, wherever both floors are divided into rooms.
+
+"Light in the rooms" works out the attic, too: light and sun through gable windows, roof windows and dormers. In the 3D view into the attic the sun falls in through them as well.
+
+Property scene: windows in a flat roof now count for the light in the rooms below them, with the sun and the shaft they sit in.
+
+Property scene: rooms can be connected to areas of Home Assistant. The view into the house then shows their temperature and humidity, lights that are on, open windows and shutters. Display only, nothing is switched.
+
+"Light in the rooms" knows shutters: tick "with a shutter" at a window (or at all at once) and set how far they are open, or take their position from Home Assistant. The plans, the list and the calendars show how dark it gets; no shutter is moved.
+
+### Fixed
+
+Property scene: the tables of shade per PV array and per string fit their panel again, the column "Sky" was cut off.
+
 ## 0.84.30
 
 ### New
