@@ -63,3 +63,14 @@ export async function wallAt(object, floor, from, way) {
 export const times = () => import("../../frontend/src/lib/site/room-light.js");
 export const windows = () => import("../../frontend/src/lib/site/window-light.js");
 export const wells = () => import("../../frontend/src/lib/site/well-light.js");
+/** What of an object a click meets on rays at it: each {at: {type, wing, index…} or null, marked: how many meshes are marked for it, listed: whether its settings are found}. */
+export async function partsOn(object, rays) {
+  const { groups } = await built([object], {});
+  const THREE = await import("../../frontend/vendor/three/three.module.js");
+  const { partAt, partList, partMeshes } = await import("../../frontend/src/lib/site/parts.js");
+  const group = groups.get(object.id);
+  return rays.map(([from, way]) => {
+    const at = partAt(new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...way).normalize()).intersectObject(group, true)[0]);
+    return { at, marked: at ? partMeshes(group, at).length : 0, listed: Boolean(at && partList(object, at)[at.index]) };
+  });
+}

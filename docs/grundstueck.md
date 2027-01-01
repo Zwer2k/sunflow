@@ -78,6 +78,11 @@ Palette und rechts die Einstellungen.
    Hinweis oben, das × bei den Eigenschaften oder Esc heben die Auswahl wieder auf.
    Mit Strg (Mac: Cmd) und Klick kommen weitere Objekte zur Auswahl dazu oder wieder heraus;
    ziehen, Pfeiltasten und Entf wirken dann auf alle, ein einfacher Klick wählt wieder eines allein.
+   **Einzelne Teile eines Gebäudes**: Ist das Haus gewählt, wählt ein zweiter Klick auf ein Fenster, eine Tür,
+   einen Lichtschacht, ein Dachfenster, eine Gaube, ein PV-Feld oder einen Anbau dieses Teil. Es ist gelb
+   markiert, und rechts stehen seine Einstellungen; auf dem Handy führt „Einstellungen“ im Hinweis oben dorthin.
+   Esc oder ein Klick auf die Wand führt zurück zum ganzen Haus. Bei einem Fenster, das Sunflow selbst verteilt
+   hat, öffnet sich seine Fassade; erst ein Klick darin macht es zu einem eigenen.
 3. **Größe und Drehung**: Die gelben Punkte an den Kanten ziehen die Größe, der weiße Punkt davor
    dreht. Neben den Kanten stehen Breite und Tiefe in Metern.
 4. **Feinarbeit**: Die Einstellungen rechts gehören zum gewählten Objekt, ohne Auswahl zum
@@ -91,11 +96,11 @@ Palette und rechts die Einstellungen.
 |---|---|
 | Pfeiltasten | schieben das gewählte Objekt um 25 cm, mit Umschalt um 1 m |
 | Strg+D | dupliziert |
-| Entf | löscht |
+| Entf | löscht das gewählte Objekt oder das gewählte Teil davon |
 | Strg+Z, Strg+Y | nimmt zurück, wiederholt |
 | Strg beim Ziehen | rastet fein: ein Zehntel des Rasters (2,5 cm, beim Drehen 1,5°) |
 | Alt beim Ziehen | setzt frei statt im Raster |
-| Esc | bricht ab |
+| Esc | bricht ab, führt vom Teil zurück zum ganzen Objekt |
 
 In einer Fassade gelten die Tasten dem gewählten Fenster: Die Pfeiltasten verschieben es um 5 cm (Alt: 1 cm),
 Entf entfernt es, Esc hebt die Auswahl auf.

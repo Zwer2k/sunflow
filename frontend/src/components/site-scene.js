@@ -6,6 +6,7 @@ import {
 import { computeShading } from "../lib/site/shading.js";
 import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js";
 import { atticOf } from "../lib/site/openings.js";
+import { partAt, partMeshes } from "../lib/site/parts.js";
 import { inside as insideRoom } from "../lib/site/rooms.js";
 import { roomLight, roomSun } from "../lib/site/room-light.js";
 import { entityValue, isLit, roomStates, roomWords } from "../lib/site/room-states.js";
@@ -71,6 +72,9 @@ const VIEW_REST_MS = 180;
 /** Zoom per pixel the wheel turns: a usual notch (100) zooms by about 6 %. */
 const WHEEL_ZOOM = 0.0006;
 const CLICK_SLOP = 5;
+// What is chosen of an object
+const MARK_TINT = new THREE.MeshBasicMaterial({ color: "#ffd34d", transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const MARK_LINE = new THREE.LineBasicMaterial({ color: "#ffb300", depthTest: false, transparent: true });
 /** A snapping step, a tenth of it while Ctrl (Cmd) is held. */
 const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : step);
 
@@ -222,7 +226,7 @@ function paintMoon(sky, moon) {
  * wallboxes and consumers, energy flowing between them, light and sky by the sun's position.
  * In editing mode objects are picked and dragged; changes go out as events, the owner keeps the site.
  *
- * Events: "select" {id|null}, "move" {id, x, z}, "rotate" {id, rotation}, "resize" {id, width, depth, x, z},
+ * Events: "select" {id|null}, "part" {id, part|null} (a click on the selected object: what of it was met, see lib/site/parts.js), "move" {id, x, z}, "rotate" {id, rotation}, "resize" {id, width, depth, x, z},
  * "place" {x, z} (while placing), "corner-move" {index, x, z}, "corner-add" {index, x, z}, "corner-remove" {index} for the
  * plot's outline, and "point-move" {id, index, x, z}, "point-add", "point-remove" for the points of a polygon or line
  * (in the object's own frame), "array-move" {id, wing, index, offset, offset_up} for a block of modules dragged on its
@@ -256,6 +260,8 @@ export class SfSiteScene extends LitElement {
     entities: { attribute: false },
     // Home Assistant's areas, as the rooms of a building are connected to them
     areas: { attribute: false },
+    // What of the selected object is chosen on its own (see lib/site/parts.js), or null
+    part: { attribute: false },
     // Objects chosen besides the selected one: dragged along with it and outlined too
     also: { attribute: false },
     // For trying the light: a moment other than now
@@ -367,6 +373,7 @@ export class SfSiteScene extends LitElement {
     this.snowPlanes = null;
     this.editing = false;
     this.selected = null;
+    this.part = null;
     this.entities = {};
     this.areas = [];
     this._builtOut = {};
@@ -526,7 +533,7 @@ export class SfSiteScene extends LitElement {
     else if (replanned || changed.has("inside")) this._show();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities") || changed.has("areas")) this._apply();
     if (this._inner && (changed.has("entities") || changed.has("areas"))) this._highlight();
-    if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
+    if (changed.has("selected") || changed.has("part") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
       this.toggleAttribute("placing", Boolean(this.placing));
@@ -1649,6 +1656,11 @@ export class SfSiteScene extends LitElement {
       if (outline) this._scene.remove(outline);
       outline?.dispose();
     }
+    for (const mark of this._marks ?? []) {
+      mark.removeFromParent();
+      if (mark.isLine) mark.geometry.dispose();
+    }
+    this._marks = [];
     this._box = null;
     this._alsoBoxes = [];
     const group = this.editing && !this.plotEdit && !this.terrainEdit && this.selected ? this._objects.get(this.selected) : null;
@@ -1664,6 +1676,7 @@ export class SfSiteScene extends LitElement {
         this._scene.add(outline);
         this._alsoBoxes.push(outline);
       }
+      if (this.part && !this.inside) this._mark(partMeshes(group, this.part));
     }
     this._handles = this._handleList(group);
     // How many modules of each array of the selected object found room and how far they stick out, for the editor to tell
@@ -1680,6 +1693,29 @@ export class SfSiteScene extends LitElement {
       if (fit !== this._fitTold) {
         this._fitTold = fit;
         this.dispatchEvent(new CustomEvent("fit", { detail: JSON.parse(fit) }));
+      }
+    }
+  }
+
+  /** Marks what is chosen of an object: tinted, its edges drawn. The marks hang on its meshes, so they move and go with them. */
+  _mark(meshes) {
+    for (const mesh of meshes) {
+      const tint = mesh.isInstancedMesh ? new THREE.InstancedMesh(mesh.geometry, MARK_TINT, mesh.count) : new THREE.Mesh(mesh.geometry, MARK_TINT);
+      if (mesh.isInstancedMesh) tint.instanceMatrix = mesh.instanceMatrix;
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 30);
+      const lines = mesh.isInstancedMesh ? Array.from({ length: mesh.count }, (_, index) => {
+        const line = new THREE.LineSegments(edges.clone(), MARK_LINE);
+        const matrix = new THREE.Matrix4();
+        mesh.getMatrixAt(index, matrix);
+        line.geometry.applyMatrix4(matrix);
+        return line;
+      }) : [new THREE.LineSegments(edges, MARK_LINE)];
+      if (mesh.isInstancedMesh) edges.dispose();
+      for (const mark of [tint, ...lines]) {
+        // A press meets the mesh itself
+        mark.raycast = () => {};
+        mesh.add(mark);
+        this._marks.push(mark);
       }
     }
   }
@@ -2216,10 +2252,9 @@ export class SfSiteScene extends LitElement {
     const handle = drag.handle;
     if (handle.type === "array") {
       handle.mesh.position.set(0, 0, 0);
-      if (drag.moved) {
-        const { wing = null, array: index } = handle.mesh.userData;
-        this.dispatchEvent(new CustomEvent("array-move", { detail: { id: this.selected, wing, index, ...drag.value } }));
-      }
+      const { wing = null, array: index, part } = handle.mesh.userData;
+      if (drag.moved) this.dispatchEvent(new CustomEvent("array-move", { detail: { id: this.selected, wing, index, ...drag.value } }));
+      else this.dispatchEvent(new CustomEvent("part", { detail: { id: this.selected, part } }));
       return;
     }
     if (handle.type === "height") {
@@ -2379,7 +2414,7 @@ export class SfSiteScene extends LitElement {
     for (let node = hit?.object; node && edge === undefined; node = node.parent) edge = node.userData.edge;
     if (edge !== undefined) return { edge };
     const id = hit?.object.userData.objectId ?? null;
-    if (id && !ground(this._objects.get(id))) return { id };
+    if (id && !ground(this._objects.get(id))) return { id, part: partAt(hit) };
     const rect = this.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
@@ -2604,7 +2639,7 @@ export class SfSiteScene extends LitElement {
       }
       const picking = this.editing && !this.plotEdit;
       const { ray, ground } = this._groundAt(event);
-      const { id = null, edge = null, piece = null } = picking ? this._pickAt(event, ray) : {};
+      const { id = null, edge = null, piece = null, part = null } = picking ? this._pickAt(event, ray) : {};
       // Only chosen objects are dragged; on anything else a drag moves the view and a click selects.
       // With Ctrl or Cmd a click adds an object to the choice or takes it out
       const toggle = event.ctrlKey || event.metaKey;
@@ -2628,7 +2663,7 @@ export class SfSiteScene extends LitElement {
         // The other chosen objects move along, each from where it stood
         const others = [this.selected, ...(this.also ?? [])].filter((other) => other && other !== id).map((other) => this._objects.get(other)).filter(Boolean)
           .map((other) => ({ group: other, x: other.userData.object.x ?? 0, z: other.userData.object.z ?? 0 }));
-        this._drag = { id, group, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
+        this._drag = { id, group, part, px: event.clientX, py: event.clientY, dx: group.position.x - ground.x, dz: group.position.z - ground.z, moved: false,
           from: { x: group.userData.object.x ?? 0, z: group.userData.object.z ?? 0 }, others, toggle };
       } else {
         this._drag = pan;
@@ -2743,6 +2778,8 @@ export class SfSiteScene extends LitElement {
         this._fit();
         return;
       }
+      // A hand trembles on a click
+      if (!drag.moved && Math.hypot(event.clientX - drag.px, event.clientY - drag.py) < CLICK_SLOP) return;
       const { ground } = this._groundAt(event);
       if (!ground) return;
       const x = this._round(ground.x + drag.dx, event);
@@ -2788,6 +2825,8 @@ export class SfSiteScene extends LitElement {
       } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup" && (this.also ?? []).length) {
         // A plain click on one of several chosen objects chooses it alone
         this.dispatchEvent(new CustomEvent("select", { detail: { id: drag.id } }));
+      } else if (drag?.id && !drag.moved && !drag.rotate && event.type === "pointerup") {
+        this.dispatchEvent(new CustomEvent("part", { detail: { id: drag.id, part: drag.part } }));
       } else if (drag?.moved && drag.rotate) {
         this.dispatchEvent(new CustomEvent("rotate", { detail: { id: drag.id, rotation: drag.value } }));
       } else if (drag?.moved) {

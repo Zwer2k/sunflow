@@ -1,4 +1,4 @@
-import { LitElement, html, svg, css, nothing } from "../../vendor/lit-all.min.js";
+import { LitElement, html, svg, css, nothing, unsafeCSS } from "../../vendor/lit-all.min.js";
 import "../components/site-scene.js";
 import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-inspector.js";
 import "../components/window-light.js";
@@ -16,6 +16,7 @@ import { icon } from "../lib/site/icons.js";
 import { PALETTE, shadeColor } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
 import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
+import { partList } from "../lib/site/parts.js";
 import { roomEntities } from "../lib/site/room-states.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
@@ -39,6 +40,8 @@ const BATTERY_WORTH = 25;
 const EDIT_LABELS = "sunflow.site.edit-labels";
 const HIDE_PALETTE = "sunflow.site.hide-palette";
 const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
+// Where the settings stand below the scene instead of beside it
+const STACKED = "(max-width: 900px)";
 
 /**
  * The properties as 3D scenes in full size, each on its tab, with their editor: objects are picked
@@ -114,6 +117,8 @@ class SunflowSite extends LitElement {
     _editLabels: { state: true },
     _hidePalette: { state: true },
     _hideInspector: { state: true },
+    // What is chosen of the selected object on its own: {id, part} (see lib/site/parts.js)
+    _picked: { state: true },
     _entities: { state: true },
     _entityList: { state: true },
     _areas: { state: true },
@@ -200,6 +205,8 @@ class SunflowSite extends LitElement {
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
       .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+      .hint .name { overflow: hidden; text-overflow: ellipsis; }
+      .hint .stacked { display: none; }
       .hint .tools { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
       .hint .tools button { background: none; }
       .hint .tools button[aria-pressed="true"] { background: #ffffff; color: #14202e; }
@@ -311,7 +318,8 @@ class SunflowSite extends LitElement {
         .bar > button.keep { width: auto; padding: 0 10px; }
         .bar > button.keep .label { display: inline; }
       }
-      @media (max-width: 900px) {
+      @media ${unsafeCSS(STACKED)} {
+        .hint .stacked { display: block; }
         :host { height: auto; }
         .alert.listed { display: block; }
         .stage { flex-direction: column; }
@@ -739,6 +747,48 @@ class SunflowSite extends LitElement {
     this.renderRoot.querySelector("sf-site-inspector")?.showOpening(id, wing, side, index);
   }
 
+  /** What is chosen of the selected object, while it is the only one chosen and the part is still there; else null. */
+  get _part() {
+    const { id, part } = this._picked ?? {};
+    const object = id && id === this._selected && this._chosen().length === 1 ? this._site?.objects.find((entry) => entry.id === id) : null;
+    return object && (part.near || partList(object, part)[part.index]) ? part : null;
+  }
+
+  /** A click on the selected object in the scene: the part met and its settings, or the object itself again. */
+  async _showPart({ id, part }) {
+    this._picked = part && { id, part };
+    if (!part) return;
+    // Below the scene the settings are one press away: jumping there would take the part out of sight
+    await this._toPart(!matchMedia(STACKED).matches);
+  }
+
+  /** The settings of the chosen part, also scrolled to unless `scroll` is off. */
+  async _toPart(scroll = true) {
+    this._hideInspector = false;
+    await this.updateComplete;
+    this.renderRoot.querySelector("sf-site-inspector")?.showPart(this._picked.id, this._picked.part, scroll);
+  }
+
+  /** What a part is called: its name, else its kind. */
+  _partName(part) {
+    const own = partList(this._site.objects.find((object) => object.id === this._selected), part)[part.index] ?? {};
+    const kinds = {
+      opening: () => OPTIONS.type?.[own.type ?? "window"] ?? t("Fenster"), array: () => t("PV-Feld {number}", { number: part.index + 1 }),
+      roof: () => OPTIONS.type?.[own.type ?? "dormer"] ?? t("Gaube"), wing: () => t("Anbau {number}", { number: part.index + 1 }),
+    };
+    return own.name || kinds[part.type]();
+  }
+
+  _removePart(part) {
+    // A wall that loses its last window stays empty: the settings see to that
+    if (part.type === "opening") {
+      this.renderRoot.querySelector("sf-site-inspector")?.removeOpening(part);
+      return;
+    }
+    this._picked = null;
+    this._change((site) => partList(site.objects.find((object) => object.id === this._selected), part).splice(part.index, 1));
+  }
+
   /** A slider changes the site while it moves: the state before is remembered once, the check runs at the end. */
   _slide(mutate) {
     if (!this._sliding) {
@@ -809,12 +859,16 @@ class SunflowSite extends LitElement {
         this._variants = null;
         this._terrainEdit = false;
         this._plotEdit = false;
+      } else if (this._part) {
+        this._picked = null;
       } else {
         this._selected = null;
       }
       return;
     }
     if (typing) return;
+    // With a part chosen the keys are not the whole building's
+    if (this._part && (event.key.startsWith("Arrow") || (command && key === "d"))) return;
     if (command && key === "z") {
       event.preventDefault();
       if (event.shiftKey) this._redo();
@@ -828,6 +882,9 @@ class SunflowSite extends LitElement {
     } else if ((event.key === "Delete" || event.key === "Backspace") && this._scene?.removeActivePoint()) {
       // A chosen point goes first, the object only when none is chosen
       event.preventDefault();
+    } else if ((event.key === "Delete" || event.key === "Backspace") && this._part) {
+      event.preventDefault();
+      this._removePart(this._part);
     } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
       event.preventDefault();
       this._removeChosen();
@@ -1475,7 +1532,9 @@ class SunflowSite extends LitElement {
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
             .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .areas=${this._areas} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
+            .part=${this._part}
             @select=${(event) => this._choose(event.detail)}
+            @part=${(event) => this._showPart(event.detail)}
             @border-select=${(event) => this._chooseBorder(event.detail.index)}
             @move=${(event) => this._moveMany([event.detail, ...(event.detail.also ?? [])])}
             @rotate=${(event) => this._change((site) => Object.assign(site.objects.find((object) => object.id === event.detail.id) ?? {}, { rotation: event.detail.rotation }))}
@@ -1527,7 +1586,7 @@ class SunflowSite extends LitElement {
         </div>
         ${this._editing && !this._hideInspector && !plan
           ? html`<aside>
-              <sf-site-inspector .awnings=${this._awnings} .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .planes=${this._planes} .live=${this._live}
+              <sf-site-inspector .awnings=${this._awnings} .fit=${this._fit} .site=${this._site} .schema=${this._schema} .entityList=${this._entityList} @entities-wanted=${() => this._loadEntityList()} .selected=${this._selected} .part=${this._part} @part=${(event) => { this._picked = event.detail && { id: this._selected, part: event.detail }; }} .planes=${this._planes} .live=${this._live}
                 .orientations=${this._orientations} .errors=${this._errors} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} .activeHeight=${this._activeHeight} .activeBorder=${this._activeBorder}
                 @height-active=${(event) => this._activateHeight(event.detail.index)} .moment=${this._previewMoment()} ?several=${several && Boolean(this._saved)}
                 .home=${this._home} .zones=${this._zones} .climate=${this._climate} ?pvgis=${this._pvgis} ?fetching=${this._fetching} .horizonNote=${this._horizonNote}
@@ -1667,6 +1726,12 @@ class SunflowSite extends LitElement {
     if (chosen) {
       // Leaving an object by a button: a click on free space too easily hits another one
       const more = this._chosen().length - 1;
+      const part = this._part;
+      if (part) {
+        return html`<div class="hint" role="status"><span class="name">${chosen.name ? `${chosen.name}: ` : ""}${this._partName(part)}</span>
+          <button class="stacked" @click=${() => this._toPart()}>${t("Einstellungen")}</button>
+          <button title=${t("Zurück zum ganzen Objekt")} @click=${() => { this._picked = null; }}>${t("Zurück (Esc)")}</button></div>`;
+      }
       return html`<div class="hint" role="status">${chosen.name ? t("„{name}“ bearbeiten", { name: chosen.name }) : t("Objekt bearbeiten")}
         ${more > 0 ? html`<span>${t("und {count} weitere: ziehen und Pfeiltasten verschieben alle, Entf entfernt alle", { count: more })}</span>` : nothing}
         ${chosen.kind === "building" && !more
@@ -2235,6 +2300,7 @@ class SunflowSite extends LitElement {
     const editing = [
       t("Links ein Symbol wählen und in die Szene klicken: das Objekt steht dort."),
       t("Ein Objekt anklicken wählt es aus; ist es ausgewählt, verschiebt ziehen es. Die gelben Punkte an seinen Kanten ziehen die Größe, der weiße Punkt davor dreht es."),
+      t("Ein zweiter Klick auf ein Fenster, eine Tür, ein PV-Feld, einen Dachaufbau oder einen Anbau wählt dieses Teil und zeigt seine Einstellungen; Esc führt zurück zum ganzen Haus."),
       t("Pfeiltasten schieben um 25 cm (mit Umschalt um 1 m), Strg+D dupliziert, Entf löscht."),
       t("Strg+Z nimmt zurück, Strg+Y wiederholt. Beim Ziehen rastet Strg auf ein Zehntel des Rasters, Alt setzt frei, Esc bricht ab."),
     ];
