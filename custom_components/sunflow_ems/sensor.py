@@ -291,6 +291,13 @@ async def async_setup_entry(
         ],
         async_add_entities,
     )
+    add_per_item(
+        entry,
+        data.state,
+        "appliances",
+        lambda a: [SunflowApplianceSensor(data.state, entry, a)],
+        async_add_entities,
+    )
 
 
 class SunflowItemSensor(CoordinatorEntity[SunflowCoordinator], SensorEntity):
@@ -456,6 +463,50 @@ class SunflowConsumerSensor(SunflowEntity, SensorEntity):
             k: consumer.get(k)
             for k in ("level", "target", "unit", "vehicle", "need_wh", "reason")
         }
+
+
+class SunflowApplianceSensor(SunflowEntity, SensorEntity):
+    """When a typical run of an appliance the user starts costs least."""
+
+    _attr_translation_key = "appliance_cheapest_start"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: SunflowConfigEntry,
+        appliance: dict[str, Any],
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            entry,
+            f"appliance_{appliance['id']}_cheapest_start",
+            {"name": appliance["name"]},
+        )
+        self._id = appliance["id"]
+
+    @property
+    def available(self) -> bool:
+        """Unavailable once the hint is switched off."""
+        return super().available and self.item("appliances", self._id) is not None
+
+    @property
+    def _start(self) -> dict[str, Any]:
+        return (self.item("appliances", self._id) or {}).get("start") or {}
+
+    @property
+    def native_value(self) -> datetime | None:
+        """The cheapest start; None while it runs, without a typical run, and when waiting saves nothing."""
+        return _timestamp(self._start.get("start"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """State (now, later, running), cost then and now (EUR), energy and duration of a run."""
+        run = (self.item("appliances", self._id) or {}).get("run") or {}
+        return {
+            k: self._start.get(k) for k in ("state", "cost_eur", "cost_now_eur")
+        } | {k: run.get(k) for k in ("energy_wh", "duration_min")}
 
 
 # Heat pumps (design/heat_pump.md, 16). One mark of shadow or active: the attribute mode.

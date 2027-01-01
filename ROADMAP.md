@@ -92,8 +92,8 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Prognose ein. Später Hinweise wie „Waschmaschine jetzt starten – die nächsten 2 h Überschuss“,
    mit Fernstart (z. B. Home Connect) als verschiebbare Last.
    *Umgesetzt: Die Geräte gehen einzeln in die Verbrauchsprognose ein, wenn sie damit an den letzten
-   Tagen besser trifft; je Gerät einschaltbar die günstigste Startzeit eines typischen Laufs. Offen:
-   Fernstart, Hinweis in Home Assistant, Restlauf eines gerade laufenden Geräts.*
+   Tagen besser trifft; je Gerät einschaltbar die günstigste Startzeit eines typischen Laufs, auch in
+   Home Assistant; Fernstart je angefordertem Lauf; Restlauf eines gerade laufenden Geräts.*
 
 ## 3. Auto und Warmwasser
 

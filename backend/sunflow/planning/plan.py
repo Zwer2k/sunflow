@@ -39,6 +39,7 @@ from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
 
 from . import battery_overhead
+from .appliances import Running
 from .grid_fees import with_grid_fees
 from .habits import (
     ConsumerUsage,
@@ -2219,6 +2220,14 @@ def nowcast(inputs: list[SlotInput], live_pv_w: float, cloud: float | None = Non
     return result
 
 
+def with_running(inputs: list[SlotInput], now_w: float, ahead_w: list[float]) -> list[SlotInput]:
+    """Add what the running appliances take now (the first slot) and are expected to take after it."""
+    more = [now_w, *ahead_w[1:]]
+    return [
+        replace(slot, load_w=slot.load_w + more[t]) if t < len(more) else slot for t, slot in enumerate(inputs)
+    ]
+
+
 def load_nowcast(inputs: list[SlotInput], live_load_w: float, model: LoadModel | None = None, recent_w: float | None = None) -> list[SlotInput]:
     """Start the consumption forecast at what the house uses now, fading into the forecast.
 
@@ -2330,6 +2339,7 @@ async def compute_plan(
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
     recent_load_w: float | None = None,
     legionella: LegionellaWatch | None = None,
+    running: Running | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2652,7 +2662,10 @@ async def compute_plan(
     if live_load_w is not None and inputs:
         # Nobody at home: the model expects the usual day, the plan does not
         at_home = load_model if load_model is not None and load_model.useful and not day_context.is_away(start) else None
-        inputs = load_nowcast(inputs, live_load_w, at_home, recent_load_w)
+        running_w = min(running.now_w, live_load_w) if running is not None else 0.0
+        inputs = load_nowcast(inputs, live_load_w - running_w, at_home, recent_load_w)
+        if running is not None:
+            inputs = with_running(inputs, running_w, running.ahead_w)
     if (risk := PV_RISK[config.optimizer.pv_risk]) > 0:
         # Plan part of the way towards the pessimistic forecast: a shortfall costs grid
         # power at the full price, a surplus only the feed-in tariff

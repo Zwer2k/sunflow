@@ -26,15 +26,9 @@ from sunflow.config.models import BatteryScenario, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import controls_battery, planned_battery
-from sunflow.devices.resolver import UNAVAILABLE_STATES, UNIT_FACTORS
 from sunflow.devices.site import device_parameters
 from sunflow.ha import HAError
-from sunflow.planning.appliances import (
-    learn_run,
-    learn_usage as learn_appliance_usage,
-    measured_appliances,
-    start_hint,
-)
+from sunflow.planning.appliances import appliance_states
 from sunflow.planning.grid_fees import hour_delta
 from sunflow.planning.plan import feed_in_price
 from sunflow.planning.sources import price_converter
@@ -163,58 +157,37 @@ async def get_data_inventory(request: Request, refresh: bool = False, entities: 
     return cache[1]
 
 
-APPLIANCES_TTL = timedelta(hours=6)
-
-
-def _watts(state: dict[str, Any] | None) -> float | None:
-    """The power (W) an entity shows now."""
-    if state is None or state["state"] in UNAVAILABLE_STATES:
-        return None
-    try:
-        return float(state["state"]) * UNIT_FACTORS.get(state["attributes"].get("unit_of_measurement"), ("W", 1))[1]
-    except ValueError:
-        return None
-
-
 @router.get("/appliances/usage")
 async def get_appliance_usage(request: Request) -> list[dict[str, Any]]:
     """Consumers that are only measured: use, usual hours and typical run learned from the statistics, cheapest start."""
+    runner = request.app.state.runner
     config = request.app.state.store.load()
-    measured = measured_appliances(config.devices, _library(request).profiles)
-    cache = getattr(request.app.state, "appliance_cache", None)
-    now = datetime.now(UTC)
-    if cache is None or cache[1] != measured or now - cache[0] > APPLIANCES_TTL:
-        tz = await _local_tz(request)
-        ha = request.app.state.ha
-        try:
-            learned = {
-                device_id: (await learn_appliance_usage(ha, entity_id, tz), await learn_run(ha, entity_id))
-                for device_id, entity_id in measured.items()
-            }
-        except HAError as err:
-            raise HTTPException(status_code=502, detail=str(err)) from err
-        cache = (now, measured, learned)
-        request.app.state.appliance_cache = cache
-    runner = getattr(request.app.state, "runner", None)
-    slots = runner.latest.plan.slots if runner is not None and runner.latest is not None else []
-    hinted = {d.id for d in config.devices if d.start_hint}
-    states = (await _snapshot(request)).states if hinted & measured.keys() else {}
-    result = []
-    for device_id, entity_id in measured.items():
-        usage, run = cache[2][device_id]
-        hint = None
-        if device_id in hinted and run is not None and slots:
-            hint = start_hint(run, slots, now, _watts(states.get(entity_id)))
-        result.append({
+    try:
+        learned = await runner.appliances.learn(await _local_tz(request))
+    except HAError as err:
+        raise HTTPException(status_code=502, detail=str(err)) from err
+    hints = {
+        item["id"]: item
+        for item in appliance_states(
+            config, runner.appliances, runner.latest.plan.slots if runner.latest is not None else [], datetime.now(UTC),
+            getattr(request.app.state, "loads", None),
+        )
+    }
+    return [
+        {
             "device_id": device_id,
-            "name": config.device(device_id).name,
-            "entity_id": entity_id,
+            "name": device.name,
+            "entity_id": device.role_overrides["power"].entity_id,
             "usage": usage.as_dict() if usage else None,
             "run": run.as_dict() if run else None,
-            "start_hint": device_id in hinted,
-            "start": hint,
-        })
-    return result
+            "start_hint": device.start_hint,
+            "start_entity": device.start_entity,
+            "start": hints[device_id]["start"] if device_id in hints else None,
+            "planned": hints[device_id]["planned"] if device_id in hints else None,
+        }
+        for device_id, (usage, run) in learned.items()
+        if (device := config.device(device_id)) is not None
+    ]
 
 
 RECOMMENDATION_ESTIMATES_TTL = timedelta(hours=1)

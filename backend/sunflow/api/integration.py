@@ -12,7 +12,8 @@ from sunflow.config.models import IntegrationSettings, SunflowConfig
 from sunflow.control.controller import PlanController
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.i18n import N_, number, t
-from sunflow.planning.one_time import OneTimeLoad, OneTimeLoads
+from sunflow.planning.appliances import RUNNING_W, START_WITHIN, Appliances, appliance_states
+from sunflow.planning.one_time import OneTimeLoad, OneTimeLoads, best_start
 
 from .common import _replan
 from .heat_pump import house_status
@@ -85,6 +86,7 @@ def calendar(slots: list[Any], consumers: list[Any], loads: list[dict[str, Any]]
 def integration_state(
     config: SunflowConfig, result: Any, plan_at: datetime | None, sample: Any, controller: PlanController | None,
     now: datetime, last_error: str | None = None, loads: OneTimeLoads | None = None, heat_pump: FlowShadow | None = None,
+    appliances: Appliances | None = None,
 ) -> dict[str, Any]:
     """Everything the integration shows as entities, from the latest plan and measurement."""
     slots = list(result.plan.slots) if result is not None and result.plan is not None else []
@@ -173,6 +175,8 @@ def integration_state(
         },
         "devices": devices,
         "consumers": consumers,
+        # Consumers that are only measured: cheapest start, and the run Sunflow was asked to start
+        "appliances": appliance_states(config, appliances, slots, now, loads) if appliances is not None else [],
         # Cars worth plugging in now (at home, energy planned soon)
         "plug_in": list(getattr(result, "plug_in_hints", None) or []),
     }
@@ -205,6 +209,39 @@ async def add_load(request: Request, body: NewLoad) -> dict[str, Any]:
         # A load that cannot be placed must not stay: every later state request would fail on it
         loads.loads.remove(load)
         raise HTTPException(status_code=422, detail=str(err)) from err
+    loads.save()
+    return next(item for item in loads.as_list() if item["id"] == load.id)
+
+
+class StartRequest(BaseModel):
+    """One run of a measured consumer Sunflow starts at its cheapest time."""
+
+    # With an offset: compared with the plan's slots
+    finish_by: AwareDatetime | None = None
+
+
+@router.post("/appliances/{device_id}/start")
+async def plan_appliance_start(request: Request, device_id: str, body: StartRequest) -> dict[str, Any]:
+    """Start this run at its cheapest time within a day (or finished by a time); replaces one asked for before."""
+    runner, loads = request.app.state.runner, request.app.state.loads
+    config: SunflowConfig = request.app.state.store.load()
+    if (device := config.device(device_id)) is None or not device.start_entity:
+        raise HTTPException(status_code=404, detail="No start entity chosen for this device")
+    if not config.control.enabled:
+        raise HTTPException(status_code=422, detail=t("Sunflow steuert gerade nicht"))
+    if (run := runner.appliances.run(device_id)) is None:
+        raise HTTPException(status_code=422, detail=t("Noch zu wenige Läufe gemessen (mindestens zwei in den letzten 10 Tagen)"))
+    if (runner.appliances.power(device_id) or 0.0) >= RUNNING_W:
+        raise HTTPException(status_code=422, detail=t("Das Gerät läuft gerade"))
+    now = datetime.now(UTC)
+    load = OneTimeLoad(
+        name=device.name, energy_wh=run.energy_wh, power_w=run.power_w, device_id=device_id,
+        finish_by=body.finish_by or now + START_WITHIN + run.duration,
+    )
+    if (found := best_start(load, list(runner.latest.plan.slots) if runner.latest is not None else [], now)) is None:
+        raise HTTPException(status_code=422, detail=t("Bis dahin passt kein ganzer Lauf in den Plan"))
+    load.start, load.cost_eur = found
+    loads.loads = [other for other in loads.loads if other.device_id != device_id] + [load]
     loads.save()
     return next(item for item in loads.as_list() if item["id"] == load.id)
 
@@ -257,6 +294,7 @@ async def get_integration_state(request: Request) -> dict[str, Any]:
         runner.status.last_error,
         getattr(request.app.state, "loads", None),
         getattr(getattr(runner, "heat_pump", None), "flow", None),
+        runner.appliances,
     ) | {
         # Climate entity "Haus" (design/heat_pump.md, 6, 16); None: no rooms and no heat pump
         "house": house_status(request, config),

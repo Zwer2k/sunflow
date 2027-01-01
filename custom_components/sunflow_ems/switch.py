@@ -1,4 +1,4 @@
-"""Switches: Sunflow controls the devices (main switch) and each device."""
+"""Switches: Sunflow controls the devices (main switch), each device, and starts an appliance."""
 
 from typing import Any
 
@@ -32,6 +32,14 @@ async def async_setup_entry(
         "devices",
         lambda d: [SunflowDeviceSwitch(state, entry, d)],
         async_add_entities,
+    )
+    add_per_item(
+        entry,
+        state,
+        "appliances",
+        lambda a: [SunflowApplianceSwitch(state, entry, a)],
+        async_add_entities,
+        lambda a: a["startable"],
     )
 
 
@@ -109,3 +117,66 @@ class SunflowDeviceSwitch(_SunflowSwitch):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Hand this device back."""
         await self._set(device_id=self._id, device_enabled=False)
+
+
+class SunflowApplianceSwitch(SunflowEntity, SwitchEntity):
+    """On while Sunflow is asked to start one run of an appliance at its cheapest time."""
+
+    _attr_translation_key = "appliance_start"
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: SunflowConfigEntry,
+        appliance: dict[str, Any],
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            entry,
+            f"appliance_{appliance['id']}_start",
+            {"name": appliance["name"]},
+        )
+        self._id = appliance["id"]
+
+    @property
+    def available(self) -> bool:
+        """Unavailable once Sunflow can no longer start it."""
+        return super().available and (self.item("appliances", self._id) or {}).get(
+            "startable", False
+        )
+
+    @property
+    def is_on(self) -> bool:
+        """Whether a run is planned and not started yet."""
+        planned = (self.item("appliances", self._id) or {}).get("planned")
+        return planned is not None and not planned["started"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Start of the run asked for, and what went wrong with it."""
+        planned = (self.item("appliances", self._id) or {}).get("planned") or {}
+        return {k: planned.get(k) for k in ("start", "end", "cost_eur", "problem")}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Ask for one run at the cheapest time."""
+        try:
+            await self.coordinator.config_entry.runtime_data.client.start_appliance(
+                self._id
+            )
+        except SunflowError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Forget the run asked for."""
+        planned = (self.item("appliances", self._id) or {}).get("planned")
+        if planned is None:
+            return
+        try:
+            await self.coordinator.config_entry.runtime_data.client.remove_load(
+                planned["id"]
+            )
+        except SunflowError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.coordinator.async_request_refresh()

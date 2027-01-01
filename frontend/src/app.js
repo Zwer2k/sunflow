@@ -387,6 +387,7 @@ class SunflowApp extends LitElement {
     _gridFeeEdit: { state: true },
     _busy: { state: true },
     _reloads: { state: true },
+    _startOptions: { state: true },
     _chargers: { state: true },
     _chargerEdits: { state: true },
     _error: { state: true },
@@ -2951,7 +2952,8 @@ class SunflowApp extends LitElement {
                       <input type="checkbox" .checked=${Boolean(d.start_hint)} @change=${(e) => this._setStartHint(d, e.target.checked)}>
                       ${t("Günstigste Startzeit anzeigen")}
                     </label>
-                    <span class="small muted help">${t("Für Geräte, die du selbst startest (Waschmaschine, Trockner, Spülmaschine): Die Planung zeigt, wann ein typischer Lauf am wenigsten kostet. Sunflow schaltet das Gerät nicht.")}</span></div>`
+                    <span class="small muted help">${t("Für Geräte, die du selbst startest (Waschmaschine, Trockner, Spülmaschine): Die Planung zeigt, wann ein typischer Lauf am wenigsten kostet.")}</span></div>
+                    ${this._renderStartEntity(d)}`
                   : d.kind === "heater" || d.disabled ? nothing : this._renderCharger(d)}</li>`,
             )}</ul>`
           : nothing}
@@ -3697,6 +3699,37 @@ class SunflowApp extends LitElement {
       this._dropChargerEdit(device);
       this._configDevices = configuredDevices(await api.config());
       this._chargers = (await api.chargers()).devices;
+      this._error = null;
+    } catch (err) {
+      this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });
+    }
+  }
+
+  /** What starts an appliance that is only measured, for the runs the user asks for. */
+  _renderStartEntity(device) {
+    const options = (this._startOptions ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: c.device ?? "" }));
+    return html`<div class="field">
+      <span class="field-label">${t("Fernstart (optional)")}</span>
+      ${this._startOptions === undefined
+        ? html`<span>${device.start_entity ?? ""} <button class="secondary" @click=${() => this._loadStartOptions()}>${device.start_entity ? t("Ändern …") : t("Taste zum Starten wählen …")}</button></span>`
+        : html`<sf-picker label=${t("Fernstart")} empty-label=${t("keiner")} placeholder=${t("Name oder Entität suchen …")}
+            .value=${device.start_entity ?? ""} .options=${options} @change=${(e) => this._setStartEntity(device, e.detail.value || null)}></sf-picker>`}
+      <span class="small muted help">${t("Taste, Skript oder Schalter in Home Assistant, der das Gerät startet (z. B. von Home Connect). Sunflow drückt ihn nur für einen Lauf, den du in der Planung oder in Home Assistant anforderst, zum günstigsten Zeitpunkt.")}</span>
+    </div>`;
+  }
+
+  async _loadStartOptions() {
+    try {
+      this._startOptions = (await api.candidates()).starts;
+    } catch (err) {
+      this._error = t("Entitäten konnten nicht geladen werden: {error}", { error: err.message });
+    }
+  }
+
+  async _setStartEntity(device, entityId) {
+    try {
+      await api.setStartEntity(device.id, entityId);
+      this._configDevices = configuredDevices(await api.config());
       this._error = null;
     } catch (err) {
       this._error = t("Einstellung nicht gespeichert: {error}", { error: err.message });

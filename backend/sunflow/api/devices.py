@@ -27,6 +27,7 @@ from sunflow.config.models import (
     SunflowConfig,
 )
 from sunflow.config.store import ConfigStore
+from sunflow.control.appliance_start import START_DOMAINS
 from sunflow.control.controller import PlanController
 from sunflow.devices.discovery import Snapshot, discover, entity_has_key
 from sunflow.devices.executor import ActionResult, ExecutorError, plan_action
@@ -451,7 +452,7 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
     """Entities that can switch a consumer, power sensors to measure it and % sensors (vehicle SoC); persons and
     entities with a count of guests (house, design/heat_pump.md 6.1)."""
     snapshot = await _snapshot(request)
-    switches, power, percent, presence, voltage = [], [], [], [], []
+    switches, power, percent, presence, voltage, starts = [], [], [], [], [], []
     selects, numbers, temperature, energy, triggers = [], [], [], [], []
     persons, counts = [], []
     # The device's name is the natural name of a consumer or car (the entity's adds "Switch" etc.)
@@ -466,6 +467,9 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
             "state": state.get("state"),
             "unit": attributes.get("unit_of_measurement"),
         }
+        if entity_id.startswith(START_DOMAINS):
+            # Starts an appliance that is only measured
+            starts.append(item)
         if entity_id.startswith(SWITCH_DOMAINS):
             switches.append(item)
         elif entity_id.startswith("sensor.") and attributes.get("device_class") == "power":
@@ -499,6 +503,7 @@ async def entity_candidates(request: Request) -> dict[str, list[dict[str, Any]]]
             energy.append(item)
     return {
         "switches": switches,
+        "starts": starts,
         "power": power,
         "percent": percent,
         "presence": presence,
@@ -992,7 +997,7 @@ class StartHint(BaseModel):
 
 @router.put("/config/devices/{device_id}/start-hint")
 async def set_start_hint(request: Request, device_id: str, body: StartHint) -> dict[str, Any]:
-    """Say when a run of this consumer costs least; Sunflow does not switch it."""
+    """Say when a run of this consumer costs least."""
     store: ConfigStore = request.app.state.store
     config = store.load()
     if (device := config.device(device_id)) is None or device.profile != MANUAL_PROFILES["meter"]:
@@ -1000,6 +1005,26 @@ async def set_start_hint(request: Request, device_id: str, body: StartHint) -> d
     device.start_hint = body.enabled
     store.save(config)
     return {"device_id": device_id, "enabled": body.enabled}
+
+
+class StartEntity(BaseModel):
+    """What starts a measured consumer in Home Assistant; null: Sunflow never starts it."""
+
+    entity_id: str | None = None
+
+
+@router.put("/config/devices/{device_id}/start-entity")
+async def set_start_entity(request: Request, device_id: str, body: StartEntity) -> dict[str, Any]:
+    """Choose the button, script or switch that starts this consumer; it is used only for runs the user asks for."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    if (device := config.device(device_id)) is None or device.profile != MANUAL_PROFILES["meter"]:
+        raise HTTPException(status_code=404, detail="Measured consumer not configured")
+    if body.entity_id is not None and not body.entity_id.startswith(START_DOMAINS):
+        raise HTTPException(status_code=422, detail=t("Zum Starten eignen sich Tasten, Skripte und Schalter"))
+    device.start_entity = body.entity_id
+    store.save(config)
+    return {"device_id": device_id, "entity_id": body.entity_id}
 
 
 @router.get("/chargers")

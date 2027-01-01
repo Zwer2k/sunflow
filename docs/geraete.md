@@ -368,7 +368,7 @@ Der Tag geht bis Mitternacht, mit **Fertig bis** von einer Uhrzeit bis zur näch
 Sunflow den Bedarf aus der Leistungsmessung oder dem Zähler. Ohne Leistungsmessung rechnet es mit der
 maximalen Leistung, solange es den Verbraucher eingeschaltet hat.
 
-„Nur messen“ schaltet Sunflow nie. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
+„Nur messen“ schaltet Sunflow nicht von sich aus. Es lernt aus den Stundenwerten der letzten 8 Wochen, wie viel
 das Gerät am Tag braucht, an wie vielen Tagen es läuft und zu welcher Stunde meist (werktags und am
 Wochenende getrennt); zu sehen unter Analyse → Lernen. In die Verbrauchsprognose gehen die Geräte
 einzeln ein, sobald 14 Tage vorliegen und die Prognose damit an den letzten fünf Tagen besser gewesen
@@ -377,7 +377,18 @@ wäre als mit dem Haus als Ganzem.
 Für Geräte, die du selbst startest, gibt es **Günstigste Startzeit anzeigen**: Aus den 5-Minuten-Werten
 der letzten 10 Tage lernt Sunflow einen typischen Lauf (Energie und Dauer, ab zwei Läufen). Unter
 Planung → Steuerbare Verbraucher steht dann, wann er in den nächsten 24 Stunden am wenigsten kostet
-und was er jetzt kosten würde.
+und was er jetzt kosten würde. In Home Assistant zeigen das je Gerät ein Sensor und ein Binärsensor
+(siehe [Sunflow-Integration](integration.md)), z. B. für eine Nachricht aufs Handy.
+
+Lässt sich das Gerät aus Home Assistant starten (z. B. über Home Connect), wählst du unter **Fernstart** die
+Taste, das Skript oder den Schalter dafür. Sunflow startet das Gerät trotzdem nie von selbst: Du befüllst es,
+gibst den Fernstart am Gerät frei und forderst diesen einen Lauf mit „Günstig starten“ an (oder mit dem Schalter
+in Home Assistant), auf Wunsch mit „fertig bis“. Zum günstigsten Zeitpunkt löst Sunflow den Start einmal aus;
+läuft das Gerät nach 10 Minuten nicht, steht das dabei. Startest du es vorher selbst, entfällt der Lauf. Solange
+Sunflow nicht steuert, startet es nichts.
+
+Läuft ein Gerät gerade, rechnet der Plan mit dem, was es nach seinen letzten Läufen noch braucht. Das gilt nur für
+Geräte mit mindestens drei Läufen, bei denen das im Vergleich der Läufe besser trifft als die übliche Annahme.
 
 Ist die Leistungsstufe keine Auswahl, sondern eine Zahl, wählst du bei „Gesteuert über“:
 

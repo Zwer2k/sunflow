@@ -88,6 +88,13 @@ async def async_setup_entry(
         lambda c: [SunflowConsumerRunning(state, entry, c)],
         async_add_entities,
     )
+    add_per_item(
+        entry,
+        state,
+        "appliances",
+        lambda a: [SunflowApplianceStartNow(state, entry, a)],
+        async_add_entities,
+    )
 
 
 class SunflowBinarySensor(SunflowEntity, BinarySensorEntity):
@@ -142,3 +149,35 @@ class SunflowConsumerRunning(SunflowEntity, BinarySensorEntity):
         """Planned to run in the current slot."""
         consumer = self.item("consumers", self._id)
         return consumer["running"] if consumer else None
+
+
+class SunflowApplianceStartNow(SunflowEntity, BinarySensorEntity):
+    """Starting a run of an appliance now costs about as little as it will within a day."""
+
+    _attr_translation_key = "appliance_start_now"
+
+    def __init__(
+        self,
+        coordinator: SunflowCoordinator,
+        entry: SunflowConfigEntry,
+        appliance: dict[str, Any],
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            entry,
+            f"appliance_{appliance['id']}_start_now",
+            {"name": appliance["name"]},
+        )
+        self._id = appliance["id"]
+
+    @property
+    def available(self) -> bool:
+        """Unavailable once the hint is switched off."""
+        return super().available and self.item("appliances", self._id) is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        """Unknown without a typical run or a plan that reaches far enough."""
+        start = (self.item("appliances", self._id) or {}).get("start")
+        return start["state"] == "now" if start else None
