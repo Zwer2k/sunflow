@@ -789,6 +789,8 @@ export class SfSiteScene extends LitElement {
       this._opened = null;
     }
     if (this._ground) this._ground.visible = true;
+    for (const mesh of this._unshaded ?? []) mesh.receiveShadow = true;
+    this._unshaded = [];
     for (const [mesh, material, visible] of this._put ?? []) Object.assign(mesh, { material, visible });
     this._put = [];
     this._wells = [];
@@ -839,10 +841,23 @@ export class SfSiteScene extends LitElement {
     this._inner.updateMatrixWorld(true);
     // Down in the basement the ground would hide what is in it; stairs down need a hole in it
     this._ground.visible = this.inside.floor >= 0 && !shafts.length;
-    if (!shafts.length) return;
+    if (!shafts.length) {
+      this._unshade(this._ground);
+      return;
+    }
     const open = shafts.map(([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => this._inner.localToWorld(new THREE.Vector3(x, 0, z))).map((p) => [p.x, p.z]));
     this._opened = buildGround(this.site, this._look(), open);
     this._scene.add(this._opened);
+    this._unshade(this._opened);
+  }
+
+  /** Ground around a house looked into, without the shadows of things that are not in the picture; in the rooms they stay. */
+  _unshade(ground) {
+    ground.traverse((mesh) => {
+      if (!mesh.receiveShadow) return;
+      mesh.receiveShadow = false;
+      this._unshaded.push(mesh);
+    });
   }
 
   /** Seen from the basement its light wells stand before their windows; those towards the viewer would hide the rooms. */

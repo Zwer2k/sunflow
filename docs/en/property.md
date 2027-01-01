@@ -361,6 +361,7 @@ floor like a doll's house: roof, upper floors and the surroundings are hidden, w
 are cut low. All of them still cast their shadows, planned modules and awnings too. So
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
 inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
+The ground outside stays without shadows, since the things casting them are not in the picture.
 
 #### Connecting rooms with Home Assistant
 
