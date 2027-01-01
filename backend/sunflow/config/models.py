@@ -1100,7 +1100,7 @@ class SunflowConfig(BaseModel):
     priorities: list[str] = Field(default_factory=list)
     # Recommendations hidden by the user, as "<id>#<fingerprint>"
     dismissed_recommendations: list[str] = Field(default_factory=list)
-    # Measured quantity ("grid", "load") -> device id; missing means automatic
+    # Measured quantity ("grid", "load") -> device id, or "balance" for a calculated load; missing means automatic
     measurement_sources: dict[str, str] = Field(default_factory=dict)
     # Per consumer id: all conditions must hold before it gets PV or battery energy
     priority_conditions: dict[str, list[PriorityCondition]] = Field(default_factory=dict)

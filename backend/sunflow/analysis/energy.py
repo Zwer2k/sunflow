@@ -15,7 +15,7 @@ from typing import Any
 from sunflow.config.models import SunflowConfig
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
-from sunflow.devices.site import device_parameters, measurement_device
+from sunflow.devices.site import device_parameters, house_load_device, measurement_device
 from sunflow.ha import HAClient
 
 # Balance keys that belong to one measured quantity: only its device counts
@@ -89,7 +89,10 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
     """Pick the counters for every balance key."""
     devices: dict[str, list[str]] = {}
     sources = EnergySources()
-    chosen = {quantity: measurement_device(config, profiles, quantity, snapshot) for quantity in set(QUANTITY_KEYS.values())}
+    chosen = {
+        "grid": measurement_device(config, profiles, "grid", snapshot),
+        "load": house_load_device(config, profiles, snapshot),
+    }
     # Plants whose yield the counter of the device measuring them already contains
     counted = {
         device_id

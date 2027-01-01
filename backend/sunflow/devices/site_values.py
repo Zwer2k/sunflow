@@ -4,7 +4,8 @@ Each quantity is measured, or calculated from the balance when nothing measures 
 house load = PV + grid - battery, grid = house load - PV + battery (battery + = charge,
 grid + = import). Grid and house load are measured by the device chosen under the
 measurement sources, by default a meter of its own (e.g. one added by hand) before the
-inverter. Every value comes with the statistics whose signed sum gives its history.
+inverter. An inverter that does not see every plant does not know the house load: it is
+calculated then, as it is when the user chooses so. Every value comes with the statistics whose signed sum gives its history.
 """
 
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ from sunflow.config.models import SunflowConfig
 
 from .discovery import Snapshot
 from .resolver import CANONICAL_SIGNS, RoleValue
-from .site import SiteStatus, measurement_device, pv_output_roles, site_status
+from .site import SiteStatus, house_load_device, measurement_device, pv_output_roles, site_status
 
 Origin = Literal["measured", "calculated"]
 
@@ -88,7 +89,6 @@ def site_values(
             if battery.value is not None:
                 battery_values.append(battery.value)
     has_pv = any("pv" in s.capabilities for s in site.devices)
-    plants = sum(1 for s in site.devices if {"pv", "battery"} & set(s.capabilities))
     # At night inverters often report nothing: no PV is 0 W, as is a site without PV
     pv = SiteValue(value=site.pv_total or 0.0, origin="measured" if has_pv else None, terms=pv_terms)
     battery = SiteValue(
@@ -98,14 +98,14 @@ def site_values(
     )
 
     def measured(quantity: str, role_name: str) -> SiteValue:
-        device = measurement_device(config, profiles, quantity, snapshot)
+        device = (
+            house_load_device(config, profiles, snapshot) if quantity == "load"
+            else measurement_device(config, profiles, quantity, snapshot)
+        )
         status = by_device.get(device.id) if device is not None else None
         roles = {r.role: r for r in status.roles} if status is not None else {}
         role = roles.get(role_name)
         if role is None or role.entity_id is None:
-            return SiteValue(value=None, origin=None)
-        if quantity == "load" and role.minus_role and plants > 1 and quantity not in config.measurement_sources:
-            # One inverter's AC output minus the meter misses what the other plants feed in
             return SiteValue(value=None, origin=None)
         return SiteValue(value=role.value, origin="measured", terms=role_terms(role, roles), display=role.display)
 

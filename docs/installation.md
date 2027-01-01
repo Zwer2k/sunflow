@@ -158,10 +158,22 @@ entladen; der Test sagt es dann. Erst mit bestandenem Test lässt sich die
 Hier legst du fest, wie die Geräte zusammenhängen. Ein Beispiel: Ein zweiter Wechselrichter wird
 vom ersten als „PV extern“ mitgemessen, dann zählt Sunflow seine Leistung nicht doppelt. Unter
 **Messquellen** wählst du, welches Gerät Netz und Hausverbrauch liefert. „Automatisch“ nimmt
-einen eigenen Zähler am Stromzähler (z. B. Tibber Pulse) vor dem Wechselrichter. Misst kein
-Gerät den Hausverbrauch, berechnet Sunflow ihn aus PV, Netz und Speicher, für Live, Verlauf,
-Aufzeichnung und Lastprognose gleich. Für einen eigenen Verbrauchszähler oder einen
-Template-Sensor gibt es unter Geräte → Zähler den „Verbrauchszähler von Hand“; er hat Vorrang.
+einen eigenen Zähler am Stromzähler (z. B. Tibber Pulse) vor dem Wechselrichter. Die Liste zeigt
+zu jeder Quelle den aktuellen Wert.
+
+Für den **Hausverbrauch** hast du drei Möglichkeiten:
+
+- **Ein Gerät:** Der Wechselrichter oder ein Zähler liefert den Wert.
+- **Aus PV, Netz und Speicher berechnet:** Sunflow nimmt PV plus Netzbezug minus Ladeleistung, mit
+  allen Wechselrichtern. Die Wandlungsverluste stecken dann im Hausverbrauch.
+- **Eigener Sensor:** mit „Verbrauchszähler von Hand“ ein eigener Zähler oder ein Template-Sensor; er
+  hat bei „Automatisch“ Vorrang.
+
+„Automatisch“ rechnet auch dann selbst, wenn der Wechselrichter einen anderen nicht mitmisst („wird
+zusätzlich gemessen von“ steht auf „niemandem“): Sein Hausverbrauch wäre um dessen Leistung zu
+niedrig. Die Wahl gilt für Live, Verlauf, Aufzeichnung, Energiebilanz und Lastprognose. Fällt nur
+die Messung des anderen Wechselrichters vorübergehend aus, lass die Zuordnung stehen und wähle so
+lange „Aus PV, Netz und Speicher berechnet“.
 
 Die Gegenprobe vergleicht die Messwerte miteinander und meldet, ob die Bilanz aufgeht.
 

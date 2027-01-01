@@ -235,6 +235,48 @@ def measurement_device(
     return candidates[0] if candidates else None
 
 
+# Chosen instead of a device: the house load from PV, grid and battery
+BALANCE = "balance"
+
+
+def measures_grid_power(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot | None) -> bool:
+    """Whether the grid power is known, without which the balance gives no house load."""
+    device = measurement_device(config, profiles, "grid", snapshot)
+    if device is None or snapshot is None:
+        return device is not None
+    values = preview(
+        profiles[device.profile], snapshot, device.ha_device_id, {r: o.model_dump() for r, o in device.role_overrides.items()}
+    )
+    return any(v.role == "grid_power" and v.entity_id for v in values)
+
+
+def unmeasured_plants(config: SunflowConfig, profiles: dict[str, dict[str, Any]], device: DeviceConfig) -> list[DeviceConfig]:
+    """Other plants an inverter does not see: what they feed in is missing in the house load it reports."""
+    plant = {"pv", "battery"}
+    if not plant & set(profiles[device.profile]["capabilities"]):
+        return []
+    return [
+        other for other in config.devices
+        if other.id != device.id
+        and plant & set(profiles[other.profile]["capabilities"])
+        and ((link := config.measured_by.get(other.id)) is None or link.device_id != device.id)
+    ]
+
+
+def house_load_device(
+    config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot | None = None
+) -> DeviceConfig | None:
+    """The device giving the house load; None: nothing does, or it is calculated from the balance.
+
+    Calculated when the user chose it, or by itself when the inverter reporting it does not see every plant.
+    """
+    device = measurement_device(config, profiles, "load", snapshot)
+    chosen = config.measurement_sources.get("load")
+    if device is None or device.id == chosen or not measures_grid_power(config, profiles, snapshot):
+        return device
+    return None if chosen == BALANCE or unmeasured_plants(config, profiles, device) else device
+
+
 def _has_entity_for(device: DeviceConfig, profile: dict[str, Any], snapshot: Snapshot, quantity: str) -> bool:
     values = preview(profile, snapshot, device.ha_device_id, {r: o.model_dump() for r, o in device.role_overrides.items()})
     return any(v.role in MEASUREMENTS[quantity] and v.entity_id for v in values)

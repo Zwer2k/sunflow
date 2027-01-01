@@ -52,6 +52,7 @@ import { currentRoute, onRoute, setRoute } from "./lib/router.js";
 import { setThemeChoice, themeChoice } from "./lib/theme.js";
 import { PLACES, collapsed, menuChoice, ownMenu, setCollapsed, setConfiguredMenu, setOwnMenu } from "./lib/layout.js";
 import { SECTIONS, controlSections, hiddenOf, lackingAreas, submenuOf } from "./lib/sections.js";
+import { tilePower } from "./lib/site-tile.js";
 import "./components/submenu-editor.js";
 import "./components/control-cards.js";
 
@@ -1106,7 +1107,6 @@ class SunflowApp extends LitElement {
   }
 
   _startSite() {
-    this._loadMeasurements();
     this._refreshSite();
     this._stopTimer = poll(() => this._refreshSite(), PREVIEW_INTERVAL_MS);
   }
@@ -1135,7 +1135,7 @@ class SunflowApp extends LitElement {
     return html`
       <section class="device">
         <div class="device-title">${t("Messquellen")}</div>
-        <p class="small muted help">${t("Welches Gerät liefert Leistung und Zählerstände? Gilt für Live, Verlauf, Energiebilanz, Schattenbetrieb und Lastprognose. „Automatisch“ nimmt einen eigenen Zähler (z. B. am Stromzähler) vor dem Wechselrichter; misst nichts den Hausverbrauch, berechnet Sunflow ihn aus PV, Netz und Speicher.")}</p>
+        <p class="small muted help">${t("Welches Gerät liefert Leistung und Zählerstände? Gilt für Live, Verlauf, Energiebilanz, Schattenbetrieb und Lastprognose. „Automatisch“ nimmt einen eigenen Zähler (z. B. am Stromzähler) vor dem Wechselrichter; misst nichts den ganzen Hausverbrauch, berechnet Sunflow ihn aus PV, Netz und Speicher.")}</p>
         ${entries.map(([quantity, m]) => {
           const auto = m.effective && !m.selected
             ? t("Automatisch ({name})", { name: byId[m.effective]?.name ?? m.options.find((o) => o.id === m.effective)?.name })
@@ -1144,8 +1144,12 @@ class SunflowApp extends LitElement {
             <div class="field wide">
               <span class="field-label">${m.label}</span>
               <sf-picker label=${m.label} hide-values empty-label=${auto} .value=${m.selected ?? ""}
-                .options=${m.options.map((o) => ({ value: o.id, label: o.name }))}
+                .options=${m.options.map((o) => ({ value: o.id, label: o.name, detail: o.power_w === null ? t("kein Messwert") : t("jetzt {value}", { value: formatValue(o.power_w, "W") }) }))}
                 @change=${(e) => this._setMeasurement(quantity, e.detail.value)}></sf-picker>
+              ${m.power_w === null ? nothing : html`<span class="small muted">${t("jetzt {value}", { value: formatValue(m.power_w, "W") })}</span>`}
+              ${!m.selected && !m.effective && m.unmeasured.length
+                ? html`<span class="small muted help">${t("{name} misst {plants} nicht mit, sein Hausverbrauch wäre zu niedrig. Deshalb berechnet Sunflow ihn.", { name: m.automatic, plants: m.unmeasured.join(", ") })}</span>`
+                : nothing}
             </div>
           `;
         })}
@@ -1154,6 +1158,8 @@ class SunflowApp extends LitElement {
   }
 
   async _refreshSite() {
+    // The choices show what each source measures now
+    this._loadMeasurements();
     try {
       this._site = await api.site();
     } catch (err) {
@@ -2814,16 +2820,20 @@ class SunflowApp extends LitElement {
 
   /** Grid and house load meters from any sensors: added, changed and removed on their own cards. */
   _renderGridMeters() {
-    const meters = (profile) => Object.values(this._configDevices).filter((d) => d.profile === profile);
+    return html`${this._renderMeters("grid")}${this._renderMeters("load")}`;
+  }
+
+  _renderMeters(kind) {
+    const meters = Object.values(this._configDevices).filter((d) => d.profile === `generic/${kind}_meter`);
     const changed = ({ detail }) => {
       const devices = { ...this._configDevices };
       if (detail.removed) delete devices[detail.removed.ha_device_id];
       else devices[detail.device.ha_device_id] = detail.device;
       this._configDevices = devices;
       this._loadCategories();
+      this._loadMeasurements();
     };
-    return html`<sf-grid-meters .devices=${meters("generic/grid_meter")} @changed=${changed}></sf-grid-meters>
-      <sf-grid-meters kind="load" .devices=${meters("generic/load_meter")} @changed=${changed}></sf-grid-meters>`;
+    return html`<sf-grid-meters kind=${kind} .devices=${meters} @changed=${changed}></sf-grid-meters>`;
   }
 
   /** The optimizers of a chosen integration: taken over as a whole, placed under "Optimierer". */
@@ -4136,6 +4146,7 @@ class SunflowApp extends LitElement {
           `
         : nothing}
       ${this._renderMeasurements(byId)}
+      ${this._renderMeters("load")}
       ${site === null ? html`<p class="muted">${t("Lade Anlagenstatus …")}</p>` : this._renderSiteStatus(site, byId)}
     `;
   }
@@ -4156,17 +4167,17 @@ class SunflowApp extends LitElement {
         `;
       })}
       <div class="tiles">
-        ${site.devices.map(
-          (d) => html`
+        ${site.devices.map((d) => {
+          const { value, label } = tilePower(d);
+          return html`
             <div class="tile">
               <div class="small muted">${d.name}</div>
-              <div class="value">${d.pv_output === null ? "–" : formatValue(d.pv_output, "W")}</div>
-              <div class="small muted">
-                ${d.balance ? (d.balance.plausible ? `✓ ${t("Gerätebilanz plausibel")}` : `⚠ ${t("Gerätebilanz unplausibel")}`) : t("PV-Leistung")}
-              </div>
+              <div class="value">${value === null ? "–" : formatValue(value, "W")}</div>
+              <div class="small muted">${label}</div>
+              ${d.balance ? html`<div class="small muted">${d.balance.plausible ? `✓ ${t("Gerätebilanz plausibel")}` : `⚠ ${t("Gerätebilanz unplausibel")}`}</div>` : nothing}
             </div>
-          `,
-        )}
+          `;
+        })}
         <div class="tile total">
           <div class="small muted">${t("PV gesamt")}</div>
           <div class="value">${formatValue(site.pv_total, "W")}</div>

@@ -1,0 +1,1 @@
+The house consumption can be calculated from PV, grid and battery by choice, under Settings → Balance check → Measurement sources. Every source shows its current value, and a sensor of your own can be added right there.
