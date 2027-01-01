@@ -21,6 +21,15 @@
 - If the wallbox allows less current than requested, Control and the log show a warning after
   two minutes.
 
+## "… has given no new values since …"
+
+An inverter, battery or meter measures a flowing power, but for 30 minutes none of its values changed, not even
+an energy counter. Usually the connection is broken and the integration goes on showing the last values. Sunflow
+then treats them as "unavailable": it does not plan with the old charge level, does not control by it and learns
+nothing from it. Check the connection to the device (adapter, network) or reload its integration in Home
+Assistant. As soon as a value changes, Sunflow counts with the device again. A device with fewer than three
+measured values (e.g. a meter with its power only) is not recognised.
+
 ## "Not scheduled: Temperature or target not readable"
 
 A sensor of the load is currently

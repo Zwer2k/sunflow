@@ -71,6 +71,7 @@ const ICONS = {
 };
 
 const dayFormat = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const sinceFormat = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 const hourFormat = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
 
 /** Mouse drag scrolls the forecast sideways like a swipe does on touch screens. */
@@ -273,6 +274,10 @@ class SunflowLive extends LitElement {
           : nothing}
       </div>
       ${this._error ? html`<div class="alert error" role="alert">${this._error}</div>` : nothing}
+      ${(live?.frozen ?? []).map((device) => html`<div class="alert warn" role="status">⚠ ${t(
+        "{name} liefert seit {time} keine neuen Werte. Sunflow rechnet nicht mit den alten. Prüfe die Verbindung oder lade die Integration in Home Assistant neu.",
+        { name: device.name, time: sinceFormat.format(new Date(device.since)) },
+      )}</div>`)}
       ${live === null && !this._error ? html`<p class="muted">${t("Lade Live-Werte …")}</p>` : nothing}
       <div class="stage">
         <div class="flow-col">${live ? this._renderFlow(live) : nothing}</div>

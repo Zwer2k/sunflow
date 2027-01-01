@@ -480,6 +480,7 @@ export default {
   "{name} gemessen": "{name} measured",
   "{name} geplant": "{name} planned",
   "{name} Ist": "{name} actual",
+  "{name} liefert seit {time} keine neuen Werte. Sunflow rechnet nicht mit den alten. Prüfe die Verbindung oder lade die Integration in Home Assistant neu.": "{name} has given no new values since {time}. Sunflow does not count with the old ones. Check the connection or reload the integration in Home Assistant.",
   "{name} Plan": "{name} plan",
   "{name} unkorrigiert": "{name} uncorrected",
   "{name}: {count} Optimierer anzeigen": "{name}: show {count} optimizers",
