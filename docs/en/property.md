@@ -44,6 +44,7 @@ The toolbar below the scene, from the left:
 | Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
 | Open with this view (editor only, under "More" on a phone) | keeps direction, tilt, zoom and the part of the plot as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
+| Trees (editor only) | hides the trees, so they are not in the way while editing. They are left out of the editor's picture only: when viewing they are there, and all calculations include them. Placing a tree shows them again; each browser remembers the choice |
 | Objects, settings, labels (editor only) | hides and shows the palette at the left and the settings at the right, for more room in the scene; in the editor the labels are off at first and can be shown here. Each browser remembers the choice |
 | Grid (only while editing) | objects snap to 25 cm; Ctrl while dragging to 2.5 cm, Alt places freely |
 | Sun's position: day and time | shows light and shadows for any day and time |

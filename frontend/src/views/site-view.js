@@ -39,6 +39,7 @@ const BATTERY_WORTH = 25;
 // While editing: the labels shown, the palette and the settings hidden (each browser remembers)
 const EDIT_LABELS = "sunflow.site.edit-labels";
 const HIDE_PALETTE = "sunflow.site.hide-palette";
+const HIDE_TREES = "sunflow.site.hide-trees";
 const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 // Where the settings stand below the scene instead of beside it
 const STACKED = "(max-width: 900px)";
@@ -116,6 +117,7 @@ class SunflowSite extends LitElement {
     _fit: { state: true },
     _editLabels: { state: true },
     _hidePalette: { state: true },
+    _hideTrees: { state: true },
     _hideInspector: { state: true },
     // What is chosen of the selected object on its own: {id, part} (see lib/site/parts.js)
     _picked: { state: true },
@@ -180,7 +182,8 @@ class SunflowSite extends LitElement {
       .tone-garden { --tone: #1a7f37; }
       .tone-around { --tone: #57708a; }
       aside { width: 340px; flex-shrink: 0; overflow-y: auto; padding: 10px; border: 1px solid var(--sf-border); border-radius: 12px; background: var(--sf-bg); }
-      .viewbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 12px;
+      .viewbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px;
+        width: max-content; max-width: calc(100% - 16px); padding: 4px; border-radius: 12px;
         background: var(--sf-surface); border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow-md); }
       .viewbar button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sf-text); display: grid;
         place-items: center; cursor: pointer; }
@@ -190,9 +193,10 @@ class SunflowSite extends LitElement {
         border-radius: 10px; box-shadow: var(--sf-shadow-md); z-index: 2; }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
       .viewbar .more, .viewbar .narrow-only { display: none; }
+      /* Between the palette and the settings of a usual screen all tools still fit in one row */
+      @container (min-width: 481px) and (max-width: 760px) { .viewbar button { width: 33px; } }
       @container (max-width: 480px) {
         /* On a narrow scene the extra tools open above the bar as a second row */
-        .viewbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); width: max-content; }
         .viewbar .more { display: grid; order: 1; }
         .viewbar .narrow-only { display: grid; }
         /* On a narrow scene the labels stand in a row at its top: the edit button goes into the bar below */
@@ -388,6 +392,7 @@ class SunflowSite extends LitElement {
     this._leaders = this._stored(LEADERS) !== "off";
     this._editLabels = this._stored(EDIT_LABELS) === "on";
     this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._hideTrees = this._stored(HIDE_TREES) === "on";
     this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
     this._shading = null;
@@ -493,6 +498,15 @@ class SunflowSite extends LitElement {
     if (!view) return;
     // A change like any other: kept with "Speichern"
     this._change((site) => { site.view = view; });
+  }
+
+  /** Trees out of the way while editing, or back; one that is chosen is let go with them. */
+  _toggleTrees() {
+    this._flip("_hideTrees", HIDE_TREES);
+    const tree = (id) => this._site.objects.find((object) => object.id === id)?.kind === "tree";
+    if (!this._hideTrees) return;
+    this._also = this._also.filter((id) => !tree(id));
+    if (tree(this._selected)) this._selected = this._also.shift() ?? null;
   }
 
   /** Turn a remembered switch of the editor over. */
@@ -977,6 +991,8 @@ class SunflowSite extends LitElement {
     }
     this._variants = null;
     this._placing = this._placing?.key === item.key ? null : { ...item, size: footprint(item.object) };
+    // One that is planted is to be seen
+    if (this._placing?.object.kind === "tree" && this._hideTrees) this._toggleTrees();
     this._plotEdit = false;
     this._terrainEdit = false;
   }
@@ -1530,7 +1546,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .areas=${this._areas} .snap=${this._grid ? SNAP : 0}
+            .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} ?hideTrees=${this._hideTrees} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .areas=${this._areas} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             .part=${this._part}
             @select=${(event) => this._choose(event.detail)}
@@ -1812,6 +1828,7 @@ class SunflowSite extends LitElement {
         ? html`<span class="sep extra"></span>
             ${this._insideNow() ? nothing : tool("templates", this._hidePalette ? t("Objekte (Palette) einblenden") : t("Objekte (Palette) ausblenden"), () => this._flip("_hidePalette", HIDE_PALETTE), !this._hidePalette, true)}
             ${tool("layers", this._hideInspector ? t("Eigenschaften einblenden") : t("Eigenschaften ausblenden"), () => this._flip("_hideInspector", HIDE_INSPECTOR), !this._hideInspector, true)}
+            ${this._insideNow() || !this._site?.objects.some((object) => object.kind === "tree") ? nothing : tool("tree", this._hideTrees ? t("Bäume einblenden") : t("Bäume ausblenden"), () => this._toggleTrees(), !this._hideTrees, true)}
             ${tool("tag", this._editLabels ? t("Schilder ausblenden") : t("Schilder einblenden"), () => this._flip("_editLabels", EDIT_LABELS), this._editLabels, true)}
             ${this._insideNow() ? nothing : tool("pin", t("Diese Ansicht beim Öffnen zeigen"), () => this._keepView(), undefined, true)}
             <span class="sep extra"></span>`
