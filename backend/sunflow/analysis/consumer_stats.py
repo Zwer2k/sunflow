@@ -10,6 +10,7 @@ did not earn. "Paid" is only the grid part, "saved" what the same energy from th
 """
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from typing import Any
@@ -149,7 +150,7 @@ class _Open:
 
 
 def sessions_from_rows(
-    rows: list[dict[str, Any]],
+    rows: Iterable[dict[str, Any]],
     names: dict[str, str],
     vehicles: dict[str, str],
     card_labels: dict[tuple[str, int], str],

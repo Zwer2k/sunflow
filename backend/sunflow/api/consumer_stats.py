@@ -68,7 +68,7 @@ async def _sessions(request: Request) -> list[Any]:
     }
 
     def build() -> list[Any]:
-        rows = runner.shadow.rows(RECORDING_SINCE)
+        rows = runner.shadow.each_row(RECORDING_SINCE)
         own = sessions_from_rows(rows, names, vehicles, labels, _feed_in_eur(config))
         return merge(own, imported(runner.shadow.imported_sessions(), names))
 
