@@ -1515,6 +1515,7 @@ export default {
   "Zuletzt: fährt auf {target} % – {reason}.": "Last: moves to {target} % – {reason}.",
   "Zum Gerät": "To the device",
   "Zum Gerätetest": "To the device test",
+  "Zum Hausverbrauch dazugezählt": "Added to the home consumption",
   "Zum Schlafen und Durchgehen reicht es. Zum Lesen und Arbeiten brauchst du an trüben Tagen Licht, außer direkt am Fenster.": "Enough to sleep and to pass through. To read or work you need a lamp on grey days, except right at the window.",
   "Zum Teilen ist der Raum hier zu schmal.": "The room is too narrow here to be divided.",
   "Zurück zu jetzt": "Back to now",

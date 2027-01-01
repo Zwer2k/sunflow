@@ -5,7 +5,8 @@ house load = PV + grid - battery, grid = house load - PV + battery (battery + = 
 grid + = import). Grid and house load are measured by the device chosen under the
 measurement sources, by default a meter of its own (e.g. one added by hand) before the
 inverter. An inverter that does not see every plant does not know the house load: it is
-calculated then, as it is when the user chooses so. Every value comes with the statistics whose signed sum gives its history.
+calculated then, as it is when the user chooses so, or the user adds the plants it misses.
+Every value comes with the statistics whose signed sum gives its history.
 """
 
 from dataclasses import dataclass, field
@@ -15,7 +16,15 @@ from sunflow.config.models import SunflowConfig
 
 from .discovery import Snapshot
 from .resolver import CANONICAL_SIGNS, RoleValue
-from .site import SiteStatus, house_load_device, measurement_device, pv_output_roles, site_status
+from .site import (
+    DeviceStatus,
+    SiteStatus,
+    added_plants,
+    house_load_device,
+    measurement_device,
+    pv_output_roles,
+    site_status,
+)
 
 Origin = Literal["measured", "calculated"]
 
@@ -66,6 +75,19 @@ def _merged(terms: list[Term]) -> list[Term]:
     return [Term(entity_id=entity_id, factor=factor) for entity_id, factor in factors.items() if factor]
 
 
+def feed_in(status: DeviceStatus) -> tuple[float, list[Term]]:
+    """What a plant feeds into the house (W): its AC output, else its PV minus what its battery takes."""
+    roles = {r.role: r for r in status.roles if r.entity_id}
+    parts = [(roles["ac_power"], 1.0)] if "ac_power" in roles else [
+        (roles[name], factor) for name, factor in (("pv_power", 1.0), ("battery_power", -1.0)) if name in roles
+    ]
+    # At night inverters often report nothing: 0 W
+    return (
+        sum((role.value or 0.0) * factor for role, factor in parts),
+        [term for role, factor in parts for term in _scaled(role_terms(role, roles), factor)],
+    )
+
+
 def site_values(
     config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot, site: SiteStatus | None = None
 ) -> dict[str, SiteValue]:
@@ -111,6 +133,23 @@ def site_values(
 
     grid = measured("grid", "grid_power")
     load = measured("load", "load_power")
+    source = measurement_device(config, profiles, "load", snapshot)
+    plants, seen = added_plants(config, profiles, source)
+    if plants and source is not None and load.origin is not None:
+        own = {r.role: r for r in by_device[source.id].roles if r.entity_id}
+        known_roles = [own[name] for name in seen if name in own]
+        fed = [feed_in(by_device[plant.id]) for plant in plants]
+        load = SiteValue(
+            value=max(load.value + sum(value for value, _ in fed) - sum(r.value or 0.0 for r in known_roles), 0.0)
+            if load.value is not None
+            else None,
+            origin="measured",
+            terms=_merged([
+                *load.terms, *(term for _, terms in fed for term in terms),
+                *(term for role in known_roles for term in _scaled(role_terms(role, own), -1.0)),
+            ]),
+            display=load.display,
+        )
     known = battery.value is not None
     if load.origin is None and grid.origin is not None and known:
         load = SiteValue(

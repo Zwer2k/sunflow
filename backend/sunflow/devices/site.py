@@ -250,17 +250,36 @@ def measures_grid_power(config: SunflowConfig, profiles: dict[str, dict[str, Any
     return any(v.role == "grid_power" and v.entity_id for v in values)
 
 
-def unmeasured_plants(config: SunflowConfig, profiles: dict[str, dict[str, Any]], device: DeviceConfig) -> list[DeviceConfig]:
-    """Other plants an inverter does not see: what they feed in is missing in the house load it reports."""
+def other_plants(config: SunflowConfig, profiles: dict[str, dict[str, Any]], device: DeviceConfig) -> list[DeviceConfig]:
+    """The plants besides an inverter; none for a meter, which sees the whole house."""
     plant = {"pv", "battery"}
     if not plant & set(profiles[device.profile]["capabilities"]):
         return []
+    return [d for d in config.devices if d.id != device.id and plant & set(profiles[d.profile]["capabilities"])]
+
+
+def unmeasured_plants(config: SunflowConfig, profiles: dict[str, dict[str, Any]], device: DeviceConfig) -> list[DeviceConfig]:
+    """Other plants an inverter does not see: what they feed in is missing in the house load it reports."""
     return [
-        other for other in config.devices
-        if other.id != device.id
-        and plant & set(profiles[other.profile]["capabilities"])
-        and ((link := config.measured_by.get(other.id)) is None or link.device_id != device.id)
+        other for other in other_plants(config, profiles, device)
+        if (link := config.measured_by.get(other.id)) is None or link.device_id != device.id
     ]
+
+
+def added_plants(
+    config: SunflowConfig, profiles: dict[str, dict[str, Any]], device: DeviceConfig | None
+) -> tuple[list[DeviceConfig], list[str]]:
+    """Plants added to the house load of the inverter the user chose, and its roles already holding some of them.
+
+    Those roles are subtracted, so a plant counts once whether or not its measurement works. One role measures
+    all its plants together: adding one of them adds the others too.
+    """
+    if device is None or config.measurement_sources.get("load") != device.id:
+        return [], []
+    links = {d: link.role for d, link in config.measured_by.items() if link.device_id == device.id}
+    others = other_plants(config, profiles, device)
+    roles = list(dict.fromkeys(links[d.id] for d in others if d.id in config.load_plants and d.id in links))
+    return [d for d in others if d.id in config.load_plants or links.get(d.id) in roles], roles
 
 
 def house_load_device(

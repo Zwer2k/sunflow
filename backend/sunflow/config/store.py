@@ -102,6 +102,8 @@ def _without_ids(raw: dict[str, Any], ids: set[str]) -> None:
         }
     if isinstance(sources := raw.get("measurement_sources"), dict):
         raw["measurement_sources"] = {k: v for k, v in sources.items() if v not in ids}
+    if isinstance(plants := raw.get("load_plants"), list):
+        raw["load_plants"] = [p for p in plants if p not in ids]
     if isinstance(priorities := raw.get("priorities"), list):
         raw["priorities"] = [p for p in priorities if p not in ids]
     if isinstance(charging := raw.get("charging"), list):

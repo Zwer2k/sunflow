@@ -341,6 +341,7 @@ def test_old_heat_pump_removed_with_its_references(tmp_path: Path, caplog: pytes
         "planning": {hp: {"strategy": "cost"}, "rod": {"strategy": "pv_only"}},
         "overrides": {hp: {"paused": True}},
         "priorities": [hp, "battery", "rod"],
+        "load_plants": [hp, "pv"],
         "priority_conditions": {hp: [{"device_id": "battery", "min_pct": 50}], "rod": [{"device_id": hp, "min_pct": 1}]},
         "measured_by": {hp: {"device_id": "pv", "role": "x"}, "pv": {"device_id": hp, "role": "y"}},
         "measurement_sources": {"load": hp, "grid": "pv"},
@@ -360,6 +361,7 @@ def test_old_heat_pump_removed_with_its_references(tmp_path: Path, caplog: pytes
     assert list(config.planning) == ["rod"]
     assert config.overrides == {}
     assert config.priorities == ["battery", "rod"]
+    assert config.load_plants == ["pv"]
     assert {k: [c.device_id for c in v] for k, v in config.priority_conditions.items()} == {"rod": []}
     assert config.measured_by == {}
     assert config.measurement_sources == {"grid": "pv"}

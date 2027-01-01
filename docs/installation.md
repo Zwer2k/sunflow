@@ -163,7 +163,10 @@ zu jeder Quelle den aktuellen Wert.
 
 Für den **Hausverbrauch** hast du drei Möglichkeiten:
 
-- **Ein Gerät:** Der Wechselrichter oder ein Zähler liefert den Wert.
+- **Ein Gerät:** Der Wechselrichter oder ein Zähler liefert den Wert. Bei einem Wechselrichter hakst du
+  an, welche weiteren Wechselrichter und Speicher Sunflow dazuzählt, weil er sie nicht mitmisst. Was er
+  über „PV extern“ schon misst, zieht Sunflow ab; der Wert stimmt also auch, wenn diese Messung ausfällt.
+  Nur die Energiebilanz rechnet mit den Zählern des Wechselrichters, dort fehlt die Energie des Ausfalls.
 - **Aus PV, Netz und Speicher berechnet:** Sunflow nimmt PV plus Netzbezug minus Ladeleistung, mit
   allen Wechselrichtern. Die Wandlungsverluste stecken dann im Hausverbrauch.
 - **Eigener Sensor:** mit „Verbrauchszähler von Hand“ ein eigener Zähler oder ein Template-Sensor; er
@@ -171,9 +174,7 @@ Für den **Hausverbrauch** hast du drei Möglichkeiten:
 
 „Automatisch“ rechnet auch dann selbst, wenn der Wechselrichter einen anderen nicht mitmisst („wird
 zusätzlich gemessen von“ steht auf „niemandem“): Sein Hausverbrauch wäre um dessen Leistung zu
-niedrig. Die Wahl gilt für Live, Verlauf, Aufzeichnung, Energiebilanz und Lastprognose. Fällt nur
-die Messung des anderen Wechselrichters vorübergehend aus, lass die Zuordnung stehen und wähle so
-lange „Aus PV, Netz und Speicher berechnet“.
+niedrig. Die Wahl gilt für Live, Verlauf, Aufzeichnung, Energiebilanz und Lastprognose.
 
 Die Gegenprobe vergleicht die Messwerte miteinander und meldet, ob die Bilanz aufgeht.
 

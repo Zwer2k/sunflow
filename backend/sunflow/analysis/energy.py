@@ -15,7 +15,7 @@ from typing import Any
 from sunflow.config.models import SunflowConfig
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
-from sunflow.devices.site import device_parameters, house_load_device, measurement_device
+from sunflow.devices.site import added_plants, device_parameters, house_load_device, measurement_device
 from sunflow.ha import HAClient
 
 # Balance keys that belong to one measured quantity: only its device counts
@@ -93,6 +93,13 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
         "grid": measurement_device(config, profiles, "grid", snapshot),
         "load": house_load_device(config, profiles, snapshot),
     }
+    # Plants the user adds to the house load whose energy its counter does not hold
+    load = chosen["load"]
+    missed = [
+        plant for plant in added_plants(config, profiles, load)[0]
+        if load is not None and ((link := config.measured_by.get(plant.id)) is None or link.device_id != load.id)
+    ]
+    fed: dict[str, list[str]] = {}
     # Plants whose yield the counter of the device measuring them already contains
     counted = {
         device_id
@@ -110,17 +117,24 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
                 profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()}
             )
         }
+        # Without a yield counter of its own: its strings as Sunflow counts them from the power
+        yields = (
+            [roles["pv_energy"].entity_id] if "pv_energy" in roles and roles["pv_energy"].entity_id
+            else string_counters.get(device.id, []) if "pv" in profile["capabilities"]
+            else []
+        )
+        # A hybrid's counters tell its PV, not what it feeds in
+        fed[device.id] = [] if "battery" in profile["capabilities"] else yields
         for role, key in ENERGY_ROLES.items():
             quantity = QUANTITY_KEYS.get(key)
             if quantity and (chosen[quantity] is None or chosen[quantity].id != device.id):
                 continue
             if key == "pv" and device.id in counted:
                 continue
-            if role in roles and roles[role].entity_id:
+            if key == "pv" and yields:
+                devices.setdefault(key, []).extend(yields)
+            elif role in roles and roles[role].entity_id:
                 devices.setdefault(key, []).append(roles[role].entity_id)
-            elif key == "pv" and "pv" in profile["capabilities"] and device.id in string_counters:
-                # Without a yield counter of its own: its strings as Sunflow counts them from the power
-                devices.setdefault(key, []).extend(string_counters[device.id])
         soc = roles.get("battery_soc")
         if soc and soc.entity_id:
             params = device_parameters(profile, device, snapshot, config.battery_modules.get(device.id))
@@ -129,6 +143,12 @@ def energy_sources(config: SunflowConfig, profiles: dict[str, dict[str, Any]], s
         ac, dc = roles.get("pv_energy"), roles.get("pv_dc_energy")
         if ac and dc and ac.entity_id and dc.entity_id:
             sources.inverters[device.name] = (ac.entity_id, dc.entity_id)
+    if "load" in devices:
+        if all(fed[plant.id] for plant in missed):
+            devices["load"] += [counter for plant in missed for counter in fed[plant.id]]
+        else:
+            # Not every plant is counted: the balance knows the consumption better
+            del devices["load"]
     dashboard = _dashboard_statistics(snapshot.energy_prefs)
     for key in ENERGY_ROLES.values():
         # On automatic the energy dashboard's grid (usually the utility meter) is the reference

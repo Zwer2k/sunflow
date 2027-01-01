@@ -1119,9 +1119,20 @@ class SunflowApp extends LitElement {
     }
   }
 
-  async _setMeasurement(quantity, deviceId) {
+  _setMeasurement(quantity, deviceId) {
+    return this._storeMeasurements(() => api.setMeasurements({ [quantity]: deviceId || null }));
+  }
+
+  _setLoadPlant(plants, id, added) {
+    // Plants in one measurement are only known together: taking one out takes out all of them
+    const { measured } = plants.find((p) => p.id === id);
+    const keep = plants.filter((p) => (p.id === id ? added : p.added && (added || !measured || !p.measured)));
+    return this._storeMeasurements(() => api.setLoadPlants(keep.map((p) => p.id)));
+  }
+
+  async _storeMeasurements(store) {
     try {
-      this._measurements = await api.setMeasurements({ [quantity]: deviceId || null });
+      this._measurements = await store();
       this._error = null;
     } catch (err) {
       this._error = t("Messquelle konnte nicht gespeichert werden: {error}", { error: err.message });
@@ -1150,10 +1161,23 @@ class SunflowApp extends LitElement {
               ${!m.selected && !m.effective && m.unmeasured.length
                 ? html`<span class="small muted help">${t("{name} misst {plants} nicht mit, sein Hausverbrauch wäre zu niedrig. Deshalb berechnet Sunflow ihn.", { name: m.automatic, plants: m.unmeasured.join(", ") })}</span>`
                 : nothing}
+              ${m.plants.length ? this._renderLoadPlants(m.plants, byId[m.selected]?.name) : nothing}
             </div>
           `;
         })}
       </section>
+    `;
+  }
+
+  /** Which other inverters count in addition to the one that gives the house load. */
+  _renderLoadPlants(plants, name) {
+    return html`
+      <span class="field-label">${t("Dazu zählt die Leistung von")}</span>
+      ${plants.map((p) => html`<label class="inline"><input type="checkbox" .checked=${p.added}
+        @change=${(e) => this._setLoadPlant(plants, p.id, e.target.checked)}> ${p.name}
+        ${p.power_w === null ? nothing : html`<span class="small muted">${t("jetzt {value}", { value: formatValue(p.power_w, "W") })}</span>`}</label>`)}
+      <span class="small muted help">${t("Wähle die Wechselrichter, die {name} nicht in seinen Hausverbrauch einrechnet.", { name })}
+        ${plants.some((p) => p.measured) ? t("Was er davon über „PV extern“ schon misst, zieht Sunflow ab, auch wenn diese Messung zeitweise ausfällt.") : nothing}</span>
     `;
   }
 

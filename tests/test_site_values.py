@@ -1,5 +1,6 @@
 """Tests for the site's PV, battery, grid and house load: measured, else from the balance."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +12,8 @@ from sunflow.config.models import DeviceConfig, MeasuredBy, RoleOverride, Sunflo
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.profiles import ProfileLibrary, load_profiles, load_schema
-from sunflow.devices.site_values import Term, site_values
+from sunflow.devices.site import site_status
+from sunflow.devices.site_values import Term, feed_in, site_values
 
 REPO = Path(__file__).resolve().parents[1]
 W = {"unit_of_measurement": "W"}
@@ -217,3 +219,99 @@ def test_choices_for_the_house_load(tmp_path: Path) -> None:
     assert (load["selected"], load["effective"], load["automatic"], load["unmeasured"]) == (None, None, "Sofar", ["WR"])
     assert (chosen["selected"], chosen["power_w"]) == ("balance", pytest.approx(600))
     assert grid.status_code == 422
+
+
+def _ext(pv_ext_kw: str, load_kw: str) -> Snapshot:
+    """The Sofar measuring that much of the other inverter."""
+    kw = {"unit_of_measurement": "kW"}
+    states = {"sensor.sofar_active_power_pv_ext": pv_ext_kw, "sensor.sofar_active_power_load_sys": load_kw}
+    return replace(TWO_PLANTS, states=TWO_PLANTS.states | {e: {"state": v, "attributes": kw} for e, v in states.items()})
+
+
+PV2 = PV.model_copy(update={"id": "pv2", "name": "WR 2"})
+
+
+@pytest.mark.parametrize(
+    ("devices", "measured_by", "added", "snapshot", "load"),
+    [
+        pytest.param([SOFAR, PV, GRID], {}, ["pv"], TWO_PLANTS, 2100.0, id="external-pv-not-wired"),
+        pytest.param([SOFAR, PV, GRID], SEEN, ["pv"], _ext("2.0", "2.1"), 2100.0, id="measured-counts-once"),
+        pytest.param([SOFAR, PV, GRID], SEEN, ["pv"], _ext("0", "0.1"), 2100.0, id="measurement-fails"),
+        pytest.param([SOFAR, PV, PV2, GRID], {}, ["pv2"], TWO_PLANTS, 2100.0, id="only-the-chosen-one"),
+        # One measurement of both: adding one alone would take the other out
+        pytest.param([SOFAR, PV, PV2, GRID], SEEN | {"pv2": SEEN["pv"]}, ["pv"], _ext("4.0", "4.1"), 4100.0, id="measured-together"),
+        # A meter measures the whole house
+        pytest.param([LOAD, PV, GRID], {}, ["pv"], TWO_PLANTS, 2600.0, id="nothing-added-to-a-meter"),
+    ],
+)
+def test_plants_added_to_the_house_load(
+    library: ProfileLibrary, devices: list[DeviceConfig], measured_by: dict[str, MeasuredBy], added: list[str],
+    snapshot: Snapshot, load: float,
+) -> None:
+    """The plants the user picks count on top of the chosen inverter's house load, each once, now and in the history."""
+    config = SunflowConfig(
+        devices=devices, measured_by=measured_by, load_plants=added, measurement_sources={"load": devices[0].id}
+    )
+
+    value = site_values(config, library.profiles, snapshot)["load"]
+    history = sum(
+        term.factor * float(snapshot.states[term.entity_id]["state"])
+        * {"W": 1, "kW": 1000}[snapshot.states[term.entity_id]["attributes"]["unit_of_measurement"]]
+        for term in value.terms
+    )
+
+    assert (value.value, value.origin) == (pytest.approx(load), "measured")
+    assert history == pytest.approx(load)
+
+
+def test_a_battery_added_to_the_house_load(library: ProfileLibrary) -> None:
+    """A plant without an AC output gives its PV minus what goes into its battery."""
+    config = SunflowConfig(devices=[SOFAR], measurement_sources={})
+    status = site_status(config.devices, library.profiles, TWO_PLANTS).devices[0]
+
+    power, terms = feed_in(status)
+
+    assert power == pytest.approx(100)
+    assert terms == [Term(entity_id="sensor.sofar_pv_power_total", factor=1.0), Term(entity_id="sensor.sofar_battery_power_total", factor=-1.0)]
+
+
+YIELD = {"entity_id": "sensor.pv_yield", "unique_id": "HV1_accumulated_yield_energy", "device_id": "ha_pv"}
+
+
+@pytest.mark.parametrize(
+    ("entities", "measured_by", "counters"),
+    [
+        pytest.param([YIELD], {}, ["sensor.sofar_load_consumption_total", "sensor.pv_yield"], id="yield-added"),
+        pytest.param([YIELD], SEEN, ["sensor.sofar_load_consumption_total"], id="already-in-the-counter"),
+        pytest.param([], {}, None, id="no-counter-so-the-balance"),
+    ],
+)
+def test_energy_of_an_added_plant(
+    library: ProfileLibrary, entities: list[dict[str, str]], measured_by: dict[str, MeasuredBy], counters: list[str] | None
+) -> None:
+    """The energy balance adds the yield of a plant the load counter misses."""
+    snapshot = replace(TWO_PLANTS, entities=[*TWO_PLANTS.entities, *entities])
+    config = SunflowConfig(
+        devices=[SOFAR, PV, GRID], measured_by=measured_by, load_plants=["pv"], measurement_sources={"load": "sofar"}
+    )
+
+    assert energy_sources(config, library.profiles, snapshot).statistics.get("load") == counters
+
+
+def test_choosing_the_plants(tmp_path: Path) -> None:
+    """They are offered once an inverter is the source; only plants can be added, and a removed one is forgotten."""
+    client = _client(tmp_path, [SOFAR, PV, GRID], TWO_PLANTS)
+    url = "/api/v1/config/measurements"
+
+    automatic = client.get(url).json()["load"]["plants"]
+    chosen = client.put(url, json={"load": "sofar"}).json()["load"]
+    added = client.put(f"{url}/plants", json=["pv"]).json()["load"]
+    meter = client.put(f"{url}/plants", json=["grid"])
+    config = client.app.state.store.load()
+    config.forget_device("pv")
+
+    assert automatic == []
+    assert (chosen["power_w"], chosen["plants"]) == (100, [{"id": "pv", "name": "WR", "added": False, "power_w": 2000, "measured": False}])
+    assert (added["power_w"], added["plants"][0]["added"]) == (2100, True)
+    assert meter.status_code == 422
+    assert config.load_plants == []
