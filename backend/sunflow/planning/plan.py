@@ -58,7 +58,7 @@ from .load_forecast import (
     unmeasured_consumers,
 )
 from .day_context import NOTHING, DayContext, away_power
-from .load_model import LoadModel
+from .load_model import LoadModel, fixed_fade
 from .optimizer import (
     DT_H,
     FULL_FRACTION,
@@ -2057,8 +2057,6 @@ DAY_NOWCAST_HALF_LIFE = timedelta(hours=3)
 DAY_NOWCAST_RANGE = (0.2, 1.5)
 # Less raw forecast energy than this over the last hours (Wh) says nothing about the day
 DAY_NOWCAST_MIN_WH = 600.0
-# Weight of the live consumption deviation halves over this time ahead
-LOAD_NOWCAST_HALF_LIFE = timedelta(minutes=30)
 # Twilight: the ratio of small values says nothing
 NOWCAST_MIN_W = 150.0
 # Cloud coverage (%) below which the sky counts as clear, and the share of the risk left then
@@ -2211,16 +2209,22 @@ def nowcast(inputs: list[SlotInput], live_pv_w: float, cloud: float | None = Non
     return result
 
 
-def load_nowcast(inputs: list[SlotInput], live_load_w: float) -> list[SlotInput]:
+def load_nowcast(inputs: list[SlotInput], live_load_w: float, model: LoadModel | None = None, recent_w: float | None = None) -> list[SlotInput]:
     """Start the consumption forecast at what the house uses now, fading into the forecast.
 
     The forecast knows typical hours, not the moment: someone away or a device running
-    now usually lasts a while, but less long than a cloud does.
+    now usually lasts a while, but less long than a cloud does. How long is learned (model), with the mean
+    deviation of the last hours (recent_w), where that did better than the fixed fade.
     """
     difference = live_load_w - inputs[0].load_w
+    ahead = difference * fixed_fade(len(inputs))
+    if model is not None and model.fade is not None and model.fade.useful and recent_w is not None:
+        learned = model.fade.ahead(difference, recent_w)[: len(inputs)]
+        ahead[:] = 0.0
+        ahead[: len(learned)] = learned
     return [
-        replace(slot, load_w=max(slot.load_w + difference * 0.5 ** ((t * SLOT) / LOAD_NOWCAST_HALF_LIFE), 0.0))
-        for t, slot in enumerate(inputs)
+        replace(slot, load_w=max(slot.load_w + float(more), 0.0))
+        for slot, more in zip(inputs, ahead, strict=True)
     ]
 
 
@@ -2314,6 +2318,7 @@ async def compute_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    recent_load_w: float | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2630,7 +2635,9 @@ async def compute_plan(
         inputs = nowcast(inputs, live_pv_w, cloud_now)
         measured = [max(a, b) for a, b in zip(measured, nowcast_weights(len(inputs), cloud_now), strict=True)]
     if live_load_w is not None and inputs:
-        inputs = load_nowcast(inputs, live_load_w)
+        # Nobody at home: the model expects the usual day, the plan does not
+        at_home = load_model if load_model is not None and load_model.useful and not day_context.is_away(start) else None
+        inputs = load_nowcast(inputs, live_load_w, at_home, recent_load_w)
     if (risk := PV_RISK[config.optimizer.pv_risk]) > 0:
         # Plan part of the way towards the pessimistic forecast: a shortfall costs grid
         # power at the full price, a surplus only the feed-in tariff

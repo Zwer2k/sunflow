@@ -12,6 +12,9 @@ trained on.
 Consumers that are only measured (stove, washing machine …) are learned apart where that
 predicts those days better: the regression then sees the load without them, and their
 usual power per hour, on workdays and at the weekend, comes on top.
+
+How long a deviation from the forecast lasts is learned as well: per quarter hour ahead the share of what the
+house uses more or less now, and of the mean of the last three hours.
 """
 
 from dataclasses import dataclass, replace
@@ -46,6 +49,39 @@ def _features(local: datetime, temperature: float, context: DayContext = NOTHING
     return row
 
 
+# A deviation is followed this many quarter hours; later it says nothing any more
+FADE_SLOTS = 12
+# Quarter hours of the longer look back
+RECENT_SLOTS = 12
+# Watts squared: without enough deviations the shares stay near zero
+FADE_RIDGE = 1e4
+MIN_FADE_SAMPLES = 500
+
+
+def fixed_fade(steps: int) -> np.ndarray:
+    """Shares of the deviation now that are expected ahead while nothing better is learned: half after 30 minutes."""
+    return 0.5 ** (np.arange(steps) / 2)
+
+
+@dataclass(kw_only=True)
+class LoadFade:
+    """How a deviation from the forecast goes on, and how well that did on unseen days (energy of 3 h, Wh)."""
+
+    # [deviation now, mean deviation of the last three hours][quarter hour ahead]
+    weights: np.ndarray
+    error: float
+    error_fixed: float
+
+    @property
+    def useful(self) -> bool:
+        """Better than the fixed fade on the held out days."""
+        return self.error < self.error_fixed
+
+    def ahead(self, now_w: float, recent_w: float) -> np.ndarray:
+        """Deviation (W) expected in each quarter hour from now on."""
+        return np.array([now_w, recent_w]) @ self.weights
+
+
 @dataclass(kw_only=True)
 class LoadModel:
     """Fitted coefficients and how well they did on unseen days."""
@@ -60,6 +96,7 @@ class LoadModel:
     # Error (root mean square per hour, W) with and without learning them apart; None: not compared yet
     error_apart: float | None = None
     error_whole: float | None = None
+    fade: LoadFade | None = None
 
     @property
     def useful(self) -> bool:
@@ -90,6 +127,7 @@ class LoadModel:
             "appliances_apart": self.appliance_w is not None,
             "error_apart": self.error_apart,
             "error_whole": self.error_whole,
+            "fade": {"error": self.fade.error, "error_fixed": self.fade.error_fixed, "useful": self.fade.useful} if self.fade else None,
         }
 
 
@@ -240,4 +278,57 @@ def fit(
         error_model=error_model,
         error_average=error_average,
     )
-    return _learn_apart(model, rows, tz, threshold, appliances, context) if appliances else model
+    if appliances:
+        model = _learn_apart(model, rows, tz, threshold, appliances, context)
+    everything = _samples(rows, tz, None, context)
+    held_out = replace(model, coefficients=coefficients, appliance_w=None)
+    return replace(model, fade=_learn_fade(held_out, everything, split, context))
+
+
+def deviations(model: LoadModel, samples: list[tuple[datetime, float, float]], context: DayContext = NOTHING) -> dict[datetime, float]:
+    """Measured minus predicted base load (W) by quarter hour (UTC)."""
+    return {local.astimezone(UTC): load - model.predict(local, temperature, context) for local, temperature, load in samples}
+
+
+def recent_deviation(model: LoadModel, rows: list[dict[str, Any]], tz: tzinfo, context: DayContext = NOTHING) -> float | None:
+    """Mean deviation (W) over the recorded quarter hours given; None without any."""
+    values = list(deviations(model, _samples(rows, tz, None, context), context).values())
+    return sum(values) / len(values) if values else None
+
+
+def _learn_fade(
+    model: LoadModel, samples: list[tuple[datetime, float, float]], split: datetime, context: DayContext
+) -> LoadFade | None:
+    """The shares from the days before split, compared with the fixed fade on those after; model: fitted before split."""
+    step = timedelta(minutes=15)
+    off = deviations(model, samples, context)
+    seen: dict[bool, tuple[list[list[float]], list[list[float]]]] = {False: ([], []), True: ([], [])}
+    for moment in off:
+        before = [off.get(moment - step * k) for k in range(1, RECENT_SLOTS + 1)]
+        after = [off.get(moment + step * k) for k in range(FADE_SLOTS)]
+        if None in before or None in after:
+            continue
+        x, y = seen[moment >= split]
+        x.append([before[0], sum(before) / RECENT_SLOTS])  # type: ignore[arg-type,list-item]
+        y.append(after)  # type: ignore[arg-type]
+    (x, y), (x_test, y_test) = seen[False], seen[True]
+    if len(x) < MIN_FADE_SAMPLES or not x_test:
+        return None
+    known, went = np.array(x), np.array(y)
+    squares, products = known.T @ known + np.eye(2) * FADE_RIDGE, known.T @ went
+    weights = np.linalg.solve(squares, products)
+    # A share below zero makes no sense; the other one alone is then another one than both together
+    alone = products / np.diag(squares)[:, None]
+    for share in (0, 1):
+        negative = weights[share] < 0
+        weights[1 - share, negative] = alone[1 - share, negative]
+    weights = np.clip(weights, 0.0, 1.0)
+    # The running quarter hour is what is measured; anything else would look like a deviation from the plan
+    weights[:, 0] = 1.0, 0.0
+    now, then = np.array(x_test), np.array(y_test)
+
+    def error(expected: np.ndarray) -> float:
+        # The plan needs the energy of the next hours; squares, as a large miss costs more than several small ones
+        return float(np.sqrt(np.mean((then - expected).sum(axis=1) ** 2))) / 4
+
+    return LoadFade(weights=weights, error=error(now @ weights), error_fixed=error(now[:, :1] * fixed_fade(FADE_SLOTS)))
