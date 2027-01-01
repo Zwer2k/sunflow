@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.85.4
+
+### New
+
+Property: a button in the editor hides the trees while you work on what stands behind or below them; the shading calculation still includes them
+
+### Fixed
+
+Property: a click on a small paved area beside a tree, a house or the meter chooses that area; what stood nearby used to take the click
+
 ## 0.85.3
 
 ### New
