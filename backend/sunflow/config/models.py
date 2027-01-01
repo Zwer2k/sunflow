@@ -94,6 +94,10 @@ class FlexSettings(BaseModel):
     uses_battery: bool = True
     # Price of the alternative heat source (district heating, gas) in ct per kWh of heat
     alternative_cost_ct: float | None = None
+    # Hot water: heat the tank through to this temperature against legionella; None: off, only the user switches it on
+    legionella_c: float | None = Field(default=None, ge=55, le=80)
+    # At the latest this many days after it was last that hot
+    legionella_days: int = Field(default=7, ge=1, le=30)
 
 
 class AuxBatteryGuard(BaseModel):

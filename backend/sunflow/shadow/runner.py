@@ -45,6 +45,7 @@ from sunflow.planning.appliances import hourly_powers, measured_appliances
 from sunflow.planning.day_context import NOTHING, DayContext, fetch_context, nobody_home
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
+from sunflow.planning.legionella import LegionellaWatch
 from sunflow.planning.load_forecast import HISTORY_DAYS
 from sunflow.planning.load_model import MIN_DAYS as LOAD_MODEL_DAYS, RECENT_SLOTS, LoadModel, fit as fit_load_model, recent_deviation
 from sunflow.planning.plan import (
@@ -230,6 +231,7 @@ async def current_plan(
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
     recent_load_w: float | None = None,
+    legionella: LegionellaWatch | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -260,6 +262,7 @@ async def current_plan(
         promised,
         due,
         recent_load_w,
+        legionella,
     )
 
 
@@ -505,6 +508,8 @@ class ShadowRunner:
         self.heat_pump: Any = None
         # Awnings of the property scene moved by sun, wind and rain (control/awning.py)
         self.awnings: Any = None
+        # When hot water tanks were last heated through (set by the app)
+        self.legionella: LegionellaWatch | None = None
         self._home: tuple[float, float] | None = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
@@ -588,6 +593,9 @@ class ShadowRunner:
                     self._recent_pv.append(sample.pv_w)
                 self.last_sample = sample
                 self.last_sample_at = datetime.now(UTC)
+                if self.legionella is not None and self.legionella.observe(self._store.load(), sample.levels, self.last_sample_at):
+                    _LOGGER.info("Replanning early: heating the hot water through has ended")
+                    self.request_replan()
                 if self.counters is not None and sample.strings:
                     self.counters.add({k: w for k, w in sample.strings.items() if k not in sample.missing}, self.last_sample_at)
         except Exception as err:
@@ -1501,6 +1509,7 @@ class ShadowRunner:
             promised={i.device_id: (i.vehicle_id, i.promised) for i in self.latest.flex if i.promised} if self.latest else None,
             due={i.device_id: (i.vehicle_id, i.due, i.due_since) for i in self.latest.flex if i.due} if self.latest else None,
             recent_load_w=recent_load,
+            legionella=self.legionella,
         )
         self.latest = result
         if result.plan.slots:

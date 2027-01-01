@@ -20,6 +20,16 @@
 - Erlaubt die Wallbox weniger Strom als vorgegeben, zeigen Steuerung und Protokoll nach zwei
   Minuten eine Warnung.
 
+## „… liefert seit … keine neuen Werte“
+
+Ein Wechselrichter, Speicher oder Zähler misst laufend Leistung, aber 30 Minuten lang hat sich keiner seiner
+Werte geändert, auch kein Energiezähler. Meist ist die Verbindung unterbrochen und die Integration zeigt die
+letzten Werte weiter an. Sunflow behandelt sie dann wie „nicht verfügbar“: Es plant nicht mit dem alten
+Ladestand, steuert nicht danach und lernt nichts daraus. Prüfe die Verbindung zum Gerät (Adapter, Netzwerk)
+oder lade seine Integration in Home Assistant neu. Sobald sich ein Wert ändert, rechnet Sunflow wieder mit dem
+Gerät. Zeigt ein Gerät weniger als drei Messwerte (z. B. ein Zähler nur mit seiner Leistung), erkennt Sunflow
+das nicht.
+
 ## „Nicht eingeplant: Temperatur oder Ziel nicht lesbar“
 
 Ein Sensor des Verbrauchers ist gerade `unavailable` oder `unknown`. Prüfe ihn in Home Assistant;
