@@ -486,3 +486,49 @@ def test_the_year_counts_the_light_from_above() -> None:
 ])
 def test_how_much_of_an_opening_above_a_table_sees(box: list[float], share: float) -> None:
     assert js("return daylight.ceilingSeen(...box)", box=box) == pytest.approx(share, abs=0.002)
+
+
+def _skylight(**told: Any) -> dict[str, Any]:
+    """A window in the middle of the roof of a house of one room."""
+    return {"type": "skylight", "surface": "roof_top", "width": 1.0, "height": 1.0, "offset": 0, "offset_up": 2.36, **told}
+
+
+@pytest.mark.parametrize(("told", "median"), [
+    pytest.param({}, 0.904, id="square"),
+    pytest.param({"width": 2.0}, 2.515, id="wide"),
+    pytest.param({"height": 1.5, "offset_up": 2.11}, 1.659, id="long"),
+])
+def test_light_through_a_flat_roof(told: dict[str, Any], median: float) -> None:
+    """As rays followed one by one through glass, shaft and room by a second program tell."""
+    [[now, *_]] = _medians(_house(BEDROOM, [], roof_parts=[_skylight(**told)]))
+    assert now == pytest.approx(median, rel=0.1)
+
+
+def test_a_window_in_the_roof_adds_to_those_in_the_walls() -> None:
+    [[window, *_]] = _medians(_house(BEDROOM, [_window()]))
+    [[both, *_]] = _medians(_house(BEDROOM, [_window()], roof_parts=[_skylight()]))
+    assert both > 2 * window
+
+
+def test_a_window_in_the_roof_lights_the_room_below_it() -> None:
+    """Not the one next to it, behind a wall without a door."""
+    house = _divided([]) | {"openings": [], "roof_parts": [_skylight(offset_up=1.5)]}
+    [front, back] = [now for now, *_ in _medians(house)]
+    assert front > 0.5
+    assert back == 0
+
+
+@pytest.mark.parametrize(("roof", "floors"), [
+    pytest.param({"shape": "gable", "pitch_front": 35}, 1, id="attic-between"),
+    pytest.param({"shape": "flat", "overhang": 0, "parapet": 0}, 2, id="storey-between"),
+])
+def test_a_window_in_the_roof_lights_only_what_is_right_below(roof: dict[str, Any], floors: int) -> None:
+    surface = {"gable": "roof_front", "flat": "roof_top"}[roof["shape"]]
+    assert _medians(_house(BEDROOM, [], roof=roof, floors=floors, roof_parts=[_skylight(surface=surface, offset_up=1.0)])) == [[0, 0, 0, 0]]
+
+
+def test_the_sun_shines_in_through_the_roof() -> None:
+    """High in June it reaches the table, dimmed by the glass only; low in December it stays in the shaft."""
+    june, december = (_at(_house(BEDROOM, [], roof_parts=[_skylight()]), month, NOON, clear=True) for month in (5, 11))
+    assert 0.28 * june["outside"] < june["most"][0] < 0.4 * june["outside"]
+    assert 0 < december["most"][0] < 0.1 * december["outside"]
