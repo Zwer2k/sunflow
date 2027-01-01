@@ -83,6 +83,21 @@
       "surplus": {
         "name": "PV-Überschuss"
       },
+      "pv_power": {
+        "name": "PV-Leistung"
+      },
+      "house_consumption": {
+        "name": "Hausverbrauch"
+      },
+      "grid_power": {
+        "name": "Netzleistung"
+      },
+      "battery_power": {
+        "name": "Speicherleistung"
+      },
+      "battery_level": {
+        "name": "Ladestand Speicher"
+      },
       "plan_updated": {
         "name": "Plan aktualisiert"
       },

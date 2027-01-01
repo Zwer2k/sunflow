@@ -69,6 +69,7 @@ Je Prognose gibt es zusätzlich die Sensoren „Prognose heute“, „Prognose R
 | Strompreis jetzt, Günstigstes Fenster, Günstigster Preis | aus dem Tarif des Plans |
 | Speicher in einer Stunde | geplanter Ladestand |
 | Ersparnis des Plans | gegenüber reinem Eigenverbrauch, über den Planzeitraum |
+| PV-Leistung, Hausverbrauch, Netzleistung, Speicherleistung, Ladestand Speicher | aktuelle Messwerte aller Geräte zusammen, wie auf der Seite „Live“, jede Minute. Netz: + Bezug, − Einspeisung; Speicher: + Laden, − Entladen. Ein Sensor erscheint, sobald es seinen Wert gibt (ohne Speicher keine Speichersensoren); fehlt die Messung länger als drei Minuten, steht er auf „unbekannt“ |
 | PV-Überschuss (Sensor und Binärsensor) | PV minus Verbrauch; an ab 300 W, für eigene Automationen |
 | Laden aus dem Netz, PV begrenzt | was der Plan gerade tut |
 | Plan | Problem, wenn der Plan älter als 30 Minuten ist oder fehlschlug |

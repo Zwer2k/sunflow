@@ -83,6 +83,21 @@
       "surplus": {
         "name": "PV surplus"
       },
+      "pv_power": {
+        "name": "PV power"
+      },
+      "house_consumption": {
+        "name": "House consumption"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "battery_power": {
+        "name": "Battery power"
+      },
+      "battery_level": {
+        "name": "Battery level"
+      },
       "plan_updated": {
         "name": "Plan updated"
       },

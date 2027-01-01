@@ -67,6 +67,7 @@ sensors "Prognose heute" (today), "Prognose Rest heute" (rest of today), "Progno
 | Strompreis jetzt, Günstigstes Fenster, Günstigster Preis (price now, cheapest window, cheapest price) | from the plan's tariff |
 | Speicher in einer Stunde (battery in one hour) | planned state of charge |
 | Ersparnis des Plans (plan savings) | compared to plain self-consumption, over the plan period |
+| PV-Leistung, Hausverbrauch, Netzleistung, Speicherleistung, Ladestand Speicher (PV power, house consumption, grid power, battery power, battery level) | measured now, all devices together, as on the page "Live", every minute. Grid: + import, − feed-in; battery: + charging, − discharging. A sensor appears once its value exists (no battery: no battery sensors); without a measurement for more than three minutes it is "unknown" |
 | PV-Überschuss (PV surplus, sensor and binary sensor) | PV minus consumption; on from 300 W, for your own automations |
 | Laden aus dem Netz, PV begrenzt (charging from grid, PV limited) | what the plan is doing right now |
 | Plan | problem if the plan is older than 30 minutes or failed |

@@ -650,11 +650,14 @@ class ShadowRunner:
                     # Plugged in, unplugged or a card scanned: the car is planned now, not at the next quarter hour
                     _LOGGER.info("Replanning early: wallbox plugged, unplugged or card changed")
                     self.request_replan()
-                # Old live values (samples failing) would steer by what was, not what is
-                fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
-                await self._control(snapshot, now, self.last_sample if fresh else None)
+                await self._control(snapshot, now, self.fresh_sample(now))
             except Exception as err:
                 _LOGGER.warning("Control step failed: %s", err, exc_info=not isinstance(err, HAError))
+
+    def fresh_sample(self, now: datetime) -> Sample | None:
+        """The latest live values; None once samples fail: old ones tell what was, not what is."""
+        fresh = self.last_sample_at is not None and now - self.last_sample_at <= SAMPLE_MAX_AGE
+        return self.last_sample if fresh else None
 
     def followed(self) -> PlanResult | None:
         """The plan the control follows: without the battery's values the consumers go on with the last one that had them."""
