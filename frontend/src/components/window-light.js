@@ -14,7 +14,7 @@ const REVEAL = 0.15;
 // Settings that change nothing about the light: how things look and are called, what they are wired to, what the yield is worked out from and
 // what is inside; an awning is worked out rolled in and out. The windows count apart, by where they are
 export const UNLIT = new Set([
-  "name", "labels", "plans", "inner_wall", "outer_wall", "outer_walls", "openings", "windows", "blank", "wall_material", "stripes", "entity", "area", "entities", "device", "hub", "control", "extension", "route", "port", "entry",
+  "name", "labels", "plans", "inner_wall", "outer_wall", "outer_walls", "openings", "windows", "blank", "wall_material", "stripes", "entity", "area", "entities", "device", "hub", "shutter", "control", "extension", "route", "port", "entry",
   "plane", "strings", "optimizers", "foreign", "installed", "ref", "power_wp", "current_a", "temp_coefficient", "noct", "first_year_loss", "yearly_loss", "half_cut", "bifacial", "bifaciality",
 ]);
 const [SUMMER, WINTER] = [[5, 6, 7], [11, 0, 1]];

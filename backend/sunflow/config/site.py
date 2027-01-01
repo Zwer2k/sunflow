@@ -274,6 +274,7 @@ class RoofPart(Strict):
     roof: Literal["shed", "gable", "flat"] = setting("shed", description="Dormer: its roof (shed rising to the main roof, gable, or flat).", level="basic")
     pitch: float = setting(12.0, description="Dormer: pitch of its own roof in degrees (shed: lower than the main roof).", ge=0, le=60)
     window: bool = setting(True, description="Dormer: a window in its front.")
+    shutter: bool = setting(False, description="Roof window or a dormer's window: with a roller shutter; the light in the rooms can then be worked out with it lowered.", level="basic")
     color: str | None = setting(None, description="Colour; none: walls and roof of the building.", ui="color", pattern=COLOR)
 
 
@@ -389,6 +390,7 @@ class Opening(Strict):
     reveal: float = setting(0.15, description="How deep the glass sits behind the wall's outside, in metres: a deep one takes light that comes in at an angle.", level="basic", ge=0, le=1)
     columns: int = setting(1, description="Panes side by side, divided by the frame.", level="basic", ge=1, le=12)
     rows: int = setting(1, description="Panes above each other.", level="basic", ge=1, le=8)
+    shutter: bool = setting(False, description="Windows and glass doors: with a roller shutter; the light in the rooms can then be worked out with it lowered.", level="basic")
     glass: DoorGlass | None = setting(None, description="Front and garage doors: the glass in it, which lets light in; none: a closed door.", level="basic")
     well: LightWell | None = setting(
         None, description="The light well or outside stairs before it where it lies below the ground. None: in the basement a plain light well wherever the ground needs one, elsewhere none.", level="basic",

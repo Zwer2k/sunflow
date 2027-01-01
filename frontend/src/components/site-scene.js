@@ -1122,16 +1122,16 @@ export class SfSiteScene extends LitElement {
     return this._closed(() => windowLight(this._lightScene(id), progress));
   }
 
-  /** The brightness of a building's rooms on a grey day (lib/site/room-light.js); null once alive says nobody waits for it. */
-  async computeRoomLight(id, progress, alive) {
+  /** The brightness of a building's rooms on a grey day (lib/site/room-light.js), its shutters as far down as told there; null once alive says nobody waits for it. */
+  async computeRoomLight(id, shutters, progress, alive) {
     if (!this.site || !this._objects.has(id)) return null;
-    return this._closed(() => roomLight(this._lightScene(id), progress, alive));
+    return this._closed(() => roomLight({ ...this._lightScene(id), shutters }, progress, alive));
   }
 
   /** When the sun comes into a room; null without a place on earth, or once nobody waits for it. */
-  async computeRoomSun(id, floor, room, progress, alive) {
+  async computeRoomSun(id, shutters, floor, room, progress, alive) {
     if (!this.site || !this.location || !this._objects.has(id)) return null;
-    return this._closed(() => roomSun(this._lightScene(id), floor, room, progress, alive));
+    return this._closed(() => roomSun({ ...this._lightScene(id), shutters }, floor, room, progress, alive));
   }
 
   /** The scene as light is worked out in it, for a building's windows and rooms. */

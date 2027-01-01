@@ -7,6 +7,7 @@ import { BASEMENT, floorsOf } from "../lib/site/openings.js";
 import { BRIGHTNESS_SCALE, brightnessColor } from "../lib/site/palette.js";
 import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
+import { shuttersNow } from "../lib/site/room-states.js";
 import { AWNING, PLANNED, awningsIn, caseIn } from "../lib/site/window-light.js";
 import { uiSheet } from "../lib/ui.js";
 import { locale, t } from "../lib/i18n.js";
@@ -55,6 +56,7 @@ const SKIES = { grey: t("trüb"), clear: t("sonnig") };
 /** A floor's rooms without and with the planned modules, the awnings rolled in or out. */
 const casesOf = (values, out) => [values[out], values[out | PLANNED]];
 const pairsOf = (floor, out) => ({ ...floor, rooms: floor.rooms.map((room) => ({ ...room, values: casesOf(room.values, out), median: casesOf(room.median, out), read: casesOf(room.read, out) })) });
+const pairsIn = (found, out) => ({ ...found, floors: found.floors.map((floor) => pairsOf(floor, out)) });
 const SAID = { grey: t("Trüb"), clear: t("Sonnig") };
 // A place this bright (hundreds of lux) has the sun on it
 const SUNLIT = 20;
@@ -67,12 +69,17 @@ const slotNow = () => {
 };
 const clock = (slot) => `${FROM_HOUR + Math.floor(slot / 2)}:${slot % 2 ? "30" : "00"}`;
 
-/** What brightness depends on: a change of it makes the numbers old. Names, colours and wiring do not. */
-export function roomLightKey(site, location) {
+/** Whether a building has a window with a shutter, also in its roof. */
+const hasShutters = (object) => [object, ...(object.wings ?? [])].some(({ openings, roof_parts: parts }) => [...(openings ?? []), ...(parts ?? [])].some(({ shutter }) => shutter));
+/** How far up the shutters are, in words. */
+const openWord = (down) => (down <= 0 ? t("offen") : down >= 1 ? t("zu") : t("{share} % offen", { share: Math.round((1 - down) * 100) }));
+
+/** What brightness depends on: a change of it makes the numbers old. Names, colours and wiring do not; which windows have shutters only counts with some of them down (see loweredOn in room-light.js). */
+export function roomLightKey(site, location, shutters = null) {
   const { objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share } = site;
-  return JSON.stringify([objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, location],
+  return JSON.stringify([objects, terrain, north, borders, horizon, ground, width, depth, outline, diffuse_share, location, shutters],
     // The colour of a light well counts: a white one is brighter
-    (key, value) => (key === "well" && value ? JSON.stringify(value) : (UNLIT.has(key) && !COUNTS.has(key)) || key.endsWith("color") ? undefined : value));
+    (key, value) => (key === "well" && value ? JSON.stringify(value) : (UNLIT.has(key) && !COUNTS.has(key) && !(key === "shutter" && shutters !== null)) || key.endsWith("color") ? undefined : value));
 }
 
 /** A room's brightness as a picture: canvas pixels of PIXEL metres, coloured by its light, with a line where it was very bright before. */
@@ -130,6 +137,9 @@ class SunflowRoomLight extends LitElement {
     scene: { attribute: false },
     location: { attribute: false },
     kept: { attribute: false },
+    // What Home Assistant knows of the rooms: its areas, and the states by entity
+    areas: { attribute: false },
+    states: { attribute: false },
     _progress: { state: true },
     _error: { state: true },
     _pointed: { state: true },
@@ -234,6 +244,23 @@ class SunflowRoomLight extends LitElement {
     return this.kept.result?.id === this._building?.id ? this.kept.result : null;
   }
 
+  /** How far down the shutters are in what is worked out: one number, or by room; null with all up. */
+  get _shutters() {
+    const { shutters } = this.kept;
+    return shutters && this._building && hasShutters(this._building) ? shutters : null;
+  }
+
+  /** The result with the shutters up, where the scene is still the same. */
+  get _unshaded() {
+    const { base } = this.kept;
+    return base && base.result.id === this._building?.id && base.result.key === roomLightKey(this.site, this.location) ? base : null;
+  }
+
+  _lower(shutters, read = null) {
+    this._again = true;
+    this._keep({ shutters: shutters || null, read });
+  }
+
   _keep(changes) {
     Object.assign(this.kept, changes);
     this.requestUpdate();
@@ -244,7 +271,8 @@ class SunflowRoomLight extends LitElement {
     this._again = false;
     const building = this._building;
     if (!building || !floorsOf(building).some((floor) => isPlanned(building, floor))) return;
-    const key = roomLightKey(this.site, this.location);
+    const shutters = this._shutters;
+    const key = roomLightKey(this.site, this.location, shutters);
     if (this._running === key) return;
     clearTimeout(this._timer);
     this._run += 1;
@@ -252,11 +280,17 @@ class SunflowRoomLight extends LitElement {
     this._progress = null;
     // A change taken back leaves the result as good as it was
     if (this._result?.key === key) return;
+    const base = shutters ? null : this._unshaded;
+    if (base) {
+      this._pictures.clear();
+      Object.assign(this.kept, base, { lit: null });
+      return;
+    }
     this._running = key;
-    this._timer = setTimeout(() => this._compute(building.id, key), WAIT_MS);
+    this._timer = setTimeout(() => this._compute(building.id, key, shutters), WAIT_MS);
   }
 
-  async _compute(id, key) {
+  async _compute(id, key, shutters) {
     const run = this._run;
     const alive = () => run === this._run;
     const started = performance.now();
@@ -264,11 +298,12 @@ class SunflowRoomLight extends LitElement {
     try {
       // The scene draws a change first
       await this.scene.updateComplete;
-      const result = await this.scene.computeRoomLight(id, (share) => { if (alive() && performance.now() - started > WAIT_MS) this._progress = share; }, alive);
+      const result = await this.scene.computeRoomLight(id, shutters, (share) => { if (alive() && performance.now() - started > WAIT_MS) this._progress = share; }, alive);
       if (!alive()) return;
       if (result) {
         this._pictures.clear();
-        this._keep({ result: { ...result, id, key }, suns: new Map(), years: new Map(), lit: null });
+        const found = { result: { ...result, id, key, shutters }, suns: new Map(), years: new Map() };
+        this._keep({ ...found, lit: null, ...(!shutters && { base: found }) });
       }
     } catch (err) {
       if (alive()) this._error = err.message;
@@ -287,7 +322,7 @@ class SunflowRoomLight extends LitElement {
     if (!this.location || !suns || suns.has(key)) return;
     suns.set(key, null);
     try {
-      const found = await this.scene.computeRoomSun(result.id, floor, room, undefined, () => this.isConnected && this.kept.suns === suns);
+      const found = await this.scene.computeRoomSun(result.id, result.shutters, floor, room, undefined, () => this.isConnected && this.kept.suns === suns);
       if (found) suns.set(key, found);
       else suns.delete(key);
     } catch (err) {
@@ -515,6 +550,36 @@ class SunflowRoomLight extends LitElement {
         ${this.location ? t("Von {from} bis {to} gilt sie als eingefahren.", { from, to }) : nothing}</p>` : nothing}`;
   }
 
+  /** How far down the shutters are in all that is shown, and what they take of the rooms' light. */
+  _renderShutters() {
+    const building = this._building;
+    const told = shuttersNow(building, this.areas, this.states);
+    if (!hasShutters(building)) {
+      return Object.keys(told).length ? html`<p>${t("Home Assistant kennt hier Rollläden. Setz bei den Fenstern das Häkchen „mit Rollladen“, dann rechnet Sunflow damit.")}</p>
+        <button class="secondary wide" @click=${() => this._tell("plan", { id: building.id, floor: this.kept.floor ?? 0, tool: "window" })}>${icon("window", 16)}${t("Rollläden eintragen")}</button>` : nothing;
+    }
+    const { _shutters: shutters, _unshaded: base } = this;
+    const { read } = this.kept;
+    const byRoom = shutters !== null && typeof shutters === "object";
+    const down = byRoom ? 0 : shutters ?? 0;
+    const compared = shutters && !this._stale && base;
+    const names = compared ? this._rooms(pairsIn(this._result, this._out)).flatMap(({ floor, room, name }) => {
+      const before = base.result.floors.find((entry) => entry.floor === floor.floor)?.rooms.find((entry) => entry.id === room.id)?.median[this._out] ?? 0;
+      const share = before >= LEVELS[0] ? room.median[0] / before : 1;
+      return share < LESS[0].from ? [room.shut && room.shut === room.windows ? name : t("{room} (etwa {n} % weniger)", { room: name, n: less(share) })] : [];
+    }) : [];
+    const rooms = byRoom ? building.plans.flatMap(({ floor, rooms: all }) => all.flatMap((room, index) => {
+      const at = shutters[`${floor}/${room.id}`];
+      return at === undefined ? [] : [`${room.name || t("Raum {number}", { number: index + 1 })} ${openWord(at)}`];
+    })) : [];
+    return html`<div class="when">
+        <label for="shutters">${t("Rollläden")}</label><input id="shutters" type="range" min="0" max="100" step="10" .value=${String(Math.round((1 - down) * 100))} aria-valuetext=${byRoom ? t("wie in Home Assistant") : openWord(down)}
+          @input=${(event) => this._lower(1 - Number(event.target.value) / 100)} /><output>${byRoom ? t("je Raum") : openWord(down)}</output>
+        ${Object.keys(told).length ? html`<button class="secondary" @click=${() => this._lower(Object.values(told).some(Boolean) ? told : null, Date.now())}>${t("Rollläden wie jetzt")}</button>` : nothing}</div>
+      ${read ? html`<p>${t("Stellung aus Home Assistant um {time} Uhr:", { time: new Date(read).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })} ${byRoom ? `${rooms.join(", ")}. ${t("Andere Räume gelten als offen.")}` : t("alle offen")}</p>` : nothing}
+      ${compared ? html`<p>${names.length ? t("Die Rollläden nehmen Licht: {rooms}.", { rooms: listed(names) }) : t("Die Rollläden nehmen keinem Raum spürbar Licht.")}</p>` : nothing}`;
+  }
+
   _renderPlans(result, first) {
     const building = this._building;
     const floors = this._timed?.floors ?? result.floors;
@@ -523,7 +588,7 @@ class SunflowRoomLight extends LitElement {
     const [large, set] = [line ? this.kept.large ?? null : 0, (which) => this._keep({ large: this.kept.large === which ? null : which })];
     const shown = large === null ? [0, 1] : [large];
     const caption = (which) => (this._pointed?.which === which ? this._pointed.text : line ? [t("bisher"), t("mit Modulen")][which] : floorShort(floor.floor, this._building));
-    return html`${this._renderWhen()}${this._renderAwning()}
+    return html`${this._renderWhen()}${this._renderAwning()}${this._renderShutters()}
       ${result.floors.length > 1 ? html`<div class="seg">${result.floors.map((entry) => html`<button aria-pressed=${String(entry.floor === floor.floor)} @click=${() => this._keep({ floor: entry.floor })}>${floorShort(entry.floor, this._building)}</button>`)}</div>` : nothing}
       <div class="plans ${shown.length === 1 ? "one" : ""} ${this._stale ? "old" : ""}">${shown.map((which) => html`<button class="plan" aria-pressed=${String(large === which)}
         title=${line ? (large === null ? t("Groß zeigen") : t("Beide zeigen")) : building.name ?? ""} @click=${() => { if (line) set(which); }}>${this._drawPlan(floor, which, line)}<span>${caption(which)}</span></button>`)}</div>
@@ -546,6 +611,7 @@ class SunflowRoomLight extends LitElement {
     const notes = [
       share < LESS[0].from ? t("etwa {n} % weniger", { n: less(share) }) : null,
       room.windows ? null : t("ohne Fenster nach außen"),
+      room.shut && room.shut === room.windows ? t("Rollläden zu") : null,
       room.assumed ? t("Fenster angenommen") : null,
       room.frontDoor && !after ? t("Haustür ohne Glas gerechnet") : null,
       room.stairs && !room.linked && !after ? t("Licht durch die Treppenöffnung zählt erst, wenn beide Etagen eingeteilt sind") : null,
@@ -673,7 +739,7 @@ class SunflowRoomLight extends LitElement {
     const building = this._building;
     if (!building) return html`<p>${t("Noch kein Gebäude in der Szene.")}</p>`;
     const choice = this._buildings.length > 1
-      ? html`<select aria-label=${t("Gebäude")} @change=${(event) => { this._again = true; this._keep({ id: event.target.value, room: null, floor: null }); }}>
+      ? html`<select aria-label=${t("Gebäude")} @change=${(event) => { this._again = true; this._keep({ id: event.target.value, room: null, floor: null, shutters: null, read: null }); }}>
           ${this._buildings.map((object) => html`<option value=${object.id} .selected=${object === building}>${object.name || t("Gebäude")}</option>`)}</select>`
       : nothing;
     const floors = floorsOf(building);
@@ -684,19 +750,21 @@ class SunflowRoomLight extends LitElement {
     }
     this._awnings = this.site.objects.some((object) => object.kind === "awning");
     this._out = this._awnings && this.kept.awning ? AWNING : 0;
-    const shown = (found) => found && { ...found, floors: found.floors.map((floor) => pairsOf(floor, this._out)) };
+    const shown = (found) => found && pairsIn(found, this._out);
     const result = shown(this._result);
     // Of the same result and sky; the time may be the one before while the next is worked out
     this._timed = shown(this._sky && this.kept.lit?.sky === this._sky ? this.kept.lit : null);
-    this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location);
+    this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location, this._shutters);
     const rooms = result ? this._rooms(result) : [];
+    // What the modules take is told for shutters that are up
+    const open = this._shutters && this._unshaded ? shown(this._unshaded.result) : result;
     const guessed = result?.floors.find((floor) => floor.rooms.some((room) => room.assumed));
     return html`${choice}
       ${this._error ? html`<p role="alert">${t("Licht in den Räumen nicht berechnet: {error}", { error: this._error })}</p>` : nothing}
       ${this._progress !== null || !result ? html`<progress max="1" .value=${this._progress ?? 0} aria-label=${t("Berechnung läuft")}></progress>` : nothing}
       ${result
         ? html`
-            ${this._renderFinding(result, rooms)}
+            ${this._renderFinding(open, open === result ? rooms : this._rooms(open))}
             ${result.assumed.length ? html`<p>${t("Als geplant gerechnet: {names}. Steht es schon, stell das beim Carport um.", { names: result.assumed.map((object) => object.name || t("Carport")).join(", ") })}</p>` : nothing}
             ${this._renderPlans(result, rooms[0].floor)}
             <div class="rooms ${this._stale ? "old" : ""}">${rooms.map((entry) => this._renderRoom(entry))}

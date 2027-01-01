@@ -6,7 +6,7 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { ceilingOf, partsOfRoof, slopesIn } from "./attic.js";
-import { BASEMENT, atticOf, crossings, eavesOf, floorBase, floorHeight, hasFloor, isLeaf, lightOutline, openingBottom, openingOutline, wingOwner } from "./openings.js";
+import { BASEMENT, atticOf, crossings, eavesOf, floorBase, floorHeight, hasFloor, isLeaf, lightOutline, openingBottom, openingOutline, openingSize, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
@@ -87,7 +87,7 @@ function upright(edges, y0, y1, material) {
 }
 
 /** What of an outline lies at least so far in a direction. */
-function beyond(outline, way, from) {
+export function beyond(outline, way, from) {
   return outline.flatMap((a, index) => {
     const b = outline[(index + 1) % outline.length];
     const [p, q] = [dot(a, way) - from, dot(b, way) - from];
@@ -135,7 +135,7 @@ export function gapsIn(object, floor, a, b) {
     const door = isLeaf(opening);
     // Seen from outside its right is this wall's way back
     const placed = (outline) => outline?.map(([x, y]) => [at - x, y + foot]);
-    return { opening, wing, index, outline: placed(openingOutline(opening)), fill: door ? "leaf" : "glass", glass: door ? placed(lightOutline(opening)) : null, deep: opening.reveal ?? 0.15 };
+    return { opening, wing, index, outline: placed(openingOutline(opening)), fill: door ? "leaf" : "glass", glass: door ? placed(lightOutline(opening)) : null, deep: opening.reveal ?? 0.15, reach: [foot, foot + openingSize(opening).height] };
   });
 }
 

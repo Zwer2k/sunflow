@@ -100,6 +100,17 @@ def test_what_a_room_says(of_area: list[str], told: dict[str, str], chosen: list
 
 
 @needs_node
+@pytest.mark.parametrize(("covers", "down"), [
+    pytest.param(["cover.half"], {"1/r": 0.6}, id="one"),
+    pytest.param(["cover.down", "cover.up"], {"1/r": 0.5}, id="on-average"),
+    pytest.param(["light.a"], {}, id="room-without-any"),
+])
+def test_how_far_down_the_shutters_of_a_room_are(covers: list[str], down: dict[str, float]) -> None:
+    building = {"plans": [{"floor": 1, "rooms": [{"id": "r", "entities": covers}]}]}
+    assert js("return roomStates.shuttersNow(building, [], states)", building=building, states=STATES) == down
+
+
+@needs_node
 def test_rooms_are_matched_by_their_names() -> None:
     """Each area once over all floors, and not where a room has one already."""
     rooms = [{"id": "a", "name": "küche "}, {"id": "b", "name": "Flur"}, {"id": "c", "name": "Bad"}, {"id": "d", "name": None}]

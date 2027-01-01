@@ -659,6 +659,13 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 - **"with the awning out"** (only with an awning in the scene) holds for plans, list and calendars. Below it stands
   which rooms the awning takes how much light from. From October to March it counts as rolled in (in the southern
   hemisphere from April to September), except in "Comparison", which knows no month.
+- **"Shutters"** (only where windows are ticked "with a shutter") sets how far they are open, all together. The closed
+  part covers the glass from the top and holds for plans, list and calendars. Below it stands which rooms the shutters take
+  how much light from. **"Shutters as now"** takes their position from Home Assistant once, for each
+  [connected room](#connecting-rooms-with-home-assistant) the average of its shutters. Sunflow moves no shutter by this. Light through
+  the slots and tilted slats do not count. What the planned modules take is still told for open shutters.
+  The tick is in the floor plan at the chosen window, "All windows have shutters" sets it everywhere in the walls; for
+  roof windows and dormers it is in the building's settings.
 - **Open rooms, passages and glass doors** pass light on: rooms without a wall between them count as one for it, behind
   a glass door or a passage it is brightest at the door. Mostly that is less than expected: the room behind often
   stays in the same step, but the colours still show the difference.

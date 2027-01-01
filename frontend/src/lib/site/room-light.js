@@ -13,13 +13,15 @@
  * In an attic the windows of its slopes and dormers count like those of its walls, each in a frame of its own, and only places at
  * least as high as living space begins.
  *
+ * Windows marked with a shutter lose the glass behind it, from the top down, as far as it is lowered.
+ *
  * What it leaves out: furniture and curtains. The numbers serve to
  * compare, not to prove a room's daylight.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { HEIGHTS, ROOF, ceilingOf, partsOfRoof, seesUnder } from "./attic.js";
 import { BARE, COMPARED, TABLE, READING, angled, brightness, ceilingSeen, clearOutside, doorLight, glassParts, greyOutside, greySky, median, paneSeen, solved, throughWalls, throughWindow } from "./daylight.js";
-import { boundsUnder, fitting, gapsIn } from "./interior.js";
+import { beyond, boundsUnder, fitting, gapsIn } from "./interior.js";
 import { atticOf, crossings, floorBase, floorHeight, floorsOf, isSpread, lightOutline, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, facadePlace, heading, innerAt, innerWalls, inside, isOpen, isPlanned, joined, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
@@ -67,6 +69,8 @@ const OVER_STAIRS = 4;
 const SHAFT = 1.2;
 const scattered = (height, wide, deep) => 0.42 * Math.exp((-0.48 * height * (wide + deep)) / (2 * wide * deep));
 const PANES = [-0.375, -0.125, 0.125, 0.375];
+// With less of its height free a shutter is down (metres)
+const SLIT = 0.05;
 // A door is looked at in so many upright parts
 const PARTS = 4;
 // The rays of a window's half of the sky (x to its right, y up, z out), and those of them above level
@@ -84,8 +88,11 @@ const placeAt = ({ mid, foot, right, axes: { up, out } }, x, y, deep) => [
   mid[0] + right[0] * x + up[0] * y - out[0] * deep, foot + up[1] * y - out[1] * deep, mid[1] + right[1] * x + up[2] * y - out[2] * deep,
 ];
 
+/** How far the shutters before a room's windows are down, from 0 (up) to 1, by which room is behind each of their points: one number for the building, or by "floor/room" ({} or null: all up). */
+const loweredOn = (shutters, floor, plan) => (behind) => (typeof shutters === "number" ? shutters : shutters?.[`${floor}/${plan.rooms[behind.find((room) => room >= 0)]?.id}`] ?? 0);
+
 /** The windows of a floor as they are in its walls, those that overlap counted once, each in a frame of its own (see daylight.js); in a light well with well: {across, up: its place in the well's frame, light, hidden: the share of what it sees above level that is the well}. */
-function windowsOf(object, floor, group, plan, shell, high, wells) {
+function windowsOf(object, floor, group, plan, shell, high, wells, lowered) {
   const turn = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(group.matrixWorld);
   return outerWalls(shell).flatMap(({ a, b, by: outer }) => {
     const way = heading(a, b);
@@ -93,14 +100,21 @@ function windowsOf(object, floor, group, plan, shell, high, wells) {
     const bounds = floor === atticOf(object) ? boundsUnder(object, a, way) : [];
     return fitting(gapsIn(object, floor, a, b), distance(a, b), high, bounds).flatMap((entry) => {
       const { opening, fill, outline: opened } = entry;
-      const gap = fill === "glass" ? opened : entry.glass;
-      if (!gap) return [];
+      const whole = fill === "glass" ? opened : entry.glass;
+      if (!whole) return [];
+      const roomsAt = (points) => points.map((p) => plan.rooms.findIndex((room) => inside(room.points, along(along(a, way, p[0]), into, outer + 0.05))));
+      const down = fill === "glass" && opening.shutter ? lowered(roomsAt(pointsIn(whole))) : 0;
+      const [foot, head] = entry.reach;
+      const edge = head - down * (head - foot);
+      // A window may reach up from the floor below: here its shutter is down before it is there
+      if (down && edge - Math.max(foot, Math.min(...whole.map(([, y]) => y))) < SLIT) return [{ shut: true, behind: roomsAt(pointsIn(whole)) }];
+      const [gap, free] = [whole, opened].map((outline) => (down ? beyond(outline, [0, -1], -edge) : outline));
       const xs = gap.map(([x]) => x);
       const ys = gap.map(([, y]) => y);
       const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
       // Seen from outside its right is this wall's way back
       const own = gap.map(([x, y]) => [middle - x, y]);
-      const hole = opened.map(([x, y]) => [middle - x, y]);
+      const hole = free.map(([x, y]) => [middle - x, y]);
       const span = (axis) => [Math.min(...hole.map((p) => p[axis])), Math.max(...hole.map((p) => p[axis]))];
       const [[left, right_], [low, top]] = [span(0), span(1)];
       const right = [-way[0], -way[1]];
@@ -124,7 +138,7 @@ function windowsOf(object, floor, group, plan, shell, high, wells) {
 }
 
 /** The windows in the slopes and dormers of an attic in the same terms, rise: how much height their frame's up and out gain, past: how far behind the facade they are. */
-function roofWindowsOf(object, floor, group, plan) {
+function roofWindowsOf(object, floor, group, plan, lowered) {
   const base = floorBase(object, floor);
   const back = group.matrixWorld.clone().invert();
   const turn = ([x, y, z]) => new THREE.Vector3(x, y, z).transformDirection(group.matrixWorld);
@@ -155,11 +169,23 @@ function roofWindowsOf(object, floor, group, plan) {
       points: pointsIn(outline), area: (x1 - x0) * (y1 - y0), through: throughWindow({ width: x1 - x0, height: y1 - y0 }), rise, rays: pane.lying ? HALF.filter(({ y, z }) => y * rise[0] + z * rise[1] > 0) : OVER,
       past: Math.max(0, (Math.abs(into[0]) > 0.5 ? object.width : object.depth) / 2 + centre.x * into[0] + centre.z * into[1]), across: turn([...across]), up: turn([...up]), out: turn([...out]),
     };
-    window.behind = window.points.map(([x, y]) => {
+    const roomsAt = () => window.points.map(([x, y]) => {
       const rooms = BEHIND.map((more) => placeAt(window, x, y, outer + more)).map(([px, , pz]) => plan.rooms.findIndex((room) => inside(room.points, [px, pz])));
       return rooms.find((room) => room >= 0) ?? -1;
     });
-    if (window.behind.some((room) => room >= 0)) found.push(window);
+    window.behind = roomsAt();
+    if (!window.behind.some((room) => room >= 0)) return;
+    const down = pane.part.shutter ? lowered(window.behind) : 0;
+    const edge = Math.min(y1, shift + tall / 2 - down * tall);
+    if (edge - y0 < SLIT) found.push({ shut: true, behind: window.behind });
+    else {
+      if (edge < y1) {
+        const free = [[x0, y0], [x1, y0], [x1, edge], [x0, edge]];
+        Object.assign(window, { outline: free, y1: edge, hole: { ...window.hole, outline: free, y1: edge }, points: pointsIn(free), area: (x1 - x0) * (edge - y0) });
+        window.behind = roomsAt();
+      }
+      found.push(window);
+    }
   });
   return found;
 }
@@ -168,7 +194,7 @@ function roofWindowsOf(object, floor, group, plan) {
  * The windows in a flat roof over a floor, each in a frame of its own (x and z of the house, and up): {roof, box, area, low: the ceiling's height over
  * the floor, top: the glass's, y: the glass's in the house, scattered: what its shaft's walls let down, through, points on it, behind: which room is below each}.
  */
-function skylightsOf(object, floor, group, plan) {
+function skylightsOf(object, floor, group, plan, lowered) {
   const [base, high] = [floorBase(object, floor), floorHeight(object, floor)];
   const back = group.matrixWorld.clone().invert();
   const turn = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(group.matrixWorld);
@@ -185,9 +211,16 @@ function skylightsOf(object, floor, group, plan) {
     const across = new THREE.Vector3().setFromMatrixColumn(place, 0);
     const [wide, deep] = Math.abs(across.x) > Math.abs(across.z) ? [right - left, height] : [height, right - left];
     const points = PANES.flatMap((a) => PANES.map((b) => [cx + a * wide, cz + b * deep]));
+    const behind = points.map((p) => plan.rooms.findIndex((room) => inside(room.points, p)));
+    const open = 1 - (pane.part?.shutter ? lowered(behind) : 0);
+    if (open * height < SLIT) {
+      found.push({ shut: true, behind });
+      return;
+    }
+    // Deep in its shaft it hardly matters which part of the glass is free
     found.push({
-      roof: true, box: [cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2], area: wide * deep, low: high - CEILING, top, y, scattered: scattered(top - high + CEILING, wide, deep), through: throughWindow({ width: wide, height: deep }),
-      points, behind: points.map((p) => plan.rooms.findIndex((room) => inside(room.points, p))), across: turn(1, 0, 0), up: turn(0, 0, 1), out: turn(0, 1, 0),
+      roof: true, box: [cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2], area: wide * deep, low: high - CEILING, top, y, scattered: scattered(top - high + CEILING, wide, deep), through: open * throughWindow({ width: wide, height: deep }),
+      points, behind, across: turn(1, 0, 0), up: turn(0, 0, 1), out: turn(0, 1, 0),
     });
   });
   return found.filter(({ behind }) => behind.some((room) => room >= 0));
@@ -200,7 +233,7 @@ const inBox = ([x, z]) => ([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z 
 const getsDown = (skylight, point, direction) => inBox(belowGlass(skylight, point, direction, skylight.low))(skylight.box);
 
 /** Everything about a floor its light needs, worked out from the scene as it stands. */
-function floorOf(object, floor, group, wells) {
+function floorOf(object, floor, group, wells, shutters = null) {
   const shell = shellOf(object, floor);
   const whole = planOf(object, floor);
   // Where there is no basement there is no room
@@ -210,6 +243,10 @@ function floorOf(object, floor, group, wells) {
   const pieces = innerWalls(whole, shell.outline).map((wall) => ({ ...wall, rooms: wall.rooms.map(now) }));
   const height = floorHeight(object, floor);
   const ceiling = floor === atticOf(object) ? ceilingOf(object) : null;
+  const lowered = loweredOn(shutters, floor, plan);
+  const windows = [...windowsOf(object, floor, group, plan, shell, height, wells, lowered), ...(ceiling ? roofWindowsOf(object, floor, group, plan, lowered) : [])];
+  const skylights = ceiling ? [] : skylightsOf(object, floor, group, plan, lowered);
+  const isFree = ({ shut }) => !shut;
   /** A door as high as the slope over it leaves it. */
   const under = (door, { a, b }) => {
     const way = heading(a, b);
@@ -224,7 +261,7 @@ function floorOf(object, floor, group, wells) {
     walls: pieces.map((wall) => (isOpen(shell.inner, wall.a, wall.b)
       ? { ...wall, thick: 0, open: true, doors: [{ at: middle(wall.a, wall.b), type: "open", width: distance(wall.a, wall.b), height: height - CEILING }] }
       : { ...wall, thick: innerAt(shell.inner, wall.a, wall.b), doors: plan.doors.filter((door) => doorWall(pieces, door) === wall).map((door) => (ceiling ? under(door, wall) : door)) })),
-    windows: [...windowsOf(object, floor, group, plan, shell, height, wells), ...(ceiling ? roofWindowsOf(object, floor, group, plan) : [])], skylights: ceiling ? [] : skylightsOf(object, floor, group, plan),
+    windows: windows.filter(isFree), skylights: skylights.filter(isFree), shut: [...windows, ...skylights].filter(({ shut }) => shut),
   };
 }
 
@@ -659,7 +696,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
   const { object } = group.userData;
   const outside = surroundings(scene);
   const wells = wellLights(site, object);
-  const floors = floorsOf(object).filter((floor) => isPlanned(object, floor)).map((floor) => floorOf(object, floor, group, wells));
+  const floors = floorsOf(object).filter((floor) => isPlanned(object, floor)).map((floor) => floorOf(object, floor, group, wells, scene.shutters));
   const footprints = outside.footprints(group);
   const breathe = breather(progress, alive);
   const total = floors.reduce((sum, { plan }) => sum + plan.rooms.length, 0);
@@ -741,7 +778,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
     ground: spread(none, lifts),
   };
   for (const [number, { view, clears, straight, tools }] of parts.entries()) {
-    const { floor, plan, shell, windows, skylights, ceiling } = view;
+    const { floor, plan, shell, windows, skylights, shut, ceiling } = view;
     const openings = planOpenings(object, floor);
     const holes = openingsIn(object, floor).flatMap(({ boxes }) => boxes);
     /** What of a room's outer walls something is in: the entries whose middle it is behind. */
@@ -789,7 +826,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
       rooms.push({
         id: room.id, name: room.name, clear, grid, values, blue, every, others, medianBlue: CASES.map((which) => over(chosen, blue[which])),
         median: CASES.map((which) => over(chosen, values[which])), read: readable(every, values, grid),
-        windows: [...windows, ...skylights].filter((window) => window.behind.includes(index)).length,
+        windows: [...windows, ...skylights, ...shut].filter((window) => window.behind.includes(index)).length, shut: shut.filter((window) => window.behind.includes(index)).length,
         assumed: glass.some(({ index: at, opening, wing }) => at === null || isSpread(owner(wing), opening, wing !== null)),
         frontDoor: own.some(({ opening }) => opening.type === "door" && !lightOutline(opening)),
         stairs: steps, linked: shafts.some(({ above, below }) => [above, below].some(([at, which]) => at === number && which === index)),
@@ -884,7 +921,7 @@ export async function roomSun(scene, floor, roomId, progress = () => {}, alive =
   group.updateMatrixWorld(true);
   const { object } = group.userData;
   const outside = surroundings(scene);
-  const { plan, shell, base, windows: upright, skylights } = floorOf(object, floor, group, wellLights(site, object));
+  const { plan, shell, base, windows: upright, skylights } = floorOf(object, floor, group, wellLights(site, object), scene.shutters);
   const index = plan.rooms.findIndex((room) => room.id === roomId);
   const windows = [...upright, ...skylights].map((window) => ({ ...window, points: window.points.filter((_, at) => window.behind[at] === index), whole: window.points.length })).filter(({ points }) => points.length);
   const glass = windows.reduce((sum, window) => sum + (window.area * window.points.length) / window.whole, 0);

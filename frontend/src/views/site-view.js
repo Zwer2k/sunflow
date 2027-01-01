@@ -1805,7 +1805,7 @@ class SunflowSite extends LitElement {
         <button aria-pressed=${String(state.of === "rooms")} @click=${() => show("rooms")}>${t("Räume")}</button></div>
       <sf-window-light ?hidden=${!windows} .site=${this._site} .scene=${this._scene} .location=${this._location} @tint=${(event) => { this._windowTint = event.detail; }}></sf-window-light>
       ${state.of === "rooms"
-        ? html`<sf-room-light .site=${this._site} .scene=${this._scene} .location=${this._location} .kept=${this._roomLight}
+        ? html`<sf-room-light .site=${this._site} .scene=${this._scene} .location=${this._location} .kept=${this._roomLight} .areas=${this._areas} .states=${this._entities}
             @look=${(event) => this._lookIn(event.detail.id, event.detail.floor)}
             @moment=${(event) => { this._day = `${new Date().getFullYear()}-${String(event.detail.month + 1).padStart(2, "0")}-15`; this._preview = event.detail.minute; }}
             @plan=${(event) => { this._leaveInside(); this._editing = true; this._sun = false; this._plan = { ...event.detail, lit: true }; set({ open: false }); }}></sf-room-light>`
