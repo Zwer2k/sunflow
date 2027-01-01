@@ -231,6 +231,8 @@ export default {
   "Brüstung": "low wall",
   "Brüstungshöhe": "Sill height",
   "Bungalow, Flachdach": "Bungalow, flat roof",
+  "Bäume ausblenden": "Hide the trees",
+  "Bäume einblenden": "Show the trees",
   "Böschung": "Embankment",
   "Dach": "Roof",
   "Dach hinten": "Roof back",

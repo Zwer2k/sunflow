@@ -82,6 +82,10 @@ const fineStep = (event, step) => (event.ctrlKey || event.metaKey ? step / 10 : 
 const MEASURE_SNAP = 10;
 // How near in px the pointer must come to a thin object's outline to pick it over the area below
 const PICK_SLOP = 6;
+// How deep a thing may be, in metres, to count as one a ray easily misses
+const SLIM = 1;
+// How many times larger than a small device an area on the ground must look for a click beside the device to mean it
+const MUCH_LARGER = 20;
 /** How far, in pixels, a plus between two points keeps from them to show. */
 const ADD_CLEARANCE = 24;
 
@@ -277,6 +281,8 @@ export class SfSiteScene extends LitElement {
     // Grid in metres that moving and sizing snap to; 0 free
     snap: { type: Number },
     grid: { type: Boolean },
+    // Trees left out of the picture while editing; what is worked out takes them in all the same
+    hideTrees: { type: Boolean },
     // The dashed lines from the labels to their objects
     leaders: { type: Boolean },
     // Climate data of the place (yields per kWp of faces), for the yield estimates of the shading
@@ -521,7 +527,7 @@ export class SfSiteScene extends LitElement {
     if (changed.has("site") && !reshaped) for (const object of this.site?.objects ?? []) this._objects.get(object.id).userData.object = object;
     // Shadows and what hides the energy dots are worked out again only when shapes or the sun can have moved:
     // a new scene, another moment, snow; live values only once a minute, for the sun's slow path
-    const shaping = reshaped || replanned || ["inside", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit"].some((key) => changed.has(key));
+    const shaping = reshaped || replanned || ["inside", "snow", "snowPlanes", "planes", "moment", "entities", "editing", "plotEdit", "terrainEdit", "hideTrees"].some((key) => changed.has(key));
     const sunMoved = changed.has("live") && performance.now() - (this._shadowsAt ?? -Infinity) > SHADOWS_EVERY_MS;
     if (shaping || sunMoved) this._shadowsAt = performance.now();
     this._invalidate(shaping || sunMoved);
@@ -532,6 +538,7 @@ export class SfSiteScene extends LitElement {
     if (moved || reshaped || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey()) this._rebuild();
     else if (replanned || changed.has("inside")) this._show();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities") || changed.has("areas")) this._apply();
+    if (changed.has("hideTrees") || changed.has("editing")) this._showTrees();
     if (this._inner && (changed.has("entities") || changed.has("areas"))) this._highlight();
     if (changed.has("selected") || changed.has("part") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
@@ -619,6 +626,7 @@ export class SfSiteScene extends LitElement {
   /** The house looked into, or everything from outside, as it is now. */
   _show() {
     this._goIn();
+    this._showTrees();
     this._fit();
     this._apply();
     this._highlight();
@@ -1104,12 +1112,19 @@ export class SfSiteScene extends LitElement {
     this._tintWindows();
   }
 
+  /** The trees in the picture or, while editing and asked for, not. */
+  _showTrees(shown = !(this.hideTrees && this.editing)) {
+    for (const group of this._objects.values()) if (group.userData.object.kind === "tree") group.visible = shown;
+  }
+
   /** Works something out on the closed house, also while one looks inside: it takes in what stands there at once, the rays come later. */
   _closed(compute) {
-    if (!this._inner) return compute();
-    this._comeOut();
+    const inside = this._inner;
+    if (inside) this._comeOut();
+    this._showTrees(true);
     const result = compute();
-    this._show();
+    this._showTrees();
+    if (inside) this._show();
     return result;
   }
 
@@ -1581,7 +1596,7 @@ export class SfSiteScene extends LitElement {
       const [id, extra] = element.dataset.id.split("#");
       const group = this._objects.get(id);
       const leader = this.renderRoot.querySelector(`.leaders g[data-id="${element.dataset.id}"]`);
-      if (!group) {
+      if (!group?.visible) {
         element.classList.add("hidden");
         leader?.classList.add("hidden");
         continue;
@@ -2403,13 +2418,14 @@ export class SfSiteScene extends LitElement {
   /** The ray under the pointer and where it meets the ground (the sloped plane through the plot's centre). */
   /**
    * The object or plot border under the pointer: {id} or {edge} (the border's first corner), else empty.
-   * The ray decides first; thin things it misses (a fence from above, a picket fence between its boards)
-   * win over the area below when their outline on screen lies within a few pixels of the pointer.
+   * The ray decides first; thin things it misses (a fence from above, a picket fence between its boards, a small
+   * device) win over the area below when their outline on screen lies within a few pixels of the pointer. What is not
+   * thin was missed for good: the outline of a tree or a house takes in much of the ground before and behind it.
    */
   _pickAt(event, ray) {
     const ground = (group) => ["path", "street"].includes(group?.userData.object?.kind);
     const borders = this._ground ? this._ground.children.filter((part) => part.userData.edge !== undefined) : [];
-    const [hit] = ray.intersectObjects([...this._objects.values(), ...borders], true);
+    const [hit] = ray.intersectObjects([...[...this._objects.values()].filter((group) => group.visible), ...borders], true);
     let edge;
     for (let node = hit?.object; node && edge === undefined; node = node.parent) edge = node.userData.edge;
     if (edge !== undefined) return { edge };
@@ -2419,14 +2435,22 @@ export class SfSiteScene extends LitElement {
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     let best = null;
-    // The slimmest outline wins: a big crown or roof around the pointer must not hide the fence it missed
+    const areaOf = (outline) => Math.abs(outline.reduce((sum, p, i) => sum + p.x * outline[(i + 1) % outline.length].y - outline[(i + 1) % outline.length].x * p.y, 0)) / 2;
+    const below = id && this._screenOutline(this._objects.get(id), rect);
+    const room = below ? areaOf(below) / MUCH_LARGER : Infinity;
+    const thin = (group) => {
+      const box = this._localBox(group);
+      return Math.min(box.max.x - box.min.x, box.max.z - box.min.z) <= SLIM;
+    };
+    // The slimmest outline wins
     const near = (group, found) => {
       const outline = this._screenOutline(group, rect);
       if (!outline || outlineDistance(outline, px, py) > PICK_SLOP) return;
-      const area = Math.abs(outline.reduce((sum, p, i) => sum + p.x * outline[(i + 1) % outline.length].y - outline[(i + 1) % outline.length].x * p.y, 0)) / 2;
+      const area = areaOf(outline);
+      if (group.userData.object && group.userData.object.kind !== "fence" && area > room) return;
       if (!best || area < best.area) best = { found, area };
     };
-    for (const [other, group] of this._objects) if (group.visible && !ground(group)) near(group, { id: other });
+    for (const [other, group] of this._objects) if (group.visible && !ground(group) && thin(group)) near(group, { id: other });
     for (const part of borders) near(part, { edge: part.userData.edge });
     // The nearest energy line chooses the object it comes from, even over a lawn or path
     let line = PICK_SLOP;
