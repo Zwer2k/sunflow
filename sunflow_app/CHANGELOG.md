@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.85.2
+
+### New
+
+Appliances that are only measured (washing machine, dryer …) in Home Assistant: a sensor with the cheapest start and a binary sensor while now is a good time.
+With a button, script or switch chosen as remote start, Sunflow starts a run you ask for at its cheapest time, on the planning page or with a switch in Home Assistant; never by itself.
+
+While a measured appliance runs, the plan reckons with what it still needs according to its last runs, where that proved better than the usual assumption.
+
+Property scene: when you type a new width or depth of a room, the floor plan marks the wall that moves, names the rooms that change with it, and lets you choose the side. Chosen beforehand is the side whose sizes you typed longest ago or not at all, so what you just took from your building plan stays.
+
+### Fixed
+
+The statistics read the recording month by month: with several years of it they no longer take hundreds of megabytes of memory.
+
 ## 0.85.1
 
 ### New

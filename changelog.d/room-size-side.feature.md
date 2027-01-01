@@ -1,1 +1,0 @@
-Property scene: when you type a new width or depth of a room, the floor plan marks the wall that moves, names the rooms that change with it, and lets you choose the side. Chosen beforehand is the side whose sizes you typed longest ago or not at all, so what you just took from your building plan stays.
