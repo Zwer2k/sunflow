@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.85.1
+
+### New
+
+Sunflow recognises an inverter, battery or meter whose values stand still because its connection is broken while
+the integration goes on showing the last ones. After 30 minutes without any change these values count as
+unavailable: Sunflow does not plan, control or learn with them and says so in the live view, the plan and the log.
+
+The consumption forecast for the next hours learns from the recording how long a deviation lasts, from the
+consumption now and over the last three hours. It is used once it did better than the fixed rule; Analysis shows both.
+
+Legionella protection for hot water, off until you switch it on per tank: Sunflow heats the tank to the set
+temperature (60 °C) after the set number of days (7) at the latest, at the cheapest time before. If the tank was
+that hot anyway, the time starts anew.
+
+### Fixed
+
+The consumption forecast no longer learns from hours in which the measured power stood still, also in the past.
+
 ## 0.85.0
 
 Stable release with the changes of the Edge versions below.
