@@ -786,7 +786,7 @@ export default {
   "Letztes Jahr": "Last year",
   "Licht": "Light",
   "Licht der Rückseite (Sonne von hinten und Himmel), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel": "Light of the rear side (the sun from behind and the sky) that buildings, trees and terrain keep from the modules, on average",
-  "Licht durch die Treppenöffnung zählt noch nicht": "light through the stair opening does not count yet",
+  "Licht durch die Treppenöffnung zählt erst, wenn beide Etagen eingeteilt sind": "Light through the opening of the stairs counts once both floors are divided into rooms",
   "Licht für": "Light for",
   "Licht in den Räumen nicht berechnet: {error}": "Light in the rooms not computed: {error}",
   "Licht je Monat in einem üblichen Jahr, kWh/m²": "Light by month in a usual year, kWh/m²",

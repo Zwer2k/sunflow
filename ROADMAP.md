@@ -318,7 +318,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum, Helligkeit nach Monat,
        Uhrzeit und Himmel (trüb, sonnig), auch mit ausgefahrener Markise. Offen: Prüfung
        an einem echten Haus, Helligkeit auf dem Boden der 3D-Ansicht, Lichtdurchlass des Glases und der
-       Module, Rollladen, Licht aus anderen Geschossen, Dachfenster.*
+       Module, Rollladen, Dachfenster (im Flachdach gleich, im Schrägdach mit dem Dachgeschoss).*
     5. **Unterkellerung**, in drei Teilen, jeder für sich nutzbar:
        1. **Keller anlegen**: beim Gebäude „Unterkellert“ einschalten, mit Raumhöhe und eigener Stärke der
           Außenwände. Im Grundriss kommt links vom EG der Reiter „UG“ dazu, mit denselben Werkzeugen wie in jeder
@@ -333,7 +333,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
           *Umgesetzt.*
        3. **Licht im Keller**: Gelände, Schacht und Rost nehmen Licht weg, bei Fenstern und bei Räumen. Ohne
           Fenster ist ein Kellerraum dunkel und verfälscht die Liste der anderen Räume nicht.
-          *Umgesetzt. Offen: Licht durch die Treppenöffnung.*
+          *Umgesetzt.*
 
        Im Modell ist der Keller die Etage −1 (eine Kelleretage reicht), so bleiben gespeicherte Szenen, wie sie
        sind. Höhe des Hauses und Verschattung der Module ändern sich nicht.

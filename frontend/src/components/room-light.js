@@ -546,7 +546,7 @@ class SunflowRoomLight extends LitElement {
       room.windows ? null : t("ohne Fenster nach außen"),
       room.assumed ? t("Fenster angenommen") : null,
       room.frontDoor && !after ? t("Haustür ohne Glas gerechnet") : null,
-      room.stairs && !after ? t("Licht durch die Treppenöffnung zählt noch nicht") : null,
+      room.stairs && !room.linked && !after ? t("Licht durch die Treppenöffnung zählt erst, wenn beide Etagen eingeteilt sind") : null,
     ].filter(Boolean);
     return html`<div class="room">
       <button aria-expanded=${String(open)} @click=${() => this._keep(open ? { room: null } : { room: room.id, openFloor: floor.floor, floor: floor.floor })}>
