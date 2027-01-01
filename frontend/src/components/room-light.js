@@ -157,6 +157,7 @@ class SunflowRoomLight extends LitElement {
     .pane { stroke: #6fb3d9; }
     .leaf { stroke: var(--sf-surface); }
     .hole { fill: var(--sf-subtle); stroke: var(--sf-muted); vector-effect: non-scaling-stroke; }
+    .skylight { fill: none; stroke: #6fb3d9; stroke-width: 2px; vector-effect: non-scaling-stroke; }
     .modules { fill: none; stroke: var(--sf-primary); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
     .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 11px; color: var(--sf-muted); }
     .legend span { display: inline-flex; align-items: center; gap: 4px; }
@@ -462,6 +463,7 @@ class SunflowRoomLight extends LitElement {
         const sign = this._isIn(outline, [(a[0] + b[0]) / 2 + x, (a[1] + b[1]) / 2 + z]) ? 1 : -1;
         return svg`<line class=${glass ? "pane" : "leaf"} stroke-width=${outer * 0.6} x1=${a[0] + x * sign} y1=${a[1] + z * sign} x2=${b[0] + x * sign} y2=${b[1] + z * sign}></line>`;
       })}
+      ${floor.skylights.map(([a, b, c, d]) => svg`<rect class="skylight" x=${a} y=${b} width=${c - a} height=${d - b}></rect>`)}
       ${near.map(([a, b, c, d]) => svg`<rect class="modules" x=${a} y=${b} width=${c - a} height=${d - b}></rect>`)}
     </svg>`;
   }
@@ -689,7 +691,7 @@ class SunflowRoomLight extends LitElement {
     this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location);
     const rooms = result ? this._rooms(result) : [];
     const guessed = result?.floors.find((floor) => floor.rooms.some((room) => room.assumed));
-    const flat = building.roof?.shape === "flat" && (building.roof_parts ?? []).some((part) => part.type === "skylight");
+    const attic = building.roof?.shape !== "flat" && (building.roof_parts ?? []).some((part) => part.type !== "chimney");
     return html`${choice}
       ${this._error ? html`<p role="alert">${t("Licht in den Räumen nicht berechnet: {error}", { error: this._error })}</p>` : nothing}
       ${this._progress !== null || !result ? html`<progress max="1" .value=${this._progress ?? 0} aria-label=${t("Berechnung läuft")}></progress>` : nothing}
@@ -704,7 +706,7 @@ class SunflowRoomLight extends LitElement {
               <button class="secondary wide" @click=${() => this._tell("plan", { id: building.id, floor: guessed.floor, tool: "window" })}>${icon("window", 16)}${t("Fenster eintragen")}</button>` : nothing}
             <p>${t("Näherung ohne Möbel und Vorhänge: Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein. Der Unterschied zwischen beiden Plänen ist verlässlicher. Kein Nachweis für Bauantrag oder Gutachten.")}
               ${result.alone ? t("In deiner Szene stehen keine Nachbarhäuser und Bäume. Gibt es welche, ist es drinnen dunkler als hier gezeigt.") : nothing}
-              ${flat ? t("Dachfenster zählen noch nicht mit.") : nothing}</p>
+              ${attic ? t("Dachfenster und Gauben im Schrägdach zählen nicht mit: Sie beleuchten das Dachgeschoss, das hier noch keine Räume hat.") : nothing}</p>
             <details><summary>${t("Was bedeuten die Stufen?")}</summary>
               <p>${t("Der Vergleich rechnet mit einem gleichmäßig grauen Tag mit 10 000 Lux draußen. Die Stufe eines Raums sagt, wie viel davon auf der Hälfte seiner Fläche mindestens ankommt, in Tischhöhe: dunkel unter 30 Lux, gedämpft bis 70, hell bis 150, sehr hell darüber. Zum Lesen braucht man etwa 300 Lux. Fachleute sagen Tageslichtquotient: 1 % sind hier 100 Lux. In Wohnräumen sind 0,4 bis 2 % üblich. Die Himmelsrichtung zählt dabei nicht.")}</p>
               ${result.at ? html`<p>${t("Zu einer Uhrzeit gelten dieselben Stufen in Lux, mit dem Licht, das draußen an diesem Tag üblich ist: an trüben Tagen gleichmäßig grau, an sonnigen mit Sonne aus der richtigen Richtung. Wie hell ein Raum heißt, sagt dann das Licht neben dem Sonnenfleck. Dämmerung und durchziehende Wolken zählen nicht.")}</p>` : nothing}</details>`

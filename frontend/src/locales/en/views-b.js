@@ -236,7 +236,7 @@ export default {
   "Dachaufbau hinzufügen": "Add roof part",
   "Dachaufbau {number}": "Roof part {number}",
   "Dachfenster": "Roof window",
-  "Dachfenster zählen noch nicht mit.": "Roof windows do not count yet.",
+  "Dachfenster und Gauben im Schrägdach zählen nicht mit: Sie beleuchten das Dachgeschoss, das hier noch keine Räume hat.": "Windows and dormers in a pitched roof do not count: they light the attic, which has no rooms here yet.",
   "Dachform": "Roof shape",
   "Daneben noch eins": "Another one beside it",
   "Darstellung": "View",
