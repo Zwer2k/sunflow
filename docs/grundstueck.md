@@ -40,6 +40,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Knopf | Wirkung |
 |---|---|
 | Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
+| Vollbild (oben rechts, im Editor neben „Fertig“, auf dem Handy unter „Mehr“) | zeigt nur das Grundstück auf dem ganzen Bildschirm, beim Ansehen wie beim Bearbeiten. Der Knopf oder Esc beendet es. Wo der Browser kein Vollbild erlaubt (z. B. auf dem iPhone), füllt das Grundstück das Fenster |
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
 | Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
 | Ins Haus sehen (nur mit eingezeichneten Räumen) | zeigt eine Etage von innen, „Von außen“ führt zurück (siehe [Ins Haus sehen](#ins-haus-sehen)) |
@@ -68,7 +69,7 @@ Gespeichert wird die Wahl nicht.
 ![Editor](images/property-edit.png)
 
 „Bearbeiten“ oben rechts in der Szene (auf dem Handy der Stift in der Leiste unten) öffnet links die
-Palette und rechts die Einstellungen.
+Palette und rechts die Einstellungen. Der Editor nutzt die ganze Breite des Fensters.
 
 1. **Platzieren**: Links ein Symbol wählen und in die Szene klicken. Haus, Garage und andere haben
    Vorlagen (z. B. Einfamilienhaus, Stadtvilla, Bungalow, Winkelhaus); Bäume lassen sich mehrmals
@@ -101,7 +102,7 @@ Palette und rechts die Einstellungen.
 | Strg+Z, Strg+Y | nimmt zurück, wiederholt |
 | Strg beim Ziehen | rastet fein: ein Zehntel des Rasters (2,5 cm, beim Drehen 1,5°) |
 | Alt beim Ziehen | setzt frei statt im Raster |
-| Esc | bricht ab, führt vom Teil zurück zum ganzen Objekt |
+| Esc | bricht ab, führt vom Teil zurück zum ganzen Objekt, beendet das Vollbild, wenn nichts mehr gewählt ist |
 
 In einer Fassade gelten die Tasten dem gewählten Fenster: Die Pfeiltasten verschieben es um 5 cm (Alt: 1 cm),
 Entf entfernt es, Esc hebt die Auswahl auf.

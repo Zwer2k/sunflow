@@ -38,6 +38,7 @@ The toolbar below the scene, from the left:
 | Button | Effect |
 |---|---|
 | Turn view left / right | turns by a quarter turn |
+| Full screen (top right, in the editor beside "Done", on a phone under "More") | shows the property alone on the whole screen, when viewing and when editing. The button or Esc ends it. Where the browser allows no full screen (on an iPhone, for example) the property fills the window |
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
 | View from above (plan) / 3D view | switches between the plan from above and the 3D view |
 | Look into the house (only with rooms drawn) | shows a floor from inside, "From outside" leads back (see [Looking into the house](#looking-into-the-house)) |
@@ -65,7 +66,7 @@ below are the sun's height and direction and the times it rises and sets. The ch
 ![Editor](../images/en/property-edit.png)
 
 "Edit" at the top right of the scene (on a phone the pencil in the bar below) opens the palette on the
-left and the settings on the right.
+left and the settings on the right. The editor uses the whole width of the window.
 
 1. **Place**: choose a symbol on the left and click into the scene. House, garage and others come
    with templates (e.g. detached house, town villa, bungalow, L-shaped house); trees can be set
@@ -97,7 +98,7 @@ left and the settings on the right.
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | Ctrl while dragging | snaps finely: a tenth of the grid (2.5 cm, 1.5° when turning) |
 | Alt while dragging | places freely instead of on the grid |
-| Esc | cancels, leads from the part back to the whole object |
+| Esc | cancels, leads from the part back to the whole object, ends the full screen when nothing is selected any more |
 
 In a facade the keys are for the chosen window: the arrow keys move it by 5 cm (Alt: 1 cm), Del removes
 it, Esc ends the choice.

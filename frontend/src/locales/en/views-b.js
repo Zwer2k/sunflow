@@ -1402,6 +1402,8 @@ export default {
   "Verschmutzung in der Historie": "Soiling in the history",
   "Verweis entfernen": "Remove reference",
   "Vieleck": "Polygon",
+  "Vollbild": "Full screen",
+  "Vollbild beenden": "Leave full screen",
   "Vom Haus weg": "Away from the house",
   "Von außen": "From outside",
   "Von außen (Esc)": "From outside (Esc)",

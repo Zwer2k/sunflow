@@ -82,6 +82,8 @@ class SunflowSite extends LitElement {
     _inside: { state: true },
     _snowPlanes: { state: true },
     _editing: { state: true },
+    // The page alone on the screen, or where a browser does not allow that, in all of the window
+    _full: { state: true },
     // "Done" was chosen with changes not saved: the dialog asks what becomes of them
     _asking: { state: true },
     _selected: { state: true },
@@ -142,6 +144,9 @@ class SunflowSite extends LitElement {
     uiSheet,
     css`
       :host { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 120px); min-height: 520px; }
+      :host([full]) { position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100dvh; max-width: none; max-height: none; min-height: 0; margin: 0;
+        padding: 10px; border: 0; overflow: auto; background: var(--sf-bg); color: var(--sf-text); --menu-bottom: 10px; }
+      :host([full]:not([editing])) { padding: 0; --menu-bottom: 0px; }
       .icon { flex-shrink: 0; }
       .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       /* The settings beside the scene list all that is wrong; below the scene they are out of view */
@@ -189,18 +194,19 @@ class SunflowSite extends LitElement {
         place-items: center; cursor: pointer; }
       .viewbar button:hover { background: var(--sf-subtle); }
       .viewbar button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); }
-      .edit-float { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
-        border-radius: 10px; box-shadow: var(--sf-shadow-md); z-index: 2; }
+      .float { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 2; }
+      .float button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 10px; box-shadow: var(--sf-shadow-md); }
+      .float button.square { padding: 0 8px; }
       .viewbar .sep { width: 1px; margin: 6px 4px; background: var(--sf-border); }
       .viewbar .more, .viewbar .narrow-only { display: none; }
-      /* Between the palette and the settings of a usual screen all tools still fit in one row */
-      @container (min-width: 481px) and (max-width: 760px) { .viewbar button { width: 33px; } }
+      /* Between the palette and the settings of a usual screen, and on a phone, the tools still fit in one row */
+      @container (max-width: 760px) { .viewbar button { width: 33px; } }
       @container (max-width: 480px) {
         /* On a narrow scene the extra tools open above the bar as a second row */
         .viewbar .more { display: grid; order: 1; }
         .viewbar .narrow-only { display: grid; }
         /* On a narrow scene the labels stand in a row at its top: the edit button goes into the bar below */
-        .edit-float { display: none; }
+        .float { display: none; }
         .viewbar .extra { display: none; order: -1; }
         .viewbar.more-open .extra { display: grid; }
         .viewbar.more-open::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
@@ -318,13 +324,14 @@ class SunflowSite extends LitElement {
         .bar .grow { flex: 1 0 0; }
         .bar > button { flex-shrink: 0; width: 38px; padding: 0; justify-content: center; }
         .bar .label { display: none; }
+        .bar > button.full { display: none; }
         /* Leaving the editor keeps its word, so it is found */
         .bar > button.keep { width: auto; padding: 0 10px; }
         .bar > button.keep .label { display: inline; }
       }
       @media ${unsafeCSS(STACKED)} {
         .hint .stacked { display: block; }
-        :host { height: auto; }
+        :host(:not([full])) { height: auto; }
         .alert.listed { display: block; }
         .stage { flex-direction: column; }
         .canvas { height: 62vh; flex: none; }
@@ -333,7 +340,7 @@ class SunflowSite extends LitElement {
       }
       @media (max-width: 700px) {
         /* The menu is a bar at the bottom there */
-        :host { --menu-bottom: calc(72px + env(safe-area-inset-bottom)); }
+        :host(:not([full])) { --menu-bottom: calc(72px + env(safe-area-inset-bottom)); }
         .palette { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
         .palette h3 { display: none; }
         .tiles { display: flex; }
@@ -359,6 +366,7 @@ class SunflowSite extends LitElement {
     this._snow = false;
     this._snowPlanes = null;
     this._editing = false;
+    this._full = false;
     this._asking = false;
     this._selected = null;
     this._also = [];
@@ -379,6 +387,8 @@ class SunflowSite extends LitElement {
     this._tryBattery = null;
     this._openAsked = (event) => this._open(event.detail.id);
     this._resized = () => this.requestUpdate();
+    // Left by the browser's own way (Esc, F11)
+    this._fullChanged = () => { if (!this.matches(":fullscreen")) this._full = false; };
     this._entities = {};
     this._entityList = null;
     this._areas = [];
@@ -424,6 +434,7 @@ class SunflowSite extends LitElement {
     window.addEventListener("keydown", this._keys);
     window.addEventListener("sf-site-open", this._openAsked);
     window.addEventListener("resize", this._resized);
+    this.addEventListener("fullscreenchange", this._fullChanged);
     window.addEventListener("online", this._online);
   }
 
@@ -435,12 +446,17 @@ class SunflowSite extends LitElement {
     window.removeEventListener("keydown", this._keys);
     window.removeEventListener("sf-site-open", this._openAsked);
     window.removeEventListener("resize", this._resized);
+    this.removeEventListener("fullscreenchange", this._fullChanged);
+    this._full = false;
+    this.popover = null;
     window.removeEventListener("online", this._online);
     // The menu's choice of properties belongs to this page
     window.dispatchEvent(new CustomEvent("sf-site-scenes", { detail: { scenes: [], current: null } }));
   }
 
   updated(changed) {
+    this.toggleAttribute("editing", this._editing);
+    this.toggleAttribute("full", this._full);
     if (changed.has("_asking") && this._asking) showModal(this.renderRoot.querySelector("dialog.leaving"));
     // A newly bound entity shows its state at once, not only at the next poll
     if (this._site && this._boundEntities().join(",") !== this._entityIds) this._refreshEntities();
@@ -507,6 +523,32 @@ class SunflowSite extends LitElement {
     if (!this._hideTrees) return;
     this._also = this._also.filter((id) => !tree(id));
     if (tree(this._selected)) this._selected = this._also.shift() ?? null;
+  }
+
+  /** The page alone on the screen, or back. Where the browser or the frame around Sunflow does not allow it (iPhones), it fills the window. */
+  async _toggleFull() {
+    if (this._full) {
+      this._leaveFull();
+      return;
+    }
+    this._full = true;
+    await this.updateComplete;
+    try {
+      await this.requestFullscreen();
+      // Esc also lets go of what is chosen: where the browser allows it, a short press goes to the editor
+      await navigator.keyboard?.lock?.(["Escape"]);
+    } catch {
+      if (!this._full || this.matches(":fullscreen")) return;
+      // Above everything else of the page, whatever it stands in
+      this.popover = "manual";
+      this.showPopover?.();
+    }
+  }
+
+  _leaveFull() {
+    this._full = false;
+    this.popover = null;
+    if (this.matches(":fullscreen")) document.exitFullscreen();
   }
 
   /** Turn a remembered switch of the editor over. */
@@ -855,6 +897,10 @@ class SunflowSite extends LitElement {
       this._leaveInside();
       return;
     }
+    if (event.key === "Escape" && !typing && !this._editing && this._full) {
+      this._leaveFull();
+      return;
+    }
     if (!this._editing) return;
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
@@ -875,8 +921,10 @@ class SunflowSite extends LitElement {
         this._plotEdit = false;
       } else if (this._part) {
         this._picked = null;
-      } else {
+      } else if (this._selected) {
         this._selected = null;
+      } else if (this._full && !typing) {
+        this._leaveFull();
       }
       return;
     }
@@ -1531,6 +1579,7 @@ class SunflowSite extends LitElement {
                 @click=${() => this._discard()}>${icon("close", 18)}<span class="label">${t("Verwerfen")}</span></button>
               <button class="primary" ?disabled=${!this._dirty || this._busy || this._errors.length > 0} title=${t("Speichern")} aria-label=${t("Speichern")}
                 @click=${() => this._save()}>${icon("save", 18)}<span class="label">${t("Speichern")}</span></button>
+              ${this._fullButton("secondary square full")}
               <button class="secondary keep" title=${t("Bearbeiten beenden")} aria-label=${t("Bearbeiten beenden")}
                 @click=${() => this._done()}>${icon("check", 18)}<span class="label">${t("Fertig")}</span></button>`
           : nothing}
@@ -1597,8 +1646,9 @@ class SunflowSite extends LitElement {
           ${this._shade.open ? this._renderShade() : nothing}
           ${this._sun ? this._renderSunPanel() : nothing}
           ${this._renderViewBar()}
-          ${this._editing || this._shade.open ? nothing : html`<button class="secondary edit-float" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
-            @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>`}
+          ${this._editing || this._shade.open ? nothing : html`<div class="float"><button class="secondary" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")}
+            @click=${() => { this._editing = true; }}>${icon("pencil", 18)}<span>${t("Bearbeiten")}</span></button>
+            ${this._fullButton("secondary square")}</div>`}
         </div>
         ${this._editing && !this._hideInspector && !plan
           ? html`<aside>
@@ -1805,6 +1855,12 @@ class SunflowSite extends LitElement {
       ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
   }
 
+  /** The button to the full screen and back: beside "Bearbeiten" or in the editor's bar, on phones under "Mehr". */
+  _fullButton(look) {
+    const label = this._full ? t("Vollbild beenden") : t("Vollbild");
+    return html`<button class=${look} title=${label} aria-label=${label} aria-pressed=${String(this._full)} @click=${() => this._toggleFull()}>${icon(this._full ? "shrink" : "expand")}</button>`;
+  }
+
   /** The tools of the view, floating over the scene. */
   _renderViewBar() {
     const scene = () => this._scene;
@@ -1836,6 +1892,7 @@ class SunflowSite extends LitElement {
       ${tool("sun", t("Sonnenstand: Tag und Uhrzeit"), () => { this._sun = !this._sun; this._help = false; }, this._sun)}
       ${tool("shade", t("Verschattung und Licht"), () => this._toggleShade(), this._shade.open)}
       ${tool("info", t("Bedienung"), () => { this._help = !this._help; this._sun = false; }, this._help, true)}
+      ${this._fullButton("narrow-only extra")}
       <button class="more" title=${t("Mehr")} aria-label=${t("Mehr")} aria-expanded=${String(Boolean(this._more))}
         @click=${() => { this._more = !this._more; }}>${icon("more")}</button>
     </div>`;
