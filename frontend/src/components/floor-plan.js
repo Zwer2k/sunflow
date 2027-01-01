@@ -1,5 +1,6 @@
 import { LitElement, html, svg, css, keyed, nothing } from "../../vendor/lit-all.min.js";
 import { confirmDialog } from "./dialog.js";
+import "./picker.js";
 import { doorGlassCard } from "./door-glass.js";
 import { wellCard } from "./well-card.js";
 import { wellsOn } from "../lib/site/wells.js";
@@ -16,6 +17,7 @@ import {
   DOOR_LEAST, OUTER_WALL, along, clearAttic, clearOutline, digBasement, distance, divide, doorIn, doorWall, facadeAt, facadePlace, fillBasement, fitAttic, forth, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
   middle, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
+import { entityValue, matching, roomStates, roomWords } from "../lib/site/room-states.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
 import { uiSheet } from "../lib/ui.js";
 import { t } from "../lib/i18n.js";
@@ -49,6 +51,8 @@ const LEAST_OPENING = 0.3;
 const OUTER_CM = [5, 120];
 const BASEMENT_M = [1.8, 6];
 const KNEE_MOST = 3;
+// As many as the scene's model takes
+const MOST_ENTITIES = 20;
 const CEILING_M = [1.8, 6];
 const CEILING_USUAL = 2.5;
 const INNER_CM = [3, 60];
@@ -102,6 +106,10 @@ class SunflowFloorPlan extends LitElement {
     blocked: { type: Boolean },
     // PV modules that find room on the building; null: not known
     modules: { type: Number },
+    // Home Assistant's areas, all of its entities to choose from (both loaded when asked for) and the states of those the rooms have
+    areas: { attribute: false },
+    entityList: { attribute: false },
+    states: { attribute: false },
     _tool: { state: true },
     _chosen: { state: true },
     _ghost: { state: true },
@@ -214,6 +222,12 @@ class SunflowFloorPlan extends LitElement {
     .chips button:hover { background: var(--sf-subtle); }
     .chips button[aria-pressed="true"] { background: var(--sf-primary-bg); border-color: var(--sf-primary); color: var(--sf-primary-text); }
     .chips span { align-self: center; font-size: 12px; color: var(--sf-muted); }
+    .tie { display: grid; gap: 8px; }
+    .tie ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+    .tie li { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+    .tie li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .tie li button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--sf-muted); cursor: pointer; }
+    .tie li button:hover { background: var(--sf-subtle); }
     .chips .icon { vertical-align: -3px; margin-right: 4px; }
     .forms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
     .forms button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 5px; border: 1px solid var(--sf-border); border-radius: 9px; background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: 11.5px; cursor: pointer; }
@@ -1684,7 +1698,40 @@ class SunflowFloorPlan extends LitElement {
           this._choose(hit);
           // Arrow keys and Delete are for what is chosen from now on
           this.renderRoot.querySelector("svg.plan").focus({ preventScroll: true });
-        }}>${label}</button>`)}</div>` : nothing}`;
+        }}>${label}</button>`)}</div>` : nothing}
+      ${room.undug ? nothing : this._renderTie(room)}`;
+  }
+
+  /** What Home Assistant tells of a room: its area and entities of its own. */
+  _renderTie(room) {
+    const change = (told) => this._keep({ ...this._plan, rooms: this._plan.rooms.map((entry) => (entry === room ? { ...room, ...told } : entry)) });
+    const connect = (id) => {
+      const area = this.areas?.find((entry) => entry.area_id === id);
+      change({ area: id || null, ...(room.name || !area ? {} : { name: area.name.slice(0, 60) }) });
+    };
+    const entities = room.entities ?? [];
+    const [match] = matching([room], this.areas, this.object);
+    const shown = roomStates(room, this.areas, this.states);
+    const words = roomWords(shown).map(({ text }) => text);
+    const tied = room.area || entities.length;
+    const names = new Map((this.entityList ?? []).map(({ entity_id: id, name }) => [id, name]));
+    return html`<div class="tie"><h3>${t("Aus Home Assistant")}</h3>
+      ${match ? html`<button class="secondary wide" @click=${() => connect(match[1].area_id)}>${t("Mit Bereich „{area}“ verbinden", { area: match[1].name })}</button>` : nothing}
+      <div class="field"><span>${t("Bereich")}</span><sf-picker label=${t("Bereich")} hide-values empty-label=${t("keiner")} .value=${room.area ?? ""}
+        .options=${[...(this.areas ?? []).map((area) => ({ value: area.area_id, label: area.name })), ...(room.area && !this.areas?.some((area) => area.area_id === room.area) ? [{ value: room.area, label: room.area }] : [])]}
+        @change=${(event) => connect(event.detail.value)}></sf-picker></div>
+      ${entities.length ? html`<ul>${entities.map((id) => html`<li><span>${this.states?.[id] ? `${this.states[id].name}: ${entityValue(this.states[id])}` : names.get(id) ?? id}</span>
+        <button title=${t("Entfernen")} aria-label=${t("{name} entfernen", { name: names.get(id) ?? this.states?.[id]?.name ?? id })} @click=${() => change({ entities: entities.filter((entry) => entry !== id) })}>${icon("trash", 15)}</button></li>`)}</ul>` : nothing}
+      <div class="field"><span>${t("Entität hinzufügen")}</span><sf-picker label=${t("Entität hinzufügen")} empty-label=${t("keine")} .value=${""} .options=${(this.entityList ?? []).filter(({ entity_id: id }) => !entities.includes(id)).map(({ entity_id: id, name }) => ({ value: id, label: name }))}
+        @focusin=${() => this._emit("entities-wanted")} @change=${(event) => {
+          const { value } = event.detail;
+          // Empty again for the next one
+          event.target.value = "";
+          if (value && entities.length < MOST_ENTITIES) change({ entities: [...entities, value] });
+        }}></sf-picker></div>
+      ${shown.unsure ? html`<p>${t("Der Bereich hat mehrere Thermometer. Füge das richtige hier als Entität hinzu oder leg es in Home Assistant beim Bereich fest.")}</p>` : nothing}
+      <p>${tied ? words.length ? t("Im 3D-Blick steht: {words}.", { words: words.join(", ") }) : t("Gerade gibt es hier nichts zu zeigen.")
+        : t("Der 3D-Blick zeigt dann Temperatur, Licht, Rollläden und offene Fenster dieses Raums. Geschaltet wird nichts.")}</p></div>`;
   }
 
   /** What a room measures, and what of it stairs or their opening take. */
@@ -1889,6 +1936,7 @@ class SunflowFloorPlan extends LitElement {
     // What helps to begin stands above
     const first = plan.rooms.length === 1 || this._pictures.shown;
     const spread = this._tool === "window" && this._spread().length > 0;
+    const ties = matching(plan.rooms, this.areas, this.object);
     return html`${spread ? html`<div class="card"><p>${t("Die Fenster dieser Etage hat Sunflow nur verteilt. Nimm sie weg und setz sie dahin, wo sie wirklich sind.")}</p>
         <button class="secondary wide" @click=${() => this._clearSpread()}>${icon("trash", 16)}${t("Alle wegnehmen")}</button></div>` : nothing}
       ${first ? picture : nothing}
@@ -1903,10 +1951,15 @@ class SunflowFloorPlan extends LitElement {
         ? sources.filter(sameShape).map((floor) => html`<button class="secondary wide" @click=${() => {
           // The walls, not what the rooms down there are used for
           const from = structuredClone(planOf(this.object, floor));
-          this._keep({ ...from, floor: this.floor, rooms: from.rooms.map(({ undug: _, ...room }) => ({ ...room, name: null })), stairs: this._plan.stairs });
+          this._keep({ ...from, floor: this.floor, rooms: from.rooms.map(({ undug: _, area: _area, entities: _entities, ...room }) => ({ ...room, name: null })), stairs: this._plan.stairs });
           this._tool = "pick";
         }}>${icon("duplicate", 16)}${t("Wände von „{floor}“ übernehmen", { floor: floorName(floor, this.object) })}</button>`)
         : nothing}
+      ${ties.length ? html`<div class="card"><p>${t("Diese Räume heißen wie Bereiche in Home Assistant: {rooms}. Verbunden zeigt der 3D-Blick ihre Temperatur, Licht und offene Fenster.", { rooms: ties.map(([room]) => room.name).join(", ") })}</p>
+        <button class="secondary wide" @click=${() => {
+          const of = new Map(ties.map(([room, area]) => [room.id, area.area_id]));
+          this._keep({ ...plan, rooms: plan.rooms.map((room) => (of.has(room.id) ? { ...room, area: of.get(room.id) } : room)) });
+        }}>${t("Räume verbinden")}</button></div>` : nothing}
       ${this._inAttic ? this._renderUnderRoof() : nothing}
       ${basement ? this._number(t("Höhe bis zum Erdgeschoss"), floorHeight(this.object, BASEMENT), dug("height", 1), { min: BASEMENT_M[0], max: BASEMENT_M[1] }) : nothing}
       ${basement ? html`<p>${t("Von Fußboden zu Fußboden: Raumhöhe und Decke zusammen.")}</p>` : nothing}

@@ -17,6 +17,7 @@ from sunflow.config.plan_hints import plan_hints
 from sunflow.config.plan_pictures import PlanPictures
 from sunflow.config.shading import SHADING_FILE, SiteShading, shading_key, summary as shading_summary
 from sunflow.config.site import STORED, SiteScene, deviation, orientations, placed
+from sunflow.devices.areas import areas_with_entities, room_kind
 from sunflow.devices.battery_modules import battery_modules
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.optimizers import optimizers as optimizer_list
@@ -380,9 +381,22 @@ async def get_scene_entities(request: Request, ids: str | None = None) -> list[d
         attributes = state.get("attributes") or {}
         entry: dict[str, Any] = {"entity_id": entity_id, "name": attributes.get("friendly_name") or entity_id}
         if ids:
-            entry |= {"state": state.get("state"), "unit": attributes.get("unit_of_measurement"), "position": attributes.get("current_position")}
+            entry |= {
+                "state": state.get("state"), "unit": attributes.get("unit_of_measurement"), "position": attributes.get("current_position"),
+                "kind": room_kind(entity_id, attributes), "temperature": attributes.get("current_temperature"),
+            }
         result.append(entry)
     return result
+
+
+@router.get("/scene/areas")
+async def get_scene_areas(request: Request) -> list[dict[str, Any]]:
+    """Home Assistant's areas to connect the rooms of a building to, each with the entities that tell something of a room."""
+    try:
+        areas = await request.app.state.ha.get_areas()
+    except HAError as err:
+        raise HTTPException(status_code=502, detail=str(err)) from err
+    return areas_with_entities(areas, await _snapshot(request))
 
 
 @router.get("/scene")

@@ -356,6 +356,23 @@ niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module
 Geschlossene Innentüren lassen kein Licht durch, Glastüren (so weit sie Glas haben) und Durchgänge schon, ebenso die Öffnung über
 einer Treppe.
 
+#### Räume mit Home Assistant verbinden
+
+Ein Raum kann zeigen, was Home Assistant über ihn weiß. Heißen Räume wie Bereiche in Home Assistant, bietet der
+Grundriss „Räume verbinden“ an. Sonst wählst du den Raum und unter „Aus Home Assistant“ seinen **Bereich**. Im 3D-Blick
+steht dann am Raum:
+
+- Temperatur und Luftfeuchte,
+- wie viele Lichter an sind; der Boden des Raums leuchtet dann warm,
+- ob ein Fenster oder eine Tür offen ist und wie weit der Rollladen offen ist.
+
+Auf schmalen Bildschirmen stehen nur Temperatur, Luftfeuchte und offene Fenster da.
+
+Was unauffällig ist (Licht aus, Fenster zu, Rollladen oben), steht nicht da. Hat ein Bereich mehrere Thermometer, rät Sunflow
+nicht: Es nimmt das, was in Home Assistant beim Bereich als Temperatursensor eingetragen ist, oder das, was du hier unter
+**„Entität hinzufügen“** wählst. Eine gewählte Entität ersetzt alle ihrer Art aus dem Bereich; andere Entitäten, etwa ein
+CO₂-Sensor, stehen mit Namen und Wert zusätzlich da. Ohne Bereich genügen auch einzelne Entitäten. Geschaltet wird nichts.
+
 ### Leitungen
 
 Eine Leitung nimmt ohne Angaben den kurzen Weg mit einem Knick. Ein Klick auf die Leitung wählt das

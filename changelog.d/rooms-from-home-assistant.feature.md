@@ -1,0 +1,1 @@
+Property scene: rooms can be connected to areas of Home Assistant. The view into the house then shows their temperature and humidity, lights that are on, open windows and shutters. Display only, nothing is switched.

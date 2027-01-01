@@ -21,6 +21,9 @@ const POST = 0.02;
 const LEAST = 0.1;
 // Rooms give back a little light of their own, so they can be told apart in the shade and at night
 const GLOW = 0.2;
+// The floor of a room with a light on
+const LAMP = "#ffb84d";
+const LAMP_GLOW = 0.8;
 // The ground a basement lies in shows as a plate this wide round it
 const EARTH_AROUND = 1.5;
 const EARTH = "#8a7560";
@@ -159,7 +162,7 @@ function wallShape(long, top, gaps) {
  * The inside of a floor. userData: turn(toViewer) shows the walls for a direction [x, z] in the
  * building's frame from it to the viewer (null: from above), level(y) tells the height in the world the
  * building stands at, outline and base are the floor's outside and its height over the ground, labels the
- * rooms' names with their places, shafts what of the ground below stairs lead down through as [x0, z0, x1, z1], dispose() frees what is its own. `shell` leaves out what is below the floor.
+ * rooms with their names and places, lamps switches the light in each by its number, shafts what of the ground below stairs lead down through as [x0, z0, x1, z1], dispose() frees what is its own. `shell` leaves out what is below the floor.
  */
 export function buildInterior(object, floor, shell = false) {
   const group = new THREE.Group();
@@ -299,6 +302,7 @@ export function buildInterior(object, floor, shell = false) {
   for (const piece of top) piece.castShadow = true;
   group.add(...top, upright([...round, ...shaft], base - SLAB, base, ground));
   const taken = takenOn(object, floor);
+  const lamps = new Map();
   const labels = plan.rooms.flatMap((room, index) => {
     const clear = clearOutline(room.points, outline, outer, inner);
     // No room at all but ground, as high as the walls in front of it are cut
@@ -307,9 +311,14 @@ export function buildInterior(object, floor, shell = false) {
       return [];
     }
     const color = new THREE.Color("#d8cdbb").lerp(new THREE.Color(roomHue(room)), 0.2);
-    group.add(...sheets(clear, open, base + 0.006, paint(color)));
+    const floorPaint = paint(color);
+    lamps.set(index, (on) => {
+      floorPaint.emissive.set(on ? LAMP : color);
+      floorPaint.emissiveIntensity = on ? LAMP_GLOW : GLOW;
+    });
+    group.add(...sheets(clear, open, base + 0.006, floorPaint));
     const [x, z] = labelPlace(clear, taken);
-    return [{ index, name: room.name, at: new THREE.Vector3(x, base + 0.05, z) }];
+    return [{ index, name: room.name, room, at: new THREE.Vector3(x, base + 0.05, z) }];
   });
   if (floor === BASEMENT && !shell) {
     const earth = paint(EARTH, { emissiveIntensity: 0.1 });
@@ -367,7 +376,7 @@ export function buildInterior(object, floor, shell = false) {
   }
 
   group.userData = {
-    outline, base, labels,
+    outline, base, labels, lamps,
     shafts: floor === 0 && !shell ? below.map(({ boxes }) => [0, 1, 2, 3].map((side) => (side < 2 ? Math.min : Math.max)(...boxes.map((box) => box[side])))) : [],
     level: (y) => { plane.constant = y + base + CUT; },
     turn: (viewer) => { for (const { normal, show } of turned) show(!normal || !viewer || dot(normal, viewer) > 0.08); },
