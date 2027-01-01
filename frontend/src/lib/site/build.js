@@ -7,6 +7,7 @@
  */
 import * as THREE from "../../../vendor/three/three.module.js";
 import { autoFacades, autoOpenings, crossings, eavesOf, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { belongs } from "./parts.js";
 import { facadePlace } from "./rooms.js";
 import { WELL_COLORS, WELL_WALL, wellsOn } from "./wells.js";
 
@@ -652,9 +653,13 @@ function addArrays(group, object, surfaces, look) {
       : array.surface.startsWith("roof_") && array.tilt > 0 ? rackArray(target, array, look) : flushArray(target, array, look);
     if (!modules) return;
     if (canopy) {
-      for (const bracket of canopy.brackets) bracket.userData.planned = Boolean(array.planned);
+      for (const bracket of canopy.brackets) {
+        bracket.userData.planned = Boolean(array.planned);
+        belongs(bracket, { type: "array", wing: null, index });
+      }
       group.add(...canopy.brackets);
     }
+    belongs(modules, { type: "array", wing: null, index });
     modules.userData.array = index;
     modules.userData.plane = array.plane;
     modules.userData.modules = modules.count;
@@ -854,7 +859,10 @@ function slab(outline, depth, hole = null) {
 /** Windows and doors on the facades: each pane or leaf a mesh of its own (panes glow one by one), all frames and bars in one. */
 function openings(group, owner, list, look, framed = true) {
   const frames = [];
+  const parts = [];
   for (const [index, opening] of list.entries()) {
+    const part = framed ? { type: "opening", wing: null, index }
+      : { type: "opening", wing: null, side: opening.facade, near: [opening.offset, openingBottom(owner, opening)] };
     const facade = FACADES[opening.facade ?? "front"];
     const turn = Math.atan2(facade.out.x, facade.out.z);
     const at = facade.out.clone().multiplyScalar(facade.half(owner.width, owner.depth)).addScaledVector(facade.along, opening.offset ?? 0);
@@ -863,10 +871,10 @@ function openings(group, owner, list, look, framed = true) {
     const leaf = isLeaf(opening) ? mesh(slab(outline, 0.08, lit), material(LEAF[opening.type]), { cast: false }) : null;
     // In a door a little behind its face, but in front of the frame's
     const pane = lit ? mesh(slab(lit, leaf ? 0.07 : 0.08), look.glass, { cast: false }) : null;
-    for (const part of [leaf, pane].filter(Boolean)) {
-      part.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
-      part.rotation.y = turn;
-      group.add(part);
+    for (const piece of [leaf, pane].filter(Boolean)) {
+      piece.position.set(at.x, openingBottom(owner, opening), at.z).addScaledVector(facade.out, -0.01);
+      piece.rotation.y = turn;
+      group.add(belongs(piece, part));
     }
     // For the light through it: which one it is, its outline and that of the hole in the wall in its own plane, from the opening's lower edge
     if (pane) pane.userData.pane = { key: `${framed ? "" : `${opening.facade}-`}${index}`, opening, outline: lit, hole: outline, reveal: opening.reveal ?? REVEAL };
@@ -877,7 +885,8 @@ function openings(group, owner, list, look, framed = true) {
     });
     const whole = leaf ?? pane;
     whole.updateMatrix();
-    for (const part of [slab(widened(outline, FRAME), FRAME), ...bars]) frames.push(part.applyMatrix4(whole.matrix));
+    for (const piece of [slab(widened(outline, FRAME), FRAME), ...bars]) frames.push(piece.applyMatrix4(whole.matrix));
+    parts.push({ part, end: frames.reduce((sum, { index: order, attributes }) => sum + (order ?? attributes.position).count, 0) });
   }
   if (!frames.length) return;
   const positions = frames.flatMap((part) => Array.from((part.index ? part.toNonIndexed() : part).getAttribute("position").array));
@@ -885,7 +894,9 @@ function openings(group, owner, list, look, framed = true) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
-  group.add(mesh(geometry, material("#e8e6e1"), { cast: false }));
+  const framing = mesh(geometry, material("#e8e6e1"), { cast: false });
+  framing.userData.parts = parts;
+  group.add(framing);
 }
 
 /**
@@ -903,6 +914,7 @@ function roofParts(group, top, parts, surfaces, roofMat, wallMat, look) {
   for (const [index, part] of parts.entries()) {
     const slope = surfaces[part.surface];
     if (!slope) continue;
+    const before = group.children.length;
     const u = new THREE.Vector3().subVectors(slope.p1, slope.p0);
     const v = new THREE.Vector3().subVectors(slope.p3, slope.p0).normalize();
     const along = u.length() / 2 + (part.offset ?? 0);
@@ -986,6 +998,7 @@ function roofParts(group, top, parts, surfaces, roofMat, wallMat, look) {
       }
       block(s0 + depth * Math.hypot(1, rise), 0.2);
     }
+    for (const piece of group.children.slice(before)) belongs(piece, { type: "roof", wing: null, index });
   }
   if (!holes.size) return;
   top.updateMatrixWorld(true);
@@ -1185,7 +1198,7 @@ function building(object, look, site = null, house = object, wing = null) {
       const part = wellMesh(well, look);
       part.position.copy(facade.out).multiplyScalar(facade.half(w, d));
       part.rotation.y = Math.atan2(facade.out.x, facade.out.z);
-      group.add(part);
+      group.add(belongs(part, { type: "opening", wing: null, index: well.openings[0] }));
     }
   }
   if (object.chimney !== false && roof.shape !== "flat") group.add(box(0.6, 2.2, 0.6, material("#6d5d50"), w * 0.22, h, -d * 0.1));
@@ -1205,7 +1218,13 @@ function building(object, look, site = null, house = object, wing = null) {
     const at = facade.out.clone().multiplyScalar(facade.half(w, d) + wd / 2 - 0.05).addScaledVector(facade.along, wing.offset ?? 0);
     part.position.copy(at);
     part.rotation.y = WING_TURN[side];
-    part.traverse((child) => { if (child.userData.pane) child.userData.pane.wing = index; });
+    part.traverse((child) => {
+      const { pane, part: own, parts } = child.userData;
+      if (pane) pane.wing = index;
+      if (own) child.userData.part = { ...own, wing: index };
+      if (parts) child.userData.parts = parts.map((entry) => ({ ...entry, part: { ...entry.part, wing: index } }));
+    });
+    belongs(part, { type: "wing", wing: null, index });
     for (const modules of part.userData.arrays) {
       modules.userData.wing = index;
       arrays.push(modules);

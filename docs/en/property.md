@@ -75,6 +75,11 @@ left and the settings on the right.
    properties or Esc clear the selection.
    With Ctrl (Mac: Cmd) and a click more objects join the choice or leave it; dragging, the arrow
    keys and Delete then act on all of them, a plain click chooses one alone again.
+   **Single parts of a building**: with the house selected, a second click on a window, door, light well,
+   roof window, dormer, array of modules or wing chooses that part. It is marked in yellow and its settings
+   open on the right; on a phone "Settings" in the hint at the top leads there. Esc or a click on the wall
+   leads back to the whole house. For a window Sunflow placed by itself its facade opens; only a click in
+   there makes it one of your own.
 3. **Size and rotation**: the yellow dots on its edges drag the size, the white dot in front
    turns it. Width and depth in metres stand beside the edges.
 4. **Details**: the settings on the right belong to the selected object, or to the property
@@ -87,11 +92,11 @@ left and the settings on the right.
 |---|---|
 | Arrow keys | move the selected object by 25 cm, with Shift by 1 m |
 | Ctrl+D | duplicates |
-| Del | deletes |
+| Del | deletes the selected object or the chosen part of it |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | Ctrl while dragging | snaps finely: a tenth of the grid (2.5 cm, 1.5° when turning) |
 | Alt while dragging | places freely instead of on the grid |
-| Esc | cancels |
+| Esc | cancels, leads from the part back to the whole object |
 
 In a facade the keys are for the chosen window: the arrow keys move it by 5 cm (Alt: 1 cm), Del removes
 it, Esc ends the choice.

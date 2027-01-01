@@ -10,6 +10,7 @@ import { icon, objectIcon } from "../lib/site/icons.js";
 import { metres, sizeNote, typed } from "../lib/site/lengths.js";
 import { BASEMENT, RISING, autoOpenings, cellarWindow, cornerGaps, facadeLength, facing, floorsOf, freePlace, hasRoom, inBasement, isLeaf, offsetFrom, openingBottom, openingOutline, openingSize, placeOn, sticksOut, storeys, wingOwner } from "../lib/site/openings.js";
 import { OPENINGS, STYLES, SWATCHES, applyStyle, basementOpenings, slopesOf } from "../lib/site/palette.js";
+import { partList, samePart } from "../lib/site/parts.js";
 import { clearOutline, digBasement, firstPlanned, fitAttic, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
 import { freeArea, takenOn } from "../lib/site/stairs.js";
 import { arrayFor } from "../lib/site/propose.js";
@@ -300,6 +301,8 @@ export class SfSiteInspector extends LitElement {
     activeBorder: { attribute: false },
     schema: { attribute: false },
     selected: {},
+    // What of the selected object is chosen on its own (see lib/site/parts.js), or null
+    part: { attribute: false },
     planes: { attribute: false },
     live: { attribute: false },
     orientations: { attribute: false },
@@ -401,6 +404,8 @@ export class SfSiteInspector extends LitElement {
       .thumb.door path.glass { fill: #9cc3e6; stroke-width: 1; }
       .thumb line { stroke: var(--sf-text); stroke-width: 1; vector-effect: non-scaling-stroke; }
       .card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; background: var(--sf-subtle); }
+      .card.chosen { border-color: #ffb300; box-shadow: 0 0 0 1px #ffb300; }
+      .card { scroll-margin-top: 8px; }
       .card > * { grid-column: 1 / -1; min-width: 0; }
       .card > .half { grid-column: auto; }
       .sheet > * + * { margin-top: 8px; }
@@ -733,10 +738,10 @@ export class SfSiteInspector extends LitElement {
     const definition = this.schema?.$defs?.[part.def];
     const items = object[key] ?? [];
     return this._section(key, part.icon, part.title, html`
-      ${items.map((item, index) => html`<div class="card" data-keys=${key === "wings" ? "own" : nothing}>
+      ${items.map((item, index) => [item, index, this._card(key === "wings" ? "wing" : "roof", null, index)]).map(([item, index, card]) => html`<div class=${card.look} @click=${card.choose} data-keys=${key === "wings" ? "own" : nothing}>
         <div class="card-head">${icon(part.icon, 16)}<span class="grow">${item.name || t(part.item, { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
-            @click=${() => this._edit((site) => this._target(site)[key].splice(index, 1))}>${icon("trash", 15)}</button></div>
+            @click=${() => { this._emit("part", null); this._edit((site) => this._target(site)[key].splice(index, 1)); }}>${icon("trash", 15)}</button></div>
         ${this._fields(definition, item, `${key}.${index}.`, (name) => name !== "shutter" || item.type === "skylight" || (item.type !== "chimney" && item.window !== false))}
         ${key === "wings" ? html`<h4>${t("Dach")}</h4>${this._fields(resolve(this.schema, definition.properties.roof), item.roof ?? {}, `${key}.${index}.roof.`, undefined, wingPitches(item))}
           <h4>${t("Fenster und Türen")}</h4>${this._renderOpenings(object, index)}
@@ -761,7 +766,10 @@ export class SfSiteInspector extends LitElement {
     const list = owner.openings ?? [];
     const chosen = (list[at]?.facade ?? "front") === side ? list[at] : undefined;
     const ground = groundAt(this.site, object, wing, side);
-    const show = (values) => { this._facade = { ...this._facade, [key]: { side, chosen: at, ...values } }; };
+    const show = (values) => {
+      this._facade = { ...this._facade, [key]: { side, chosen: at, ...values } };
+      if ("chosen" in values) this._emit("part", values.chosen === null ? null : { type: "opening", wing, index: values.chosen });
+    };
     const change = (mutate) => this._edit((site) => {
       const target = wing === null ? this._target(site) : this._target(site).wings[wing];
       target.openings ??= [];
@@ -830,11 +838,44 @@ export class SfSiteInspector extends LitElement {
     return editor;
   }
 
+  /** Shows the settings of a part of a building chosen in the scene. */
+  async showPart(id, part, scroll = true) {
+    if (part.type === "opening") {
+      // One Sunflow placed has no settings yet: its facade tells how it gets them
+      const side = part.side ?? partList(this.site.objects.find((object) => object.id === id), part)[part.index]?.facade ?? "front";
+      await this.showOpening(id, part.wing, side, part.index ?? null, scroll);
+      return;
+    }
+    this._open = { ...this._open, [part.wing !== null || part.type === "wing" ? "wings" : { roof: "roof_parts", array: "pv" }[part.type]]: true };
+    await this.updateComplete;
+    if (scroll) this.renderRoot.querySelector(".card.chosen")?.scrollIntoView({ block: "start" });
+  }
+
+  /** Removes the window chosen in the scene, as its facade does; one Sunflow placed by itself stays. */
+  removeOpening({ wing, index }) {
+    if (index === undefined) return;
+    this.renderRoot.querySelector(`sf-facade-editor[data-wing="${wing ?? ""}"]`)?.dispatchEvent(new CustomEvent("remove", { detail: { index } }));
+  }
+
+  /** A card of a part: marked while it is chosen, and a press in it chooses it. */
+  _card(type, wing, index) {
+    const part = { type, wing, index };
+    return {
+      look: `card ${samePart(part, this.part) ? "chosen" : ""}`,
+      choose: (event) => {
+        // A wing's card holds those of its own modules and windows
+        if (event.defaultPrevented || event.target.closest(".danger, sf-facade-editor")) return;
+        if (event.composedPath().find((node) => node.classList?.contains("card")) !== event.currentTarget) return;
+        if (!samePart(part, this.part)) this._emit("part", part);
+      },
+    };
+  }
+
   /** Shows a window's settings in its facade (asked for from the floor plan). */
-  async showOpening(id, wing, side, index) {
+  async showOpening(id, wing, side, index, scroll = true) {
     this._facade = { ...this._facade, [`${id}/${wing ?? ""}`]: { side, chosen: index } };
     this._open = { ...this._open, [wing === null ? "openings" : "wings"]: true };
-    (await this._toFacade(wing))?.scrollIntoView({ block: "center" });
+    if (scroll) (await this._toFacade(wing))?.scrollIntoView({ block: "center" });
   }
 
   /** The way into the floor plan, and what each floor has so far. */
@@ -960,10 +1001,10 @@ export class SfSiteInspector extends LitElement {
     const ownerIn = (site) => (wing === null ? this._target(site) : this._target(site).wings[wing]);
     const options = wing === null ? {} : { surface: wingSurfaces(owner) };
     return html`
-      ${(owner.pv ?? []).map((array, index) => html`<div class="card">
+      ${(owner.pv ?? []).map((array, index) => [array, index, this._card("array", wing, index)]).map(([array, index, card]) => html`<div class=${card.look} @click=${card.choose}>
         <div class="card-head">${icon("pv", 16)}<span class="grow">${t("Feld {number}", { number: index + 1 })}</span>
           <button class="icon-button small danger" title=${t("Entfernen")} aria-label=${t("Entfernen")}
-            @click=${() => this._edit((site) => ownerIn(site).pv.splice(index, 1))}>${icon("trash", 15)}</button></div>
+            @click=${() => { this._emit("part", null); this._edit((site) => ownerIn(site).pv.splice(index, 1)); }}>${icon("trash", 15)}</button></div>
         ${this._renderFit(object, array, index, wing)}
         ${this._fields(arrayDef, array, `${prefix}pv.${index}.`,
           // Direction and spacing of racks only matter with racks, which stand on roofs only; on a fence or a facade the tilt makes a canopy
