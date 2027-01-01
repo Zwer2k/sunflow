@@ -121,6 +121,8 @@ class SunflowFloorPlan extends LitElement {
     // The size of the chosen room that was last in hand, 0 across or 1 deep, and the sides told to give way for it
     _axis: { state: true },
     _sides: { state: true },
+    // The room (its id) at which alone a wall moves; null: all of it
+    _part: { state: true },
     // The step a picture of the building plan is being laid under it with, or null
     _picturing: { state: true },
     // A picture is held over the page
@@ -279,6 +281,7 @@ class SunflowFloorPlan extends LitElement {
     this._note = null;
     this._axis = null;
     this._sides = [null, null];
+    this._part = null;
     // Sizes typed in, by building, floor, room and direction: {order, clear}; the one typed longest ago gives way first
     this._typed = new Map();
     this._told = null;
@@ -350,6 +353,7 @@ class SunflowFloorPlan extends LitElement {
       this._fresh = null;
       this._axis = null;
       this._sides = [null, null];
+      this._part = null;
       // A floor without rooms starts with what makes them
       this._tool = this.startTool ?? (isPlanned(this.object, this.floor) ? "pick" : "wall");
       this._picturing = null;
@@ -940,6 +944,7 @@ class SunflowFloorPlan extends LitElement {
     this._note = null;
     this._axis = null;
     this._sides = [null, null];
+    this._part = null;
     this._carried = null;
   }
 
@@ -1059,6 +1064,19 @@ class SunflowFloorPlan extends LitElement {
 
   // Moving a wall
 
+  /** The room (its index) at which alone a wall moves, or null. */
+  get _only() {
+    const index = this._plan.rooms.findIndex(({ id }) => id === this._part);
+    return index < 0 ? null : index;
+  }
+
+  /** What can be moved of a wall: all of it, or only its part at a room beside it: [{room, pieces}]. */
+  _parts(wall) {
+    const all = wholeWall(this._walls, wall).pieces;
+    const parts = wall.rooms.filter((room) => room !== null).map((room) => ({ room, pieces: wholeWall(this._walls, wall, room).pieces }));
+    return [{ room: null, pieces: all }, ...parts.filter(({ pieces }, index) => pieces.length < all.length && !(index && pieces.length === parts[0].pieces.length && pieces.every((piece) => parts[0].pieces.includes(piece))))];
+  }
+
   /** Where on a wall its distances are told: a quarter along it from the back or left, clear of the names in the rooms' middle. */
   _quarter({ a, b }) {
     const [from, to] = a[0] + a[1] < b[0] + b[1] ? [a, b] : [b, a];
@@ -1094,7 +1112,7 @@ class SunflowFloorPlan extends LitElement {
       caught = this._caught(wall.a, side ? n : [-n[0], -n[1]], side ? way : -way, gaps[side].clear + thick / 2, others, fine, thick);
       if (!side) caught.way = -caught.way;
     }
-    let next = moveWall(plan, this._shell, wall, caught.way);
+    let next = moveWall(plan, this._shell, wall, caught.way, this._only);
     if (!next) {
       const most = this._farthest(plan, wall, caught.way);
       next = most.plan;
@@ -1115,7 +1133,7 @@ class SunflowFloorPlan extends LitElement {
     while (not - can > 1) {
       const half = Math.floor((can + not) / 2);
       const way = Math.sign(by) * half * FINE;
-      const next = moveWall(plan, this._shell, wall, way);
+      const next = moveWall(plan, this._shell, wall, way, this._only);
       if (next) {
         can = half;
         found = { by: way, plan: next };
@@ -1135,7 +1153,7 @@ class SunflowFloorPlan extends LitElement {
       this._remember(index, axis);
       return 0;
     }
-    const next = moveWall(this._plan, this._shell, wall, by);
+    const next = moveWall(this._plan, this._shell, wall, by, this._only);
     if (next) {
       // Its size is known once the plan is worked out anew
       this._told = { id: this._plan.rooms[index].id, axis };
@@ -1165,7 +1183,7 @@ class SunflowFloorPlan extends LitElement {
   _giving(index, axis) {
     const spans = this._plan.rooms.map((_, other) => this._span(other, axis));
     if (!spans[index]) return null;
-    const ends = giveWay(spans, this._walls, index, (other) => this._typedAt(other, axis, spans[other].clear));
+    const ends = giveWay(spans, this._walls, index, (other) => this._typedAt(other, axis, spans[other].clear), this._only === index);
     return { clear: spans[index].clear, ends, end: ends.find(({ sign }) => sign === this._sides[axis]) ?? ends[0] ?? null };
   }
 
@@ -1235,7 +1253,10 @@ class SunflowFloorPlan extends LitElement {
     } else this._drag = { ...base, type: "pan", view: this._shown(), hit };
     if (["door", "window", "wall", "stairs"].includes(this._drag.type)) {
       this._ghost = null;
+      // Pulled where it is chosen, the same part of a wall goes on moving
+      const again = thing.type === "wall" && this._chosen?.type === "wall" && wholeWall(this._walls, this._chosenWall(), this._only).pieces.includes(thing.wall) ? this._part : null;
       this._choose(thing);
+      this._part = again;
     }
   }
 
@@ -1370,7 +1391,7 @@ class SunflowFloorPlan extends LitElement {
       const wall = this._chosenWall();
       const n = left(heading(wall.a, wall.b));
       const by = dot(way, n);
-      const next = Math.abs(by) > 0.001 ? moveWall(this._plan, this._shell, wall, by) : null;
+      const next = Math.abs(by) > 0.001 ? moveWall(this._plan, this._shell, wall, by, this._only) : null;
       if (!next) return;
       this._chosen = { type: "wall", at: along(this._chosen.at, n, by) };
       this._keep(next);
@@ -1578,7 +1599,7 @@ class SunflowFloorPlan extends LitElement {
     const { x, z, width, height, pixel } = this._shown();
     const plan = this._plan;
     const chosenRoom = this._chosen?.type === "room" ? this._chosen.id : null;
-    const line = this._chosen?.type === "wall" ? wholeWall(this._walls, this._chosenWall())
+    const line = this._chosen?.type === "wall" ? wholeWall(this._walls, this._chosenWall(), this._only)
       : chosenRoom && this._axis !== null ? this._giving(plan.rooms.findIndex((room) => room.id === chosenRoom), this._axis)?.end : null;
     const zs = this._outline.map(([, at]) => at);
     const xs = this._outline.map(([at]) => at);
@@ -1754,6 +1775,7 @@ class SunflowFloorPlan extends LitElement {
           @mousedown=${(event) => event.preventDefault()} @click=${() => choose(sign)}>${words[axis][sign]}</button>`)}</div>` : nothing}</div>`;
     };
     const giving = this._axis === null ? null : this._giving(index, this._axis);
+    const longer = giving?.end && this._parts(giving.end.wall).some((part) => part.room === index);
     const moves = () => {
       const { ends, end } = giving;
       const names = [...new Set(end.others.map((other) => `„${this._name(other)}“`))].join(", ");
@@ -1770,6 +1792,7 @@ class SunflowFloorPlan extends LitElement {
       <div class="chips">${NAMES.map((name) => html`<button aria-pressed=${room.name === name} @click=${() => rename(name)}>${name}</button>`)}</div>`}
       <div class="pair">${size(t("Breite"), 0)}${size(t("Tiefe"), 1)}</div>
       <p>${this._areaText(index)} ${giving?.end ? moves() : t("Eine neue Breite oder Tiefe verschiebt die Wand zum Nachbarraum.")}</p>
+      ${longer ? html`<label class="check"><input type="checkbox" .checked=${this._part === room.id} @change=${(event) => { this._part = event.target.checked ? room.id : null; }} /> ${t("Nur an diesem Raum, der Rest der Wand bleibt")}</label>` : nothing}
       <div class="pair"><button class="secondary wide" @click=${() => this._halve(index, 1)}>${icon("splitX", 18)}${t("Teilen")}</button>
         <button class="secondary wide" @click=${() => this._halve(index, 0)}>${icon("splitY", 18)}${t("Teilen")}</button></div>
       ${around.length ? html`<p>${t("Türen, Fenster und Wände dieses Raums")}</p>
@@ -1861,6 +1884,8 @@ class SunflowFloorPlan extends LitElement {
       else this._note = t("So dick kann diese Wand nicht werden: Ein Raum daneben wäre dann zu schmal.");
     };
     const open = this._isOpen(wall);
+    const parts = this._parts(wall);
+    const part = parts.some(({ room }) => room !== null && room === this._only) ? this._part : null;
     const between = wall.rooms[1] === null ? null : { one: this._name(wall.rooms[0]), other: this._name(wall.rooms[1]) };
     const setOpen = (next) => {
       const plan = openWall(this._plan, this._shell, wall, next);
@@ -1871,6 +1896,10 @@ class SunflowFloorPlan extends LitElement {
       ${open ? html`<p>${t("„{one}“ und „{other}“ gehen hier ineinander über. Jeder Raum behält Namen und Fläche.", between)}</p>` : nothing}
       ${!open && this._endsInOpening([line.a, line.b], this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand trifft auf ein Fenster oder eine Haustür.")}</div>` : nothing}
       ${!open && standsOver(line, this._fromBelow.flatMap(({ boxes }) => boxes), this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand steht über der Treppenöffnung.")}</div>` : nothing}
+      ${parts.length > 1 ? html`<div class="chips" role="group" aria-label=${t("Was rückt")}><span>${t("Es rückt:")}</span>${parts.map(({ room }) => {
+        const id = room === null ? null : this._plan.rooms[room].id;
+        return html`<button aria-pressed=${part === id} @click=${() => { this._part = id; }}>${room === null ? t("die ganze Wand") : t("nur an „{name}“", { name: this._name(room) })}</button>`;
+      })}</div>` : nothing}
       ${open ? nothing : html`<p>${t("Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.")}</p>`}
       ${order.map((side) => (gaps[side] ? this._number(this._name(gaps[side].index), gaps[side].clear, (value) => {
         const by = this._stretch(wall, side, gaps[side].clear, value, gaps[side].index);

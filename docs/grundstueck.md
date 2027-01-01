@@ -245,6 +245,11 @@ dem Bauplan eintippen**, und die Wand rückt dorthin. Die Zahl darf in Metern, Z
 sein (3,76, 376 oder 3760); passt sie nicht, steht dabei, wie viel möglich ist. Eine Wand entfernen
 verbindet die Räume, so entstehen auch L-förmige.
 
+Eine Wand, die an mehreren Räumen geradeaus weiterläuft, rückt als Ganzes. Soll nur ein Stück rücken, wählst du
+bei der Wand unter „Es rückt“ zum Beispiel **„nur an ‚Bad‘“**: Der Rest bleibt stehen, und dazwischen entsteht ein
+Versatz. Das gilt fürs Ziehen, für die Pfeiltasten und für eingetippte Zahlen. Bei den Maßen eines Raums macht
+das der Haken „Nur an diesem Raum, der Rest der Wand bleibt“.
+
 Bei einem Raum zwischen zwei Innenwänden wählst du unter der Zahl, **welche Wand rückt** („links“ oder „rechts“,
 „hinten“ oder „vorn“). Sie ist im Plan markiert, und darunter steht, welche Räume sich mit ändern. Vorgewählt
 ist die Seite, deren Maße du noch nicht oder am längsten nicht eingetippt hast: Was du gerade aus dem Bauplan

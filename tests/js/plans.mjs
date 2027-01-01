@@ -185,6 +185,13 @@ const STEPS = {
     const [across, deep] = wall ? minus(wall.b, wall.a) : [];
     return wall ? R.moveWall(plan, shell, wall, across > deep ? by : -by) : null;
   },
+  /** Only the part of the wall nearest to the place that is at the room of another place. */
+  part(plan, shell, at, by, room) {
+    const wall = wallAt(plan, shell, at);
+    const index = roomAt(plan, room);
+    const [across, deep] = wall ? minus(wall.b, wall.a) : [];
+    return wall?.rooms.includes(index) ? R.moveWall(plan, shell, wall, across > deep ? by : -by, index) : null;
+  },
   remove(plan, shell, at) {
     const wall = wallAt(plan, shell, at);
     return wall ? R.join(plan, ...wall.rooms, shell) : null;

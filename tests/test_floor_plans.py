@@ -98,6 +98,33 @@ def test_walls(wings: list[dict[str, Any]], steps: list[list[Any]], rooms: list[
 @pytest.mark.parametrize(
     ("steps", "rooms"),
     [
+        # A wall from side to side, two rooms behind it and two in front
+        pytest.param([["part", [-3, 0], 1, [-3, 2]]], [[-5, -4, -1, 1], [[-1, -4], [5, -4], [5, 0], [1, 0], [1, 1], [-1, 1]], [-5, 1, 1, 4], [1, 0, 5, 4]], id="at-the-room-in-front"),
+        pytest.param([["part", [-3, 0], 1, [-3, -2]]], [[-5, -4, -1, 1], [-1, -4, 5, 0], [[-5, 1], [-1, 1], [-1, 0], [1, 0], [1, 4], [-5, 4]], [1, 0, 5, 4]], id="at-the-room-behind"),
+        pytest.param([["part", [-3, 0], -1, [-3, 2]], ["part", [-3, -1], 1, [-3, 2]]], [[-5, -4, -1, 0], [-1, -4, 5, 0], [-5, 0, 1, 4], [1, 0, 5, 4]], id="and-back-again"),
+    ],
+)
+def test_part_of_a_wall_moved(steps: list[list[Any]], rooms: list[Any]) -> None:
+    """The rest of the wall stays, also where a room only meets the end of the part."""
+    plan = _plan(HOUSE, *OFFSET, *steps)
+    assert sorted(plan["rooms"].values(), key=str) == sorted(rooms, key=str)
+    assert plan["problems"] == []
+
+
+def test_part_of_a_wall_keeps_what_is_told_of_it() -> None:
+    """Both parts stay as thick as the wall was, the opening beside the part stays where it is, and a door goes along. At 10 cm the faces of wall and opening lie in one line."""
+    steps = [*OFFSET, ["thick", [-3, 0], 0.2], ["open", [3, 0]], ["door", [-3, 0]], ["part", [-3, 0], 0.1, [-3, 2]]]
+    code = "const plan = plans.edited(house, steps, 0); return [plans.told(house, plan).problems, plan.walls.map(({ at, thickness }) => [at[1], thickness]), plan.unwalled, plan.doors[0].at]"
+    problems, walls, unwalled, door = js(code, house=HOUSE, steps=steps)
+    assert problems == []
+    assert sorted(walls) == [[0, 0.2], [0.1, 0.2]]
+    assert unwalled == [[3, 0]]
+    assert door == [-3, 0.1]
+
+
+@pytest.mark.parametrize(
+    ("steps", "rooms"),
+    [
         pytest.param([["name", [0, 0], "Living"], ["wall", [1, 0], "z"]], {"Living": [-5, -4, 1, 4], "room-2": [1, -4, 5, 4]}, id="the-larger-part-keeps-it"),
         pytest.param([["wall", [1, 0], "z"], ["name", [3, 0], "Kitchen"], ["remove", [1, 0]]], {"Kitchen": [-5, -4, 5, 4]}, id="two-rooms-keep-the-one-there-is"),
         pytest.param([*THREE, ["name", [-3, 0], "Hall"], ["name", [3, 0], "Bath"], ["remove", [1, 0]]], {"Hall": CORNERED, "room-3": [1, 1, 5, 4]}, id="of-two-the-larger-room-s"),

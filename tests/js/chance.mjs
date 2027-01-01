@@ -22,6 +22,7 @@ export function chance(seed, fine = 20) {
   const one = (list) => list[Math.floor(next() * list.length)];
   // Drawn apart, so the houses stay the ones they were
   const own = numbers(seed + 1e6);
+  const apart = numbers(seed + 2e6);
   const thick = (sides) => Object.fromEntries(sides.filter(() => own() < 0.3).map((side) => [side, [0.175, 0.24, 0.5][Math.floor(own() * 3)]]));
   const wing = (house, side) => {
     const long = side === "left" || side === "right" ? house.depth : house.width;
@@ -51,6 +52,13 @@ export function chance(seed, fine = 20) {
       const at = [x0 + own() * (x1 - x0), z0 + own() * (z1 - z0)];
       if (own() < 0.15) return ["open", at, own() < 0.8];
       return own() < 0.35 ? ["thick", at, [0.07, 0.175, 0.24, 0.3, null][Math.floor(own() * 5)]] : null;
+    },
+    /** Now and then only the part of a wall at one room moved. */
+    part(house, floor) {
+      const [[x0, z0], , [x1, z1]] = parts(house, floor)[0];
+      const at = [x0 + apart() * (x1 - x0), z0 + apart() * (z1 - z0)];
+      const by = Math.round((apart() - 0.5) * 2 * fine) / fine;
+      return apart() < 0.5 ? ["part", at, by, at] : null;
     },
     change(house) {
       const which = Math.floor(next() * house.wings.length);
@@ -86,12 +94,13 @@ export function run(first, count, { steps = 14, changes = 4, fine } = {}) {
       bad = problems(house, floor, now);
       if (bad.length) found.push({ seed, house, plan, what, bad });
       plan = now;
-      const other = luck.thick(house, floor);
-      const thicker = other && !bad.length ? step(house, floor, plan, other) : null;
-      if (!thicker) continue;
-      bad = problems(house, floor, thicker);
-      if (bad.length) found.push({ seed, house, plan, what: other, bad });
-      plan = thicker;
+      for (const other of [luck.thick(house, floor), luck.part(house, floor)]) {
+        const then = other && !bad.length ? step(house, floor, plan, other) : null;
+        if (!then) continue;
+        bad = problems(house, floor, then);
+        if (bad.length) found.push({ seed, house, plan, what: other, bad });
+        plan = then;
+      }
     }
     for (let index = 0; index < changes && !bad.length; index++) {
       const what = luck.change(house);
