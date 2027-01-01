@@ -13,6 +13,7 @@ from sunflow.api.devices import StartHint, set_start_hint
 from sunflow.config.models import DeviceConfig, RoleOverride, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.profiles import ProfileLibrary
+from sunflow.planning.appliances import Appliances, measured_appliances
 
 ENTITY = "sensor.washer_power"
 
@@ -52,7 +53,9 @@ def _request(tmp_path: Path, library: ProfileLibrary, ha: Statistics) -> SimpleN
         )
         for i in range(96)
     ]  # fmt: skip
-    runner = SimpleNamespace(latest=SimpleNamespace(plan=SimpleNamespace(slots=slots)))
+    appliances = Appliances(ha, lambda: measured_appliances(store.load().devices, library.profiles))  # type: ignore[arg-type]
+    appliances.observe({ENTITY: {"state": "0.001", "attributes": {"unit_of_measurement": "kW"}}})
+    runner = SimpleNamespace(latest=SimpleNamespace(plan=SimpleNamespace(slots=slots)), appliances=appliances)
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=store, library=library, ha=ha, runner=runner)))
 
 
@@ -61,13 +64,7 @@ def _surroundings(monkeypatch: pytest.MonkeyPatch) -> None:
     async def tz(request: Any) -> Any:
         return UTC
 
-    async def snapshot(request: Any) -> Any:
-        state = {"state": "0.001", "attributes": {"unit_of_measurement": "kW"}}
-        return SimpleNamespace(states={ENTITY: state})
-
     monkeypatch.setattr(analysis, "_local_tz", tz)
-    monkeypatch.setattr(analysis, "_snapshot", snapshot)
-    monkeypatch.setattr(analysis, "_library", lambda request: request.app.state.library)
 
 
 def test_hint_only_where_switched_on(tmp_path: Path, library: ProfileLibrary) -> None:

@@ -75,6 +75,8 @@ Je Prognose gibt es zusätzlich die Sensoren „Prognose heute“, „Prognose R
 | Plan aktualisiert, Nächste einmalige Last | Zeitpunkte |
 | *Gerät* Aktion | was Sunflow mit einem steuerbaren Gerät tut (Grund, Leistung, Phasen als Attribute) |
 | *Verbraucher* nächster Start, geplante Energie, jetzt eingeplant | je Wallbox, Heizstab, eigener Verbraucher |
+| *Gerät* günstigster Start, jetzt günstig starten | je Gerät „Nur messen“ mit „Günstigste Startzeit anzeigen“ oder Fernstart: Zeitpunkt (leer, wenn Warten nichts spart oder es läuft; Kosten, Energie und Dauer als Attribute) und an, solange ein Start jetzt so gut ist wie später |
+| *Gerät* günstig starten | Schalter, nur mit gewähltem Fernstart: an fordert einen Lauf zum günstigsten Zeitpunkt an, aus verwirft ihn; geht nach dem Start von selbst aus. Attribute: Start, Ende, Kosten, `problem` |
 | Sunflow steuert, *Gerät* steuern | Hauptschalter und Schalter je Gerät |
 | Strategie | Ausgewogen, PV aufnehmen, Autarkie, Speichernutzung |
 | Neu planen | Taste |

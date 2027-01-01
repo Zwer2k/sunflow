@@ -462,6 +462,8 @@ class DeviceConfig(BaseModel):
     charger: ChargerSettings | None = None
     # Consumers that are only measured: say when a run started costs least (washing machine, dryer …)
     start_hint: bool = False
+    # ... and the button, script or switch in Home Assistant that starts it; used only for runs the user asks for
+    start_entity: str | None = None
     # Batteries: short name for the live diagram (e.g. "Haus", "Balk."); None: the name's first word
     short_name: str | None = Field(default=None, max_length=8)
     # Heat pumps: range of the set value (Max T-Vorlauf) the user allows (design/heat_pump.md, 10); None:

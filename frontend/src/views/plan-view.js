@@ -183,6 +183,16 @@ function segmentLabel(segment) {
     : one(segment.action, segment.slots[0].action_power_w);
 }
 
+/** The next moment the clock shows this time ("HH:MM") as ISO string; null without a time. */
+function nextTime(clock) {
+  if (!clock) return null;
+  const [hours, minutes] = clock.split(":").map(Number);
+  const moment = new Date();
+  moment.setHours(hours, minutes, 0, 0);
+  if (moment <= new Date()) moment.setDate(moment.getDate() + 1);
+  return moment.toISOString();
+}
+
 // The areas with charts over time
 const CHART_AREAS = ["battery", "energy", "heating", "costs"];
 
@@ -206,6 +216,7 @@ class SunflowPlan extends LitElement {
     _rawPast: { state: true },
     _historyError: { state: true },
     _appliances: { state: true },
+    _startError: { state: true },
     _scales: { state: true },
   };
 
@@ -896,7 +907,7 @@ class SunflowPlan extends LitElement {
 
   /** Appliances the user starts (washing machine …): when a typical run costs least. */
   _renderStarts() {
-    const list = (this._appliances ?? []).filter((d) => d.start_hint);
+    const list = (this._appliances ?? []).filter((d) => d.start_hint || d.start_entity);
     if (!list.length) return nothing;
     const hint = (d) => {
       if (!d.run) return html`<span class="muted">${t("noch zu wenige Läufe gemessen (mindestens zwei in den letzten 10 Tagen)")}</span>`;
@@ -912,10 +923,45 @@ class SunflowPlan extends LitElement {
         <h2>${t("Selbst gestartete Geräte")}</h2>
         <ul class="small">${list.map((d) => html`<li><strong>${d.name}</strong>: ${hint(d)}${d.run
           ? html` <span class="muted">(${t("typischer Lauf {energy} in {minutes} min", { energy: formatValue(d.run.energy_wh, "Wh"), minutes: d.run.duration_min })})</span>`
-          : nothing}</li>`)}</ul>
-        <p class="small muted help">${t("Sunflow schaltet diese Geräte nicht. Gerechnet mit den Preisen und dem PV-Überschuss des Plans für die nächsten 24 Stunden.")}</p>
+          : nothing}${d.start_entity ? this._renderStart(d, dayTime) : nothing}</li>`)}</ul>
+        ${this._startError ? html`<p class="alert error" role="alert">${this._startError}</p>` : nothing}
+        <p class="small muted help">${t("Gerechnet mit den Preisen und dem PV-Überschuss des Plans für die nächsten 24 Stunden.")} ${list.some((d) => d.start_entity)
+          ? t("Sunflow startet ein Gerät nur, wenn du es für diesen einen Lauf anforderst. Vorher befüllen und den Fernstart am Gerät freigeben.")
+          : t("Sunflow schaltet diese Geräte nicht.")}</p>
       </section>
     `;
+  }
+
+  /** Ask Sunflow to start one run at its cheapest time, or the run asked for. */
+  _renderStart(device, dayTime) {
+    const planned = device.planned;
+    if (planned) {
+      return html`<div class="appliance-start">
+        <span>${planned.started ? t("gestartet um {time}", { time: dayTime.format(new Date(planned.start)) }) : t("Sunflow startet um {time}", { time: dayTime.format(new Date(planned.start)) })}${planned.problem
+          ? html` · <span class="warn-text">${planned.problem}</span>`
+          : nothing}</span>
+        ${planned.started ? nothing : html`<button class="secondary" @click=${() => this._changeStart(() => api.cancelStart(planned.id))}>${t("Abbrechen")}</button>`}
+      </div>`;
+    }
+    if (!device.run || device.start?.state === "running") return nothing;
+    return html`<form class="appliance-start" @submit=${(e) => {
+      e.preventDefault();
+      const until = nextTime(e.target.elements.until.value);
+      this._changeStart(() => api.startAppliance(device.device_id, until));
+    }}>
+      <label>${t("fertig bis (optional)")} <input type="time" name="until"></label>
+      <button class="secondary">${t("Günstig starten")}</button>
+    </form>`;
+  }
+
+  async _changeStart(change) {
+    try {
+      await change();
+      this._appliances = await api.appliances();
+      this._startError = null;
+    } catch (err) {
+      this._startError = t("Nicht übernommen: {error}", { error: err.message });
+    }
   }
 
   /** Where the saving comes from, each part in favour of Sunflow when positive. */
@@ -1470,6 +1516,7 @@ class SunflowPlan extends LitElement {
     .legend-button.active { border-color: var(--sf-border, var(--sf-muted)); background: var(--sf-subtle); font-weight: 600; }
     .legend-button.off { opacity: 0.5; text-decoration: line-through; }
     .warn-text { color: var(--sf-warn-text); }
+    .appliance-start { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 8px; }
     .flex-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
     /* The same card as in Control */
     .flex-card { border: 1px solid var(--sf-border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }

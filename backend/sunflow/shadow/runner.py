@@ -41,7 +41,7 @@ from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, le
 from sunflow.heat_pump.presence import persons_home
 from sunflow.log_state import Conditions
 from sunflow.planning import battery_measured, battery_overhead, battery_standby
-from sunflow.planning.appliances import hourly_powers, measured_appliances
+from sunflow.planning.appliances import Appliances, Running, hourly_powers, measured_appliances
 from sunflow.planning.day_context import NOTHING, DayContext, fetch_context, nobody_home
 from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
@@ -229,6 +229,7 @@ async def current_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    running: Running | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
     # Fresh states for the plan, registries from the shared cache
@@ -258,6 +259,7 @@ async def current_plan(
         consumed,
         promised,
         due,
+        running,
     )
 
 
@@ -503,6 +505,11 @@ class ShadowRunner:
         self.heat_pump: Any = None
         # Awnings of the property scene moved by sun, wind and rain (control/awning.py)
         self.awnings: Any = None
+        # Consumers that are only measured, and what starts them on request
+        self.appliances = Appliances(
+            client, lambda: measured_appliances(self._store.load().devices, self._library.profiles)
+        )
+        self.starter: Any = None
         self._home: tuple[float, float] | None = None
         self._correction_at = datetime.min.replace(tzinfo=UTC)
         self._recorder: SlotRecorder | None = None
@@ -617,6 +624,14 @@ class ShadowRunner:
                 await self.awnings.tick(self._store.load(), (await self.snapshots.get()).states, await self._home_place(), now)
             except Exception as err:
                 _LOGGER.warning("Awning control failed: %s", err, exc_info=not isinstance(err, HAError))
+        if self.snapshots is not None:
+            try:
+                self.appliances.observe((await self.snapshots.get()).states)
+                if self.starter is not None:
+                    slots = self.latest.plan.slots if self.latest is not None else []
+                    await self.starter.tick(self._store.load(), slots, now)
+            except Exception as err:
+                _LOGGER.warning("Starting appliances failed: %s", err, exc_info=not isinstance(err, HAError))
         if self.snapshots is not None:
             try:
                 snapshot = await self.snapshots.get()
@@ -781,6 +796,17 @@ class ShadowRunner:
         """Mean consumption of the last minutes without the controllable consumers (as forecast)."""
         values = [s.load_w - (s.loadpoint_w or 0.0) for s in self._recent if s.load_w is not None]
         return max(sum(values) / len(values), 0.0) if len(values) >= NOWCAST_MIN_SAMPLES else None
+
+    async def _running_appliances(self) -> Running | None:
+        """What running appliances still take; the plan does without it while Home Assistant does not answer."""
+        try:
+            await self.appliances.learn(await local_timezone(self._client))
+            running = await self.appliances.running(datetime.now(UTC))
+        except HAError as err:
+            CONDITIONS.failed("appliances", "Learning the appliances' runs failed: %s", err)
+            return None
+        CONDITIONS.ok("appliances")
+        return running
 
     def _deviation(self) -> str | None:
         """Why the plan no longer fits the live values (lasting the last minutes), None if it does."""
@@ -1467,6 +1493,7 @@ class ShadowRunner:
             own = await asyncio.to_thread(self.own_hours)
             recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
             consumed = await asyncio.to_thread(self.consumed)
+            running = await self._running_appliances()
         with phase("snow_history"):
             snow_past = await self._snow_past()
         result = await current_plan(
@@ -1490,6 +1517,7 @@ class ShadowRunner:
             consumed=consumed,
             promised={i.device_id: (i.vehicle_id, i.promised) for i in self.latest.flex if i.promised} if self.latest else None,
             due={i.device_id: (i.vehicle_id, i.due, i.due_since) for i in self.latest.flex if i.due} if self.latest else None,
+            running=running,
         )
         self.latest = result
         if result.plan.slots:

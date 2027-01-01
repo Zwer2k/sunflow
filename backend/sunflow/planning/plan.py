@@ -39,6 +39,7 @@ from sunflow.i18n import N_, number, t
 from sunflow.log_state import Conditions
 
 from . import battery_overhead
+from .appliances import Running
 from .grid_fees import with_grid_fees
 from .habits import (
     ConsumerUsage,
@@ -2213,6 +2214,14 @@ def nowcast(inputs: list[SlotInput], live_pv_w: float, cloud: float | None = Non
     return result
 
 
+def with_running(inputs: list[SlotInput], now_w: float, ahead_w: list[float]) -> list[SlotInput]:
+    """Add what the running appliances take now (the first slot) and are expected to take after it."""
+    more = [now_w, *ahead_w[1:]]
+    return [
+        replace(slot, load_w=slot.load_w + more[t]) if t < len(more) else slot for t, slot in enumerate(inputs)
+    ]
+
+
 def load_nowcast(inputs: list[SlotInput], live_load_w: float) -> list[SlotInput]:
     """Start the consumption forecast at what the house uses now, fading into the forecast.
 
@@ -2316,6 +2325,7 @@ async def compute_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    running: Running | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
 
@@ -2636,7 +2646,10 @@ async def compute_plan(
         inputs = nowcast(inputs, live_pv_w, cloud_now)
         measured = [max(a, b) for a, b in zip(measured, nowcast_weights(len(inputs), cloud_now), strict=True)]
     if live_load_w is not None and inputs:
-        inputs = load_nowcast(inputs, live_load_w)
+        running_w = min(running.now_w, live_load_w) if running is not None else 0.0
+        inputs = load_nowcast(inputs, live_load_w - running_w)
+        if running is not None:
+            inputs = with_running(inputs, running_w, running.ahead_w)
     if (risk := PV_RISK[config.optimizer.pv_risk]) > 0:
         # Plan part of the way towards the pessimistic forecast: a shortfall costs grid
         # power at the full price, a surplus only the feed-in tariff

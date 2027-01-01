@@ -120,6 +120,9 @@
       },
       "heat_pump_writes_today": {
         "name": "{name} writes today"
+      },
+      "appliance_cheapest_start": {
+        "name": "{name} cheapest start"
       }
     },
     "binary_sensor": {
@@ -140,6 +143,9 @@
       },
       "consumer_running": {
         "name": "{name} planned now"
+      },
+      "appliance_start_now": {
+        "name": "{name} cheap to start now"
       }
     },
     "switch": {
@@ -148,6 +154,9 @@
       },
       "device_control": {
         "name": "Control {name}"
+      },
+      "appliance_start": {
+        "name": "{name} start when cheapest"
       }
     },
     "select": {

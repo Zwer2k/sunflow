@@ -18,6 +18,7 @@ from sunflow import __version__, energy_charts
 from sunflow.config.changes import changed_by
 from sunflow.config.models import DeviceConfig
 from sunflow.config.store import ConfigError, ConfigStore
+from sunflow.control.appliance_start import ApplianceStarter
 from sunflow.control.awning import AwningController
 from sunflow.control.controller import (
     DeviceAccess,
@@ -228,6 +229,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.runner.awnings.halt = lambda: app.state.controller.blocked
         app.state.runner.counters = EnergyCounters(settings.data_dir)
         app.state.loads = OneTimeLoads(settings.data_dir)
+        app.state.runner.starter = ApplianceStarter(app.state.ha, app.state.loads, app.state.runner.appliances)
+        app.state.runner.starter.halt = lambda: app.state.controller.blocked
         config = app.state.store.load()
         _LOGGER.info(
             "Sunflow %s started: %d devices, %s, %d profiles",

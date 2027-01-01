@@ -361,7 +361,7 @@ plans it at the cheapest times; what it already got today counts. The day lasts 
 measurement or the meter. Without a power measurement it counts the full power for as long as Sunflow
 has the load switched on.
 
-Sunflow never switches "Only measure". From the hourly values of the last 8 weeks it learns how
+Sunflow does not switch "Only measure" on its own. From the hourly values of the last 8 weeks it learns how
 much the device uses per day, on how many days it runs and at which hour usually (workdays and
 weekends separately); shown under Analysis → Learning. The devices enter the consumption forecast
 individually once there are 14 days of data and the forecast would have been better that way on the
@@ -370,7 +370,18 @@ last five days than with the house as a whole.
 For appliances you start yourself there is **Show the cheapest start time**: from the 5-minute values
 of the last 10 days Sunflow learns a typical run (energy and duration, from two runs on). Planning →
 Controllable consumers then shows when it costs least within the next 24 hours, and what it would
-cost now.
+cost now. In Home Assistant a sensor and a binary sensor per appliance show it (see
+[Sunflow integration](integration.md)), e.g. for a message to your phone.
+
+If Home Assistant can start the appliance (e.g. through Home Connect), choose the button, script or switch for it
+under **Remote start**. Sunflow still never starts it by itself: you fill it, allow the remote start on the
+appliance and ask for that one run with "Start when cheapest" (or with the switch in Home Assistant), with a
+"finished by" time if you like. At the cheapest time Sunflow triggers the start once; if the appliance does not run
+10 minutes later, it says so. If you start it yourself before, the run is dropped. While Sunflow does not control,
+it starts nothing.
+
+While an appliance runs, the plan reckons with what it still needs according to its last runs. This applies only to
+appliances with at least three runs for which, comparing the runs, it does better than the usual assumption.
 
 If the power level is not a select but a number, choose under "Controlled by":
 

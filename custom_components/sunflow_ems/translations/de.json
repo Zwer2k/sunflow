@@ -120,6 +120,9 @@
       },
       "heat_pump_writes_today": {
         "name": "{name} Schreibvorgänge heute"
+      },
+      "appliance_cheapest_start": {
+        "name": "{name} günstigster Start"
       }
     },
     "binary_sensor": {
@@ -140,6 +143,9 @@
       },
       "consumer_running": {
         "name": "{name} jetzt eingeplant"
+      },
+      "appliance_start_now": {
+        "name": "{name} jetzt günstig starten"
       }
     },
     "switch": {
@@ -148,6 +154,9 @@
       },
       "device_control": {
         "name": "{name} steuern"
+      },
+      "appliance_start": {
+        "name": "{name} günstig starten"
       }
     },
     "select": {

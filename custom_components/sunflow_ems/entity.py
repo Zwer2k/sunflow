@@ -1,5 +1,6 @@
 """Base entity and devices of the Sunflow integration."""
 
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -58,15 +59,16 @@ def add_per_item(
     collection: str,
     factory: Any,
     async_add_entities: Any,
+    wanted: Callable[[dict[str, Any]], bool] = lambda item: True,
 ) -> None:
-    """Add entities for every device or consumer of the state, also ones appearing later."""
+    """Add entities for every (wanted) device or consumer of the state, also ones appearing later."""
     added: set[str] = set()
 
     def add_new() -> None:
         new = [
             i
             for i in (coordinator.data or {}).get(collection, [])
-            if i["id"] not in added
+            if i["id"] not in added and wanted(i)
         ]
         added.update(i["id"] for i in new)
         entities = [entity for item in new for entity in factory(item)]

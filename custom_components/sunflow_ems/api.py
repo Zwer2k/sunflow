@@ -110,6 +110,10 @@ class SunflowClient:
         """Place a one-time run; returns it with its start."""
         return await self.request("POST", "/integration/loads", load)
 
+    async def start_appliance(self, device_id: str) -> None:
+        """Let Sunflow start one run of a measured consumer at its cheapest time."""
+        await self.request("POST", f"/appliances/{quote(device_id, safe='')}/start", {})
+
     async def remove_load(self, load_id: str) -> None:
         """Forget a one-time run."""
         await self.request("DELETE", f"/integration/loads/{quote(load_id, safe='')}")

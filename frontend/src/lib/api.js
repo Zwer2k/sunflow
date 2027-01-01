@@ -230,6 +230,10 @@ export const api = {
   efficiencyHistory: (days) => request("GET", `/efficiency/history?days=${days}`),
   pvLearning: () => request("GET", "/pv-learning"),
   appliances: () => request("GET", "/appliances/usage"),
+  // finish_by: ISO time, null: within a day
+  startAppliance: (id, finishBy) => request("POST", `/appliances/${encodeURIComponent(id)}/start`, { finish_by: finishBy }),
+  cancelStart: (loadId) => request("DELETE", `/integration/loads/${encodeURIComponent(loadId)}`),
+  setStartEntity: (id, entityId) => request("PUT", `/config/devices/${encodeURIComponent(id)}/start-entity`, { entity_id: entityId }),
   pvPlanes: (days) => request("GET", `/analysis/pv-planes?days=${days}`),
   review: (days) => request("GET", `/analysis/review?days=${days}`),
   planTiming: () => request("GET", "/analysis/plan-timing"),

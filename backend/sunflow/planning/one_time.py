@@ -1,7 +1,8 @@
 """One-time loads (e.g. a washing machine run): the cheapest contiguous start within the plan.
 
 The appliance is not controlled by Sunflow; Home Assistant gets the start time (sensor,
-event) and switches it. The run is fitted into the plan as it is: its energy comes from
+event) and switches it. One with a device_id is a measured consumer the user asked Sunflow to start
+(control/appliance_start.py). The run is fitted into the plan as it is: its energy comes from
 the planned export first (losing the feed-in), the rest from the grid at the slot's
 price. Once the start has passed it is fixed; the next plans see the run in the load.
 """
@@ -32,6 +33,11 @@ class OneTimeLoad:
     start: datetime | None = None
     started: bool = False
     cost_eur: float | None = None
+    # Sunflow starts this measured consumer: when it did, whether it was seen running since, and what went wrong
+    device_id: str | None = None
+    sent_at: datetime | None = None
+    seen_running: bool = False
+    problem: str | None = None
 
     @property
     def duration(self) -> timedelta:
@@ -83,7 +89,7 @@ class OneTimeLoads:
             OneTimeLoad(
                 **{
                     **item,
-                    **{k: datetime.fromisoformat(item[k]) for k in ("earliest", "finish_by", "start") if item.get(k)},
+                    **{k: datetime.fromisoformat(item[k]) for k in ("earliest", "finish_by", "start", "sent_at") if item.get(k)},
                 }
             )
             for item in raw
@@ -127,6 +133,8 @@ class OneTimeLoads:
                 "end": load.end.isoformat() if load.end else None,
                 "started": load.started,
                 "cost_eur": load.cost_eur,
+                "device_id": load.device_id,
+                "problem": load.problem,
             }
             for load in self.loads
         ]
