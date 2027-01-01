@@ -62,6 +62,8 @@ class Snapshot:
     states: dict[str, dict[str, Any]]
     energy_prefs: dict[str, Any] | None
     integration_names: dict[str, str] = field(default_factory=dict)
+    # Devices whose values stand still, by since when (sunflow.devices.frozen)
+    frozen: dict[str, datetime] = field(default_factory=dict)
 
 
 def as_sub_device(device: dict[str, Any], parents: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -109,6 +111,16 @@ class Contributor(Protocol):
         """Snapshot with the own devices added."""
 
 
+class FrozenCheck(Protocol):
+    """Takes out the values of devices that stand still (sunflow.devices.frozen.FrozenValues)."""
+
+    def check(self, snapshot: Snapshot) -> None:
+        """Look again which devices stand still."""
+
+    def mask(self, snapshot: Snapshot) -> Snapshot:
+        """The snapshot without their measured values."""
+
+
 async def fetch_snapshot(client: HAClient, direct: Contributor | None = None) -> Snapshot:
     """Fetch registries, states and energy preferences."""
     registries, states = await asyncio.gather(_fetch_registries(client), client.get_states())
@@ -148,8 +160,13 @@ class SnapshotCache:
         states_ttl: timedelta = timedelta(seconds=4),
         direct: Contributor | None = None,
         live: bool = False,
+        frozen: FrozenCheck | None = None,
     ) -> None:
-        """Initialize the cache; live keeps the states current from state_changed events."""
+        """Initialize the cache; live keeps the states current from state_changed events.
+
+        frozen takes the values of devices that stand still out.
+        """
+        self._frozen = frozen
         self._client = client
         self._live = live
         # Per connection (generation): all states, updated by events instead of fetched again
@@ -181,12 +198,19 @@ class SnapshotCache:
         async with self._lock:
             now = datetime.now(UTC)
             registries = await self._current_registries(now, fresh)
+            refreshed = False
             if fresh or self._snapshot is None or now - self._states_at > self._states_ttl:
                 states = await self._kept_states() or await self._client.get_states()
                 self._snapshot = replace(registries, states=self._bridge_gaps(states, now))
                 self._states_at = now
+                refreshed = True
             # Direct devices are polled on their own; their latest values are always added
-            return self._direct.contribute(self._snapshot) if self._direct else self._snapshot
+            snapshot = self._direct.contribute(self._snapshot) if self._direct else self._snapshot
+            if self._frozen is None:
+                return snapshot
+            if refreshed:
+                self._frozen.check(snapshot)
+            return self._frozen.mask(snapshot)
 
     async def current(self) -> Snapshot:
         """The states this moment, an unavailable entity as such: what a write is decided and checked with."""

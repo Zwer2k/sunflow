@@ -1518,6 +1518,8 @@ def cheap_full_slot(inputs: list[SlotInput], battery: BatterySpec, cheap: list[b
 
 # The problem of a battery whose SoC cannot be read (then the history's last value stands in)
 SOC_UNREADABLE = N_("{name}: Ladestand nicht lesbar.")
+# A device whose values stand still (sunflow.devices.frozen): its last ones say nothing about now
+FROZEN = N_("{name}: seit {time} keine neuen Werte – Sunflow rechnet nicht mit den alten.")
 # How old the last valid SoC from the history may be when the live value is missing
 SOC_FALLBACK_AGE = timedelta(hours=6)
 
@@ -2327,11 +2329,15 @@ async def compute_plan(
     home office and times nobody is at home; consumed, promised and due: see flex_loads.
     """
     snow_past = snow_past or []
-    warnings: list[str] = []
+    warnings: list[str] = [
+        t(FROZEN, name=device.name, time=snapshot.frozen[device.ha_device_id].astimezone(tz).strftime("%d.%m. %H:%M"))
+        for device in config.devices
+        if device.ha_device_id in snapshot.frozen
+    ]
     battery_device = planned_battery(config.devices, profiles)
     if battery_device is None:
         return PlanResult(
-            plan=Plan(status="no battery"), warnings=[t("Kein steuerbarer Speicher übernommen.")],
+            plan=Plan(status="no battery"), warnings=[*warnings, t("Kein steuerbarer Speicher übernommen.")],
             outlook=await slot_outlook(client, config, snapshot, start, tz),
         )  # fmt: skip
     profile = profiles[battery_device.profile]
@@ -2340,7 +2346,7 @@ async def compute_plan(
         device_profile = profiles[device.profile]
         modules = config.battery_modules.get(device.id)
         spec, problem = battery_spec(device_profile, device, snapshot, modules=modules)
-        if spec is None and problem == t(SOC_UNREADABLE, name=device.name):
+        if spec is None and device.ha_device_id not in snapshot.frozen and problem == t(SOC_UNREADABLE, name=device.name):
             # Inverter integrations drop single reads ("unknown"); the last valid value from
             # the history is good enough, the SoC changes slowly
             try:
@@ -2364,7 +2370,7 @@ async def compute_plan(
     battery, problem = await timed("battery", spec_of(battery_device))
     if battery is None:
         return PlanResult(
-            plan=Plan(status="no battery data"), warnings=[problem or ""],
+            plan=Plan(status="no battery data"), warnings=[*warnings, problem or ""],
             outlook=await slot_outlook(client, config, snapshot, start, tz),
         )  # fmt: skip
     # Further batteries (e.g. a plug-in storage) are planned together with the first one
@@ -2474,7 +2480,7 @@ async def compute_plan(
     history = []
     try:
         parts = [
-            (await timed("load_history", cached(("hourly", term.entity_id), HOURLY_TTL, lambda e=term.entity_id: fetch_hourly_means(client, e, start))), term.factor)
+            (await timed("load_history", cached(("moving", term.entity_id), HOURLY_TTL, lambda e=term.entity_id: fetch_hourly_means(client, e, start, moving=True))), term.factor)
             for term in load_terms
         ]
         history = combined(parts)

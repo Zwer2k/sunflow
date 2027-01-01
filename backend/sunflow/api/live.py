@@ -187,6 +187,12 @@ async def get_live(request: Request) -> dict[str, Any]:
         if config.display.weather_mobile or config.display.weather_desktop
         else None,
         "display": config.display.model_dump(),
+        # Devices whose values stand still and do not count
+        "frozen": [
+            {"device_id": d.id, "name": d.name, "since": snapshot.frozen[d.ha_device_id].isoformat()}
+            for d in config.devices
+            if d.ha_device_id in snapshot.frozen
+        ],
     }
 
 

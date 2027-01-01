@@ -7,6 +7,7 @@ a constant when there is too little history.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
+from itertools import groupby
 from statistics import fmean
 from typing import Any
 
@@ -52,23 +53,46 @@ class LoadForecast:
 STATISTICS_STALE = timedelta(hours=3)
 
 
+# A power above this in W that keeps one value over whole hours is a device that no longer delivers
+STANDING_MIN_W = 30.0
+STANDING_HOURS = 2
+
+
+def without_standing(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hourly statistics (mean, min, max) without runs of hours in which the value never changed."""
+
+    def value(row: dict[str, Any]) -> float | None:
+        low, high = row.get("min"), row.get("max")
+        return low if low is not None and low == high and abs(low) >= STANDING_MIN_W else None
+
+    kept: list[dict[str, Any]] = []
+    for standing, group in groupby(rows, key=value):
+        run = list(group)
+        if standing is None or len(run) < STANDING_HOURS:
+            kept += run
+    return kept
+
+
 async def fetch_hourly_means(
-    client: HAClient, statistic_id: str, now: datetime, days: int = HISTORY_DAYS, kind: str = "mean"
+    client: HAClient, statistic_id: str, now: datetime, days: int = HISTORY_DAYS, kind: str = "mean",
+    moving: bool = False,
 ) -> list[tuple[datetime, float]]:
     """Return (hour start, mean W) from the recorder's hourly statistics, else from the recorded states.
 
     kind: "max" for the highest value of each hour from the statistics instead of the mean.
+    moving: the sensor measures a power that never stands still: hours in which it did are left out.
     """
     result = await client.command(
         "recorder/statistics_during_period",
         start_time=(now - timedelta(days=days)).isoformat(),
         statistic_ids=[statistic_id],
         period="hour",
-        types=[kind],
+        types=[kind, "min", "max"] if moving else [kind],
         units={"power": "W"},
     )
     rows = []
-    for row in result.get(statistic_id, []):
+    recorded = result.get(statistic_id, [])
+    for row in without_standing(recorded) if moving else recorded:
         if row.get(kind) is None:
             continue
         rows.append((datetime.fromtimestamp(row["start"] / 1000, UTC), float(row[kind])))
