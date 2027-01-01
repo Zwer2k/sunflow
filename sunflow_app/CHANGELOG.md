@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.84.32
+
+### New
+
+The source of the house consumption can be chosen in more ways, under Settings → Balance check → Measurement sources: an inverter plus the other inverters and batteries you tick, calculated from PV, grid and battery, or a sensor of your own added right there. Every source shows its current value.
+
+### Fixed
+
+The balance check shows the grid power of meters and the power of wallboxes and consumers instead of an empty PV power.
+
+An inverter that does not measure a second one no longer gives a house consumption that is too low by the second one's power: on "Automatic" Sunflow then calculates it from PV, grid and battery.
+
 ## 0.84.31
 
 ### New

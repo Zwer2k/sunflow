@@ -1,1 +1,0 @@
-The source of the house consumption can be chosen in more ways, under Settings → Balance check → Measurement sources: an inverter plus the other inverters and batteries you tick, calculated from PV, grid and battery, or a sensor of your own added right there. Every source shows its current value.
