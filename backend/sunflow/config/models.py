@@ -1100,8 +1100,10 @@ class SunflowConfig(BaseModel):
     priorities: list[str] = Field(default_factory=list)
     # Recommendations hidden by the user, as "<id>#<fingerprint>"
     dismissed_recommendations: list[str] = Field(default_factory=list)
-    # Measured quantity ("grid", "load") -> device id; missing means automatic
+    # Measured quantity ("grid", "load") -> device id, or "balance" for a calculated load; missing means automatic
     measurement_sources: dict[str, str] = Field(default_factory=dict)
+    # Plants whose output is added to the house load of the inverter chosen for it (device ids)
+    load_plants: list[str] = Field(default_factory=list)
     # Per consumer id: all conditions must hold before it gets PV or battery energy
     priority_conditions: dict[str, list[PriorityCondition]] = Field(default_factory=dict)
     control: ControlSettings = Field(default_factory=ControlSettings)
@@ -1205,6 +1207,7 @@ class SunflowConfig(BaseModel):
         self.measured_by = {k: v for k, v in self.measured_by.items() if v.device_id != device_id}
         self.charging = [c for c in self.charging if c.wallbox_id != device_id]
         self.display.live_controls = [d for d in self.display.live_controls if d != device_id]
+        self.load_plants = [d for d in self.load_plants if d != device_id]
 
     def vehicles_at(self, wallbox_id: str) -> list[Vehicle]:
         """Vehicles that may charge at a wallbox."""

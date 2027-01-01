@@ -224,6 +224,7 @@ export const api = {
     request("PUT", `/config/devices/manual/${encodeURIComponent(configDeviceId)}`, body),
   measurements: () => request("GET", "/config/measurements"),
   setMeasurements: (choices) => request("PUT", "/config/measurements", choices),
+  setLoadPlants: (ids) => request("PUT", "/config/measurements/plants", ids),
   pendingRestore: () => request("GET", "/device-test/pending-restore"),
   restoreAfterTest: () => request("POST", "/device-test/restore?confirm=true"),
   efficiencyHistory: (days) => request("GET", `/efficiency/history?days=${days}`),

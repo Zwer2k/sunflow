@@ -15,10 +15,19 @@ from sunflow.config.models import OptimizerConfig, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.site import (
+    BALANCE,
     MEASUREMENTS,
+    SiteStatus,
+    added_plants,
+    house_load_device,
     measurement_candidates,
     measurement_device,
+    measures_grid_power,
+    other_plants,
+    site_status,
+    unmeasured_plants,
 )
+from sunflow.devices.site_values import feed_in, site_values
 from sunflow.i18n import N_, t
 
 from .common import _library, _replan, _snapshot, _snapshot_if_connected
@@ -89,17 +98,55 @@ async def set_optimizer(request: Request, body: OptimizerConfig) -> dict[str, An
 MEASUREMENT_LABELS = {"grid": N_("Netz (Bezug und Einspeisung)"), "load": N_("Hausverbrauch")}
 
 
+def _plants(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot | None) -> list[dict[str, Any]]:
+    device = measurement_device(config, profiles, "load", snapshot)
+    if device is None or device.id != config.measurement_sources.get("load"):
+        return []
+    added = {d.id for d in added_plants(config, profiles, device)[0]}
+    site = site_status(config.devices, profiles, snapshot) if snapshot is not None else SiteStatus()
+    powers = {status.device_id: feed_in(status)[0] for status in site.devices}
+    return [
+        {
+            "id": d.id, "name": d.name, "added": d.id in added, "power_w": powers.get(d.id),
+            "measured": (link := config.measured_by.get(d.id)) is not None and link.device_id == device.id,
+        }
+        for d in other_plants(config, profiles, device)
+    ]
+
+
 def _measurements(config: SunflowConfig, profiles: dict[str, dict[str, Any]], snapshot: Snapshot | None) -> dict[str, Any]:
+    def power_now(quantity: str, source: str | None) -> float | None:
+        """What the quantity is now with this source, to compare the choices."""
+        if snapshot is None:
+            return None
+        sources = {q: s for q, s in config.measurement_sources.items() if q != quantity} | ({quantity: source} if source else {})
+        return site_values(config.model_copy(update={"measurement_sources": sources}), profiles, snapshot)[quantity].value
+
     result = {}
     for quantity in MEASUREMENTS:
         candidates = measurement_candidates(config.devices, profiles, quantity)
-        effective = measurement_device(config, profiles, quantity, snapshot)
+        automatic = measurement_device(config.model_copy(update={"measurement_sources": {}}), profiles, quantity, snapshot)
+        effective = (
+            house_load_device(config, profiles, snapshot) if quantity == "load"
+            else measurement_device(config, profiles, quantity, snapshot)
+        )
+        options = [{"id": d.id, "name": d.name} for d in candidates]
+        if quantity == "load" and candidates and measures_grid_power(config, profiles, snapshot):
+            options.append({"id": BALANCE, "name": t("Aus PV, Netz und Speicher berechnet")})
         result[quantity] = {
             "label": t(MEASUREMENT_LABELS[quantity]) if quantity in MEASUREMENT_LABELS else quantity,
             # None: automatic
             "selected": config.measurement_sources.get(quantity),
             "effective": effective.id if effective else None,
-            "options": [{"id": d.id, "name": d.name} for d in candidates],
+            "power_w": power_now(quantity, config.measurement_sources.get(quantity)),
+            "options": [o | {"power_w": power_now(quantity, o["id"])} for o in options],
+            # Plants the inverter that would give the house load does not see: why it is calculated on automatic
+            "unmeasured": [d.name for d in unmeasured_plants(config, profiles, automatic)]
+            if quantity == "load" and automatic is not None
+            else [],
+            "automatic": automatic.name if automatic is not None else None,
+            # Plants that can be added to the inverter the user chose
+            "plants": _plants(config, profiles, snapshot) if quantity == "load" else [],
         }
     return result
 
@@ -113,7 +160,7 @@ async def get_measurements(request: Request) -> dict[str, Any]:
 
 @router.put("/config/measurements")
 async def set_measurements(request: Request, body: dict[str, str | None]) -> dict[str, Any]:
-    """Choose the device per quantity; null returns to the automatic choice."""
+    """Choose the device per quantity ("balance": calculate the house load); null returns to the automatic choice."""
     store: ConfigStore = request.app.state.store
     config = store.load()
     profiles = _library(request).profiles
@@ -122,10 +169,27 @@ async def set_measurements(request: Request, body: dict[str, str | None]) -> dic
             raise HTTPException(status_code=422, detail=f"Unknown quantity: {quantity}")
         if device_id is None:
             config.measurement_sources.pop(quantity, None)
-        elif device_id in {d.id for d in measurement_candidates(config.devices, profiles, quantity)}:
+        elif device_id in {d.id for d in measurement_candidates(config.devices, profiles, quantity)} or (
+            quantity == "load" and device_id == BALANCE
+        ):
             config.measurement_sources[quantity] = device_id
         else:
             raise HTTPException(status_code=422, detail=f"{device_id} cannot measure {quantity}")
+    store.save(config)
+    _replan(request)
+    return _measurements(config, profiles, await _snapshot_if_connected(request))
+
+
+@router.put("/config/measurements/plants")
+async def set_load_plants(request: Request, body: list[str]) -> dict[str, Any]:
+    """Choose the plants added to the house load of the inverter that gives it."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    profiles = _library(request).profiles
+    plants = {d.id for d in config.devices if {"pv", "battery"} & set(profiles[d.profile]["capabilities"])}
+    if unknown := set(body) - plants:
+        raise HTTPException(status_code=422, detail=f"No plant: {', '.join(sorted(unknown))}")
+    config.load_plants = list(dict.fromkeys(body))
     store.save(config)
     _replan(request)
     return _measurements(config, profiles, await _snapshot_if_connected(request))

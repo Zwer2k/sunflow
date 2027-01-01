@@ -157,9 +157,22 @@ Pure PV inverters need no test.
 Define how the devices are connected. For example, a second inverter may be measured by the first
 one as "External PV"; then Sunflow does not count its power twice. Under **Measurement sources**
 you choose which device provides grid and house consumption. "Automatic" prefers a separate meter at the electricity meter (e.g. Tibber Pulse) over the inverter.
-If no device measures the house consumption, Sunflow calculates it from PV, grid and battery, the
-same for live, history, recording and load forecast. For a load meter of its own or a template
-sensor there is the "Load meter by hand" under Devices → Meters; it comes first.
+The list shows the current value of every source.
+
+For the **house consumption** you have three options:
+
+- **A device:** the inverter or a meter provides the value. For an inverter you tick which other
+  inverters and batteries Sunflow adds because it does not measure them. Sunflow subtracts what it already
+  measures as "External PV", so the value is also right while that measurement fails. Only the energy
+  balance uses the inverter's counters, where the energy of the failure is missing.
+- **Calculated from PV, grid and battery:** Sunflow takes PV plus grid import minus charging power, with
+  all inverters. The conversion losses are then part of the house consumption.
+- **Your own sensor:** with "Load meter by hand" a meter of its own or a template sensor; it comes first
+  on "Automatic".
+
+"Automatic" also calculates when the inverter does not measure another one ("is also measured by" is set
+to nobody): its house consumption would be too low by that one's power. The choice applies to live,
+history, recording, energy balance and load forecast.
 
 The cross-check compares the measurements with each other and reports whether the balance adds up.
 
