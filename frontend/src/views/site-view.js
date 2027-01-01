@@ -4,6 +4,7 @@ import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-insp
 import "../components/window-light.js";
 import "../components/room-light.js";
 import "../components/floor-plan.js";
+import "../components/plan-view.js";
 import { firstPlanned, isPlanned, moveAttic, refitPlans, roomsIn } from "../lib/site/rooms.js";
 import { floorsOf, hasFloor, storeys } from "../lib/site/openings.js";
 import { floorShort } from "../components/facade-editor.js";
@@ -40,6 +41,7 @@ const BATTERY_WORTH = 25;
 const EDIT_LABELS = "sunflow.site.edit-labels";
 const HIDE_PALETTE = "sunflow.site.hide-palette";
 const TALL_WALLS = "sunflow.site.tall-walls";
+const PLAN_DETAILS = "sunflow.site.plan-details";
 const HIDE_TREES = "sunflow.site.hide-trees";
 const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 // Where the settings stand below the scene instead of beside it
@@ -105,6 +107,11 @@ class SunflowSite extends LitElement {
     _grid: { state: true },
     _top: { state: true },
     _tallWalls: { state: true },
+    // Inside: the floor plan as a drawing in place of the scene
+    _flat: { state: true },
+    // In it: also the measures of rooms, windows and doors, and what clicks measure (length, area, nothing)
+    _details: { state: true },
+    _flatTool: { state: true },
     _steps: { state: true },
     _help: { state: true },
     // Measuring: two clicks in the scene give a distance
@@ -216,7 +223,6 @@ class SunflowSite extends LitElement {
       .hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 14px;
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
-      .hint.views { top: 54px; }
       .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
       .hint .name { overflow: hidden; text-overflow: ellipsis; }
       .hint .stacked { display: none; }
@@ -405,6 +411,9 @@ class SunflowSite extends LitElement {
     this._leaders = this._stored(LEADERS) !== "off";
     this._editLabels = this._stored(EDIT_LABELS) === "on";
     this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._flat = false;
+    this._details = this._stored(PLAN_DETAILS) === "on";
+    this._flatTool = null;
     this._tallWalls = this._stored(TALL_WALLS) === "on";
     this._hideTrees = this._stored(HIDE_TREES) === "on";
     this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
@@ -897,6 +906,10 @@ class SunflowSite extends LitElement {
       return;
     }
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.composedPath()[0]?.tagName);
+    if (event.key === "Escape" && !typing && this._insideNow() && this._flat && this._flatTool) {
+      if (!this.renderRoot.querySelector("sf-plan-view")?.back()) this._flatTool = null;
+      return;
+    }
     if (event.key === "Escape" && !typing && this._insideNow()) {
       this._leaveInside();
       return;
@@ -1645,6 +1658,8 @@ class SunflowSite extends LitElement {
             @height-remove=${(event) => this._heights((points) => points.filter((_, index) => index !== event.detail.index))}
             @point-active=${(event) => { const key = event.detail.key ?? ""; this._activeHeight = key.startsWith("height-") ? Number(key.slice(7)) : null; }}></sf-site-scene>
           ${this._variants ? this._renderVariants() : nothing}
+          ${inside && this._flat ? html`<sf-plan-view ?details=${this._details} measuring=${this._flatTool ?? nothing} .site=${this._site.id} .object=${this._site.objects.find((object) => object.id === inside.id)} .floor=${inside.floor} .north=${this._site.north ?? 0}
+            .groundOf=${(wing, side) => groundAt(this._site, this._site.objects.find((object) => object.id === inside.id), wing, side)}></sf-plan-view>` : nothing}
           ${inside ? this._renderFloors(inside) : this._editing ? this._renderHint() : nothing}
           ${this._help ? this._renderHelp() : nothing}
           ${this._shade.open ? this._renderShade() : nothing}
@@ -1827,6 +1842,7 @@ class SunflowSite extends LitElement {
   _leaveInside() {
     if (!this._inside) return;
     this._inside = null;
+    this._flat = false;
     this._top = this._topOutside;
   }
 
@@ -1853,22 +1869,34 @@ class SunflowSite extends LitElement {
   _seeInside(tall) {
     this._tallWalls = tall;
     this._store(TALL_WALLS, tall ? "on" : "off");
+    this._flat = false;
     if (this._top) this._toggleTop();
   }
 
-  /** While looking inside: how it is drawn, the floors, back outside, and from there to the plan. */
+  /** Inside the floor plan as a drawing; what belongs to the scene alone is put away. */
+  _seeFlat() {
+    this._flat = true;
+    this._flatTool = null;
+    this._sun = false;
+    this._help = false;
+    this._measure = false;
+    this._shade = { ...this._shade, open: false };
+  }
+
+  /** Inside the floor from straight above. */
+  _seeAbove() {
+    this._flat = false;
+    if (!this._top) this._toggleTop();
+  }
+
+  /** While looking inside: the floors, back outside, and from there to the plan. */
   _renderFloors({ id, floor }) {
     const object = this._site.objects.find((entry) => entry.id === id);
     const floors = floorsOf(object).filter((at) => isPlanned(object, at));
-    const walls = (label, title, pressed, action) => html`<button title=${title} aria-pressed=${String(pressed)} @click=${action}>${label}</button>`;
-    return html`<div class="hint views" role="group" aria-label=${t("Ansicht")}><span class="tools">
-        ${walls(t("Halbe Wände"), t("Räumlich, die vorderen Wände und die Innenwände niedrig geschnitten"), !this._top && !this._tallWalls, () => this._seeInside(false))}
-        ${walls(t("Volle Wände"), t("Räumlich, alle Wände in voller Höhe"), !this._top && this._tallWalls, () => this._seeInside(true))}
-        ${walls(t("Raumplan"), t("Von oben, mit der Fläche der Räume"), this._top, () => { if (!this._top) this._toggleTop(); })}</span></div>
-      <div class="hint" role="group" aria-label=${t("Etage")}>
+    return html`<div class="hint" role="group" aria-label=${t("Etage")}>
       <span class="tools"><button title=${t("Von außen (Esc)")} @click=${() => this._leaveInside()}>${t("Von außen")}</button>
         ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${floorShort(at, object)}</button>`)}</span>
-      ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
+      ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Bearbeiten")}</button>` : nothing}</div>`;
   }
 
   /** The button to the full screen and back: beside "Bearbeiten" or in the editor's bar, on phones under "Mehr". */
@@ -1880,20 +1908,44 @@ class SunflowSite extends LitElement {
   /** The tools of the view, floating over the scene. */
   _renderViewBar() {
     const scene = () => this._scene;
+    const flat = this._insideNow() && this._flat ? () => this.renderRoot.querySelector("sf-plan-view") : null;
     // Tools marked extra go behind "Mehr" on phones, where all of them do not fit in one row
     const tool = (symbol, label, action, pressed, extra = false) => html`<button class=${extra ? "extra" : ""} title=${label} aria-label=${label}
       aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
+    const inside = Boolean(this._insideNow());
+    const views = inside ? html`
+      ${tool("wallsLow", t("Halbe Wände: die vorderen Wände und die Innenwände niedrig geschnitten"), () => this._seeInside(false), !this._flat && !this._top && !this._tallWalls)}
+      ${tool("wallsFull", t("Volle Wände: alle Wände in voller Höhe"), () => this._seeInside(true), !this._flat && !this._top && this._tallWalls)}
+      ${tool("plan", t("Draufsicht (Plan)"), () => this._seeAbove(), !this._flat && this._top)}
+      ${tool("floorPlan", t("Grundriss: Zeichnung mit Maßen, Türen und Fenstern"), () => this._seeFlat(), this._flat)}` : nothing;
+    if (flat) {
+      const measure = (kind) => () => { this._flatTool = this._flatTool === kind ? null : kind; };
+      return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
+        ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
+        ${tool("zoomIn", t("Vergrößern"), () => flat()?.zoom(1.25), undefined, true)}
+        ${tool("zoomOut", t("Verkleinern"), () => flat()?.zoom(0.8), undefined, true)}
+        ${tool("fit", t("Alles zeigen"), () => flat()?.fit(), undefined, true)}
+        <span class="sep extra"></span>
+        ${views}
+        <span class="sep"></span>
+        ${tool("measures", this._details ? t("Maße der Räume, Fenster und Türen ausblenden") : t("Maße der Räume, Fenster und Türen einblenden"), () => this._flip("_details", PLAN_DETAILS), this._details)}
+        ${tool("ruler", t("Strecke messen"), measure("length"), this._flatTool === "length")}
+        ${tool("areaRuler", t("Fläche messen"), measure("area"), this._flatTool === "area", true)}
+        ${this._fullButton("narrow-only extra")}
+        <button class="more" title=${t("Mehr")} aria-label=${t("Mehr")} aria-expanded=${String(Boolean(this._more))}
+          @click=${() => { this._more = !this._more; }}>${icon("more")}</button></div>`;
+    }
     return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
       ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
-      ${tool("turnLeft", t("Ansicht nach links drehen"), () => scene()?.turn(-1))}
-      ${tool("turnRight", t("Ansicht nach rechts drehen"), () => scene()?.turn(1))}
+      ${tool("turnLeft", t("Ansicht nach links drehen"), () => scene()?.turn(-1), undefined, inside)}
+      ${tool("turnRight", t("Ansicht nach rechts drehen"), () => scene()?.turn(1), undefined, inside)}
       ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}
       ${tool("zoomOut", t("Verkleinern"), () => scene()?.zoom(0.8), undefined, true)}
-      ${tool("fit", t("Alles zeigen"), () => scene()?.turn(0))}
-      <span class="sep"></span>
-      ${this._insideNow() ? nothing : tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
-      ${this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => { if (this._inside) this._leaveInside(); else this._lookIn(); }, Boolean(this._insideNow())) : nothing}
-      ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
+      ${tool("fit", t("Alles zeigen"), () => scene()?.turn(0), undefined, inside)}
+      <span class=${inside ? "sep extra" : "sep"}></span>
+      ${inside ? html`${views}<span class="sep"></span>` : tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${!inside && this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => this._lookIn()) : nothing}
+      ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure), inside)}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}
       ${this._editing ? tool("gridLines", t("Raster (25 cm); Strg beim Ziehen fein (2,5 cm), Alt frei"), () => { this._grid = !this._grid; }, this._grid, true) : nothing}
       ${this._editing

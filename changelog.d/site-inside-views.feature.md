@@ -1,1 +1,1 @@
-Property: looking into a house offers three views: walls cut low as before, all walls at their full height, and a room plan from above with the size of each room
+Property: looking into a house shows its walls cut low as before or all at their full height; the view from above tells the size of each room

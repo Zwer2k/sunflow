@@ -23,7 +23,7 @@ MODULES = {
     "rooms": "frontend/src/lib/site/rooms.js", "openings": "frontend/src/lib/site/openings.js",
     "homography": "frontend/src/lib/site/homography.js", "lengths": "frontend/src/lib/site/lengths.js",
     "stairs": "frontend/src/lib/site/stairs.js", "daylight": "frontend/src/lib/site/daylight.js", "scene": "tests/js/scene.mjs",
-    "plans": "tests/js/plans.mjs", "chance": "tests/js/chance.mjs", "palette": "frontend/src/lib/site/palette.js", "wells": "frontend/src/lib/site/wells.js", "attic": "frontend/src/lib/site/attic.js",
+    "plans": "tests/js/plans.mjs", "measure": "frontend/src/lib/site/plan-measure.js", "chance": "tests/js/chance.mjs", "palette": "frontend/src/lib/site/palette.js", "wells": "frontend/src/lib/site/wells.js", "attic": "frontend/src/lib/site/attic.js",
     "roomStates": "frontend/src/lib/site/room-states.js", "siteTile": "frontend/src/lib/site-tile.js",
 }
 

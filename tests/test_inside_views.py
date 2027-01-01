@@ -1,4 +1,4 @@
-"""The views into a house: walls cut low, walls at their full height, and the room plan from above."""
+"""The views into a house: walls cut low, walls at their full height, and the view from above."""
 
 from typing import Any
 
@@ -18,15 +18,15 @@ HOUSE: dict[str, Any] = {
 }
 
 
-def test_full_walls_are_cut_nowhere_and_the_plan_everywhere() -> None:
-    """From a side only the walls in the way are cut low; the plan is cut whatever was chosen for the walls."""
+def test_full_walls_are_cut_nowhere_and_from_above_everywhere() -> None:
+    """From a side only the walls in the way are cut low; from above all are cut whatever was chosen for the walls."""
     views = js("return scene.insideViews(house, 0)", house=HOUSE)
     assert views["full"] == 0
     assert 0 < views["low"] < views["above"]
     assert views["aboveFull"] == views["above"]
 
 
-def test_the_plan_knows_the_size_of_each_room() -> None:
+def test_the_view_from_above_knows_the_size_of_each_room() -> None:
     """Between the walls: 36 cm outside and 12 cm between the rooms, as houses have them unless told otherwise."""
     sizes = js("return (await scene.insideViews(house, 0)).sizes", house=HOUSE)
     assert sizes == pytest.approx([4.58 * 7.28] * 2, abs=0.01)

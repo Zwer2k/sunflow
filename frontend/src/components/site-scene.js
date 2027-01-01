@@ -158,7 +158,7 @@ const SKY_HEIGHT = 0.6;
 const COLUMNS_FROM = 640;
 const GAP = 6;
 // Pixels the floors' bar at the top and the tools at the bottom (two rows on a phone) take from the picture inside
-const INSIDE_BARS = [98, 100];
+const INSIDE_BARS = [56, 100];
 // Moving energy dots are drawn at the site's rate; a still scene only when something changes
 const ANIMATION_MS = { smooth: 1000 / 30, calm: 1000 / 12 };
 
