@@ -284,13 +284,14 @@ async def get_integration_state(request: Request) -> dict[str, Any]:
     """State for the Sunflow integration's entities."""
     runner = request.app.state.runner
     config = request.app.state.store.load()
+    now = datetime.now(UTC)
     return integration_state(
         config,
         runner.latest,
         runner.status.last_plan,
-        runner.last_sample,
+        runner.fresh_sample(now),
         getattr(request.app.state, "controller", None),
-        datetime.now(UTC),
+        now,
         runner.status.last_error,
         getattr(request.app.state, "loads", None),
         getattr(getattr(runner, "heat_pump", None), "flow", None),

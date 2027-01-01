@@ -212,6 +212,55 @@ STATE_SENSORS = (
     ),
 )
 
+# Measured now; only for what the home has (no battery: no battery sensors)
+LIVE_SENSORS = (
+    SunflowStateSensorDescription(
+        key="pv_power",
+        translation_key="pv_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d["live"]["pv_w"],
+    ),
+    SunflowStateSensorDescription(
+        key="house_consumption",
+        translation_key="house_consumption",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d["live"]["load_w"],
+    ),
+    SunflowStateSensorDescription(
+        key="grid_power",
+        translation_key="grid_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d["live"]["grid_w"],
+    ),
+    SunflowStateSensorDescription(
+        key="battery_power",
+        translation_key="battery_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d["live"]["battery_w"],
+    ),
+    SunflowStateSensorDescription(
+        key="battery_level",
+        translation_key="battery_level",
+        device_class=SensorDeviceClass.BATTERY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d["live"]["soc_pct"],
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -273,6 +322,7 @@ async def async_setup_entry(
     entry.async_on_unload(data.strings.async_add_listener(add_new_strings))
 
     async_add_entities(SunflowStateSensor(data.state, entry, d) for d in STATE_SENSORS)
+    add_live_sensors(entry, data.state, async_add_entities)
     add_per_item(
         entry,
         data.state,
@@ -298,6 +348,25 @@ async def async_setup_entry(
         lambda a: [SunflowApplianceSensor(data.state, entry, a)],
         async_add_entities,
     )
+
+
+def add_live_sensors(
+    entry: SunflowConfigEntry,
+    coordinator: SunflowCoordinator,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add each live sensor once its value is known for the first time."""
+    waiting = list(LIVE_SENSORS)
+
+    @callback
+    def add_known() -> None:
+        known = [d for d in waiting if d.value_fn(coordinator.data) is not None]
+        if known:
+            waiting[:] = [d for d in waiting if d not in known]
+            async_add_entities(SunflowStateSensor(coordinator, entry, d) for d in known)
+
+    add_known()
+    entry.async_on_unload(coordinator.async_add_listener(add_known))
 
 
 class SunflowItemSensor(CoordinatorEntity[SunflowCoordinator], SensorEntity):

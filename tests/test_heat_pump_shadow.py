@@ -571,7 +571,7 @@ def _api(tmp_path: Path, library: Any, config: SunflowConfig | None = None) -> t
     app.state.store = ConfigStore(tmp_path, lambda: library.profiles)
     app.state.store.save(config or SunflowConfig(house=HouseSettings(rooms=[Room(entity_id=ROOM)])))
     app.state.runner = SimpleNamespace(
-        heat_pump=None, latest=None, appliances=Appliances(None, dict), last_sample=None, status=SimpleNamespace(last_plan=None, last_error=None),
+        heat_pump=None, latest=None, appliances=Appliances(None, dict), fresh_sample=lambda now: None, status=SimpleNamespace(last_plan=None, last_error=None),
         relearn_house=lambda: None, request_replan=lambda: None,
     )
     return TestClient(app), app.state.store
