@@ -5,10 +5,10 @@
  * above the floor, so the sun falls in as it would.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { ceilingOf, partsOfRoof, slopesIn } from "./attic.js";
+import { ceilingOf, livingArea, partsOfRoof, slopesIn } from "./attic.js";
 import { BASEMENT, atticOf, crossings, eavesOf, floorBase, floorHeight, hasFloor, isLeaf, lightOutline, openingBottom, openingOutline, openingSize, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
-import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
+import { freeArea, openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
 // Height the walls are cut at, over the floor
 const CUT = 1.05;
@@ -160,9 +160,9 @@ function wallShape(long, top, gaps) {
 
 /**
  * The inside of a floor. userData: turn(toViewer) shows the walls for a direction [x, z] in the
- * building's frame from it to the viewer (null: from above), level(y) tells the height in the world the
- * building stands at, outline and base are the floor's outside and its height over the ground, labels the
- * rooms with their names and places, lamps switches the light in each by its number, shafts what of the ground below stairs lead down through as [x0, z0, x1, z1], dispose() frees what is its own. `shell` leaves out what is below the floor.
+ * building's frame from it to the viewer (null: from above), with `tall` none of them cut low, level(y) tells the height in the world the
+ * building stands at, outline and base are the floor's outside and its height over the ground, high that of its walls, labels the
+ * rooms with their names, places and sizes in m², lamps switches the light in each by its number, shafts what of the ground below stairs lead down through as [x0, z0, x1, z1], dispose() frees what is its own. `shell` leaves out what is below the floor.
  */
 export function buildInterior(object, floor, shell = false) {
   const group = new THREE.Group();
@@ -318,7 +318,8 @@ export function buildInterior(object, floor, shell = false) {
     });
     group.add(...sheets(clear, open, base + 0.006, floorPaint));
     const [x, z] = labelPlace(clear, taken);
-    return [{ index, name: room.name, room, at: new THREE.Vector3(x, base + 0.05, z) }];
+    const isFree = ([px, pz]) => !taken.some(([x0, z0, x1, z1]) => px > x0 && px < x1 && pz > z0 && pz < z1);
+    return [{ index, name: room.name, room, size: attic ? livingArea(object, clear, isFree) : freeArea(clear, taken), at: new THREE.Vector3(x, base + 0.05, z) }];
   });
   if (floor === BASEMENT && !shell) {
     const earth = paint(EARTH, { emissiveIntensity: 0.1 });
@@ -376,10 +377,10 @@ export function buildInterior(object, floor, shell = false) {
   }
 
   group.userData = {
-    outline, base, labels, lamps,
+    outline, base, high, labels, lamps,
     shafts: floor === 0 && !shell ? below.map(({ boxes }) => [0, 1, 2, 3].map((side) => (side < 2 ? Math.min : Math.max)(...boxes.map((box) => box[side])))) : [],
     level: (y) => { plane.constant = y + base + CUT; },
-    turn: (viewer) => { for (const { normal, show } of turned) show(!normal || !viewer || dot(normal, viewer) > 0.08); },
+    turn: (viewer, tall = false) => { for (const { normal, show } of turned) show(!viewer || (!tall && (!normal || dot(normal, viewer) > 0.08))); },
     dispose: () => {
       upper?.userData.dispose();
       group.traverse((child) => child.geometry?.dispose());

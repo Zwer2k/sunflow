@@ -74,3 +74,16 @@ export async function partsOn(object, rays) {
     return { at, marked: at ? partMeshes(group, at).length : 0, listed: Boolean(at && partList(object, at)[at.index]) };
   });
 }
+/** A floor looked into from the front: how many of its pieces are cut low from a side, with full walls and from above, and the rooms' sizes. */
+export async function insideViews(object, floor) {
+  await built([object], {});
+  const { buildInterior } = await import("../../frontend/src/lib/site/interior.js");
+  const inner = buildInterior(object, floor);
+  const cut = (...how) => {
+    inner.userData.turn(...how);
+    let count = 0;
+    inner.traverse((mesh) => { if (mesh.material?.clippingPlanes?.length) count++; });
+    return count;
+  };
+  return { low: cut([0, 1]), full: cut([0, 1], true), above: cut(null), aboveFull: cut(null, true), sizes: inner.userData.labels.map(({ size }) => size) };
+}

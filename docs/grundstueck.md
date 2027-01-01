@@ -375,6 +375,14 @@ Der Boden draußen bleibt dabei ohne Schatten: Was sie wirft, ist ja nicht im Bi
 Geschlossene Innentüren lassen kein Licht durch, Glastüren (so weit sie Glas haben) und Durchgänge schon, ebenso die Öffnung über
 einer Treppe.
 
+Oben in der Szene wechselst du zwischen drei Ansichten:
+
+- **Halbe Wände**: die Wände zum Betrachter hin und die Innenwände niedrig geschnitten, so siehst du in jeden Raum.
+- **Volle Wände**: alle Wände in voller Höhe, mit Fenstern und Türen. Drehen und Neigen zeigt, was dahinter liegt.
+- **Raumplan**: von oben, mit der Fläche jedes Raums (im Dachgeschoss der Wohnfläche).
+
+Ob die Wände halb oder voll sind, merkt sich der Browser.
+
 #### Räume mit Home Assistant verbinden
 
 Ein Raum kann zeigen, was Home Assistant über ihn weiß. Heißen Räume wie Bereiche in Home Assistant, bietet der

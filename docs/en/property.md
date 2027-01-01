@@ -363,6 +363,14 @@ are cut low. All of them still cast their shadows, planned modules and awnings t
 inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
 The ground outside stays without shadows, since the things casting them are not in the picture.
 
+At the top of the scene you switch between three views:
+
+- **Low walls**: the walls towards the viewer and those between rooms are cut low, so you see into every room.
+- **Full walls**: all walls at their full height, with windows and doors. Turning and tilting shows what is behind them.
+- **Room plan**: from above, with the size of each room (in the attic its living space).
+
+The browser remembers whether the walls are low or full.
+
 #### Connecting rooms with Home Assistant
 
 A room can show what Home Assistant knows about it. Where rooms are called like areas in Home Assistant, the floor plan
