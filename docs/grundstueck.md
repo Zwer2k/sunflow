@@ -371,6 +371,7 @@ entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfall
 ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
 [Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
+Der Boden draußen bleibt dabei ohne Schatten: Was sie wirft, ist ja nicht im Bild.
 Geschlossene Innentüren lassen kein Licht durch, Glastüren (so weit sie Glas haben) und Durchgänge schon, ebenso die Öffnung über
 einer Treppe.
 
