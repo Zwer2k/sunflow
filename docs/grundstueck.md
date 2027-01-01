@@ -248,8 +248,26 @@ verbindet die Räume, so entstehen auch L-förmige.
 Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
 Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert sich
 die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine
-Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da. Das Dachgeschoss lässt sich
-noch nicht einteilen.
+Meldung neben „Speichern“; mit einer passenden Größe ist er wieder da.
+
+#### Dachgeschoss
+
+„+ DG“ rechts neben den Etagen (oder „Dachgeschoss anlegen“ beim Haus) macht den Raum unter einem Schrägdach zur
+Etage. Eingeteilt wird sie mit denselben Werkzeugen. Die Höhe folgt aus Dachform und Dachneigung des Hauses:
+
+- **Blaue Linien** zeigen, wo es 1 m (gepunktet) und 2 m hoch ist. Gauben und Dachfenster sind im Grundriss zu sehen,
+  gesetzt werden sie weiter beim Haus unter „Gauben, Dachfenster, Schornsteine“.
+- Die Flächen sind **Wohnfläche**: Bis 1 m Höhe zählt nichts, bis 2 m die Hälfte. Ein gewählter Raum nennt auch die
+  Bodenfläche.
+- **Kniestock**: So hoch steht die Außenwand über dem Boden, bevor die Schräge beginnt. Er kommt auf die Etagen
+  obendrauf, das Haus wird also höher. Ist beim Haus eine Wandhöhe bis zur Traufe eingetragen, bleibt es so hoch, und
+  die Etagen darunter werden niedriger.
+- **Oben eine waagerechte Decke**: wenn es nicht bis zum First offen ist.
+- **Fenster** kommen in die Giebelwände. Ändert sich die Zahl der Etagen, zieht das Dachgeschoss mit.
+- Eine Treppe in der obersten vollen Etage führt jetzt hinauf und hat oben ihre Öffnung.
+
+Der 3D-Blick schneidet das Dach ab und zeigt die Schrägen dort, wo sie tiefer als der Schnitt liegen. Anbauten haben kein
+eigenes Dachgeschoss, und das Licht darin rechnet Sunflow noch nicht.
 
 #### Keller
 
@@ -659,7 +677,7 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
   eingeteilt sein. Die Stufen nehmen etwa die Hälfte weg.
 - **Dachfenster im Flachdach** hellen den Raum darunter auf, am meisten gleich unter dem Fenster. Gerechnet wird mit
   einem geraden Schacht mit weißen Wänden durch Dach und Decke. Fenster und Gauben in einem Schrägdach zählen nicht:
-  Sie beleuchten das Dachgeschoss, das sich noch nicht in Räume einteilen lässt.
+  Sie beleuchten das Dachgeschoss, dessen Licht Sunflow noch nicht rechnet.
 - **Im Keller** zählt, was Erdreich, Lichtschacht, Stufen und Abdeckung vom Licht übrig lassen und was die Wände des
   Schachts zurückwerfen. Mehr Licht bringen ein breiterer, nach oben weiterer oder weiß gestrichener Schacht
   und ein offener Schacht statt eines Gitterrosts. Auch dann bleibt ein übliches Kellerfenster „dunkel“; wohnlich hell

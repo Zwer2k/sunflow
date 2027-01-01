@@ -39,6 +39,21 @@ export async function groundUnder(object, floor, [x, z]) {
   ground.updateMatrixWorld(true);
   return { shafts, open: !new THREE.Raycaster(new THREE.Vector3(x, 50, z), new THREE.Vector3(0, -1, 0)).intersectObject(ground, true).length };
 }
+/** How high the drawn roof is over places of a building, in metres above the ground. */
+export async function roofOver(object, places) {
+  const { groups } = await built([object], {});
+  const THREE = await import("../../frontend/vendor/three/three.module.js");
+  return places.map(([x, z]) => 50 - new THREE.Raycaster(new THREE.Vector3(x, 50, z), new THREE.Vector3(0, -1, 0)).intersectObject(groups.get(object.id), true)[0].distance);
+}
+/** Whether what one looks into lets a ray through at a place, from so far outside the building inwards: the walls of an attic end under its roof. */
+export async function wallAt(object, floor, from, way) {
+  const THREE = await import("../../frontend/vendor/three/three.module.js");
+  await built([object], {});
+  const { buildInterior } = await import("../../frontend/src/lib/site/interior.js");
+  const inner = buildInterior(object, floor);
+  inner.updateMatrixWorld(true);
+  return new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...way), 0, 1).intersectObject(inner, true).some(({ object: mesh }) => mesh.castShadow);
+}
 export const times = () => import("../../frontend/src/lib/site/room-light.js");
 export const windows = () => import("../../frontend/src/lib/site/window-light.js");
 export const wells = () => import("../../frontend/src/lib/site/well-light.js");

@@ -155,7 +155,7 @@ class SunflowWindowLight extends LitElement {
     const now = windowsNow(building);
     const old = result.key !== this._key(now);
     const windows = result.windows.map((window) => ({ ...window, ...(window.opening && now.get(placeOf(window.wing, window.opening))) }));
-    this._shown = { ...result, old, windows, names: this._names(windows, (old ? result : building).wings) };
+    this._shown = { ...result, old, windows, names: this._names(windows, (old ? result : building).wings, building) };
   }
 
   _tell(detail) {
@@ -186,12 +186,12 @@ class SunflowWindowLight extends LitElement {
   }
 
   /** What each window is called: its own name, else its kind and where it looks (a wing's by the building's sides), counted from the left where several are alike. */
-  _names(windows, wings) {
+  _names(windows, wings, house) {
     return toldApart(windows.map(({ opening, part, wing }) => {
       // A flat roof has one surface only
       if (part) return [ROOF_NAMES[part.type ?? "dormer"], SIDES[(part.surface ?? "roof_front").replace("roof_", "")]].filter(Boolean).join(" ");
       const side = opening.facade ?? "front";
-      const where = `${OPENING_NAMES[opening.type ?? "window"]} ${SIDES[wing === null ? side : facing(wings[wing], side)]}, ${floorShort(opening.floor)}`;
+      const where = `${OPENING_NAMES[opening.type ?? "window"]} ${SIDES[wing === null ? side : facing(wings[wing], side)]}, ${floorShort(opening.floor ?? 0, wing === null ? house : wingOwner(house, wings[wing]))}`;
       return opening.name || (wing === null ? where : `${wings[wing].name || t("Anbau {number}", { number: wing + 1 })}: ${where}`);
     }), (at) => (windows[at].opening ?? windows[at].part).offset ?? 0);
   }

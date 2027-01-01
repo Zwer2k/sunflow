@@ -239,7 +239,25 @@ With nothing chosen the side lists all rooms with their areas, and how thick out
 
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
 or a wing changes its size the rooms follow. A room that no longer finds a place is named beside "Save"; with
-a size that fits it is back. The attic cannot be divided yet.
+a size that fits it is back.
+
+#### Attic
+
+"+ Attic" right of the floors (or "Add an attic" at the house) makes the space under a pitched roof a floor. It is divided
+with the same tools. Its height follows from the shape and pitch of the house's roof:
+
+- **Blue lines** show where it is 1 m (dotted) and 2 m high. Dormers and roof windows show in the plan; they are still set
+  at the house under "Dormers, roof windows, chimneys".
+- Areas are **living space**: below a height of 1 m nothing counts, up to 2 m half. A chosen room tells the area of its floor,
+  too.
+- **Knee wall**: how high the outer wall stands above the floor before the slope begins. It comes on top of the floors, so the
+  house gets higher. Where the house has a wall height up to the eaves it stays as high, and the floors below get lower.
+- **A level ceiling at the top**: where it is not open up to the ridge.
+- **Windows** go into the gable walls. When the number of floors changes the attic moves along.
+- Stairs on the highest full floor now lead up to it and have their opening there.
+
+The 3D view cuts the roof off and shows the slopes where they are lower than the cut. Wings have no attic of their own, and
+Sunflow does not work out the light in an attic yet.
 
 #### Basement
 
@@ -631,7 +649,7 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
   steps take about half.
 - **Windows in a flat roof** brighten the room below, most of all right under them. Sunflow assumes a straight shaft
   with white walls through roof and ceiling. Windows and dormers in a pitched roof do not count: they light the attic,
-  which cannot be divided into rooms yet.
+  whose light Sunflow does not work out yet.
 - **In the basement** it counts what the ground, the light well, steps and the cover leave of the light, and what the
   well's walls throw back. A well that is wider, wider at the top or painted white brings more light, and so
   does an open one instead of a grating. Even then a usual basement window leaves a room "dark"; it gets bright enough

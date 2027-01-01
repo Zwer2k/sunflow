@@ -37,7 +37,8 @@ def floor_parts(building: Building, floor: int) -> list[Rectangle]:
     """What a floor is made of: the house itself and the wings that reach up to it; one standing apart from the house is no part of it."""
     w, d = building.width / 2, building.depth / 2
     wings = []
-    for wing in building.wings:
+    # The attic is that of the house alone
+    for wing in building.wings if floor != building.floors else []:
         if (wing.floors or building.floors) > floor:
             # Along its side to the right seen from outside: in front that is with x, at the back against it
             start, end = wing.offset - wing.width / 2, wing.offset + wing.width / 2
@@ -107,11 +108,12 @@ def _rounded(values: tuple[float, ...]) -> list[float]:
 
 
 def _hints(building: Building, plan: FloorPlan) -> Iterator[dict[str, Any]]:
-    floor = t("Untergeschoss") if plan.floor < 0 else t("Erdgeschoss") if plan.floor == 0 else t("{number}. Obergeschoss", number=plan.floor)
+    in_attic = plan.floor == building.floors and building.has_attic()
+    floor = t("Untergeschoss") if plan.floor < 0 else t("Erdgeschoss") if plan.floor == 0 else t("Dachgeschoss") if in_attic else t("{number}. Obergeschoss", number=plan.floor)
     if plan.floor < 0 and building.basement is None:
         yield {"kind": "no_floor", "message": t("Das Gebäude hat keinen Keller. Sein Grundriss bleibt erhalten, wird aber nicht gezeigt."), "floors": building.floors}
         return
-    if plan.floor >= building.floors:
+    if plan.floor >= building.floors and not in_attic:
         message = t("{floor}: So hoch ist das Gebäude nicht. Der Grundriss bleibt erhalten, wird aber nicht gezeigt.", floor=floor)
         yield {"kind": "no_floor", "message": message, "floors": building.floors}
         return

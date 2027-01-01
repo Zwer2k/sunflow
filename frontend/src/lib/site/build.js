@@ -6,7 +6,7 @@
  * z along its depth (+z its front), y up; the scene places and turns the group.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { autoFacades, autoOpenings, crossings, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { autoFacades, autoOpenings, crossings, eavesOf, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
 import { facadePlace } from "./rooms.js";
 import { WELL_COLORS, WELL_WALL, wellsOn } from "./wells.js";
 
@@ -628,6 +628,13 @@ function roofEdges(roof, d, h) {
   return { facade_front: { out: o, y: eave, past: o }, facade_back: { out: o, y: back, past: o } };
 }
 
+/** Walls under a roof above the eaves: taken away like the body of the house where one looks into its attic. */
+function gable(faces, mat) {
+  const mesh = polygons(faces, mat);
+  mesh.userData.gable = true;
+  return mesh;
+}
+
 /** How high the back wall under a shed roof reaches: up to the roof's underside there. */
 function shedBackWall(roof, d, h) {
   const o = roof.overhang ?? 0.35;
@@ -663,7 +670,7 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     const wallTop = (z) => eave + (z >= ridgeZ ? (D - z) * ta : (z + D) * tb);
     for (const x of [-w / 2, w / 2]) {
       const end = [v3(x, h, d / 2), v3(x, wallTop(d / 2), d / 2), v3(x, top - o * 0.05, ridgeZ), v3(x, wallTop(-d / 2), -d / 2), v3(x, h, -d / 2)];
-      group.add(polygons([x > 0 ? end.reverse() : end], wallMat));
+      group.add(gable([x > 0 ? end.reverse() : end], wallMat));
     }
     slopes.a = surface(a[0], a[1], a[3]);
     slopes.b = surface(b[0], b[1], b[3]);
@@ -694,9 +701,9 @@ function roofOf(roof, w, d, h, roofMat, wallMat) {
     const wallAt = (z) => eave + (D - z) * tp;
     for (const x of [-w / 2, w / 2]) {
       const end = [v3(x, h, d / 2), v3(x, wallAt(d / 2), d / 2), v3(x, wallAt(-d / 2), -d / 2), v3(x, h, -d / 2)];
-      group.add(polygons([x > 0 ? end.reverse() : end], wallMat));
+      group.add(gable([x > 0 ? end.reverse() : end], wallMat));
     }
-    group.add(polygons([[v3(w / 2, h, -d / 2), v3(-w / 2, h, -d / 2), v3(-w / 2, wallAt(-d / 2), -d / 2), v3(w / 2, wallAt(-d / 2), -d / 2)]], wallMat));
+    group.add(gable([[v3(w / 2, h, -d / 2), v3(-w / 2, h, -d / 2), v3(-w / 2, wallAt(-d / 2), -d / 2), v3(w / 2, wallAt(-d / 2), -d / 2)]], wallMat));
     slopes.a = surface(a[0], a[1], a[3]);
   } else {
     group.add(box(w + 0.3, 0.25, d + 0.3, roofMat, 0, h));
@@ -928,7 +935,7 @@ const WING_TURN = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI 
 
 /** How high a building reaches: its eaves (the walls' top) and its ridge (the roof's top, a flat roof's parapet). */
 export function buildingHeights(object) {
-  const eave = (object.plinth ?? 0.3) + storeys(object).reduce((sum, height) => sum + height, 0);
+  const eave = eavesOf(object);
   const roof = object.roof ?? {};
   const shape = roof.shape ?? "gable";
   const along = (roof.ridge ?? "width") === "width" || shape === "shed" ? object.depth : object.width;
@@ -1084,9 +1091,8 @@ function wellsIn(site, object, outline) {
 function building(object, look, site = null, house = object, wing = null) {
   const group = new THREE.Group();
   const { width: w, depth: d } = object;
-  const heights = storeys(object);
   const plinth = object.plinth ?? 0.3;
-  const h = plinth + heights.reduce((sum, height) => sum + height, 0);
+  const h = eavesOf(object);
   const wallKind = object.wall_material ?? "plaster";
   const wallMat = surfaceMaterial(object.wall_color ?? "#b48c64", wallKind);
   group.add(box(w, plinth, d, material("#6b6560")));

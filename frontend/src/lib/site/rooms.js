@@ -7,7 +7,7 @@
  * A room's outline runs along the middle of the walls between rooms and along the outside of the outer
  * walls. What is left between the walls' faces is worked out from it (clearOutline).
  */
-import { BASEMENT, STILE, autoOpenings, crossings, floorBase, glassIn, hasFloor, inBasement, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
+import { BASEMENT, STILE, atticOf, autoOpenings, crossings, floorBase, floorsOf, glassIn, hasFloor, inBasement, openingBottom, openingSize, storeys, stretches, wingOwner } from "./openings.js";
 
 // Corners are kept to 5 mm, so walls of 11.5 or 17.5 cm leave the clear distance typed: nearer than
 // this they are one, and one this near a wall is on it (metres)
@@ -354,9 +354,10 @@ function partOf(object, wing) {
 
 const rectangle = ({ half: [w, d], out }) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(out).map(point);
 
-/** The parts of a building that reach a floor: the house itself and its wings. */
+/** The parts of a building that reach a floor: the house itself and its wings; the attic is that of the house alone. */
 function partsAt(object, floor) {
-  return [null, ...(object.wings ?? []).keys()].map((wing) => partOf(object, wing)).filter(({ wing, owner }) => wing === null || storeys(owner).length > floor);
+  const alone = floor === atticOf(object);
+  return [null, ...(object.wings ?? []).keys()].map((wing) => partOf(object, wing)).filter(({ wing, owner }) => wing === null || (!alone && storeys(owner).length > floor));
 }
 
 /** The outlines of those parts: [{wing, owner, outline}]. */
@@ -507,7 +508,7 @@ export function roomHue(room) {
 }
 
 /** The floor with rooms to begin with: the lowest one above the ground, else the basement; undefined without any. */
-export const firstPlanned = (object) => [...storeys(object).keys(), BASEMENT].find((floor) => hasFloor(object, floor) && isPlanned(object, floor));
+export const firstPlanned = (object) => [...floorsOf(object).filter((floor) => floor >= 0), BASEMENT].find((floor) => hasFloor(object, floor) && isPlanned(object, floor));
 
 /** Gives a building a basement. */
 export function digBasement(object) {
@@ -519,6 +520,27 @@ export function fillBasement(object) {
   object.basement = null;
   object.plans = (object.plans ?? []).filter((plan) => plan.floor !== BASEMENT);
   for (const part of [object, ...(object.wings ?? [])]) part.openings = (part.openings ?? []).filter((opening) => !inBasement(opening));
+}
+
+/** Makes the space under a building's roof a floor to live in. */
+export function fitAttic(object) {
+  object.attic ??= {};
+}
+
+/** Takes the attic of a building away, with its rooms; windows in the gables stay. */
+export function clearAttic(object) {
+  const floor = atticOf(object);
+  object.attic = null;
+  object.plans = (object.plans ?? []).filter((plan) => plan.floor !== floor);
+}
+
+/** Keeps rooms and windows of the attic in it when a building has more or fewer full floors than before; what was kept for the floor that is the attic now takes their number. */
+export function moveAttic(before, after) {
+  const [was, is] = [before, after].map(atticOf);
+  if (was === null || is === null || was === is) return;
+  const moved = (entry) => (entry.floor === was ? { ...entry, floor: is } : entry.floor === is ? { ...entry, floor: was } : entry);
+  after.plans = (after.plans ?? []).map(moved);
+  after.openings = (after.openings ?? []).map(moved);
 }
 
 /** Whether a floor has been divided into rooms (or named) at all. */
