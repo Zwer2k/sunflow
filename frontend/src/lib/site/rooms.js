@@ -224,6 +224,12 @@ export function shellOf(object, floor) {
 /** The outside of a floor with the walls of another plan in it. */
 export const shellFor = (plan, shell) => ({ ...shell, inner: innersOf(plan, shell.outline, usualInner(shell.inner)) });
 
+/** Faces without the step between two that go on in one line: a wall set off by just what it is thicker or thinner than the next. */
+const flush = (ring) => ring.filter((p, index) => {
+  const [next, before, after] = [1, ring.length - 1, 2].map((by) => ring[(index + by) % ring.length]);
+  return !(same(p, next) && !same(before, p) && !same(next, after) && dot(heading(before, p), heading(next, after)) > 0.99);
+});
+
 /** Whether an outline leaves a room between the faces of its walls. */
 function fits(points, { outline, outer, inner }) {
   return sound(points) && sound(clearOutline(points, outline, outer, inner), NARROWEST);
@@ -584,10 +590,10 @@ function nearestWall(walls, p) {
   }, { wall: null, away: BESIDE }).wall;
 }
 
-/** All stretches that continue a wall straight on: what moves with it, and is as thick. */
-export function wholeWall(walls, wall) {
+/** All stretches that continue a wall straight on: what moves with it, and is as thick. With a room (its index) only those at that room. */
+export function wholeWall(walls, wall, room = null) {
   const way = heading(wall.a, wall.b);
-  const line = walls.filter(({ a, b }) => Math.abs(cross(way, minus(a, wall.a))) < NEAR && Math.abs(cross(way, minus(b, wall.a))) < NEAR);
+  const line = walls.filter(({ a, b, rooms }) => (room === null || rooms.includes(room)) && Math.abs(cross(way, minus(a, wall.a))) < NEAR && Math.abs(cross(way, minus(b, wall.a))) < NEAR);
   const found = [wall];
   for (let grown = true; grown;) {
     grown = false;
@@ -623,10 +629,11 @@ export function roomSpan(clear, walls, axis, across) {
 /**
  * The walls that can move for a new size of a room, the one to move first: {sign, wall, side, pieces, others, typed}. others are
  * the rooms whose size changes with it. typedAt tells when a room's size was typed in (0: never), the oldest gives way first.
+ * alone: only the part of a wall at the room moves.
  */
-export function giveWay(spans, walls, index, typedAt) {
+export function giveWay(spans, walls, index, typedAt, alone = false) {
   const ends = spans[index].ends.map((end) => {
-    const { pieces } = wholeWall(walls, end.wall);
+    const { pieces } = wholeWall(walls, end.wall, alone ? index : null);
     const others = [...new Set(pieces.flatMap(({ rooms }) => rooms))].filter((other) => other !== null && other !== index);
     const typed = others.filter((other) => spans[other]?.ends.some(({ wall }) => pieces.includes(wall))).map(typedAt);
     return { ...end, pieces, others, typed: Math.max(0, ...typed) };
@@ -634,11 +641,11 @@ export function giveWay(spans, walls, index, typedAt) {
   return ends.sort((one, other) => one.typed - other.typed);
 }
 
-/** The plan with a wall moved sideways (to the left of its direction from a to b); null where that leaves no room beside it. */
-export function moveWall(plan, floor, wall, by) {
+/** The plan with a wall moved sideways (to the left of its direction from a to b), all of it or only its part at a room (its index); null where that leaves no room beside it. */
+export function moveWall(plan, floor, wall, by, only = null) {
   const shell = shellFor(plan, floor);
   const { outline } = shell;
-  const line = wholeWall(innerWalls(plan, outline), wall);
+  const line = wholeWall(innerWalls(plan, outline), wall, only);
   const way = heading(wall.a, wall.b);
   const normal = [-way[1], way[0]];
   const corners = [...plan.rooms.flatMap((room) => room.points), ...outline];
@@ -662,16 +669,24 @@ export function moveWall(plan, floor, wall, by) {
       const straight = (other) => !on[other] && Math.abs(cross(heading(p, ring[other]), way)) < 0.002;
       if (on[after] && straight(before)) return [p, slid(p)];
       if (on[before] && straight(after)) return [slid(p), p];
+      // A room that only meets the end of a part that moves stays as it is
+      if (only !== null && !on[before] && !on[after]) return [p];
       return [slid(p)];
     });
     return { ...room, points: tidy(points) };
   });
   const { own, open } = toldWalls(shell);
   const gone = (p) => (isOn(p, line.a, line.b) ? slid(p) : p);
+  const moves = (piece) => line.pieces.some((other) => same(piece.a, other.a) && same(piece.b, other.b));
+  const shifted = (entry) => ({ ...entry, a: along(entry.a, normal, by), b: along(entry.b, normal, by) });
+  // What lies in the wall's line beside the part that moves stays
+  const beside = ({ a, b }) => Math.abs(cross(heading(a, b), way)) < 0.05 && !(isOn(a, line.a, line.b) && isOn(b, line.a, line.b));
   const next = withWalls({ ...plan, rooms }, outline, {
-    own: own.map((entry) => (entry.pieces.some((piece) => line.pieces.some((other) => same(piece.a, other.a) && same(piece.b, other.b)))
-      ? { ...entry, a: along(entry.a, normal, by), b: along(entry.b, normal, by) } : entry)),
-    open: open.map(({ a, b }) => ({ a: gone(a), b: gone(b) })),
+    own: own.flatMap((entry) => {
+      if (!entry.pieces.some(moves)) return [entry];
+      return entry.pieces.every(moves) ? [shifted(entry)] : entry.pieces.map((piece) => ({ a: piece.a, b: piece.b, by: entry.by })).map((piece) => (moves(piece) ? shifted(piece) : piece));
+    }),
+    open: open.map((entry) => (beside(entry) ? entry : { a: gone(entry.a), b: gone(entry.b) })),
   });
   const after = shellFor(next, shell);
   if (!possible(plan, rooms, after, shell)) return null;
@@ -883,13 +898,13 @@ export function clearOutline(points, outline, outer = OUTER_WALL, inner = INNER_
     const way = heading(a, b);
     return { at: along(a, [-way[1], way[0]], by), way, by };
   };
-  return merged.flatMap((side, index) => {
+  return flush(merged.flatMap((side, index) => {
     const [p, q] = [line(merged[(index + merged.length - 1) % merged.length]), line(side)];
     const turn = cross(p.way, q.way);
     // (Almost) in one line with a wall of another thickness: a step
     if (Math.abs(turn) < (p.by === q.by ? 0.002 : FLAT) && dot(p.way, q.way) > 0) return [along(p.at, p.way, dot(minus(side.a, p.at), p.way)), q.at];
     return [along(p.at, p.way, cross(minus(q.at, p.at), q.way) / turn)];
-  });
+  }));
 }
 
 /** Where a straight line through a point runs inside an outline: [behind, ahead], the distances to its walls; null outside it. */

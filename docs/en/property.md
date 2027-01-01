@@ -235,6 +235,11 @@ both sides, a room its width and depth: **type a number from your building plan*
 It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it does not fit, you are told how
 much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
+A wall that runs straight on along several rooms moves as a whole. To move only a part of it, choose for example
+**only at "Bath"** under "Moves" at the wall: the rest stays, with an offset between them. This goes for dragging,
+the arrow keys and typed numbers. At the sizes of a room the tick "Only at this room, the rest of the wall stays"
+does the same.
+
 For a room between two inner walls you choose below the number **which wall moves** ("left" or "right", "back" or
 "front"). It is marked in the plan, and the text below names the rooms that change with it. Chosen beforehand is the
 side whose sizes you have not typed yet, or typed longest ago: what you just took from the building plan stays. The
