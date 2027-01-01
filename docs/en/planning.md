@@ -297,7 +297,9 @@ cheap electricity Sunflow preheats, with dear electricity it lets the house cool
   does not show.
 - **House consumption**: until enough history exists Sunflow uses hourly averages, afterwards
   (from 14 days) a model of time of day, weekday and temperature. Controllable loads are
-  subtracted, rare peaks above the set limit left out.
+  subtracted, rare peaks above the set limit left out. When the consumption differs right now, the plan follows
+  it for the next hours: for how long is learned from your recording (now and the mean of the last three hours),
+  once that does better than the fixed rule (half after 30 minutes).
 - **Special days** (Settings → Planning → "Special days"): from calendars in Home Assistant and from
   presence Sunflow knows which days are different. A day off counts like a weekend, home office gets
   a learned consumption of its own between 8:00 and 20:00. Calendars know past events too, so

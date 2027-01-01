@@ -47,7 +47,7 @@ from sunflow.planning.explain import plan_charge_reasons
 from sunflow.planning.house_plan import HouseInput, heat_pump_device, house_input
 from sunflow.planning.legionella import LegionellaWatch
 from sunflow.planning.load_forecast import HISTORY_DAYS
-from sunflow.planning.load_model import MIN_DAYS as LOAD_MODEL_DAYS, LoadModel, fit as fit_load_model
+from sunflow.planning.load_model import MIN_DAYS as LOAD_MODEL_DAYS, RECENT_SLOTS, LoadModel, fit as fit_load_model, recent_deviation
 from sunflow.planning.plan import (
     SLOT,
     SLOT_HOURS,
@@ -230,6 +230,7 @@ async def current_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    recent_load_w: float | None = None,
     legionella: LegionellaWatch | None = None,
 ) -> PlanResult:
     """Plan from the current slot on with live data."""
@@ -260,6 +261,7 @@ async def current_plan(
         consumed,
         promised,
         due,
+        recent_load_w,
         legionella,
     )
 
@@ -789,6 +791,13 @@ class ShadowRunner:
         """Mean consumption of the last minutes without the controllable consumers (as forecast)."""
         values = [s.load_w - (s.loadpoint_w or 0.0) for s in self._recent if s.load_w is not None]
         return max(sum(values) / len(values), 0.0) if len(values) >= NOWCAST_MIN_SAMPLES else None
+
+    def recent_load(self, tz: tzinfo) -> float | None:
+        """How far the consumption of the last three hours was from the learned forecast, on average (W)."""
+        if self.load_model is None:
+            return None
+        rows = self.shadow.rows(datetime.now(UTC) - SLOT * RECENT_SLOTS)
+        return recent_deviation(self.load_model, rows, tz, self.day_context)
 
     def _deviation(self) -> str | None:
         """Why the plan no longer fits the live values (lasting the last minutes), None if it does."""
@@ -1475,6 +1484,7 @@ class ShadowRunner:
             own = await asyncio.to_thread(self.own_hours)
             recent = await asyncio.to_thread(self.pv_recent, await local_timezone(self._client))
             consumed = await asyncio.to_thread(self.consumed)
+            recent_load = await asyncio.to_thread(self.recent_load, await local_timezone(self._client))
         with phase("snow_history"):
             snow_past = await self._snow_past()
         result = await current_plan(
@@ -1498,6 +1508,7 @@ class ShadowRunner:
             consumed=consumed,
             promised={i.device_id: (i.vehicle_id, i.promised) for i in self.latest.flex if i.promised} if self.latest else None,
             due={i.device_id: (i.vehicle_id, i.due, i.due_since) for i in self.latest.flex if i.due} if self.latest else None,
+            recent_load_w=recent_load,
             legionella=self.legionella,
         )
         self.latest = result
