@@ -2,10 +2,10 @@
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from sunflow.config.changes import KEEP
 from sunflow.config.models import (
@@ -13,6 +13,7 @@ from sunflow.config.models import (
     BatteryOverride,
     DeviceConfig,
     DeviceOverride,
+    FlexSettings,
     PriorityCondition,
     StrategyOverride,
     SunflowConfig,
@@ -20,7 +21,7 @@ from sunflow.config.models import (
 )
 from sunflow.config.store import ConfigStore
 from sunflow.control.aux_battery import aux_voltage
-from sunflow.control.controller import DeviceControl, PlanController
+from sunflow.control.controller import DeviceControl, PlanController, device_roles
 from sunflow.devices.profiles import battery_actions, charges_by_current, controls_battery
 from sunflow.devices.resolver import preview
 from sunflow.devices.site import device_category, device_kind
@@ -31,7 +32,7 @@ from sunflow.planning.vehicle_soc import estimator
 from sunflow.planning.vehicles import METHODS, scanned_card, vehicle_at
 from sunflow.shadow.runner import ShadowRunner
 
-from .common import _carry_out, _configured_device, _library, _replan, _snapshot, _snapshot_if_connected
+from .common import _carry_out, _configured_device, _library, _local_tz, _replan, _snapshot, _snapshot_if_connected
 from .heat_pump import writing_paused
 from .plan import _flex_windows
 
@@ -79,11 +80,12 @@ async def get_control(request: Request) -> dict[str, Any]:
             r.role: r
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
-        effective, paused = config.effective_flex(device, now)
         recognized, vehicle_soc = vehicle_at(config, device, roles, snapshot.states)
         vehicle = recognized.vehicle
         override = config.overrides.get(device.id)
         info = infos.get(device.id)
+        default = default_flex(config, device.id, info, vehicle)
+        effective, paused = config.effective_flex(device, now, default)
         kind = device_kind(profile, device, snapshot) or "load"
         devices.append(
             {
@@ -91,7 +93,8 @@ async def get_control(request: Request) -> dict[str, Any]:
                 "name": device.name,
                 "kind": kind,
                 "category": device_category(profile, device, snapshot),
-                "default": config.flex_of(device.id).model_dump(),
+                # What a change by hand goes back to; the maximum is the consumer's own
+                "default": default.model_dump() | {"target_max": config.flex_of(device.id).target_max},
                 "override": override.model_dump(mode="json") if override and override.active(now) else None,
                 "effective": effective.model_dump(),
                 "paused": paused,
@@ -213,10 +216,8 @@ async def settings_log(request: Request, days: int = 14) -> dict[str, Any]:
     return {"entries": store.log.entries(since)}
 
 
-def _default_target(
-    config: SunflowConfig, device_id: str, kind: str, info: FlexInfo | None, vehicle: Vehicle | None, roles: dict[str, Any]
-) -> float | None:
-    """The target without a change by hand, as the next plan takes it; not the last plan's, which may still hold one."""
+def default_flex(config: SunflowConfig, device_id: str, info: FlexInfo | None, vehicle: Vehicle | None = None) -> FlexSettings:
+    """How a consumer is planned without a change by hand, as the next plan takes it."""
     assigned = config.vehicles_at(device_id)
     # Not recognized: the vehicle chosen in the app, or the only one at this wallbox
     vehicle_id = (
@@ -225,15 +226,25 @@ def _default_target(
         or config.selected_vehicles.get(device_id)
         or (assigned[0].id if len(assigned) == 1 else None)
     )
-    profile = config.charging_profile(vehicle_id, device_id) if vehicle_id else None
-    # Recognized by a card: the card's own target
-    card = profile.card(info.vehicle_card) if profile and info and info.vehicle_card else None
-    configured = (card.flex if card else profile.flex if profile else config.flex_of(device_id)).target
-    if configured is not None:
+    # Recognized by a card: the card's own settings
+    return config.charging_flex(device_id, vehicle_id, info.vehicle_card if info else None)
+
+
+def _default_target(
+    config: SunflowConfig, device_id: str, kind: str, info: FlexInfo | None, vehicle: Vehicle | None, roles: dict[str, Any]
+) -> float | None:
+    """The target without a change by hand, as the next plan takes it; not the last plan's, which may still hold one."""
+    if (configured := default_flex(config, device_id, info, vehicle).target) is not None:
         return configured
     if "limit_soc" in roles and roles["limit_soc"].value is not None:
         return roles["limit_soc"].value
     return DEFAULT_HOT_WATER_C if kind == "heater" else None
+
+
+def _check_target(config: SunflowConfig, device_id: str, target: float | None) -> None:
+    limit = config.flex_of(device_id).target_max
+    if target is not None and limit is not None and target > limit:
+        raise HTTPException(status_code=422, detail=f"Target above the configured maximum of {limit:g}")
 
 
 @router.put("/control/devices/{device_id}")
@@ -243,13 +254,61 @@ async def set_device_override(request: Request, device_id: str, body: DeviceOver
     config = store.load()
     if config.device(device_id) is None:
         raise HTTPException(status_code=404, detail="Device not configured")
-    limit = config.flex_of(device_id).target_max
-    if body.target is not None and limit is not None and body.target > limit:
-        raise HTTPException(status_code=422, detail=f"Target above the configured maximum of {limit:g}")
+    _check_target(config, device_id, body.target)
     config.overrides[device_id] = body
     store.save(config)
     _replan(request)
     return body.model_dump(mode="json")
+
+
+class ConsumerChange(BaseModel):
+    """One setting of a consumer changed by hand; what is left out stays as it is."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    strategy: Literal["cost", "pv_only", "fast"] | None = None
+    target: float | None = None
+    paused: bool | None = None
+
+
+@router.patch("/control/devices/{device_id}")
+async def change_device_override(request: Request, device_id: str, body: ConsumerChange) -> dict[str, Any] | None:
+    """Change one setting of a consumer (Home Assistant's entities), like the buttons of the control tab.
+
+    A first change lasts until the car is unplugged, without a plug until midnight; a further one keeps that.
+    """
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    device = _configured_device(request, device_id)
+    _check_target(config, device_id, body.target)
+    now = datetime.now(UTC)
+    snapshot = await _snapshot(request)
+    roles = device_roles(_library(request).profiles[device.profile], device, snapshot)
+    override = config.overrides.get(device_id)
+    if override is None or not override.active(now):
+        if "connected" in roles:
+            override = DeviceOverride(until_done=True)
+        else:
+            midnight = datetime.now(await _local_tz(request)).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+            override = DeviceOverride(until=midnight)
+    if body.strategy is not None:
+        latest = request.app.state.runner.latest
+        info = next((f for f in latest.flex if f.device_id == device_id), None) if latest else None
+        vehicle = vehicle_at(config, device, roles, snapshot.states)[0].vehicle
+        default = default_flex(config, device_id, info, vehicle).strategy
+        # Choosing how it is to run also ends a pause
+        override.strategy, override.paused = None if body.strategy == default else body.strategy, False
+    if body.target is not None:
+        override.target = body.target
+    if body.paused is not None:
+        override.paused = body.paused
+    if override.strategy is None and override.target is None and not override.paused:
+        config.overrides.pop(device_id, None)
+    else:
+        config.overrides[device_id] = override
+    store.save(config)
+    _replan(request)
+    return override.model_dump(mode="json") if device_id in config.overrides else None
 
 
 @router.delete("/control/devices/{device_id}")

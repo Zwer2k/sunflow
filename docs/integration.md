@@ -76,6 +76,8 @@ Je Prognose gibt es zusätzlich die Sensoren „Prognose heute“, „Prognose R
 | Plan aktualisiert, Nächste einmalige Last | Zeitpunkte |
 | *Gerät* Aktion | was Sunflow mit einem steuerbaren Gerät tut (Grund, Leistung, Phasen als Attribute) |
 | *Verbraucher* nächster Start, geplante Energie, jetzt eingeplant | je Wallbox, Heizstab, eigener Verbraucher |
+| *Verbraucher* Strategie, Ziel, Pause | Auswahl (Kostenoptimal, Nur PV, Sofort), Zahl (Ladestand in %, Warmwasser in °C) und Schalter je Wallbox, Heizstab, eigener Verbraucher; ein Ziel haben nur Autos und Warmwasser. Wie auf der Seite „Steuerung“ gilt eine Änderung, bis das Auto abgesteckt wird, ohne Steckererkennung bis Mitternacht (Attribute `changed`, `changed_until`, `until_unplugged`). Eine Strategie zu wählen beendet auch die Pause. Für eine andere Dauer: Aktion `sunflow_ems.set_consumer` |
+| *Gerät* Störung | je Gerät, das Sunflow steuert oder das misst: an, wenn das Steuern seit drei Minuten nicht gelingt (`control`), die Messwerte stillstehen (`frozen`) oder Speicher, Netz- oder Verbrauchszähler seit fünf Minuten keine Werte liefern (`no_values`). Attribute: `problem`, `reason` (in Worten), `since` |
 | *Gerät* günstigster Start, jetzt günstig starten | je Gerät „Nur messen“ mit „Günstigste Startzeit anzeigen“ oder Fernstart: Zeitpunkt (leer, wenn Warten nichts spart oder es läuft; Kosten, Energie und Dauer als Attribute) und an, solange ein Start jetzt so gut ist wie später |
 | *Gerät* günstig starten | Schalter, nur mit gewähltem Fernstart: an fordert einen Lauf zum günstigsten Zeitpunkt an, aus verwirft ihn; geht nach dem Start von selbst aus. Attribute: Start, Ende, Kosten, `problem` |
 | Sunflow steuert, *Gerät* steuern | Hauptschalter und Schalter je Gerät |
@@ -134,6 +136,23 @@ wer nicht heizen will, stellt den Modus auf Aus statt einen niedrigen Soll.
           Ab {{ as_timestamp(trigger.event.data.start) | timestamp_custom('%H:%M') }} sind
           {{ trigger.event.data.energy_kwh }} kWh eingeplant,
           davon {{ trigger.event.data.pv_kwh }} kWh PV-Überschuss.
+```
+
+### Beispiel: Nachricht bei einer Störung
+
+```yaml
+- alias: Sunflow-Störung melden
+  triggers:
+    - trigger: state
+      entity_id:
+        - binary_sensor.sunflow_sofar_storung
+        - binary_sensor.sunflow_wallbox_storung
+      to: "on"
+  actions:
+    - action: notify.mobile_app_handy
+      data:
+        title: "{{ trigger.to_state.name }}"
+        message: "{{ trigger.to_state.attributes.reason }}"
 ```
 
 ### Beispiel: Waschmaschine zum günstigsten Zeitpunkt

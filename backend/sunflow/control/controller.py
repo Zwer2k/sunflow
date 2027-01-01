@@ -215,6 +215,8 @@ class DeviceControl:
     calls: list[dict[str, Any]] = field(default_factory=list)
     # The action runs since then
     since: datetime | None = None
+    # It fails or does not do as told since then (error, warning)
+    trouble_since: datetime | None = None
 
     def doing(self, action: str, power_w: float | None, reason: str, now: datetime) -> None:
         """What the device does from now on."""
@@ -1020,7 +1022,7 @@ class PlanController:
             if self.blocked and self._switched_on(config, device):
                 self._status(device).idle(self.blocked)
             if (status := self.statuses.get(device.id)) is not None:
-                status.error = None
+                status.error = status.trouble_since = None
 
     def commanded(self) -> dict[str, float]:
         """Power (W) of the consumers Sunflow has switched on, by device id."""
@@ -1825,6 +1827,7 @@ class PlanController:
                 unexpected = err
         # Two steps may fail for the same reason (e.g. Home Assistant is away)
         status.error = "; ".join(dict.fromkeys(errors)) or None
+        status.trouble_since = (status.trouble_since or datetime.now(UTC)) if status.error or status.warning else None
         if errors:
             self._conditions.failed(device.id, "Control of %s failed: %s", device.name, status.error, exc_info=unexpected)
         else:
