@@ -8,6 +8,7 @@ from . import (
     control,
     device_test,
     devices,
+    diagnostics,
     direct,
     heat_pump,
     house,
@@ -25,7 +26,7 @@ from .app import create_app
 from .common import router
 
 for _area in (
-    system, integration, direct, devices, device_test, setup, sources, plan, vehicles, control, analysis, consumer_stats,
+    system, integration, diagnostics, direct, devices, device_test, setup, sources, plan, vehicles, control, analysis, consumer_stats,
     live, plan_pictures,
     optimizers,
     battery_modules,

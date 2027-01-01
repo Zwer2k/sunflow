@@ -98,6 +98,24 @@
       "battery_level": {
         "name": "Ladestand Speicher"
       },
+      "pv_today": {
+        "name": "PV heute"
+      },
+      "consumption_today": {
+        "name": "Verbrauch heute"
+      },
+      "grid_import_today": {
+        "name": "Netzbezug heute"
+      },
+      "grid_export_today": {
+        "name": "Einspeisung heute"
+      },
+      "cost_today": {
+        "name": "Stromkosten heute"
+      },
+      "autarky_today": {
+        "name": "Autarkie heute"
+      },
       "plan_updated": {
         "name": "Plan aktualisiert"
       },
@@ -304,6 +322,10 @@
     "replan": {
       "name": "Neu planen",
       "description": "Sunflow plant jetzt neu."
+    },
+    "get_plan": {
+      "name": "Plan abrufen",
+      "description": "Der Plan ab jetzt je Viertelstunde: Preise, Leistungen und Ladestand."
     }
   },
   "selector": {

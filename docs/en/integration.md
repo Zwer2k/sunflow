@@ -68,6 +68,8 @@ sensors "Prognose heute" (today), "Prognose Rest heute" (rest of today), "Progno
 | Speicher in einer Stunde (battery in one hour) | planned state of charge |
 | Ersparnis des Plans (plan savings) | compared to plain self-consumption, over the plan period |
 | PV-Leistung, Hausverbrauch, Netzleistung, Speicherleistung, Ladestand Speicher (PV power, house consumption, grid power, battery power, battery level) | measured now, all devices together, as on the page "Live", every minute. Grid: + import, − feed-in; battery: + charging, − discharging. A sensor appears once its value exists (no battery: no battery sensors); without a measurement for more than three minutes it is "unknown" |
+| PV heute, Verbrauch heute, Netzbezug heute, Einspeisung heute, Autarkie heute (PV, consumption, grid import, feed-in, autarky today) | since midnight from the energy counters, as on the page "Live", every five minutes; "unknown" for up to five minutes after a restart of the App |
+| Stromkosten heute (electricity costs today) | grid import minus feed-in revenue up to the last full hour; hours without a known price are missing in it (attribute `unpriced_hours`) |
 | PV-Überschuss (PV surplus, sensor and binary sensor) | PV minus consumption; on from 300 W, for your own automations |
 | Laden aus dem Netz, PV begrenzt (charging from grid, PV limited) | what the plan is doing right now |
 | Plan | problem if the plan is older than 30 minutes or failed |
@@ -109,6 +111,7 @@ rather than a low setpoint.
 | `sunflow_ems.plan_load` | schedule a one-off load; responds with start, end and cost |
 | `sunflow_ems.cancel_load` | cancel a one-off load |
 | `sunflow_ems.replan` | replan immediately |
+| `sunflow_ems.get_plan` | answers with the plan from now on per quarter hour (`slots`): `start`, `end`, `price_ct`, `price_estimated`, `feed_in_ct`, `pv_w`, `load_w` (house without planned loads), `consumers` (W per load), `grid_w` (+ import), `battery_w` (+ charging), `soc_pct`, `action` |
 
 ## Events
 
@@ -118,6 +121,27 @@ rather than a low setpoint.
 | `sunflow_ems_consumer_start` | a load is planned from now on |
 | `sunflow_ems_load_start` | a one-off load should start now |
 | `sunflow_ems_plug_in_suggested` | a car is at home but not plugged in and would get energy soon (PV surplus or cheap power): worth plugging in. Data: `vehicle`, `wallbox`, `start`, `energy_kwh`, `pv_kwh` |
+
+### Example: the plan as a chart
+
+A template sensor keeps the plan, a chart card such as ApexCharts draws charge level and price from it:
+
+```yaml
+template:
+  - triggers:
+      - trigger: event
+        event_type: sunflow_ems_plan_updated
+    actions:
+      - action: sunflow_ems.get_plan
+        response_variable: plan
+    sensor:
+      - name: Sunflow plan
+        state: "{{ plan.updated }}"
+        attributes:
+          slots: "{{ plan.slots }}"
+```
+
+The plan is too large for Home Assistant's recorder: exclude the sensor under `recorder:`.
 
 ### Example: plug-in reminder
 
@@ -185,6 +209,13 @@ rather than a low setpoint.
 
 Sunflow looks for a continuous run time in which the energy costs least: planned export first
 (then only the feed-in tariff is lost), otherwise the grid price.
+
+## Diagnostics file for problem reports
+
+Settings → Devices & services → Sunflow → ⋮ → "Download diagnostics" gives a file for issues. It holds the
+version, the state of plan and control, and per device its profile, the values found and its problems. Names,
+addresses, credentials, entity ids and serial numbers are not in it; please still look through it before
+publishing.
 
 ## Watchdog
 

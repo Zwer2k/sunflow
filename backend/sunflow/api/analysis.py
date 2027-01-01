@@ -1,7 +1,7 @@
 """Energy balance, efficiencies, costs and recommendations."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 import logging
 import re
 from types import SimpleNamespace
@@ -35,7 +35,7 @@ from sunflow.planning.sources import price_converter
 from sunflow.planning.timing import summary as timing_summary
 from sunflow.shadow.runner import SLOW_PLAN_S, ShadowRunner
 
-from .common import _library, _local_tz, _snapshot, keep_fresh, kept_fresh
+from .common import _library, _local_tz, _snapshot, keep_fresh, kept, kept_fresh
 from .devices import _efficiency_estimate
 from .sources import get_weather_entities
 
@@ -50,6 +50,8 @@ ENERGY_PERIODS = {"today": 0, "7d": 7, "30d": 30}
 ENERGY_FRESH = timedelta(minutes=6)
 # Home Assistant compiles the 5 minute statistics a few seconds after each 5 minutes
 STATISTICS_COMPILED = timedelta(seconds=30)
+# Costs come from the hourly statistics
+COSTS_EVERY = timedelta(minutes=10)
 
 
 async def _energy(request: Request, period: str) -> dict[str, Any]:
@@ -67,6 +69,7 @@ async def keep_energy_today(app: Any) -> None:
     """Recompute today's energy balance right after each compilation of the 5 minute statistics."""
     # The helpers only need the app of a request
     request = SimpleNamespace(app=app)
+    costs_at = datetime.min.replace(tzinfo=UTC)
     while True:
         now = datetime.now(UTC)
         since = timedelta(minutes=now.minute % 5, seconds=now.second, microseconds=now.microsecond)
@@ -77,6 +80,33 @@ async def keep_energy_today(app: Any) -> None:
             keep_fresh(app.state, ("energy", "today"), await _energy(request, "today"))
         except Exception as err:  # noqa: BLE001 - the loop must never die; a page computes it then
             _LOGGER.debug("Energy balance in the background failed: %s", err)
+        if datetime.now(UTC) - costs_at < COSTS_EVERY:
+            continue
+        try:
+            keep_fresh(app.state, ("costs", "today"), await _costs(request, 1))
+            costs_at = datetime.now(UTC)
+        except Exception as err:  # noqa: BLE001 - as above
+            _LOGGER.debug("Costs in the background failed: %s", err)
+
+
+def energy_today(state: Any, tz: tzinfo) -> dict[str, Any] | None:
+    """Today's energy and costs as last computed in the background; None right after the start and after midnight."""
+    today = datetime.now(tz).date()
+    balance = kept(state, ("energy", "today"))
+    if balance is None or (start := datetime.fromisoformat(balance["start"])).astimezone(tz).date() != today:
+        return None
+    costs = next((day for day in kept(state, ("costs", "today")) or [] if day["date"] == today.isoformat()), None)
+    return {
+        "start": start.isoformat(),
+        "pv_wh": balance["totals"]["pv"],
+        "consumption_wh": balance["consumption"],
+        "grid_import_wh": balance["totals"]["grid_import"],
+        "grid_export_wh": balance["totals"]["grid_export"],
+        "autarky_pct": round(balance["autarky"] * 100, 1) if balance["autarky"] is not None else None,
+        # Up to the last full hour
+        "cost_eur": costs["net_cost"] if costs else None,
+        "unpriced_hours": costs["unpriced_hours"] if costs else None,
+    }
 
 
 @router.get("/analysis/pv-planes")
@@ -268,6 +298,10 @@ async def _price_source(request: Request, config: SunflowConfig, snapshot: Snaps
 @router.get("/costs/history")
 async def get_cost_history(request: Request, days: Annotated[int, Query(ge=1, le=90)] = 30) -> list[dict[str, Any]]:
     """Daily electricity costs, feed-in revenue and the cost without the battery and without PV and battery."""
+    return await _costs(request, days)
+
+
+async def _costs(request: Request, days: int) -> list[dict[str, Any]]:
     config = request.app.state.store.load()
     profiles = _library(request).profiles
     snapshot = await _snapshot(request)

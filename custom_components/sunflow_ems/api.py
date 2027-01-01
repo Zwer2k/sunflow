@@ -63,6 +63,14 @@ class SunflowClient:
         """Plan, control, live values and consumers."""
         return await self.request("GET", "/integration/state")
 
+    async def plan(self) -> dict[str, Any]:
+        """The plan from now on per quarter hour."""
+        return await self.request("GET", "/integration/plan")
+
+    async def diagnostics(self) -> dict[str, Any]:
+        """State of the App and its devices without personal data."""
+        return await self.request("GET", "/integration/diagnostics")
+
     async def set_control(
         self,
         enabled: bool | None = None,

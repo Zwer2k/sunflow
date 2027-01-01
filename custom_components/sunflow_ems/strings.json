@@ -98,6 +98,24 @@
       "battery_level": {
         "name": "Battery level"
       },
+      "pv_today": {
+        "name": "PV today"
+      },
+      "consumption_today": {
+        "name": "Consumption today"
+      },
+      "grid_import_today": {
+        "name": "Grid import today"
+      },
+      "grid_export_today": {
+        "name": "Feed-in today"
+      },
+      "cost_today": {
+        "name": "Electricity costs today"
+      },
+      "autarky_today": {
+        "name": "Autarky today"
+      },
       "plan_updated": {
         "name": "Plan updated"
       },
@@ -304,6 +322,10 @@
     "replan": {
       "name": "Plan again",
       "description": "Sunflow plans again now."
+    },
+    "get_plan": {
+      "name": "Get plan",
+      "description": "The plan from now on per quarter hour: prices, power and charge level."
     }
   },
   "selector": {

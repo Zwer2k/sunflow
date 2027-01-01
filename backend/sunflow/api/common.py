@@ -40,6 +40,12 @@ def keep_fresh(state: Any, key: Any, value: Any) -> Any:
     return value
 
 
+def kept(state: Any, key: Any) -> Any:
+    """A result kept for kept_fresh without computing anything; None if there is none or it is too old."""
+    entry = _fresh_cache(state)[0].get(key)
+    return entry[1] if entry is not None and datetime.now(UTC) - entry[0] <= STALE_MAX else None
+
+
 def _log_failed_refresh(task: asyncio.Task[Any]) -> None:
     # A failed refresh keeps the older result; the next request tries again
     if not task.cancelled() and (err := task.exception()) is not None:
