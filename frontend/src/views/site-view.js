@@ -270,7 +270,9 @@ class SunflowSite extends LitElement {
       .shade .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
       .shade table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
       .shade th { text-align: left; font-weight: 600; color: var(--sf-muted); padding: 3px 4px; border-bottom: 1px solid var(--sf-border); }
-      .shade td { padding: 4px; border-bottom: 1px solid var(--sf-border); }
+      .shade td { padding: 4px; border-bottom: 1px solid var(--sf-border); vertical-align: top; }
+      .shade td:not(:first-child) .note { white-space: nowrap; }
+      @media (max-width: 480px) { .shade th, .shade td { padding-left: 2px; padding-right: 2px; } .shade th { font-size: 11px; } }
       .shade th:not(:first-child), .shade td:not(:first-child) { text-align: right; }
       .shade td:not(:first-child) { white-space: nowrap; }
       .shade tr.chosen td { background: var(--sf-primary-bg); }
@@ -1813,26 +1815,26 @@ class SunflowSite extends LitElement {
                   <span>${state.mode === "moment" ? t("im Schatten") : t("ab 40 % Verlust")}</span>${state.mode === "moment" ? html`<i style="background: #8d96a0; margin-left: 8px"></i><span>${t("kein direktes Licht")}</span>` : nothing}</div>`
               : nothing}
             <table>
-              <thead><tr><th>${t("PV-Feld")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
-                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th><th title=${t("das am stärksten verschattete Modul")}>${t("stärkstes")}</th>
+              <thead><tr><th>${t("PV-Feld")}</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+                <th title=${t("Verlust an direktem Licht im Mittel der Module")}>${t("Schatten")}</th>
                 <th title=${t("Licht vom Himmel (diffus), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel")}>${t("Himmel")}</th></tr></thead>
               <tbody>${arrays.map((array, index) => html`<tr class=${array === chosen ? "chosen" : ""} @click=${() => set({ array: index })}>
                 <td><button class="link" aria-pressed=${array === chosen}>${names[index]}</button><br />
                   <span class="note">${t("{count} Module", { count: array.modules })}${array.planned ? html` · <b>${t("geplant")}</b>` : nothing}${array.rear_lost
                     ? html` · <span title=${t("Licht der Rückseite (Sonne von hinten und Himmel), das Gebäude, Bäume und Gelände den Modulen nehmen, im Mittel")}>${t("Rückseite {pct} % verschattet", { pct: Math.round(array.rear_lost.reduce((sum, lost) => sum + lost, 0) / array.modules) })}</span>`
                     : nothing}</span></td>
-                <td>${number(array.kwp ?? 0, 2)}</td><td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}</td>
-                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %</td><td>${Math.max(...array.lost)} %</td>
+                <td>${(array.yield_kwh ?? null) === null ? "–" : number(array.yield_kwh)}<br /><span class="note">${number(array.kwp ?? 0, 2)} kWp</span></td>
+                <td>${Math.round(array.lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %<br /><span class="note" title=${t("das am stärksten verschattete Modul")}>${t("max. {pct} %", { pct: Math.max(...array.lost) })}</span></td>
                 <td>${array.sky_lost ? `${Math.round(array.sky_lost.reduce((sum, lost) => sum + lost, 0) / array.modules)} %` : "–"}</td></tr>`)}</tbody>
               <tfoot>${[[t("vorhanden"), false], [t("geplant"), true]].map(([label, planned]) => {
                 const part = arrays.filter((array) => Boolean(array.planned) === planned);
                 return part.length && arrays.some((array) => array.planned)
-                  ? html`<tr><td>${label}</td><td>${number(part.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
-                      <td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td><td></td></tr>`
+                  ? html`<tr><td>${label}</td><td>${number(part.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}<br />
+                      <span class="note">${number(part.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)} kWp</span></td><td></td><td></td></tr>`
                   : nothing;
               })}
-                <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)}</td>
-                  <td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}</td><td></td><td></td><td></td></tr></tfoot>
+                <tr><td>${t("zusammen")}</td><td>${number(arrays.reduce((sum, array) => sum + (array.yield_kwh ?? 0), 0))}<br />
+                  <span class="note">${number(arrays.reduce((sum, array) => sum + (array.kwp ?? 0), 0), 2)} kWp</span></td><td></td><td></td></tr></tfoot>
             </table>
             <p>${shading.yield_source === "pvgis"
               ? t("kWh/Jahr ist eine Schätzung aus den Klimadaten des Standorts: der Ertrag je kWp für Richtung und Neigung jedes Felds (eine optimale Anlage liefert hier {specific} kWh je kWp), abzüglich dessen, was der Schatten seine Strings kostet. Geplante Felder zählen mit, so lässt sich eine Anlage vor dem Kauf durchspielen.", { specific: number(shading.specific_yield ?? 0) })
@@ -2080,7 +2082,7 @@ class SunflowSite extends LitElement {
     return html`
       <h4>${t("Strings: Ertrag und Verlust durch Schatten")}</h4>
       <table>
-        <thead><tr><th>${t("String")}</th><th>kWp</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
+        <thead><tr><th>${t("String")}</th><th title=${t("geschätzter Jahresertrag")}>${t("kWh/Jahr")}</th>
           <th title=${t("wenn die Leistung nur dem Licht auf jedem Modul folgte")}>${t("Licht")}</th>
           <th title=${t("wie der String verschaltet ist")}>${t("so")}</th><th>${t("ohne Opt.")}</th><th>${t("mit Opt.")}</th></tr></thead>
         <tbody>${strings.map((string, index) => html`<tr class=${picked(string) ? "left-out" : ""} @click=${() => { if (pickable) this._pickString(string.string); }}>
@@ -2090,7 +2092,7 @@ class SunflowSite extends LitElement {
             ? t("{modules} Module, {optimizers} mit Optimierer", { modules: string.modules, optimizers: string.optimizers })
             : t("{modules} Module in Reihe", { modules: string.modules })}${string.lost_mismatch
               ? html`<br /><b>${t("verschiedene Modultypen: −{percent} %", { percent: number(string.lost_mismatch, 1) })}</b>` : nothing}</span></td>
-          <td>${(string.kwp ?? null) === null ? "–" : number(string.kwp, 2)}</td><td>${(string.yield_kwh ?? null) === null ? "–" : number(string.yield_kwh)}</td>
+          <td>${(string.yield_kwh ?? null) === null ? "–" : number(string.yield_kwh)}${(string.kwp ?? null) === null ? nothing : html`<br /><span class="note">${number(string.kwp, 2)} kWp</span>`}</td>
           <td>${string.lost_light} %</td><td><b>${string.lost_wired} %</b></td><td>${string.lost_series} %</td><td>${string.lost_optimized} %</td></tr>`)}</tbody>
       </table>
       <p>${t("kWh/Jahr: der Teil des Ertrags der Felder, den die Module des Strings liefern, so wie er verschaltet und verschattet ist; ein String kann über mehrere Felder gehen.")}</p>
