@@ -39,6 +39,7 @@ const BATTERY_WORTH = 25;
 // While editing: the labels shown, the palette and the settings hidden (each browser remembers)
 const EDIT_LABELS = "sunflow.site.edit-labels";
 const HIDE_PALETTE = "sunflow.site.hide-palette";
+const TALL_WALLS = "sunflow.site.tall-walls";
 const HIDE_TREES = "sunflow.site.hide-trees";
 const HIDE_INSPECTOR = "sunflow.site.hide-inspector";
 // Where the settings stand below the scene instead of beside it
@@ -103,6 +104,7 @@ class SunflowSite extends LitElement {
     _terrainEdit: { state: true },
     _grid: { state: true },
     _top: { state: true },
+    _tallWalls: { state: true },
     _steps: { state: true },
     _help: { state: true },
     // Measuring: two clicks in the scene give a distance
@@ -214,6 +216,7 @@ class SunflowSite extends LitElement {
       .hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 14px;
         border-radius: 999px; background: rgba(15, 22, 38, 0.9); color: #ffffff; font-size: 13px; box-shadow: var(--sf-shadow-md); white-space: nowrap;
         max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+      .hint.views { top: 54px; }
       .hint button { border: 0; background: rgba(255, 255, 255, 0.16); color: inherit; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
       .hint .name { overflow: hidden; text-overflow: ellipsis; }
       .hint .stacked { display: none; }
@@ -402,6 +405,7 @@ class SunflowSite extends LitElement {
     this._leaders = this._stored(LEADERS) !== "off";
     this._editLabels = this._stored(EDIT_LABELS) === "on";
     this._hidePalette = this._stored(HIDE_PALETTE) === "on";
+    this._tallWalls = this._stored(TALL_WALLS) === "on";
     this._hideTrees = this._stored(HIDE_TREES) === "on";
     this._hideInspector = this._stored(HIDE_INSPECTOR) === "on";
     // The modules' shading as last computed, the key of the scene as it is now, and what its panel shows
@@ -1594,7 +1598,7 @@ class SunflowSite extends LitElement {
         ${this._editing && !this._hidePalette && !plan && !inside ? this._renderPalette() : nothing}
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
-            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
+            ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} ?tallWalls=${this._tallWalls} @top=${(event) => { this._top = event.detail; }} .selected=${this._selected} .moment=${this._previewMoment()}
             .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} ?hideTrees=${this._hideTrees} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .areas=${this._areas} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             .part=${this._part}
@@ -1845,11 +1849,23 @@ class SunflowSite extends LitElement {
     this._terrainEdit = false;
   }
 
-  /** While looking inside: the floors, back outside, and from there to the plan. */
+  /** Inside from the side again, with walls as high as they are or cut low. */
+  _seeInside(tall) {
+    this._tallWalls = tall;
+    this._store(TALL_WALLS, tall ? "on" : "off");
+    if (this._top) this._toggleTop();
+  }
+
+  /** While looking inside: how it is drawn, the floors, back outside, and from there to the plan. */
   _renderFloors({ id, floor }) {
     const object = this._site.objects.find((entry) => entry.id === id);
     const floors = floorsOf(object).filter((at) => isPlanned(object, at));
-    return html`<div class="hint" role="group" aria-label=${t("Etage")}>
+    const walls = (label, title, pressed, action) => html`<button title=${title} aria-pressed=${String(pressed)} @click=${action}>${label}</button>`;
+    return html`<div class="hint views" role="group" aria-label=${t("Ansicht")}><span class="tools">
+        ${walls(t("Halbe Wände"), t("Räumlich, die vorderen Wände und die Innenwände niedrig geschnitten"), !this._top && !this._tallWalls, () => this._seeInside(false))}
+        ${walls(t("Volle Wände"), t("Räumlich, alle Wände in voller Höhe"), !this._top && this._tallWalls, () => this._seeInside(true))}
+        ${walls(t("Raumplan"), t("Von oben, mit der Fläche der Räume"), this._top, () => { if (!this._top) this._toggleTop(); })}</span></div>
+      <div class="hint" role="group" aria-label=${t("Etage")}>
       <span class="tools"><button title=${t("Von außen (Esc)")} @click=${() => this._leaveInside()}>${t("Von außen")}</button>
         ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${floorShort(at, object)}</button>`)}</span>
       ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
@@ -1869,13 +1885,13 @@ class SunflowSite extends LitElement {
       aria-pressed=${pressed === undefined ? nothing : String(pressed)} @click=${action}>${icon(symbol)}</button>`;
     return html`<div class="viewbar ${this._more ? "more-open" : ""}" role="toolbar" aria-label=${t("Ansicht")}>
       ${this._editing ? nothing : html`<button class="narrow-only" title=${t("Bearbeiten")} aria-label=${t("Bearbeiten")} @click=${() => { this._editing = true; }}>${icon("pencil")}</button>`}
-      ${tool("turnLeft", t("Ansicht nach links drehen"), () => { this._top = false; scene()?.turn(-1); })}
-      ${tool("turnRight", t("Ansicht nach rechts drehen"), () => { this._top = false; scene()?.turn(1); })}
+      ${tool("turnLeft", t("Ansicht nach links drehen"), () => scene()?.turn(-1))}
+      ${tool("turnRight", t("Ansicht nach rechts drehen"), () => scene()?.turn(1))}
       ${tool("zoomIn", t("Vergrößern"), () => scene()?.zoom(1.25), undefined, true)}
       ${tool("zoomOut", t("Verkleinern"), () => scene()?.zoom(0.8), undefined, true)}
-      ${tool("fit", t("Alles zeigen"), () => { this._top = false; scene()?.turn(0); })}
+      ${tool("fit", t("Alles zeigen"), () => scene()?.turn(0))}
       <span class="sep"></span>
-      ${tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
+      ${this._insideNow() ? nothing : tool(this._top ? "cube" : "plan", this._top ? t("Räumliche Ansicht") : t("Draufsicht (Plan)"), () => this._toggleTop(), this._top)}
       ${this._open3d().length ? tool("rooms", t("Ins Haus sehen"), () => { if (this._inside) this._leaveInside(); else this._lookIn(); }, Boolean(this._insideNow())) : nothing}
       ${tool("ruler", t("Messen: zwei Punkte anklicken, Esc beendet"), () => { this._measure = !this._measure; }, Boolean(this._measure))}
       ${tool("leaders", this._leaders ? t("Linien zu den Infos ausblenden") : t("Linien zu den Infos einblenden"), () => this._toggleLeaders(), this._leaders, true)}

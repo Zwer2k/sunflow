@@ -5,6 +5,7 @@ import {
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
 import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js";
+import { metres } from "../lib/site/lengths.js";
 import { atticOf } from "../lib/site/openings.js";
 import { partAt, partMeshes } from "../lib/site/parts.js";
 import { inside as insideRoom } from "../lib/site/rooms.js";
@@ -157,7 +158,7 @@ const SKY_HEIGHT = 0.6;
 const COLUMNS_FROM = 640;
 const GAP = 6;
 // Pixels the floors' bar at the top and the tools at the bottom (two rows on a phone) take from the picture inside
-const INSIDE_BARS = [56, 100];
+const INSIDE_BARS = [98, 100];
 // Moving energy dots are drawn at the site's rate; a still scene only when something changes
 const ANIMATION_MS = { smooth: 1000 / 30, calm: 1000 / 12 };
 
@@ -255,6 +256,8 @@ export class SfSiteScene extends LitElement {
     editing: { type: Boolean },
     // A floor of a building looked into: {id, floor}; null: everything from outside
     inside: { attribute: false },
+    // Inside: the walls towards the viewer and those between rooms as high as they are, not cut low
+    tallWalls: { type: Boolean },
     // Windows in the colour of their light: {id, values: Map of "wing/key" to a share from 0 to 1}; null: their glass
     windowTint: { attribute: false },
     selected: { type: String },
@@ -538,6 +541,10 @@ export class SfSiteScene extends LitElement {
     if (moved || reshaped || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey()) this._rebuild();
     else if (replanned || changed.has("inside")) this._show();
     else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities") || changed.has("areas")) this._apply();
+    if (changed.has("tallWalls") && this._inner) {
+      this._fit();
+      this._highlight();
+    }
     if (changed.has("hideTrees") || changed.has("editing")) this._showTrees();
     if (this._inner && (changed.has("entities") || changed.has("areas"))) this._highlight();
     if (changed.has("selected") || changed.has("part") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
@@ -1392,7 +1399,12 @@ export class SfSiteScene extends LitElement {
     const frame = new THREE.Box3();
     for (const place of this._framed(bounds)) frame.expandByPoint(place.applyMatrix4(camera.matrixWorldInverse));
     // Walls towards the viewer are cut low
-    this._inner?.userData.turn(this.topView ? null : this._viewerIn());
+    this._inner?.userData.turn(this.topView ? null : this._viewerIn(), this.tallWalls);
+    if (this.topView !== this._toldTop) {
+      this._toldTop = this.topView;
+      if (this._inner) this._highlight();
+      this.dispatchEvent(new CustomEvent("top", { detail: this.topView }));
+    }
     this._turnWells();
     // Room for the label columns at both sides; inside there are none, but bars over the picture
     const side = width >= COLUMNS_FROM && !this._inner ? Math.min(210, width * 0.2) : 0;
@@ -1760,13 +1772,18 @@ export class SfSiteScene extends LitElement {
   /** The handles of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
   _baseHandles(group) {
     if (this._inner) {
-      return this._inner.userData.labels.map(({ index, name, at, room }) => {
+      return this._inner.userData.labels.map(({ index, name, at, room, size }) => {
         const shown = roomWords(roomStates(room, this.areas, this.entities));
         const told = name || t("Raum {number}", { number: index + 1 });
         // On a phone the signs of small rooms would cover each other
-        const short = this.clientWidth < NARROW_INSIDE ? shown.filter(({ first }) => first) : shown;
+        const states = this.clientWidth < NARROW_INSIDE ? shown.filter(({ first }) => first) : shown;
+        // From above it is a plan, with the rooms' sizes
+        const short = this.topView ? [{ text: `${metres(size, 1)} m²` }, ...states] : states;
+        // High walls would stand before the floor of a small room: its name is at their top
+        const place = at.clone();
+        if (this.tallWalls && !this.topView) place.y += this._inner.userData.high;
         return {
-          key: `room-${index}`, type: short.length ? "dim room" : "dim", title: [told, ...shown.map(({ text }) => text)].join(", "), room: this._inner.localToWorld(at.clone()),
+          key: `room-${index}`, type: short.length ? "dim room" : "dim", title: [told, ...shown.map(({ text }) => text)].join(", "), room: this._inner.localToWorld(place),
           text: short.length ? html`${told}${short.map(({ text, warn }) => html`<span class=${warn ? "warn" : ""}>${text}</span>`)}` : told,
         };
       });
