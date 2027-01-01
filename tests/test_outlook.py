@@ -105,7 +105,7 @@ def _runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plan: Any) -> Shado
         monkeypatch.setattr(ShadowRunner, step, nothing)
     for step in ("learn_house", "learn_sun", "pv_recent", "sun_corrections", "house_input"):
         monkeypatch.setattr(ShadowRunner, step, lambda *args, **kwargs: None)
-    return ShadowRunner(SimpleNamespace(connected=True), SimpleNamespace(load=SunflowConfig), None, ShadowStore(tmp_path))
+    return ShadowRunner(SimpleNamespace(connected=True), SimpleNamespace(load=SunflowConfig), SimpleNamespace(profiles={}), ShadowStore(tmp_path))
 
 
 async def test_runner_records_the_outlook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

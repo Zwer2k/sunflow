@@ -49,6 +49,7 @@ from .habits import (
     learn_usage_from_energy,
 )
 from .hot_water import HotWaterUsage, learn_hot_water
+from .legionella import LegionellaWatch, plan_runs, show_runs, with_runs
 from .house_plan import ACTIVE as HOUSE_ACTIVE, HouseInput, HousePlan, house_plan, house_setup
 from .load_forecast import (
     LoadForecast,
@@ -59,7 +60,7 @@ from .load_forecast import (
     unmeasured_consumers,
 )
 from .day_context import NOTHING, DayContext, away_power
-from .load_model import LoadModel
+from .load_model import LoadModel, fixed_fade
 from .optimizer import (
     DT_H,
     FULL_FRACTION,
@@ -250,6 +251,13 @@ class FlexInfo:
     min_soc_charge: bool = False
     # Its SoC is unknown: current counts from empty when it was plugged in
     soc_assumed: bool = False
+    # Tanks with the legionella protection on: its temperature, when it was last reached, by when it has to be
+    # again, and the run in this plan
+    legionella_c: float | None = None
+    legionella_reached: datetime | None = None
+    legionella_due: datetime | None = None
+    legionella_start: datetime | None = None
+    legionella_wh: float = 0.0
 
 
 def plug_in_hints(infos: list[FlexInfo], slots: list[Any], now: datetime) -> list[dict[str, Any]]:
@@ -2060,8 +2068,6 @@ DAY_NOWCAST_HALF_LIFE = timedelta(hours=3)
 DAY_NOWCAST_RANGE = (0.2, 1.5)
 # Less raw forecast energy than this over the last hours (Wh) says nothing about the day
 DAY_NOWCAST_MIN_WH = 600.0
-# Weight of the live consumption deviation halves over this time ahead
-LOAD_NOWCAST_HALF_LIFE = timedelta(minutes=30)
 # Twilight: the ratio of small values says nothing
 NOWCAST_MIN_W = 150.0
 # Cloud coverage (%) below which the sky counts as clear, and the share of the risk left then
@@ -2222,16 +2228,22 @@ def with_running(inputs: list[SlotInput], now_w: float, ahead_w: list[float]) ->
     ]
 
 
-def load_nowcast(inputs: list[SlotInput], live_load_w: float) -> list[SlotInput]:
+def load_nowcast(inputs: list[SlotInput], live_load_w: float, model: LoadModel | None = None, recent_w: float | None = None) -> list[SlotInput]:
     """Start the consumption forecast at what the house uses now, fading into the forecast.
 
     The forecast knows typical hours, not the moment: someone away or a device running
-    now usually lasts a while, but less long than a cloud does.
+    now usually lasts a while, but less long than a cloud does. How long is learned (model), with the mean
+    deviation of the last hours (recent_w), where that did better than the fixed fade.
     """
     difference = live_load_w - inputs[0].load_w
+    ahead = difference * fixed_fade(len(inputs))
+    if model is not None and model.fade is not None and model.fade.useful and recent_w is not None:
+        learned = model.fade.ahead(difference, recent_w)[: len(inputs)]
+        ahead[:] = 0.0
+        ahead[: len(learned)] = learned
     return [
-        replace(slot, load_w=max(slot.load_w + difference * 0.5 ** ((t * SLOT) / LOAD_NOWCAST_HALF_LIFE), 0.0))
-        for t, slot in enumerate(inputs)
+        replace(slot, load_w=max(slot.load_w + float(more), 0.0))
+        for slot, more in zip(inputs, ahead, strict=True)
     ]
 
 
@@ -2325,6 +2337,8 @@ async def compute_plan(
     consumed: Callable[[str, datetime], float] | None = None,
     promised: dict[str, tuple[str | None, datetime]] | None = None,
     due: dict[str, tuple[str | None, datetime, datetime]] | None = None,
+    recent_load_w: float | None = None,
+    legionella: LegionellaWatch | None = None,
     running: Running | None = None,
 ) -> PlanResult:
     """Fetch forecasts and prices, then optimize the battery schedule.
@@ -2646,8 +2660,10 @@ async def compute_plan(
         inputs = nowcast(inputs, live_pv_w, cloud_now)
         measured = [max(a, b) for a, b in zip(measured, nowcast_weights(len(inputs), cloud_now), strict=True)]
     if live_load_w is not None and inputs:
+        # Nobody at home: the model expects the usual day, the plan does not
+        at_home = load_model if load_model is not None and load_model.useful and not day_context.is_away(start) else None
         running_w = min(running.now_w, live_load_w) if running is not None else 0.0
-        inputs = load_nowcast(inputs, live_load_w - running_w)
+        inputs = load_nowcast(inputs, live_load_w - running_w, at_home, recent_load_w)
         if running is not None:
             inputs = with_running(inputs, running_w, running.ahead_w)
     if (risk := PV_RISK[config.optimizer.pv_risk]) > 0:
@@ -2691,6 +2707,9 @@ async def compute_plan(
     settings = replace(settings, battery_gate_after=battery_gate)
     lap("consumers")
     warnings += flex_warnings
+    runs, run_warnings = plan_runs(config, flex_infos, inputs, legionella, datetime.now(UTC), tz)
+    inputs, loads = with_runs(inputs, loads, runs)
+    warnings += run_warnings
     care = await timed("battery_care", battery_care(client, config, profile, battery_device, snapshot, battery, inputs, tz, pv))
     settings = replace(
         settings,
@@ -2769,6 +2788,7 @@ async def compute_plan(
     plan, heating = await timed(
         "solver", optimize_with_house(config, house, inputs, weather["temperature"], batteries, settings, loads)
     )
+    show_runs(plan.slots, runs)
     device_actions(plan, profile, battery_device.id)
     for device, _ in others:
         device_actions(plan, profiles[device.profile], device.id)

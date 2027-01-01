@@ -22,6 +22,7 @@ from sunflow.heat_pump.samples import Minute
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.heat_pump.state_store import HeatPumpStateStore
 from sunflow.heat_pump.states import Evaluation, Reading
+from sunflow.planning.appliances import Appliances
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 MIN = timedelta(minutes=1)
@@ -570,7 +571,7 @@ def _api(tmp_path: Path, library: Any, config: SunflowConfig | None = None) -> t
     app.state.store = ConfigStore(tmp_path, lambda: library.profiles)
     app.state.store.save(config or SunflowConfig(house=HouseSettings(rooms=[Room(entity_id=ROOM)])))
     app.state.runner = SimpleNamespace(
-        heat_pump=None, latest=None, last_sample=None, status=SimpleNamespace(last_plan=None, last_error=None),
+        heat_pump=None, latest=None, appliances=Appliances(None, dict), last_sample=None, status=SimpleNamespace(last_plan=None, last_error=None),
         relearn_house=lambda: None, request_replan=lambda: None,
     )
     return TestClient(app), app.state.store

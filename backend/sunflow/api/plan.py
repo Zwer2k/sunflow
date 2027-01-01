@@ -84,6 +84,7 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
                 {"planned_wh": 0.0, "unmet_wh": 0.0},
             )
             | {"levels": expected_levels(info, plan.slots)}
+            | ({"planned_wh": info.legionella_wh + sum(r.planned_wh for r in plan.flex if r.name == info.name)} if info.legionella_wh else {})
             for info in result.flex
         ],
         # Cars at home but not plugged in that get energy soon

@@ -36,6 +36,7 @@ const RAW_PV_KEY = "sunflow.plan.rawPv";
 
 const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
 const dayTime = new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const dayDate = new Intl.DateTimeFormat(locale(), { weekday: "short", day: "2-digit", month: "2-digit" });
 const euro = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" });
 const signedEuro = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR", signDisplay: "exceptZero" });
 
@@ -871,6 +872,12 @@ class SunflowPlan extends LitElement {
                 ${f.car_limit != null
                   ? html`<div class="small muted">${t("Ladegrenze im Auto {limit} – mehr nimmt das Auto nicht", { limit: fmt(f.car_limit, "%") })}</div>`
                   : nothing}
+                ${f.legionella_c != null
+                  ? html`<div class="small">${t("Legionellenschutz {target}", { target: fmt(f.legionella_c, f.unit) })}: ${f.legionella_start
+                      ? t("Durchheizen ab {time}", { time: dayTime.format(new Date(f.legionella_start)) })
+                      : t("spätestens {date}", { date: dayDate.format(new Date(f.legionella_due)) })}${f.legionella_reached
+                      ? html` · <span class="muted">${t("zuletzt {date}", { date: dayDate.format(new Date(f.legionella_reached)) })}</span>` : nothing}</div>`
+                  : nothing}
                 ${f.reason
                   ? html`<div class="small muted">${t("Nicht eingeplant: {reason}", { reason: f.reason })}</div>`
                   : html`
@@ -937,7 +944,7 @@ class SunflowPlan extends LitElement {
     const planned = device.planned;
     if (planned) {
       return html`<div class="appliance-start">
-        <span>${planned.started ? t("gestartet um {time}", { time: dayTime.format(new Date(planned.start)) }) : t("Sunflow startet um {time}", { time: dayTime.format(new Date(planned.start)) })}${planned.problem
+        <span>${planned.started ? t("gestartet: {time}", { time: dayTime.format(new Date(planned.start)) }) : t("Sunflow startet: {time}", { time: dayTime.format(new Date(planned.start)) })}${planned.problem
           ? html` · <span class="warn-text">${planned.problem}</span>`
           : nothing}</span>
         ${planned.started ? nothing : html`<button class="secondary" @click=${() => this._changeStart(() => api.cancelStart(planned.id))}>${t("Abbrechen")}</button>`}

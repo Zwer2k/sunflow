@@ -584,6 +584,11 @@ class SunflowAnalysis extends LitElement {
                 average: formatValue(l.load_model.error_average, "W"),
               })}
               – ${l.load_model.useful ? t("die Planung nutzt das Modell.") : t("noch nicht besser, die Planung bleibt beim Stundenmittel.")}
+              ${l.load_model.fade
+                ? html`<br>${t("Nächste 3 Stunden, aus dem Verbrauch der letzten: {learned} Abweichung statt {fixed} mit der festen Regel", {
+                    learned: formatValue(l.load_model.fade.error, "Wh"), fixed: formatValue(l.load_model.fade.error_fixed, "Wh"),
+                  })} – ${l.load_model.fade.useful && l.load_model.useful ? t("die Planung nutzt das Gelernte.") : t("noch nicht besser, es bleibt bei der festen Regel.")}`
+                : nothing}
             </p>`
           : html`<p class="small muted">${t("Sammelt Daten: Das Modell startet nach 14 Tagen mit Temperatur und Verbraucherleistung im Schattenbetrieb.")}
               ${t("Bis dahin plant Sunflow mit den Stundenmitteln der Historie.")}</p>`}

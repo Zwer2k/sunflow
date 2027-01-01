@@ -4,8 +4,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pytest
-from sunflow.planning.load_model import fit
+from sunflow.planning.load_model import LoadFade, LoadModel, fit, fixed_fade, recent_deviation
+from sunflow.planning.optimizer import SlotInput
+from sunflow.planning.plan import load_nowcast
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -101,3 +104,50 @@ def test_too_few_hours_of_a_measured_consumer() -> None:
     model = fit(rows, BERLIN, None, [recent])
 
     assert model is not None and model.appliance_w is None and model.error_apart is None
+
+
+def _with_phases(rows: list[dict[str, Any]], hours: int) -> list[dict[str, Any]]:
+    """Every third stretch of some hours the house uses 400 W more: a deviation that lasts."""
+    for index, row in enumerate(rows):
+        row["actual_load_w"] += 400.0 * ((index // (hours * 4)) % 3 == 0)
+    return rows
+
+
+def test_learns_how_long_a_deviation_lasts() -> None:
+    """Where more consumption goes on for hours, the learned fade keeps it longer than half an hour."""
+    model = fit(_with_phases(_rows(40), 5), BERLIN)
+
+    assert model is not None and model.fade is not None
+    assert model.fade.useful
+    ahead = model.fade.ahead(400.0, 400.0)
+    assert ahead[0] == pytest.approx(400)
+    assert ahead[4] > 2 * 400 * fixed_fade(5)[4]
+
+
+def test_recent_deviation_is_the_mean_of_the_last_hours() -> None:
+    """What the recorded quarter hours were above the forecast; nothing recorded: not known."""
+    model = fit(_rows(28), BERLIN)
+    recent = _rows(28)[-12:]
+    for row in recent:
+        row["actual_load_w"] += 250.0
+
+    assert model is not None
+    assert recent_deviation(model, recent, BERLIN) == pytest.approx(250, abs=30)
+    assert recent_deviation(model, [], BERLIN) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        pytest.param(100.0, [800, 560, 540, 500], id="learned-did-better"),
+        pytest.param(300.0, [800, 500 + 300 * 0.5**0.5, 650, 500 + 300 * 0.5**1.5], id="fixed-did-better"),
+    ],
+)
+def test_nowcast_takes_the_better_fade(error: float, expected: list[float]) -> None:
+    """The learned shares of now and of the last hours count only where they proved better."""
+    fade = LoadFade(weights=np.array([[1.0, 0.2, 0.1], [0.0, 0.0, 0.1]]), error=error, error_fixed=200.0)
+    model = LoadModel(coefficients=np.zeros(1), days=20, samples=2000, error_model=1, error_average=2, fade=fade)
+    start = datetime(2026, 11, 2, tzinfo=UTC)
+    inputs = [SlotInput(start=start + timedelta(minutes=15 * t), pv_w=0, load_w=500, price=0.3, feed_in=0.08) for t in range(4)]
+
+    assert [slot.load_w for slot in load_nowcast(inputs, 800, model, 100.0)] == pytest.approx(expected)

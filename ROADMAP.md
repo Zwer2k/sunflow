@@ -79,6 +79,7 @@ Sammlung sinnvoller Erweiterungen, grob nach Nutzen geordnet. Noch nichts davon 
    Grundverbrauch statt mit dem gewohnten Alltag. *Umgesetzt.*
 5. **Die nächsten Stunden genauer**: Der Verbrauch der letzten Stunden als Eingang
    (Kurzfristprognose); bringt viel für die nächsten 1–3 Stunden, wenig für den Tag danach.
+   *Umgesetzt (gelernt, wie lange eine Abweichung anhält; nur wenn es an der Aufzeichnung besser trifft).*
 6. **Wärmepumpe**: Verbrauch aus Außentemperatur und Heizgradtagen, später ein einfaches
    Wärmemodell des Hauses, damit Sunflow die Wärmepumpe in günstige oder sonnige Stunden schieben
    kann.

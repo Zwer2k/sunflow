@@ -438,6 +438,15 @@ Standard-Vorgaben für Wallboxen ohne zugeordnete Fahrzeuge, Warmwasser und eige
 - **Alternative Wärmequelle** (Warmwasser): Preis je kWh Wärme aus Fernwärme, Gas o. Ä.
   Elektrisch geheizt wird nur, wenn es günstiger ist. Ausnahme: „Sofort“ in der Steuerung heizt trotzdem,
   bis das Ziel erreicht ist.
+- **Legionellenschutz** (Warmwasser, aus, bis du ihn einschaltest): heizt den Speicher spätestens nach der
+  eingestellten Zahl von Tagen auf die eingestellte Temperatur (üblich: 60 °C, alle 7 Tage). Sobald die Frist im
+  Plan liegt, legt Sunflow den Lauf in die günstigsten zusammenhängenden Stunden davor, möglichst mit
+  PV-Überschuss, notfalls mit Netzstrom – auch bei „Nur PV-Überschuss“ und mit einer alternativen Wärmequelle.
+  Es zählt die gemessene Temperatur: War der Speicher ohnehin so heiß, beginnt die Frist neu. Nach dem Einschalten
+  läuft er innerhalb eines Tages zum ersten Mal. Sunflow muss das Gerät steuern, und Thermostat oder Grenze in evcc
+  müssen die Temperatur zulassen; wird sie nicht erreicht, steht eine Warnung im Plan. Gemessen wird nur an
+  der Stelle des Fühlers, Leitungen heizt Sunflow nicht durch. Über 60 °C droht Verbrühung am Wasserhahn:
+  nur mit Mischer einschalten.
 
 Sunflow lernt, wann und wie viel Warmwasser verbraucht wird (je Stunde, Werktag und Wochenende
 getrennt, ab einer Woche Daten), und heizt ohne eingestellte Bereitzeit bis zur gewohnten

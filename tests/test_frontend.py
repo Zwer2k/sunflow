@@ -91,6 +91,7 @@ def test_manual_device_and_flex_settings(tmp_path: Path) -> None:
     )
     assert update.json()["flex"] == {
         "strategy": "pv_only", "target": None, "target_max": None, "ready_by": "18:00", "uses_battery": False, "alternative_cost_ct": None,
+        "legionella_c": None, "legionella_days": 7,
     }
     assert client.patch(f"/api/v1/config/devices/{device['id']}", json={"flex": {"ready_by": "25:00"}}).status_code == 422
 

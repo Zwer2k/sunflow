@@ -109,7 +109,7 @@ function deviceCategory(device, preview) {
 function configuredDevices(config) {
   const withRelations = (d) => ({
     ...d,
-    flex: config.planning?.[d.id] ?? { strategy: "cost", target: null, target_max: null, ready_by: null, uses_battery: true, alternative_cost_ct: null },
+    flex: config.planning?.[d.id] ?? { strategy: "cost", target: null, target_max: null, ready_by: null, uses_battery: true, alternative_cost_ct: null, legionella_c: null, legionella_days: 7 },
     feed_in: config.feed_in?.[d.id] ?? null,
     measured_by: config.measured_by?.[d.id] ?? null,
   });
@@ -387,6 +387,7 @@ class SunflowApp extends LitElement {
     _gridFeeEdit: { state: true },
     _busy: { state: true },
     _reloads: { state: true },
+    _startOptions: { state: true },
     _chargers: { state: true },
     _chargerEdits: { state: true },
     _error: { state: true },
@@ -1283,7 +1284,8 @@ class SunflowApp extends LitElement {
     if (this._nameEdits[device.id] !== undefined) changes.name = this._nameEdits[device.id];
     if (this._flexEdits[device.id] !== undefined) {
       const flex = { ...device.flex, ...this._flexEdits[device.id] };
-      if (flex.target === undefined || flex.target_max === undefined || flex.alternative_cost_ct === undefined) {
+      if (flex.target === undefined || flex.target_max === undefined || flex.alternative_cost_ct === undefined
+        || ("legionella_c" in flex && flex.legionella_c === undefined) || ("legionella_days" in flex && flex.legionella_days === undefined)) {
         this._error = t("Bitte gültige Zahlen bei der Planung eingeben.");
         return false;
       }
@@ -3705,15 +3707,23 @@ class SunflowApp extends LitElement {
 
   /** What starts an appliance that is only measured, for the runs the user asks for. */
   _renderStartEntity(device) {
-    const options = (this._candidates?.starts ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: c.device ?? "" }));
+    const options = (this._startOptions ?? []).map((c) => ({ value: c.entity_id, label: c.name, detail: c.device ?? "" }));
     return html`<div class="field">
       <span class="field-label">${t("Fernstart (optional)")}</span>
-      ${this._candidates === null
-        ? html`<span>${device.start_entity ?? ""} <button class="secondary" @click=${() => this._loadCandidates()}>${device.start_entity ? t("Ändern …") : t("Taste zum Starten wählen …")}</button></span>`
+      ${this._startOptions === undefined
+        ? html`<span>${device.start_entity ?? ""} <button class="secondary" @click=${() => this._loadStartOptions()}>${device.start_entity ? t("Ändern …") : t("Taste zum Starten wählen …")}</button></span>`
         : html`<sf-picker label=${t("Fernstart")} empty-label=${t("keiner")} placeholder=${t("Name oder Entität suchen …")}
             .value=${device.start_entity ?? ""} .options=${options} @change=${(e) => this._setStartEntity(device, e.detail.value || null)}></sf-picker>`}
       <span class="small muted help">${t("Taste, Skript oder Schalter in Home Assistant, der das Gerät startet (z. B. von Home Connect). Sunflow drückt ihn nur für einen Lauf, den du in der Planung oder in Home Assistant anforderst, zum günstigsten Zeitpunkt.")}</span>
     </div>`;
+  }
+
+  async _loadStartOptions() {
+    try {
+      this._startOptions = (await api.candidates()).starts;
+    } catch (err) {
+      this._error = t("Entitäten konnten nicht geladen werden: {error}", { error: err.message });
+    }
   }
 
   async _setStartEntity(device, entityId) {
@@ -4050,7 +4060,25 @@ class SunflowApp extends LitElement {
                   <span class="muted">${t("ct/kWh Wärme")}</span>
                 </span>
                 <span class="small muted help">${t("Elektrisch geheizt wird nur, wenn es günstiger ist; den Rest übernimmt die Alternative.")}</span>
-              </label>`
+              </label>
+              <div class="field">
+                <span class="field-label">${t("Legionellenschutz")}</span>
+                <label class="inline wrap">
+                  <input type="checkbox" .checked=${live(flex.legionella_c != null)}
+                    @change=${(e) => set("legionella_c", e.target.checked ? 60 : null)}>
+                  ${t("Speicher regelmäßig durchheizen")}
+                </label>
+                ${flex.legionella_c !== null
+                  ? html`<span class="inline wrap">
+                      <label class="input-unit"><input class="short" inputmode="decimal" aria-label=${t("Temperatur des Legionellenschutzes")} .value=${toDisplay(flex.legionella_c, "")}
+                        @change=${(e) => set("legionella_c", fromDisplay(e.target.value, "") ?? undefined)}><span class="muted">°C</span></label>
+                      ${t("mindestens alle")}
+                      <label class="input-unit"><input class="short" inputmode="numeric" aria-label=${t("Tage zwischen zwei Durchheizungen")} .value=${toDisplay(flex.legionella_days ?? 7, "")}
+                        @change=${(e) => set("legionella_days", fromDisplay(e.target.value, "") ?? undefined)}><span class="muted">${t("Tage")}</span></label>
+                    </span>`
+                  : nothing}
+                <span class="small muted help">${t("Sunflow heizt zum günstigsten Zeitpunkt vor Ablauf der Frist, notfalls mit Netzstrom. War der Speicher ohnehin so heiß, beginnt die Frist neu. Verbrühungsgefahr am Wasserhahn: nur mit Mischer einschalten.")}</span>
+              </div>`
             : nothing}
           <label class="field">
             <span class="field-label">${t("Strom aus dem Hausspeicher")}</span>
@@ -5017,6 +5045,7 @@ class SunflowApp extends LitElement {
       flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px;
       border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text);
     }
+    .input-unit input.short { flex: none; width: 64px; }
     .ok-text { color: var(--sf-ok-text); }
     .link {
       border: 0; background: none; padding: 0; color: var(--sf-primary-text); text-decoration: underline;
