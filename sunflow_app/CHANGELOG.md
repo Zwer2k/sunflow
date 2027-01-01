@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.85.8
+
+### New
+
+Wallboxes, heating rods and own loads can be operated from Home Assistant: strategy, target and pause are
+entities for dashboards and automations. A change applies as in the control tab: until the car is unplugged,
+otherwise until midnight.
+
+The Sunflow integration offers a diagnostics file for problem reports, without names, addresses, entity ids or
+serial numbers.
+
+New action `sunflow_ems.get_plan`: answers with the plan per quarter hour (prices, power, charge level) for own
+charts and automations.
+
+The Home Assistant integration reports problems per device: a problem sensor turns on when controlling the
+device keeps failing, its values stand still, or a battery or meter gives no values, with the reason in words.
+It can be used for notifications.
+
+The Home Assistant integration has sensors for today: PV, consumption, grid import, feed-in, electricity costs
+and autarky.
+
+Property: looking into a house shows its walls cut low as before or all at their full height; the view from above tells the size of each room
+
+Property: looking into a house, the toolbar offers the floor plan as a drawing with the measures of the house, on demand also those of rooms, windows and doors, and with tools to measure lengths and areas
+
+### Fixed
+
+The control tab showed the wallbox's own strategy although the recognized car has its own at this wallbox, and
+choosing the strategy that looked like the default had no effect. It now shows and compares with the car's.
+
 ## 0.85.7
 
 ### New

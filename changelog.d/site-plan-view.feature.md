@@ -1,1 +1,0 @@
-Property: looking into a house, the toolbar offers the floor plan as a drawing with the measures of the house, on demand also those of rooms, windows and doors, and with tools to measure lengths and areas
