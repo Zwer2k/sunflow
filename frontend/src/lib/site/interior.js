@@ -114,6 +114,11 @@ export function fitting(gaps, long, high, bounds = []) {
   return kept;
 }
 
+/** What bounds the openings of an attic's wall from a in a direction: its slopes and its level ceiling (see fitting). */
+export const boundsUnder = (object, a, way) => [
+  ...slopesIn(object).map(({ way: out, steep, high }) => [[-steep * dot(way, out), -1], POST - high + steep * dot(a, out)]), [[0, -1], POST - (object.attic.ceiling ?? floorHeight(object, atticOf(object)))],
+];
+
 /** The openings in one stretch of a floor's outer walls, from a to b on their outside: {opening, wing, index, outline, fill, glass, deep}, x along it and y over the floor; wing and index as planOpenings tells them, glass: the outline of that in a door. */
 export function gapsIn(object, floor, a, b) {
   const way = heading(a, b);
@@ -186,8 +191,7 @@ export function buildInterior(object, floor, shell = false) {
     const way = heading(a, b);
     const top = ceiling ? under(ceiling, a, way, long) : [[0, high], [long, high]];
     // A window in the gable ends under the slopes
-    const bounds = ceiling ? [...slopesIn(object).map(({ way: out, steep, high: over }) => [[-steep * dot(way, out), -1], POST - over + steep * dot(a, out)]), [[0, -1], POST - (object.attic.ceiling ?? high)]] : [];
-    const kept = fitting(gaps, long, high, bounds);
+    const kept = fitting(gaps, long, high, ceiling ? boundsUnder(object, a, way) : []);
     const part = new THREE.Group();
     // x along the wall, y up, z to the left of its direction
     part.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(way[0], 0, way[1]), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-way[1], 0, way[0])));

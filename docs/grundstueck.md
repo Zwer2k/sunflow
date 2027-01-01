@@ -267,7 +267,8 @@ Etage. Eingeteilt wird sie mit denselben Werkzeugen. Die Höhe folgt aus Dachfor
 - Eine Treppe in der obersten vollen Etage führt jetzt hinauf und hat oben ihre Öffnung.
 
 Der 3D-Blick schneidet das Dach ab und zeigt die Schrägen dort, wo sie tiefer als der Schnitt liegen. Anbauten haben kein
-eigenes Dachgeschoss, und das Licht darin rechnet Sunflow noch nicht.
+eigenes Dachgeschoss. Durch Giebelfenster, Dachfenster und Gauben fällt die Sonne auf den Boden; wie hell es oben ist,
+zeigt „[Licht in den Räumen](#licht-in-den-räumen)“.
 
 #### Keller
 
@@ -676,8 +677,11 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
   gleich unter der Öffnung, und ein heller Raum unten gibt auch etwas nach oben ab. Beide Etagen müssen dafür
   eingeteilt sein. Die Stufen nehmen etwa die Hälfte weg.
 - **Dachfenster im Flachdach** hellen den Raum darunter auf, am meisten gleich unter dem Fenster. Gerechnet wird mit
-  einem geraden Schacht mit weißen Wänden durch Dach und Decke. Fenster und Gauben in einem Schrägdach zählen nicht:
-  Sie beleuchten das Dachgeschoss, dessen Licht Sunflow noch nicht rechnet.
+  einem geraden Schacht mit weißen Wänden durch Dach und Decke.
+- **Im Dachgeschoss** zählen Giebelfenster, Dachfenster und Gauben. Ein Dachfenster bringt deutlich mehr Licht als
+  eine Gaube gleicher Breite, weil es zum Himmel zeigt. Gerechnet werden nur Stellen, an denen es mindestens 1 m hoch ist. Der Teil eines
+  Dachfensters über einer waagerechten Decke zählt nicht. Fenster im Schrägdach eines Hauses ohne eingeteiltes Dachgeschoss
+  und im Dach von Anbauten beleuchten keinen Raum.
 - **Im Keller** zählt, was Erdreich, Lichtschacht, Stufen und Abdeckung vom Licht übrig lassen und was die Wände des
   Schachts zurückwerfen. Mehr Licht bringen ein breiterer, nach oben weiterer oder weiß gestrichener Schacht
   und ein offener Schacht statt eines Gitterrosts. Auch dann bleibt ein übliches Kellerfenster „dunkel“; wohnlich hell
@@ -694,7 +698,7 @@ Voraussetzung sind [eingezeichnete Räume](#räume-im-grundriss); gerechnet wird
 Als geplant zählen PV-Felder mit dem Häkchen „geplant“, und ein Carport oder Terrassendach, wenn alle Module
 darauf geplant sind. Steht das Dach schon, stellst du beim Carport „Steht schon“ auf „ja“.
 
-Die Werte sind eine **Näherung**: Möbel, Vorhänge, Sonnenflecken durch Treppenöffnungen und das Dachgeschoss fehlen,
+Die Werte sind eine **Näherung**: Möbel, Vorhänge, Sonnenflecken durch Treppenöffnungen fehlen,
 Glas und Wandfarben sind angenommen, ebenso das übliche Licht draußen; Dämmerung und durchziehende Wolken
 zählen nicht. Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein, der
 Unterschied zwischen beiden Plänen ist verlässlicher. Zum Nachprüfen misst du an einem gleichmäßig grauen Tag

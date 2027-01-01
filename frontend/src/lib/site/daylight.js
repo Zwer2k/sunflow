@@ -73,17 +73,18 @@ export function brightness(bright, all, free, modules, awning = 1, standing = ST
  * The parts of a window a place inside sees, each {sky, all, x, y, dir, at}: the light it brings with the grey sky and with one
  * of 1, its middle on the glass, the direction [across, up, out] there and where the ray leaves the wall [x, y].
  * px, py: the place in the window's frame, deep: its distance to the wall's outside. hole: the opening in the wall in the same
- * terms, where the glass is only a part of it.
+ * terms, where the glass is only a part of it. rise: how much height a way along the frame's up and out gains, as in a slope. isSeen: whether
+ * the place sees a point [x, y] of the glass.
  */
-export function glassParts(window, outer, px, py, deep) {
-  const { outline, x0, x1, y0, y1, reveal, hole = window } = window;
+export function glassParts(window, outer, px, py, deep, isSeen = null) {
+  const { outline, x0, x1, y0, y1, reveal, hole = window, rise = [1, 0] } = window;
   if (deep <= outer) return [];
   const dz = deep - reveal;
   // The wall's inner and outer edge cut the glass, as seen from the place
   const [near, far] = [(outer - reveal) / dz, reveal / dz];
   const from = (edge, wall, p) => Math.max(edge, (wall - p * near) / (1 - near), (wall + p * far) / (1 + far));
   const to = (edge, wall, p) => Math.min(edge, (wall - p * near) / (1 - near), (wall + p * far) / (1 + far));
-  const [ax, bx, ay, by] = [from(x0, hole.x0, px), to(x1, hole.x1, px), Math.max(from(y0, hole.y0, py), py), to(y1, hole.y1, py)];
+  const [ax, bx, ay, by] = [from(x0, hole.x0, px), to(x1, hole.x1, px), Math.max(from(y0, hole.y0, py), rise[1] ? -Infinity : py), to(y1, hole.y1, py)];
   if (bx - ax < 1e-4 || by - ay < 1e-4) return [];
   const on = (value, a, b) => Math.abs(value - a) < 1e-6 || Math.abs(value - b) < 1e-6;
   const within = (ring, [left, right, low, high]) => {
@@ -102,9 +103,11 @@ export function glassParts(window, outer, px, py, deep) {
       if (!clear(x, y) || !open(x - dx * near, y - dy * near) || !open(x + dx * far, y + dy * far)) continue;
       const square = dx * dx + dy * dy + dz * dz;
       const long = Math.sqrt(square);
-      const light = ((dy / long) * (dz / long) * cell * angled(dz / long)) / square / Math.PI;
+      const sine = (dy * rise[0] + dz * rise[1]) / long;
+      if (sine <= 0 || (isSeen && !isSeen(x, y))) continue;
+      const light = (sine * (dz / long) * cell * angled(dz / long)) / square / Math.PI;
       const sum = sums[Math.floor((row * UP) / rows) * ACROSS + Math.floor((column * ACROSS) / columns)];
-      sum.sky += light * greySky(dy / long);
+      sum.sky += light * greySky(sine);
       sum.all += light;
     }
   }

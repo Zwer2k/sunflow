@@ -72,6 +72,62 @@ function polygons(faces, mat) {
   return mesh(geometry, mat);
 }
 
+// Pieces beside a hole lie over each other, and the roof reaches into a dormer, by so much: light would come through where they only meet (metres)
+const LAP = 0.004;
+const EDGE = 0.02;
+
+/** Cuts rectangles [a0, a1, s0, s1] out of what a mesh of polygons has in a plane: p0 in it and its directions u and v, all in the frame the mesh's matrix leads to. */
+function cutOut(mesh, { p0, u, v }, rects) {
+  const back = mesh.matrixWorld.clone().invert();
+  const origin = p0.clone().applyMatrix4(back);
+  const [across, up] = [u, v].map((way) => way.clone().transformDirection(back));
+  const off = new THREE.Vector3().crossVectors(across, up);
+  const { position, uv } = mesh.geometry.attributes;
+  /** What of an outline of [a, s, ...] is on one side of a line across an axis, and what on the other. */
+  const halves = (ring, axis, at) => [1, -1].map((side) => ring.flatMap((p, index) => {
+    const q = ring[(index + 1) % ring.length];
+    const [from, to] = [side * (at - p[axis]), side * (at - q[axis])];
+    return [...(from >= 0 ? [p] : []), ...(from * to < 0 ? [p.map((value, key) => value + ((q[key] - value) * from) / (from - to))] : [])];
+  }));
+  const [places, patterns] = [[], []];
+  for (let first = 0; first < position.count; first += 3) {
+    const corners = [0, 1, 2].map((index) => new THREE.Vector3().fromBufferAttribute(position, first + index));
+    const local = corners.map((corner) => corner.clone().sub(origin));
+    const flat = local.every((corner) => Math.abs(corner.dot(off)) < 0.005);
+    if (!flat) {
+      corners.forEach((corner, index) => {
+        places.push(...corner);
+        patterns.push(uv.getX(first + index), uv.getY(first + index));
+      });
+      continue;
+    }
+    let pieces = [local.map((corner, index) => [corner.dot(across), corner.dot(up), uv.getX(first + index), uv.getY(first + index)])];
+    for (const [a0, a1, s0, s1] of rects) {
+      pieces = pieces.flatMap((piece) => {
+        const left = halves(piece, 0, a0)[0];
+        const right = halves(piece, 0, a1)[1];
+        const middle = halves(halves(piece, 0, a0 - LAP)[1], 0, a1 + LAP)[0];
+        const [below, upper] = halves(middle, 1, s0);
+        return [left, right, below, halves(upper, 1, s1)[1]].filter((ring) => ring.length > 2);
+      });
+    }
+    for (const ring of pieces) {
+      for (let index = 1; index < ring.length - 1; index++) {
+        for (const [a, s, x, y] of [ring[0], ring[index], ring[index + 1]]) {
+          places.push(...origin.clone().addScaledVector(across, a).addScaledVector(up, s));
+          patterns.push(x, y);
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(places, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(patterns, 2));
+  geometry.computeVertexNormals();
+  mesh.geometry.dispose();
+  mesh.geometry = geometry;
+}
+
 /**
  * Grey patterns of roofings and walls, tinted by the chosen colour: [metres one picture covers, painter].
  * Lines are darker than the surface, so a brick wall keeps its colour with its joints.
@@ -834,14 +890,16 @@ function openings(group, owner, list, look, framed = true) {
 
 /**
  * Dormers, roof windows and chimneys on the roof's slopes. Each one also marks its place on the
- * slope (in the slope's frame) as blocked, so modules leave it free.
+ * slope (in the slope's frame) as blocked, so modules leave it free. Behind their glass roof and wall are open: seen from
+ * the attic the sun falls in there.
  */
-function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
+function roofParts(group, top, parts, surfaces, roofMat, wallMat, look) {
   const up = v3(0, 1, 0);
-  const pane = (mesh, index, width, height, lying) => {
+  const pane = (mesh, index, width, height, lying, lift) => {
     const outline = [[-width / 2, 0], [width / 2, 0], [width / 2, height], [-width / 2, height]];
-    mesh.userData.pane = { key: `roof-${index}`, part: parts[index], outline, lying, reveal: ROOF_REVEAL };
+    mesh.userData.pane = { key: `roof-${index}`, part: parts[index], outline, lying, lift, reveal: ROOF_REVEAL };
   };
+  const holes = new Map();
   for (const [index, part] of parts.entries()) {
     const slope = surfaces[part.surface];
     if (!slope) continue;
@@ -859,11 +917,12 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
     const rise = run > 0.01 ? v.y / run : 0;
     if (run > 0.01) inward.normalize();
     const block = (s1, margin) => (slope.blocked ??= []).push([along - width / 2 - margin, along + width / 2 + margin, s0 - margin, s1 + margin]);
+    const open = (s1, inset = 0) => holes.set(slope, [...(holes.get(slope) ?? []), [along - width / 2 + inset, along + width / 2 - inset, s0 + inset, s1 - inset]]);
     const type = part.type ?? "dormer";
     const ownWall = part.color ? material(part.color, { side: THREE.DoubleSide }) : wallMat;
     if (type === "skylight") {
       const glass = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, height), look.glass);
-      pane(glass, index, width, height, true);
+      pane(glass, index, width, height, true, 0.06);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, 0.05, height + 0.12), material("#3a3d42"));
       const basis = new THREE.Matrix4().makeBasis(u, slope.normal, new THREE.Vector3().crossVectors(u, slope.normal));
       for (const [m, lift] of [[frame, 0.03], [glass, 0.06]]) {
@@ -872,6 +931,7 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
         group.add(m);
       }
       block(s0 + height, 0.15);
+      open(s0 + height);
     } else if (type === "chimney") {
       const foot = at(along, s0 + width / 2);
       const sink = 0.4 + width * rise;
@@ -890,7 +950,8 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
       const roof = part.roof ?? "shed";
       const dormerRoof = part.color ? material(part.color, { side: THREE.DoubleSide }) : roofMat;
       const glass = new THREE.Mesh(new THREE.BoxGeometry(width * 0.6, height * 0.55, 0.06), look.glass);
-      pane(glass, index, width * 0.6, height * 0.55, false);
+      pane(glass, index, width * 0.6, height * 0.55, false, 0.03);
+      const walls = [];
       let depth;
       if (roof === "gable") {
         const ridgeRise = (width / 2) * pitch;
@@ -901,18 +962,23 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
         const ridgeBack = onSlope(middle, ridge);
         const backLeft = onSlope(leftFoot, eave);
         const backRight = onSlope(rightFoot, eave);
-        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [top(leftFoot), top(rightFoot), ridgeFront], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        open(s0 + eave * Math.hypot(1, rise), EDGE);
+        walls.push([top(leftFoot), top(rightFoot), ridgeFront], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]);
         group.add(polygons([[top(leftFoot), ridgeFront, ridgeBack, backLeft], [ridgeFront, top(rightFoot), backRight, ridgeBack]], dormerRoof));
         depth = ridge;
       } else {
         const t = meet(0, roof === "flat" ? 0 : Math.min(pitch, rise * 0.8));
         const backLeft = onSlope(leftFoot, t);
         const backRight = onSlope(rightFoot, t);
-        group.add(polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], [leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]], ownWall));
+        open(s0 + t * Math.hypot(1, rise), EDGE);
+        walls.push([leftFoot, top(leftFoot), backLeft], [rightFoot, backRight, top(rightFoot)]);
         group.add(polygons([[top(leftFoot), top(rightFoot), backRight, backLeft]], dormerRoof));
         depth = t;
       }
+      const shell = polygons([[leftFoot, rightFoot, top(rightFoot), top(leftFoot)], ...walls], ownWall);
+      group.add(shell);
       if (part.window !== false) {
+        cutOut(shell, { p0: leftFoot, u, v: up }, [[width * 0.2, width * 0.8, height * 0.225, height * 0.775]]);
         const centre = leftFoot.clone().lerp(rightFoot, 0.5).addScaledVector(up, height * 0.5).addScaledVector(inward, -0.03);
         glass.position.copy(centre);
         glass.lookAt(centre.clone().sub(inward));
@@ -921,6 +987,12 @@ function roofParts(group, parts, surfaces, roofMat, wallMat, look) {
       block(s0 + depth * Math.hypot(1, rise), 0.2);
     }
   }
+  if (!holes.size) return;
+  top.updateMatrixWorld(true);
+  // A flat roof is a block: what is in it has a shaft
+  top.traverse((mesh) => {
+    if (mesh.isMesh && !mesh.geometry.index) for (const [{ p0, p1, p3 }, rects] of holes) cutOut(mesh, { p0, u: new THREE.Vector3().subVectors(p1, p0).normalize(), v: new THREE.Vector3().subVectors(p3, p0).normalize() }, rects);
+  });
 }
 
 /** What the scene needs of an object: its label's anchor and the meshes to light up. */
@@ -1104,7 +1176,7 @@ function building(object, look, site = null, house = object, wing = null) {
   const roofMat = look.snow ? material(SNOW, { side: THREE.DoubleSide }) : surfaceMaterial(roof.color ?? "#5f646c", roofing(roof, "tiles"), { side: THREE.DoubleSide });
   const { group: top, surfaces } = roofFor(roof, w, d, h, roofMat, wallMat);
   group.add(top);
-  roofParts(group, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
+  roofParts(group, top, object.roof_parts ?? [], surfaces, roofMat, surfaceMaterial(object.wall_color ?? "#b48c64", wallKind, { side: THREE.DoubleSide }), look);
   for (const side of autoFacades(object, object.attached)) openings(group, object, autoOpenings(object, side, object.attached), look, false);
   openings(group, object, object.openings ?? [], look);
   for (const side of (object.openings ?? []).length ? FACADE_SIDES : []) {

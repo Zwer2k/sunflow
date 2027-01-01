@@ -45,6 +45,12 @@ export async function roofOver(object, places) {
   const THREE = await import("../../frontend/vendor/three/three.module.js");
   return places.map(([x, z]) => 50 - new THREE.Raycaster(new THREE.Vector3(x, 50, z), new THREE.Vector3(0, -1, 0)).intersectObject(groups.get(object.id), true)[0].distance);
 }
+/** Whether something on a ray so long from a place outside casts a shadow. */
+export async function shadeOn(object, from, way, long) {
+  const { groups } = await built([object], {});
+  const THREE = await import("../../frontend/vendor/three/three.module.js");
+  return new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...way), 0, long).intersectObject(groups.get(object.id), true).some(({ object: mesh }) => mesh.castShadow);
+}
 /** Whether what one looks into lets a ray through at a place, from so far outside the building inwards: the walls of an attic end under its roof. */
 export async function wallAt(object, floor, from, way) {
   const THREE = await import("../../frontend/vendor/three/three.module.js");

@@ -317,9 +317,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
        Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
        *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum, Helligkeit nach Monat,
-       Uhrzeit und Himmel (trüb, sonnig), auch mit ausgefahrener Markise. Offen: Prüfung
+       Uhrzeit und Himmel (trüb, sonnig), auch mit ausgefahrener Markise, auch im Dachgeschoss durch Giebelfenster,
+       Dachfenster und Gauben. Offen: Prüfung
        an einem echten Haus, Helligkeit auf dem Boden der 3D-Ansicht, Lichtdurchlass des Glases und der
-       Module, Rollladen, Dachfenster und Gauben im Schrägdach (mit dem Dachgeschoss).*
+       Module, Rollladen.*
     5. **Unterkellerung**, in drei Teilen, jeder für sich nutzbar:
        1. **Keller anlegen**: beim Gebäude „Unterkellert“ einschalten, mit Raumhöhe und eigener Stärke der
           Außenwände. Im Grundriss kommt links vom EG der Reiter „UG“ dazu, mit denselben Werkzeugen wie in jeder
