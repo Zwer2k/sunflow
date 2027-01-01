@@ -274,6 +274,10 @@ class HAClient:
         """Return all registry entries."""
         return await self.command("config/entity_registry/list")
 
+    async def get_areas(self) -> list[dict[str, Any]]:
+        """Return all areas."""
+        return await self.command("config/area_registry/list")
+
     async def get_energy_prefs(self) -> dict[str, Any] | None:
         """Return the energy dashboard preferences, None if not configured."""
         try:

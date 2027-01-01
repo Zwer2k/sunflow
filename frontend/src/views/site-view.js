@@ -16,6 +16,7 @@ import { icon } from "../lib/site/icons.js";
 import { PALETTE, shadeColor } from "../lib/site/palette.js";
 import { duplicate, newObject, proposeSite, sceneId } from "../lib/site/propose.js";
 import { AZIMUTH_STEP, ELEVATION_STEP, arrayLight, selfUse, sunCell } from "../lib/site/shading.js";
+import { roomEntities } from "../lib/site/room-states.js";
 import { sunPosition, sunTimes } from "../lib/site/sun.js";
 import { locale, t } from "../lib/i18n.js";
 
@@ -115,6 +116,7 @@ class SunflowSite extends LitElement {
     _hideInspector: { state: true },
     _entities: { state: true },
     _entityList: { state: true },
+    _areas: { state: true },
     // Objects chosen besides the selected one (Ctrl or Cmd and a click)
     _also: { state: true },
     _terrainTool: { state: true },
@@ -367,6 +369,7 @@ class SunflowSite extends LitElement {
     this._resized = () => this.requestUpdate();
     this._entities = {};
     this._entityList = null;
+    this._areas = [];
     this._terrainTool = "point";
     this._drawing = null;
     this._grid = true;
@@ -427,8 +430,11 @@ class SunflowSite extends LitElement {
   updated(changed) {
     if (changed.has("_asking") && this._asking) showModal(this.renderRoot.querySelector("dialog.leaving"));
     // A newly bound entity shows its state at once, not only at the next poll
-    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort().join(",");
-    if (this._site && ids !== this._entityIds) this._refreshEntities();
+    if (this._site && this._boundEntities().join(",") !== this._entityIds) this._refreshEntities();
+    // Home Assistant's areas: once for rooms connected to them, and anew whenever a floor plan is opened
+    const tied = (this._site?.objects ?? []).some((object) => object.plans?.some((plan) => plan.rooms.some((room) => room.area)));
+    const opened = this._plan && changed.has("_plan") && !changed.get("_plan");
+    if (opened || (tied && !this._areasAsked)) this._loadAreas();
     // How far down the scene begins, so on a small screen it fills the rest
     const stage = this.renderRoot.querySelector(".stage");
     if (stage) {
@@ -568,9 +574,25 @@ class SunflowSite extends LitElement {
     }
   }
 
-  /** The states of the Home Assistant entities bound to objects of the scene. */
+  /** The Home Assistant entities bound to objects of the scene and to rooms, in order. */
+  _boundEntities() {
+    return [...new Set([...(this._site?.objects ?? []).map((object) => object.entity).filter(Boolean), ...roomEntities(this._site, this._areas)])].sort();
+  }
+
+  /** The areas the rooms can be connected to. */
+  async _loadAreas() {
+    this._areasAsked = true;
+    try {
+      this._areas = await api.sceneAreas();
+    } catch {
+      // Rooms keep what they are connected to; asked again with the next poll
+      this._areasAsked = false;
+    }
+  }
+
+  /** Their states. */
   async _refreshEntities() {
-    const ids = [...new Set((this._site?.objects ?? []).map((object) => object.entity).filter(Boolean))].sort();
+    const ids = this._boundEntities();
     this._entityIds = ids.join(",");
     if (!ids.length) {
       // The same empty states: a new object would tell the scene something changed
@@ -1451,7 +1473,7 @@ class SunflowSite extends LitElement {
         <div class="canvas">
           <sf-site-scene .site=${this._site} .live=${this._live} .planes=${this._planes} .location=${this._location}
             ?snow=${this._snow} .snowPlanes=${this._snowPlanes?.length ? this._snowPlanes : null} ?editing=${this._editing && !inside} .inside=${inside} .selected=${this._selected} .moment=${this._previewMoment()}
-            .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .snap=${this._grid ? SNAP : 0}
+            .shading=${inside || (this._shade.open && this._shade.of !== "modules") ? null : this._tintData()} .windowTint=${this._shade.open && this._shade.of === "windows" ? this._windowTint : null} .climate=${this._climate} .placing=${this._placing?.size ?? null} ?plotEdit=${this._plotEdit} ?terrainEdit=${this._terrainEdit} ?grid=${this._grid} ?measuring=${this._measure} .leaders=${this._leaders} @fit=${(event) => { this._fit = event.detail; }} ?hideLabels=${this._editing && !this._editLabels} .entities=${this._entities} .areas=${this._areas} .snap=${this._grid ? SNAP : 0}
             .also=${this._alsoList()}
             @select=${(event) => this._choose(event.detail)}
             @border-select=${(event) => this._chooseBorder(event.detail.index)}
@@ -1530,7 +1552,7 @@ class SunflowSite extends LitElement {
             </aside>`
           : nothing}
         ${plan
-          ? html`<sf-floor-plan .startTool=${this._plan.tool ?? null} .site=${this._site.id} .groundOf=${(wing, side) => groundAt(this._site, plan, wing, side)} .object=${plan} .floor=${hasFloor(plan, this._plan.floor) ? this._plan.floor : this._plan.floor < 0 ? 0 : storeys(plan).length - 1} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
+          ? html`<sf-floor-plan .areas=${this._areas} .entityList=${this._entityList} .states=${this._entities} @entities-wanted=${() => this._loadEntityList()} .startTool=${this._plan.tool ?? null} .site=${this._site.id} .groundOf=${(wing, side) => groundAt(this._site, plan, wing, side)} .object=${plan} .floor=${hasFloor(plan, this._plan.floor) ? this._plan.floor : this._plan.floor < 0 ? 0 : storeys(plan).length - 1} .north=${this._site.north ?? 0} .steps=${this._steps} .errors=${[...(this._error ? [this._error] : []), ...this._troubles()]}
               ?unsaved=${this._dirty || !this._saved} ?blocked=${this._busy || this._errors.length > 0} @save=${() => this._save()}
               .modules=${this._fit?.id === plan.id ? Object.values(this._fit.drawn).reduce((sum, count) => sum + count, 0) : null}
               @edit=${(event) => this._change((site) => event.detail.mutate(site.objects.find((object) => object.id === plan.id)))}

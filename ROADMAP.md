@@ -339,8 +339,10 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
 
        Im Modell ist der Keller die Etage −1 (eine Kelleretage reicht), so bleiben gespeicherte Szenen, wie sie
        sind. Höhe des Hauses und Verschattung der Module ändern sich nicht.
-    6. **Später**: Räume mit Bereichen aus Home Assistant verbinden (Temperatur, Licht, Rollläden,
-       Fensterkontakte), zuletzt Möbel.
+    6. **Räume mit Bereichen aus Home Assistant verbinden** (Temperatur, Licht, Rollläden,
+       Fensterkontakte), nur zur Anzeige.
+       *Umgesetzt. Offen: Schalten aus der Ansicht, Rollläden in der Lichtberechnung, Werte im Grundriss.*
+    7. **Später**: Möbel.
 
     Nur Häuser mit Räumen werden hohl gebaut, Nachbarhäuser bleiben Quader; an der Verschattung der
     Module ändert sich nichts. Der Grundriss ist privat: abschaltbar für Export und MCP.

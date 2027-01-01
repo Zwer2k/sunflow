@@ -178,6 +178,7 @@ export const api = {
   setSiteScene: (body) => request("PUT", "/scene", body),
   checkSiteScene: (body) => request("POST", "/scene/check", body),
   sceneUsage: () => request("GET", "/scene/usage"),
+  sceneAreas: () => request("GET", "/scene/areas"),
   sceneEntities: (ids = null) => request("GET", `/scene/entities${ids ? `?${new URLSearchParams({ ids: ids.join(",") })}` : ""}`),
   undoSiteScene: (id) => request("POST", `/scene/undo?${new URLSearchParams({ id })}`),
   deleteSiteScene: (id) => request("DELETE", `/scene/${encodeURIComponent(id)}`),

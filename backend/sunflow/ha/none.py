@@ -14,6 +14,7 @@ DEFAULT_TIME_ZONE = "Europe/Berlin"
 LISTS = {
     "get_states",
     "config_entries/get",
+    "config/area_registry/list",
     "config/device_registry/list",
     "config/entity_registry/list",
     "config/auth/list",

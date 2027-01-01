@@ -101,7 +101,7 @@ def test_scene_entities_list_and_states(tmp_path: Path) -> None:
     states = client.get("/api/v1/scene/entities", params={"ids": "zone.garden,sensor.gone"}).json()
 
     assert [entry["entity_id"] for entry in listed] == ["sensor.solcast_se", "zone.garden"]
-    assert states == [{"entity_id": "zone.garden", "name": "Garten", "state": None, "unit": None, "position": None}]
+    assert states == [{"entity_id": "zone.garden", "name": "Garten", "state": None, "unit": None, "position": None, "kind": "other", "temperature": None}]
 
 
 def test_site_scene_brings_location_planes_and_schema(tmp_path: Path) -> None:

@@ -8,6 +8,7 @@ import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js
 import { atticOf } from "../lib/site/openings.js";
 import { inside as insideRoom } from "../lib/site/rooms.js";
 import { roomLight, roomSun } from "../lib/site/room-light.js";
+import { entityValue, isLit, roomStates, roomWords } from "../lib/site/room-states.js";
 import { windowLight } from "../lib/site/window-light.js";
 import { lightColor, shadeColor } from "../lib/site/palette.js";
 import { daylight, moonPosition, season, sceneDirection, sunPosition } from "../lib/site/sun.js";
@@ -28,17 +29,6 @@ function paneTint(share) {
   return paneTints.get(color);
 }
 
-/** An entity's state as a label shows it: a position, a number with its unit, on or off, open or closed. */
-function entityValue(state) {
-  if (state.position !== null && state.position !== undefined) return `${Math.round(state.position)} %`;
-  const value = state.state;
-  if (value === null || value === undefined || value === "unavailable" || value === "unknown") return "–";
-  const number = Number(value);
-  if (value !== "" && Number.isFinite(number)) return `${number.toLocaleString(undefined, { maximumFractionDigits: 1 })}${state.unit ? ` ${state.unit}` : ""}`;
-  const words = { on: t("an"), off: t("aus"), open: t("offen"), closed: t("zu"), opening: t("fährt aus"), closing: t("fährt ein"), home: t("zu Hause"), not_home: t("weg") };
-  return words[value] ?? value;
-}
-
 // The place of a gap's length, filled frame by frame: Lit renders the span and never what is in it
 const GAP_TEXT = html`<span class="gap-text"></span>`;
 
@@ -47,6 +37,9 @@ const COVERING = new Set(["path", "street", "stairs"]);
 
 // What of a site none of its meshes is built from: its brightness, and what only shows inside a house
 const NOT_BUILT = new Set(["night_brightness", "day_brightness", "plans", "outer_wall", "outer_walls", "inner_wall"]);
+
+// Narrower than this the signs in rooms say only what matters first (pixels)
+const NARROW_INSIDE = 600;
 
 // With only live values changing, shadows follow the sun this often
 const SHADOWS_EVERY_MS = 60 * 1000;
@@ -261,6 +254,8 @@ export class SfSiteScene extends LitElement {
     hideLabels: { type: Boolean },
     // States of the Home Assistant entities bound to objects, by entity id
     entities: { attribute: false },
+    // Home Assistant's areas, as the rooms of a building are connected to them
+    areas: { attribute: false },
     // Objects chosen besides the selected one: dragged along with it and outlined too
     also: { attribute: false },
     // For trying the light: a moment other than now
@@ -326,6 +321,10 @@ export class SfSiteScene extends LitElement {
     .handle.array { background: #4c9be8; border-color: #ffffff; color: #ffffff; border-radius: 6px; cursor: move; }
     .handle.dim { width: auto; height: 18px; margin: 0; padding: 0 6px; border-radius: 999px; border: 0; background: rgba(15, 22, 38, 0.78); color: #ffffff;
       font: 600 11px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: none; }
+    .handle.dim.room { display: grid; gap: 3px; height: auto; padding: 5px 9px; border-radius: 9px; justify-items: center; }
+    .handle.dim.room.hidden { display: none; }
+    .handle.dim.room span { font-weight: 500; font-size: 10.5px; color: #d5deeb; }
+    .handle.dim.room .warn { color: #ffcf70; }
     .handle.height { width: auto; height: 24px; margin: 0; padding: 0 9px; border-radius: 999px; background: #ffffff; border-color: #1a7f37;
       font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .handle.height.active { background: #ffd34d; border-color: #7a4f00; color: #1a1a1a; z-index: 2; box-shadow: 0 0 0 4px rgba(255, 211, 77, 0.45), 0 2px 8px rgba(0, 0, 0, 0.4); }
@@ -369,6 +368,7 @@ export class SfSiteScene extends LitElement {
     this.editing = false;
     this.selected = null;
     this.entities = {};
+    this.areas = [];
     this._builtOut = {};
     this.also = [];
     this.moment = null;
@@ -524,7 +524,8 @@ export class SfSiteScene extends LitElement {
     if (another || changed.has("inside")) this._enter(another ? null : changed.get("inside"));
     if (moved || reshaped || changed.has("snow") || changed.has("planes") || this._lookKey !== this._currentLookKey()) this._rebuild();
     else if (replanned || changed.has("inside")) this._show();
-    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities")) this._apply();
+    else if (changed.has("live") || changed.has("site") || changed.has("moment") || changed.has("shading") || changed.has("windowTint") || changed.has("entities") || changed.has("areas")) this._apply();
+    if (this._inner && (changed.has("entities") || changed.has("areas"))) this._highlight();
     if (changed.has("selected") || (changed.has("also") && JSON.stringify(changed.get("also") ?? []) !== JSON.stringify(this.also ?? [])) || changed.has("editing") || changed.has("plotEdit") || changed.has("terrainEdit") || changed.has("site")) this._highlight();
     if (changed.has("terrainEdit")) this.toggleAttribute("terrain-edit", this.terrainEdit);
     if (changed.has("placing")) {
@@ -976,6 +977,8 @@ export class SfSiteScene extends LitElement {
     const sun = this.location ? sunPosition(this._now(), this.location.latitude, this.location.longitude) : { elevation: 35, azimuth: 180 };
     const light = daylight(sun);
     this._light(sun, light);
+    // A room with a light on in Home Assistant is lit
+    for (const { index, room } of this._inner?.userData.labels ?? []) this._inner.userData.lamps.get(index)(isLit(roomStates(room, this.areas, this.entities)));
     const planePower = this._planePower();
     // A plane's power spread over its arrays by their modules
     const planeModules = {};
@@ -1691,9 +1694,16 @@ export class SfSiteScene extends LitElement {
   /** The handles of the selected object (its edges to size it, one to turn it), or the plot's corners while its outline is edited. */
   _baseHandles(group) {
     if (this._inner) {
-      return this._inner.userData.labels.map(({ index, name, at }) => ({
-        key: `room-${index}`, type: "dim", text: name || t("Raum {number}", { number: index + 1 }), title: "", room: this._inner.localToWorld(at.clone()),
-      }));
+      return this._inner.userData.labels.map(({ index, name, at, room }) => {
+        const shown = roomWords(roomStates(room, this.areas, this.entities));
+        const told = name || t("Raum {number}", { number: index + 1 });
+        // On a phone the signs of small rooms would cover each other
+        const short = this.clientWidth < NARROW_INSIDE ? shown.filter(({ first }) => first) : shown;
+        return {
+          key: `room-${index}`, type: short.length ? "dim room" : "dim", title: [told, ...shown.map(({ text }) => text)].join(", "), room: this._inner.localToWorld(at.clone()),
+          text: short.length ? html`${told}${short.map(({ text, warn }) => html`<span class=${warn ? "warn" : ""}>${text}</span>`)}` : told,
+        };
+      });
     }
     if (!this.editing || !this.site) return [];
     if (this.terrainEdit) {
@@ -1995,7 +2005,7 @@ export class SfSiteScene extends LitElement {
       element.classList.toggle("hidden", !point || crowded);
       if (!point) continue;
       // A height point's label is centred on its place whatever its width
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.type === "dim" || handle.type === "lineheight" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${handle.type === "height" || handle.room || handle.type === "dim" || handle.type === "lineheight" ? " translate(-50%, -50%)" : handle.type === "remove" ? " translate(18px, -26px)" : ""}`;
     }
     for (const element of this.renderRoot.querySelectorAll(".outline polyline")) {
       // Along the ground, every half metre, so the line lies on it over hills

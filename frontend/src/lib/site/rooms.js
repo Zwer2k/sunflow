@@ -486,7 +486,7 @@ export function planOf(object, floor) {
 
 /** All that is drawn in some plans, to compare them; what the check fills in where nothing is told makes no difference. */
 export const roomsIn = (plans) => JSON.stringify((plans ?? []).map(({ floor, rooms, doors, stairs, walls, unwalled }) => [
-  floor, rooms.map(({ id, name, points, undug }) => [id, name ?? null, points, undug ?? false]),
+  floor, rooms.map(({ id, name, points, undug, area: of, entities }) => [id, name ?? null, points, undug ?? false, of ?? null, entities ?? []]),
   (doors ?? []).map(({ at, type, width, height, swing, glass }) => [
     at, type ?? "door", width ?? 0.9, height ?? 2.05, swing ?? 0, glass ? [glass.width, glass.height, glass.bottom ?? STILE, glass.offset ?? 0] : null,
   ]),

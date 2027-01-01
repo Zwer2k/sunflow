@@ -345,6 +345,23 @@ are cut low. All of them still cast their shadows, planned modules and awnings t
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
 inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
 
+#### Connecting rooms with Home Assistant
+
+A room can show what Home Assistant knows about it. Where rooms are called like areas in Home Assistant, the floor plan
+offers "Connect the rooms". Otherwise choose the room and its **area** under "From Home Assistant". The 3D view then says at
+the room:
+
+- temperature and humidity,
+- how many lights are on; the room's floor then glows warm,
+- whether a window or door is open and how far the shutters are open.
+
+On narrow screens only temperature, humidity and open windows are told.
+
+What is as usual (lights off, windows closed, shutters up) is not mentioned. Where an area has several thermometers Sunflow does not
+guess: it takes the one set as the area's temperature sensor in Home Assistant, or the one you choose here under **"Add an
+entity"**. A chosen entity stands for all of its kind from the area; others, such as a CO₂ sensor, are shown as well, with name and
+value. Entities alone do, too, without an area. Nothing is switched.
+
 ### Lines
 
 Without anything set, a line takes the short way with one bend. A click on the line selects the

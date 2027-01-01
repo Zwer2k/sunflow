@@ -426,6 +426,16 @@ class PlanRoom(Strict):
         ),
     )
     undug: bool = setting(False, description="Only on floor -1, for a house with a basement under a part of it: no room here but ground.", level="basic")
+    area: str | None = setting(
+        None,
+        description=(
+            "The area of Home Assistant this room is (its area_id): the view into the house shows the area's temperature, humidity, lights, covers and open windows. Display only, nothing is switched."
+        ),
+        level="basic", min_length=1, max_length=255,
+    )
+    entities: list[Annotated[str, Field(pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$", max_length=255)]] = setting(
+        default_factory=list, description="Entities of Home Assistant this room shows, too; a thermometer, light, cover or window here stands for all of its kind from the area.", level="basic", max_length=20,
+    )
 
     @model_validator(mode="after")
     def _outline(self, info: ValidationInfo) -> PlanRoom:
