@@ -601,6 +601,39 @@ export function wholeWall(walls, wall) {
   return { a: spots[0], b: spots.at(-1), pieces: found };
 }
 
+/**
+ * A room's clear size across (axis 0) or deep (1) through its middle, and the inner walls at its ends, the right or front
+ * one (sign 1) first: {clear, ends: [{sign, wall, side}]}. across: a wall's thickness.
+ */
+export function roomSpan(clear, walls, axis, across) {
+  const at = labelPlace(clear);
+  const way = axis ? [0, 1] : [1, 0];
+  const found = reach(clear, at, way);
+  if (!found) return null;
+  const ends = [1, -1].flatMap((sign) => {
+    const middleOf = (wall) => along(at, way, sign * (found[sign > 0 ? 1 : 0] + across(wall) / 2));
+    const wall = walls.find((entry) => nearest(middleOf(entry), entry.a, entry.b).away < 0.02 && Math.abs(dot(heading(entry.a, entry.b), way)) < 0.02);
+    if (!wall) return [];
+    const [x, z] = heading(wall.a, wall.b);
+    return [{ sign, wall, side: dot([-z, x], way) * sign < 0 ? 0 : 1 }];
+  });
+  return { clear: found[0] + found[1], ends };
+}
+
+/**
+ * The walls that can move for a new size of a room, the one to move first: {sign, wall, side, pieces, others, typed}. others are
+ * the rooms whose size changes with it. typedAt tells when a room's size was typed in (0: never), the oldest gives way first.
+ */
+export function giveWay(spans, walls, index, typedAt) {
+  const ends = spans[index].ends.map((end) => {
+    const { pieces } = wholeWall(walls, end.wall);
+    const others = [...new Set(pieces.flatMap(({ rooms }) => rooms))].filter((other) => other !== null && other !== index);
+    const typed = others.filter((other) => spans[other]?.ends.some(({ wall }) => pieces.includes(wall))).map(typedAt);
+    return { ...end, pieces, others, typed: Math.max(0, ...typed) };
+  });
+  return ends.sort((one, other) => one.typed - other.typed);
+}
+
 /** The plan with a wall moved sideways (to the left of its direction from a to b); null where that leaves no room beside it. */
 export function moveWall(plan, floor, wall, by) {
   const shell = shellFor(plan, floor);

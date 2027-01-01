@@ -540,3 +540,28 @@ def test_page_and_backend_see_the_same_floor(walk: dict[str, Any]) -> None:
     scene = {"objects": [{"id": f"house-{index}", "kind": "building", **house} for index, house in enumerate(walk["houses"])]}
 
     assert plan_hints(SiteScene.model_validate(scene)) == []
+
+
+@pytest.mark.parametrize(
+    ("room", "typed", "ends"),
+    [
+        pytest.param(1, {}, [[1, [2]], [-1, [0]]], id="nothing-typed-the-right-one"),
+        pytest.param(1, {"2": 1}, [[-1, [0]], [1, [2]]], id="what-was-typed-stays"),
+        pytest.param(1, {"0": 1, "2": 2}, [[-1, [0]], [1, [2]]], id="the-older-one-gives-way"),
+        pytest.param(1, {"0": 2, "2": 1}, [[1, [2]], [-1, [0]]], id="the-older-one-on-the-right"),
+        pytest.param(1, {"1": 3}, [[1, [2]], [-1, [0]]], id="its-own-size-does-not-count"),
+        pytest.param(0, {"1": 1}, [[1, [1]]], id="an-outer-wall-never-moves"),
+    ],
+)
+def test_wall_that_gives_way(room: int, typed: dict[str, int], ends: list[Any]) -> None:
+    """A new width moves the wall towards the rooms whose width was typed in longest ago."""
+    code = """
+      const plan = plans.edited(house, [["wall", [-2, 0], "z"], ["wall", [2, 0], "z"]], 0);
+      const shell = rooms.shellFor(plan, rooms.shellOf(house, 0));
+      const order = plan.rooms.map((entry, index) => [Math.min(...entry.points.map(([x]) => x)), index]).sort(([a], [b]) => a - b).map(([, index]) => index);
+      const walls = rooms.innerWalls(plan, shell.outline);
+      const spans = plan.rooms.map(({ points }) => rooms.roomSpan(rooms.clearOutline(points, shell.outline, shell.outer, shell.inner), walls, 0, () => 0.12));
+      const found = rooms.giveWay(spans, walls, order[room], (index) => typed[order.indexOf(index)] ?? 0);
+      return found.map(({ sign, others }) => [sign, others.map((index) => order.indexOf(index))]);
+    """
+    assert js(code, house=HOUSE, room=room, typed=typed) == ends

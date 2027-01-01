@@ -245,6 +245,12 @@ dem Bauplan eintippen**, und die Wand rückt dorthin. Die Zahl darf in Metern, Z
 sein (3,76, 376 oder 3760); passt sie nicht, steht dabei, wie viel möglich ist. Eine Wand entfernen
 verbindet die Räume, so entstehen auch L-förmige.
 
+Bei einem Raum zwischen zwei Innenwänden wählst du unter der Zahl, **welche Wand rückt** („links“ oder „rechts“,
+„hinten“ oder „vorn“). Sie ist im Plan markiert, und darunter steht, welche Räume sich mit ändern. Vorgewählt
+ist die Seite, deren Maße du noch nicht oder am längsten nicht eingetippt hast: Was du gerade aus dem Bauplan
+übernommen hast, bleibt stehen. Das merkt sich der Grundriss, solange er offen ist. Die Außenmaße des Hauses
+ändern sich dabei nie.
+
 Ohne Auswahl stehen rechts alle Räume mit ihrer Fläche und die Dicke der Außen- und Innenwände. Ab dem
 Obergeschoss sind die Wände darunter gestrichelt zu sehen, „Wände von … übernehmen“ kopiert sie. Ändert sich
 die Größe des Hauses oder eines Anbaus, gehen die Räume mit. Findet einer keinen Platz mehr, nennt ihn eine

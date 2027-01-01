@@ -15,7 +15,7 @@ import { metres, sizeNote, typed } from "../lib/site/lengths.js";
 import { BASEMENT, atticOf, autoOpenings, cellarWindow, cornerGaps, facadeLength, facing, floorHeight, floorsOf, freePlace, hasFloor, inBasement, isLeaf, isSpread, offsetFrom, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner } from "../lib/site/openings.js";
 import {
   DOOR_LEAST, OUTER_WALL, along, clearAttic, clearOutline, digBasement, distance, divide, doorIn, doorWall, facadeAt, facadePlace, fillBasement, fitAttic, forth, heading, houseCorners, innerAt, innerMet, innerWalls, inside, isOpen, isPlanned, join, labelPlace, leansOn,
-  middle, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
+  middle, giveWay, moveWall, nearest, openWall, outerFacades, planOf, planOpenings, planOutline, reach, refitPlans, roomHue, roomSpan, shellFor, shellOf, takenAt, thickAt, thickenWall, usualInner, wallFaces, wholeWall,
 } from "../lib/site/rooms.js";
 import { entityValue, matching, roomStates, roomWords } from "../lib/site/room-states.js";
 import { LEAST_STAIRS, drawnStairs, freeArea, openingsIn, proposeStairs, stairGeometry, stairHeight, standsOver } from "../lib/site/stairs.js";
@@ -118,6 +118,9 @@ class SunflowFloorPlan extends LitElement {
     _size: { state: true },
     // Why something just asked for was not done
     _note: { state: true },
+    // The size of the chosen room that was last in hand, 0 across or 1 deep, and the sides told to give way for it
+    _axis: { state: true },
+    _sides: { state: true },
     // The step a picture of the building plan is being laid under it with, or null
     _picturing: { state: true },
     // A picture is held over the page
@@ -217,6 +220,12 @@ class SunflowFloorPlan extends LitElement {
     .field input { width: 100%; box-sizing: border-box; min-height: 34px; padding: 4px 8px; border: 1px solid var(--sf-border-strong); border-radius: 8px; background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: 14px; }
     .field input:disabled { background: var(--sf-subtle); color: var(--sf-muted); }
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sized { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .sides { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--sf-border); border-radius: 8px; overflow: hidden; }
+    .sides button { min-height: 28px; padding: 0 4px; border: 0; background: var(--sf-surface); color: var(--sf-muted); font: inherit; font-size: 12px; cursor: pointer; }
+    .sides button:hover { background: var(--sf-subtle); }
+    .sides button[aria-pressed="true"] { background: var(--sf-primary-bg); color: var(--sf-primary-text); font-weight: 600; }
+    @media (any-pointer: coarse) { .sides button { min-height: 36px; } }
     .chips { display: flex; flex-wrap: wrap; gap: 5px; }
     .chips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: 12px; cursor: pointer; }
     .chips button:hover { background: var(--sf-subtle); }
@@ -268,6 +277,11 @@ class SunflowFloorPlan extends LitElement {
     this._view = null;
     this._size = null;
     this._note = null;
+    this._axis = null;
+    this._sides = [null, null];
+    // Sizes typed in, by building, floor, room and direction: {order, clear}; the one typed longest ago gives way first
+    this._typed = new Map();
+    this._told = null;
     this._drag = null;
     // The place of the wall put last, and a number that changes with every choice
     this._fresh = null;
@@ -334,6 +348,8 @@ class SunflowFloorPlan extends LitElement {
       this._view = null;
       this._note = null;
       this._fresh = null;
+      this._axis = null;
+      this._sides = [null, null];
       // A floor without rooms starts with what makes them
       this._tool = this.startTool ?? (isPlanned(this.object, this.floor) ? "pick" : "wall");
       this._picturing = null;
@@ -341,6 +357,11 @@ class SunflowFloorPlan extends LitElement {
     this._pictures.show(this.site, this.object.id, this.floor);
     if (changed.has("object") && !this._drag) this._draft = null;
     this._derive();
+    if (this._told) {
+      const index = this._plan.rooms.findIndex(({ id }) => id === this._told.id);
+      if (index >= 0) this._remember(index, this._told.axis);
+      this._told = null;
+    }
     // What is chosen may be gone (taken back, or its wall removed)
     if (this._chosen?.type === "wall" && !this._chosenWall()) this._chosen = null;
     if (this._chosen?.type === "facade" && !this._chosenFacade()) this._chosen = null;
@@ -917,6 +938,8 @@ class SunflowFloorPlan extends LitElement {
     this._chosen = chosen;
     this._choice += 1;
     this._note = null;
+    this._axis = null;
+    this._sides = [null, null];
     this._carried = null;
   }
 
@@ -1102,13 +1125,20 @@ class SunflowFloorPlan extends LitElement {
   }
 
   /** Makes the clear distance on one side of a wall as long as told by moving the wall; how far it went, or 0 with the reason shown. */
-  _stretch(wall, side, clear, wanted, name) {
+  _stretch(wall, side, clear, wanted, index) {
+    const name = this._name(index);
     const sign = side === 0 ? -1 : 1;
     const by = sign * (wanted - clear);
+    const axis = Math.abs(heading(wall.a, wall.b)[0]) > 0.7 ? 1 : 0;
     // Less than the corners are kept to
-    if (Math.abs(by) < 0.0025) return 0;
+    if (Math.abs(by) < 0.0025) {
+      this._remember(index, axis);
+      return 0;
+    }
     const next = moveWall(this._plan, this._shell, wall, by);
     if (next) {
+      // Its size is known once the plan is worked out anew
+      this._told = { id: this._plan.rooms[index].id, axis };
       this._keep(next);
       return by;
     }
@@ -1119,19 +1149,28 @@ class SunflowFloorPlan extends LitElement {
     return 0;
   }
 
-  /** A room's clear size across (0) or deep (1) through its middle, and the wall that can change it. */
+  _remember(index, axis) {
+    const span = this._span(index, axis);
+    this._order = (this._order ?? 0) + 1;
+    if (span) this._typed.set(`${this.object.id}/${this.floor}/${this._plan.rooms[index].id}/${axis}`, { order: this._order, clear: span.clear });
+  }
+
+  /** When a room's size was typed in, as a rising number; 0 when it never was or has changed since. */
+  _typedAt(index, axis, clear) {
+    const typed = this._typed.get(`${this.object.id}/${this.floor}/${this._plan.rooms[index].id}/${axis}`);
+    return typed && Math.abs(typed.clear - clear) < 0.006 ? typed.order : 0;
+  }
+
+  /** The wall that moves for a new size of a room: the side told, else the one whose own sizes were typed in longest ago. */
+  _giving(index, axis) {
+    const spans = this._plan.rooms.map((_, other) => this._span(other, axis));
+    if (!spans[index]) return null;
+    const ends = giveWay(spans, this._walls, index, (other) => this._typedAt(other, axis, spans[other].clear));
+    return { clear: spans[index].clear, ends, end: ends.find(({ sign }) => sign === this._sides[axis]) ?? ends[0] ?? null };
+  }
+
   _span(index, axis) {
-    const clear = this._clear[index];
-    const at = labelPlace(clear);
-    const way = axis ? [0, 1] : [1, 0];
-    const found = reach(clear, at, way);
-    if (!found) return null;
-    for (const sign of [1, -1]) {
-      const middleOf = (wall) => along(at, way, sign * (found[sign > 0 ? 1 : 0] + this._across(wall) / 2));
-      const wall = this._walls.find((entry) => nearest(middleOf(entry), entry.a, entry.b).away < 0.02 && Math.abs(dot(heading(entry.a, entry.b), way)) < 0.02);
-      if (wall) return { clear: found[0] + found[1], wall, side: dot(left(heading(wall.a, wall.b)), way) * sign < 0 ? 0 : 1, at: middleOf(wall) };
-    }
-    return { clear: found[0] + found[1], wall: null };
+    return roomSpan(this._clear[index], this._walls, axis, (wall) => this._across(wall));
   }
 
   _remove() {
@@ -1539,7 +1578,8 @@ class SunflowFloorPlan extends LitElement {
     const { x, z, width, height, pixel } = this._shown();
     const plan = this._plan;
     const chosenRoom = this._chosen?.type === "room" ? this._chosen.id : null;
-    const line = this._chosen?.type === "wall" ? wholeWall(this._walls, this._chosenWall()) : null;
+    const line = this._chosen?.type === "wall" ? wholeWall(this._walls, this._chosenWall())
+      : chosenRoom && this._axis !== null ? this._giving(plan.rooms.findIndex((room) => room.id === chosenRoom), this._axis)?.end : null;
     const zs = this._outline.map(([, at]) => at);
     const xs = this._outline.map(([at]) => at);
     const traced = Boolean(this._traced);
@@ -1697,11 +1737,29 @@ class SunflowFloorPlan extends LitElement {
   _renderRoom(index) {
     const room = this._plan.rooms[index];
     const rename = (name) => this._keep({ ...this._plan, rooms: this._plan.rooms.map((entry) => (entry === room ? { ...room, name: name.trim() || null } : entry)) });
+    const words = [{ "-1": t("links"), 1: t("rechts") }, { "-1": t("hinten"), 1: t("vorn") }];
     const size = (label, axis) => {
-      const span = this._span(index, axis);
+      const giving = this._giving(index, axis);
+      if (!giving) return nothing;
+      const { clear, ends, end } = giving;
       const at = this._outline.map((p) => p[axis]);
-      return span ? this._number(label, span.clear, (value) => this._stretch(span.wall, span.side, span.clear, value, this._name(index)),
-        { max: Math.max(...at) - Math.min(...at), disabled: !span.wall, explains: true }) : nothing;
+      const choose = (sign) => {
+        this._axis = axis;
+        this._sides = this._sides.map((side, other) => (other === axis ? sign : side));
+      };
+      // A press on a side must not take the focus: a number typed before it would already move the other wall
+      return html`<div class="sized" @focusin=${(event) => { if (event.target.tagName === "INPUT") this._axis = axis; }}>
+        ${this._number(label, clear, (value) => this._stretch(end.wall, end.side, clear, value, index), { max: Math.max(...at) - Math.min(...at), disabled: !end, explains: true })}
+        ${ends.length > 1 ? html`<div class="sides" role="group" aria-label=${t("{size}: Welche Wand rückt", { size: label })}>${[-1, 1].map((sign) => html`<button aria-pressed=${end.sign === sign}
+          @mousedown=${(event) => event.preventDefault()} @click=${() => choose(sign)}>${words[axis][sign]}</button>`)}</div>` : nothing}</div>`;
+    };
+    const giving = this._axis === null ? null : this._giving(index, this._axis);
+    const moves = () => {
+      const { ends, end } = giving;
+      const names = [...new Set(end.others.map((other) => `„${this._name(other)}“`))].join(", ");
+      const kept = ends.find((other) => other !== end && other.typed > end.typed);
+      return html`${t("Die Wand {side} rückt (im Plan markiert).", { side: words[this._axis][end.sign] })} ${names ? t("Das ändert auch {names}.", { names }) : nothing}
+        ${kept && this._sides[this._axis] === null ? t("Das Maß auf der anderen Seite ist neuer, es bleibt.") : nothing}`;
     };
     const around = this._around(index);
     const dig = (undug) => this._keep({ ...this._plan, rooms: this._plan.rooms.map((entry) => (entry === room ? { ...room, undug } : entry)) });
@@ -1711,7 +1769,7 @@ class SunflowFloorPlan extends LitElement {
       <label class="field">${t("Name")}<input type="text" maxlength="60" placeholder=${t("Raum {number}", { number: index + 1 })} value=${room.name ?? ""} .value=${room.name ?? ""} @change=${(event) => rename(event.target.value)} /></label>
       <div class="chips">${NAMES.map((name) => html`<button aria-pressed=${room.name === name} @click=${() => rename(name)}>${name}</button>`)}</div>`}
       <div class="pair">${size(t("Breite"), 0)}${size(t("Tiefe"), 1)}</div>
-      <p>${this._areaText(index)} ${t("Eine neue Breite oder Tiefe verschiebt die Wand zum Nachbarraum.")}</p>
+      <p>${this._areaText(index)} ${giving?.end ? moves() : t("Eine neue Breite oder Tiefe verschiebt die Wand zum Nachbarraum.")}</p>
       <div class="pair"><button class="secondary wide" @click=${() => this._halve(index, 1)}>${icon("splitX", 18)}${t("Teilen")}</button>
         <button class="secondary wide" @click=${() => this._halve(index, 0)}>${icon("splitY", 18)}${t("Teilen")}</button></div>
       ${around.length ? html`<p>${t("Türen, Fenster und Wände dieses Raums")}</p>
@@ -1815,7 +1873,7 @@ class SunflowFloorPlan extends LitElement {
       ${!open && standsOver(line, this._fromBelow.flatMap(({ boxes }) => boxes), this._across(wall)) ? html`<div class="alert warn">${t("Diese Wand steht über der Treppenöffnung.")}</div>` : nothing}
       ${open ? nothing : html`<p>${t("Lichter Abstand zur nächsten Wand. Eine Zahl eintippen rückt die Wand genau dorthin.")}</p>`}
       ${order.map((side) => (gaps[side] ? this._number(this._name(gaps[side].index), gaps[side].clear, (value) => {
-        const by = this._stretch(wall, side, gaps[side].clear, value, this._name(gaps[side].index));
+        const by = this._stretch(wall, side, gaps[side].clear, value, gaps[side].index);
         if (by) this._chosen = { type: "wall", at: along(this._chosen.at, n, by) };
       }, { max: most, explains: true }) : nothing))}
       ${this._renderSteps(n)}

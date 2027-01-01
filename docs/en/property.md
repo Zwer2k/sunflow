@@ -235,6 +235,11 @@ both sides, a room its width and depth: **type a number from your building plan*
 It may be in metres, centimetres or millimetres (3.76, 376 or 3760); when it does not fit, you are told how
 much is possible. Removing a wall joins the rooms, which also makes L-shaped ones.
 
+For a room between two inner walls you choose below the number **which wall moves** ("left" or "right", "back" or
+"front"). It is marked in the plan, and the text below names the rooms that change with it. Chosen beforehand is the
+side whose sizes you have not typed yet, or typed longest ago: what you just took from the building plan stays. The
+floor plan remembers this while it is open. The outer size of the house never changes with it.
+
 With nothing chosen the side lists all rooms with their areas, and how thick outer and inner walls are.
 
 From the first floor on the walls below show dashed, "Take over the walls of …" copies them. When the house
