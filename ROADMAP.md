@@ -312,7 +312,8 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        Treppenöffnungen. Ansicht einer Etage: Dach und obere Etagen ausgeblendet, ihr Schatten bleibt.
        *Umgesetzt: Grundriss je Etage mit Räumen, Wänden, Türen, Durchgängen und Treppen, Maße zum Eintippen,
        ein Bild vom Bauplan zum Nachzeichnen darunter; die Etage räumlich, mit der Sonne auf dem Boden.
-       Offen: Dachgeschoss; Keller siehe Stufe 5.*
+       Auch das Dachgeschoss: Höhenlinien, Wohnfläche, Kniestock, waagerechte Decke. Offen: Dachgeschoss von Anbauten;
+       Keller siehe Stufe 5.*
     4. **Licht im Raum**: Sonnenflecken auf dem Boden mit dem Zeitregler, eine Helligkeitskarte und die
        Sonnenstunden je Raum. Eine Näherung zum Vergleichen, kein Nachweis.
        *Umgesetzt: zwei Pläne ohne und mit den geplanten Modulen, Sonnenkalender je Raum, Helligkeit nach Monat,

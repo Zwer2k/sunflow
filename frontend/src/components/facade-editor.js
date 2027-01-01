@@ -1,7 +1,7 @@
 import { LitElement, html, svg, css, nothing, repeat } from "../../vendor/lit-all.min.js";
 import { t } from "../lib/i18n.js";
 import {
-  BASEMENT, RISING, autoOpenings, crossings, facadeLength, facadeOutline, floorAndSill, floorBase, floorsOf, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
+  BASEMENT, RISING, autoOpenings, crossings, eavesOf, facadeLength, facadeOutline, floorAndSill, floorBase, floorsOf, isLeaf, lightOutline, openingBars, openingBottom, openingOutline, openingRise, openingSize, placeOn, sticksOut, storeys, stretches, wingOwner,
 } from "../lib/site/openings.js";
 import { area } from "../lib/site/rooms.js";
 import { wellsOn } from "../lib/site/wells.js";
@@ -38,7 +38,8 @@ export function openingThumb(opening, size = 34) {
 }
 
 export const OPENING_NAMES = { window: t("Fenster"), door: t("Tür"), french_door: t("Terrassentür"), garage_door: t("Tor") };
-export const floorShort = (floor) => (floor > 0 ? t("{number}. OG", { number: floor }) : floor ? t("UG") : t("EG"));
+/** A floor in a few letters; owner: the building it is in, above whose full floors is the attic. */
+export const floorShort = (floor, owner) => (floor >= storeys(owner).length ? t("DG") : floor > 0 ? t("{number}. OG", { number: floor }) : floor ? t("UG") : t("EG"));
 
 /** Names told apart where several read the same: counted from the left. place: how far along its facade the one at an index is. */
 export function toldApart(names, place) {
@@ -400,7 +401,7 @@ class SunflowFacadeEditor extends LitElement {
 
   /** What the openings shown are called: their name, else what they are, and their floor. */
   _names(openings) {
-    return toldApart(openings.map((opening) => `${opening.name || OPENING_NAMES[opening.type ?? "window"]}, ${floorShort(opening.floor)}`), (at) => openings[at].offset ?? 0);
+    return toldApart(openings.map((opening) => `${opening.name || OPENING_NAMES[opening.type ?? "window"]}, ${floorShort(opening.floor ?? 0, this.owner)}`), (at) => openings[at].offset ?? 0);
   }
 
   _renderOpening({ index, opening }, name) {
@@ -440,7 +441,7 @@ class SunflowFacadeEditor extends LitElement {
     return (this.owner.wings ?? []).map((wing, index) => {
       if ((wing.side ?? "right") !== this.side) return nothing;
       const own = wingOwner(this.owner, wing);
-      const top = floorBase(own, storeys(own).length);
+      const top = eavesOf(own);
       return svg`<g class="wing"><rect x=${(wing.offset ?? 0) - own.width / 2} y=${-top} width=${own.width} height=${top - (this.owner.basement ? floorBase(own, BASEMENT) : 0)}></rect>
         <text x=${wing.offset ?? 0} y=${pixel * 4 - top / 2} font-size=${pixel * 10}>${wing.name || t("Anbau {number}", { number: index + 1 })}</text></g>`;
     });
@@ -506,7 +507,7 @@ class SunflowFacadeEditor extends LitElement {
         ${floorsOf(this.owner).map((floor) => {
           const y = floorBase(this.owner, floor);
           return svg`<line class="floor" x1=${left} x2=${right} y1=${-y} y2=${-y}></line>
-            <text x=${left + pixel * 4} y=${-y - pixel * 4} font-size=${pixel * 10}>${floorShort(floor)}</text>`;
+            <text x=${left + pixel * 4} y=${-y - pixel * 4} font-size=${pixel * 10}>${floorShort(floor, this.owner)}</text>`;
         })}
         ${auto.map((opening, at) => this._renderOpening({ index: null, opening }, autoNames[at]))}
         ${repeat(list, ({ index }) => index, (entry, at) => this._renderOpening(entry, names[at]))}

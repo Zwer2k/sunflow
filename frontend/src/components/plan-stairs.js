@@ -2,7 +2,7 @@
 import { html, svg, nothing } from "../../vendor/lit-all.min.js";
 import { icon } from "../lib/site/icons.js";
 import { metres } from "../lib/site/lengths.js";
-import { storeys } from "../lib/site/openings.js";
+import { atticOf, hasFloor } from "../lib/site/openings.js";
 import { along, distance, heading, inside, middle } from "../lib/site/rooms.js";
 import { LEAST_STAIRS, flightOf, formedStairs, mirrored, risersOf, sizedStairs, stairGeometry, stairTrouble, swapped, treadedStairs, turned } from "../lib/site/stairs.js";
 import { t } from "../lib/i18n.js";
@@ -17,7 +17,7 @@ const LONGEST = 20;
 const TREADS = [0.1, 0.6];
 const RISERS = [2, 60];
 
-export const floorName = (floor) => (floor > 0 ? t("{number}. Obergeschoss", { number: floor }) : floor ? t("Untergeschoss") : t("Erdgeschoss"));
+export const floorName = (floor, object) => (floor === atticOf(object) ? t("Dachgeschoss") : floor > 0 ? t("{number}. Obergeschoss", { number: floor }) : floor ? t("Untergeschoss") : t("Erdgeschoss"));
 /** Centimetres as building plans have them: with a half where there is one. */
 export const centimetres = (value) => metres(value * 100, Math.abs(value * 100 - Math.round(value * 100)) < 0.05 ? 0 : 1);
 const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
@@ -25,7 +25,8 @@ const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed
 /** What stairs are called on the floor they start from. */
 export function stairsTitle(object, floor) {
   if (floor < 0) return t("Treppe ins Erdgeschoss");
-  if (floor + 1 < storeys(object).length) return t("Treppe ins {number}. Obergeschoss", { number: floor + 1 });
+  if (floor + 1 === atticOf(object)) return t("Treppe ins Dachgeschoss");
+  if (hasFloor(object, floor + 1)) return t("Treppe ins {number}. Obergeschoss", { number: floor + 1 });
   return object.roof?.shape === "flat" ? t("Treppe") : t("Treppe ins Dachgeschoss");
 }
 
@@ -98,7 +99,7 @@ function troubleText(object, floor, stairs) {
     shallow: () => t("Nur {tread} cm je Stufe: Stimmen Länge und Zahl der Steigungen?", { tread: size }),
     deep: () => t("{tread} cm je Stufe sind viel: Ist die Treppe kürzer?", { tread: size }),
     steep: () => t("Stufen von {rise} cm sind sehr steil: Stimmt die Zahl der Steigungen?", { rise: size }),
-    wall: () => t("Im {floor} steht eine Wand über der Treppenöffnung.", { floor: floorName(floor + 1) }),
+    wall: () => t("Im {floor} steht eine Wand über der Treppenöffnung.", { floor: floorName(floor + 1, object) }),
   }[trouble?.type]?.() ?? null;
 }
 
@@ -112,7 +113,7 @@ export function stairsCard({ object, floor, stairs, height, walls, input, number
   const { risers, rise, tread } = geometry;
   const [wide, deep] = [0, 1].map((axis) => stairs.corners[1][axis] - stairs.corners[0][axis]);
   const cornered = form === "quarter" || form === "half";
-  const last = floor + 1 >= storeys(object).length;
+  const last = !hasFloor(object, floor + 1);
   const trouble = troubleText(object, floor, stairs);
   const tool = (symbol, label, next) => html`<button @click=${() => change(next())}>${icon(symbol, 15)}${label}</button>`;
   const size = (label, value, axis) => number(label, value, (next) => change(sizedStairs(stairs, axis, next, walls)), { min: LEAST_STAIRS, max: LONGEST });

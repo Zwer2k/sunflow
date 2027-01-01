@@ -5,7 +5,8 @@
  * above the floor, so the sun falls in as it would.
  */
 import * as THREE from "../../../vendor/three/three.module.js";
-import { BASEMENT, crossings, floorBase, floorHeight, isLeaf, lightOutline, openingBottom, openingOutline, storeys, wingOwner } from "./openings.js";
+import { ceilingOf, partsOfRoof, slopesIn } from "./attic.js";
+import { BASEMENT, atticOf, crossings, eavesOf, floorBase, floorHeight, hasFloor, isLeaf, lightOutline, openingBottom, openingOutline, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, heading, innerAt, innerMet, innerWalls, inside, isOpen, labelPlace, middle, nearest, outerWalls, partOutlines, planOf, planOpenings, roomHue, shellOf, thickAt, tidy, without } from "./rooms.js";
 import { openingsIn, stairGeometry, stairHeight, stairsOn, takenOn } from "./stairs.js";
 
@@ -98,9 +99,9 @@ function beside(outline, other) {
     .reduce((best, part) => (Math.abs(area(part)) > Math.abs(area(best)) ? part : best));
 }
 
-/** The openings as holes a wall can have: cut back where they reach past it or into a larger one. */
-export function fitting(gaps, long, high) {
-  const edges = [[[1, 0], POST], [[-1, 0], POST - long], [[0, 1], 0], [[0, -1], 0.03 - high]];
+/** The openings as holes a wall can have: cut back where they reach past it, into a larger one or over what else bounds them, as [way, from] (see beyond). */
+export function fitting(gaps, long, high, bounds = []) {
+  const edges = [...bounds, [[1, 0], POST], [[-1, 0], POST - long], [[0, 1], 0], [[0, -1], 0.03 - high]];
   const within = gaps.map((gap) => ({ ...gap, outline: edges.reduce((left, [way, from]) => beyond(left, way, from), gap.outline) }));
   const reach = (outline, axis) => Math.max(...outline.map((p) => p[axis])) - Math.min(...outline.map((p) => p[axis]));
   const kept = [];
@@ -130,9 +131,20 @@ export function gapsIn(object, floor, a, b) {
   });
 }
 
-/** A wall seen from its side with its openings as holes; it reaches a little into the floor, so no light creeps in under it. */
-function wallShape(long, high, gaps) {
-  const shape = new THREE.Shape([[0, -SUNK], [long, -SUNK], [long, high], [0, high]].map(([x, y]) => new THREE.Vector2(x, y)));
+/** The upper edge of a wall under a ceiling that is not level, from a along it: [x, height] where it bends. */
+function under(ceiling, a, way, long) {
+  const count = Math.max(1, Math.round(long / 0.05));
+  const points = Array.from({ length: count + 1 }, (_, index) => (index / count) * long).map((x) => [x, Math.max(ceiling(along(a, way, x)), LEAST)]);
+  const bends = (index) => {
+    const [p, q, r] = [points[index - 1], points[index], points[index + 1]];
+    return !p || !r || Math.abs(q[1] - (p[1] + r[1]) / 2) > 0.002;
+  };
+  return points.filter((_, index) => bends(index));
+}
+
+/** A wall seen from its side under its upper edge with its openings as holes; it reaches a little into the floor, so no light creeps in under it. */
+function wallShape(long, top, gaps) {
+  const shape = new THREE.Shape([[0, -SUNK], [long, -SUNK], ...[...top].reverse()].map(([x, y]) => new THREE.Vector2(x, y)));
   // Each a hair off the others' height: corners in one line would leave pin holes in the wall
   shape.holes = gaps.map(({ outline }, index) => new THREE.Path(outline.map(([x, y]) => new THREE.Vector2(x, (y < 0.02 ? -0.005 : y) + index * 1e-4))));
   return shape;
@@ -150,6 +162,8 @@ export function buildInterior(object, floor, shell = false) {
   const plan = planOf(object, floor);
   const base = floorBase(object, floor);
   const high = floorHeight(object, floor) ?? 2.8;
+  const attic = floor === atticOf(object);
+  const ceiling = attic ? ceilingOf(object) : null;
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), base + CUT);
   const made = [];
   const paint = (color, options = {}) => {
@@ -170,7 +184,10 @@ export function buildInterior(object, floor, shell = false) {
   const raise = (a, b, thick, shift, gaps, normal) => {
     const long = distance(a, b);
     const way = heading(a, b);
-    const kept = fitting(gaps, long, high);
+    const top = ceiling ? under(ceiling, a, way, long) : [[0, high], [long, high]];
+    // A window in the gable ends under the slopes
+    const bounds = ceiling ? [...slopesIn(object).map(({ way: out, steep, high: over }) => [[-steep * dot(way, out), -1], POST - over + steep * dot(a, out)]), [[0, -1], POST - (object.attic.ceiling ?? high)]] : [];
+    const kept = fitting(gaps, long, high, bounds);
     const part = new THREE.Group();
     // x along the wall, y up, z to the left of its direction
     part.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(way[0], 0, way[1]), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-way[1], 0, way[0])));
@@ -184,7 +201,7 @@ export function buildInterior(object, floor, shell = false) {
       part.add(mesh);
       pieces.push([mesh, looks]);
     };
-    add(new THREE.ExtrudeGeometry(wallShape(long, high, kept), { depth: thick, bevelEnabled: false }), wall, { z: shift });
+    add(new THREE.ExtrudeGeometry(wallShape(long, top, kept), { depth: thick, bevelEnabled: false }), wall, { z: shift });
     for (const { outline: gap, fill, deep, glass: pane } of kept) {
       const shape = new THREE.Shape(gap.map(([x, y]) => new THREE.Vector2(x, y)));
       if (fill === "leaf") {
@@ -208,7 +225,10 @@ export function buildInterior(object, floor, shell = false) {
     // What the cut shows: the wall from above, without its openings
     const caps = new THREE.Group();
     let from = 0;
-    const spans = kept.flatMap(({ outline: gap }) => crossings(gap, 1, CUT)).sort((p, q) => p[0] - q[0]);
+    // Under a slope a wall may end below the cut
+    const whole = crossings([[0, -SUNK], [long, -SUNK], ...[...top].reverse()], 1, CUT);
+    const low = [0, ...whole.flat(), long].reduce((pairs, at, index, all) => (index % 2 ? [...pairs, [all[index - 1], at]] : pairs), []);
+    const spans = [...low, ...kept.flatMap(({ outline: gap }) => crossings(gap, 1, CUT))].sort((p, q) => p[0] - q[0]);
     for (const [start, end] of [...spans, [long, long]]) {
       if (start - from > 0.01) {
         const cap = new THREE.Mesh(new THREE.BoxGeometry(start - from, 0.012, thick), section);
@@ -242,7 +262,9 @@ export function buildInterior(object, floor, shell = false) {
     const [a, b] = [along(piece.a, way, -past(piece.a, piece)), along(piece.b, way, past(piece.b, piece))];
     const gaps = plan.doors.filter((door) => doorWall(walls, door) === piece).map((door) => {
       const at = dot(minus(door.at, a), way);
-      const [w, h] = [door.width / 2, Math.min(door.height ?? 2.05, high - 0.05)];
+      const w = door.width / 2;
+      const over = ceiling ? Math.min(...[-1, -0.5, 0, 0.5, 1].map((side) => ceiling(along(door.at, way, side * w)))) : high;
+      const h = Math.max(Math.min(door.height ?? 2.05, over - 0.05), LEAST);
       const [x0, y0, x1, y1] = (door.type === "glass" && door.glass && doorPane({ ...door, height: h }, way)) || [];
       const pane = x1 === undefined ? null : [[at + x0, y0], [at + x1, y0], [at + x1, y1], [at + x0, y1]];
       return {
@@ -306,9 +328,27 @@ export function buildInterior(object, floor, shell = false) {
       for (const { stairs } of below) climb(stairs, foot, stairHeight(object, floor - 1));
     }
   }
-  // What is above, for its shadow alone: the ceiling, and on it the house and each wing as high as its own walls stand
-  const wells = floor + 1 < storeys(object).length ? openingsIn(object, floor + 1).flatMap(({ boxes }) => boxes) : [];
-  for (const piece of without(outline, wells)) group.add(slab(piece, base + high - 0.04, SLAB, SHADOW_ONLY));
+  // Where the roof comes down below the cut it shows, with the floor under it
+  if (attic && !shell) {
+    const slopes = slopesIn(object);
+    const skin = paint(object.roof?.color ?? "#5f646c", { transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+    const dormers = partsOfRoof(object).filter(({ height }) => height).map(({ box }) => box);
+    for (const { way, steep, high: over } of slopes) {
+      const lower = beyond(outline, way, (over - CUT) / Math.max(steep, 1e-6));
+      const own = slopes.reduce((ring, other) => (other.way === way ? ring : beyond(ring, [0, 1].map((axis) => steep * way[axis] - other.steep * other.way[axis]), over - other.high)), lower);
+      if (own.length < 3) continue;
+      for (const piece of sheets(own, dormers, 0, skin)) {
+        const places = piece.geometry.attributes.position;
+        // Laid down x stays and y becomes -z: what was flat is lifted to the slope
+        for (let index = 0; index < places.count; index++) places.setZ(index, base + over - steep * dot([places.getX(index), -places.getY(index)], way));
+        piece.receiveShadow = false;
+        group.add(piece);
+      }
+    }
+  }
+  // What is above, for its shadow alone; over the attic that is the roof itself: the ceiling, and on it the house and each wing as high as its own walls stand
+  const wells = hasFloor(object, floor + 1) ? openingsIn(object, floor + 1).flatMap(({ boxes }) => boxes) : [];
+  for (const piece of attic ? [] : without(outline, wells)) group.add(slab(piece, base + high - 0.04, SLAB, SHADOW_ONLY));
   // Light comes down open stairs: there the next floor stands with its windows, not as a block
   const upper = wells.length ? buildInterior(object, floor + 1, true) : null;
   upper?.traverse((mesh) => {
@@ -317,8 +357,8 @@ export function buildInterior(object, floor, shell = false) {
     else mesh.visible = false;
   });
   if (upper) group.add(upper);
-  for (const { owner, outline: part } of upper ? [] : partOutlines(object, floor)) {
-    const above = floorBase(owner, storeys(owner).length) - base - high;
+  for (const { owner, outline: part } of upper || attic ? [] : partOutlines(object, floor)) {
+    const above = eavesOf(owner) - base - high;
     if (above > 0.01) group.add(slab(part, base + high, above, SHADOW_ONLY));
   }
 

@@ -5,6 +5,7 @@ import {
 } from "../lib/site/build.js";
 import { computeShading } from "../lib/site/shading.js";
 import { SHADOW_ONLY, SHADOW_WIRE, buildInterior } from "../lib/site/interior.js";
+import { atticOf } from "../lib/site/openings.js";
 import { inside as insideRoom } from "../lib/site/rooms.js";
 import { roomLight, roomSun } from "../lib/site/room-light.js";
 import { windowLight } from "../lib/site/window-light.js";
@@ -810,7 +811,8 @@ export class SfSiteScene extends LitElement {
         if (mesh.userData.well && child === group) this._wells.push([mesh, mesh.material]);
         this._put.push([mesh, mesh.material, mesh.visible]);
         // The walls of the house looked into are those of its inside now
-        if (mesh.isMesh && mesh.castShadow && !(child === group && mesh.userData.body)) mesh.material = mesh.material.wireframe ? SHADOW_WIRE : SHADOW_ONLY;
+        const walls = mesh.userData.body || (mesh.userData.gable && this.inside.floor === atticOf(house));
+        if (mesh.isMesh && mesh.castShadow && !(child === group && walls)) mesh.material = mesh.material.wireframe ? SHADOW_WIRE : SHADOW_ONLY;
         else mesh.visible = false;
       });
     }

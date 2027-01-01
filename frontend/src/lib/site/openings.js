@@ -125,11 +125,14 @@ export function openingBars(opening) {
   return [...upright, ...level];
 }
 
-/** Height of each floor of a building, from the bottom. */
+/** How far the outer walls go on above the attic's floor before the roof begins. */
+export const kneeOf = (owner) => ((owner.roof?.shape ?? "gable") === "flat" ? 0 : owner.attic?.knee ?? 0);
+
+/** Height of each full floor of a building, from the bottom. */
 export function storeys(owner) {
   const floors = Math.max(1, owner.floors ?? 2);
   if ((owner.floor_heights ?? []).length === floors) return [...owner.floor_heights];
-  if (owner.wall_height) return Array(floors).fill((owner.wall_height - (owner.plinth ?? 0.3)) / floors);
+  if (owner.wall_height) return Array(floors).fill((owner.wall_height - (owner.plinth ?? 0.3) - kneeOf(owner)) / floors);
   return Array(floors).fill(owner.floor_height ?? 2.8);
 }
 
@@ -137,14 +140,50 @@ export function storeys(owner) {
 export const BASEMENT = -1;
 const BASEMENT_HEIGHT = 2.5;
 
-/** The floors a building has, from the bottom: its basement, then the full ones from the ground floor (0). */
-export const floorsOf = (owner) => [...(owner.basement ? [BASEMENT] : []), ...storeys(owner).keys()];
+/** The number of a building's attic where it has one to live in: the one after the last full floor; else null. */
+export const atticOf = (owner) => (owner.attic && (owner.roof?.shape ?? "gable") !== "flat" ? storeys(owner).length : null);
+
+/** The floors a building has, from the bottom: its basement, the full ones from the ground floor (0), its attic. */
+export const floorsOf = (owner) => [...(owner.basement ? [BASEMENT] : []), ...storeys(owner).keys(), ...(atticOf(owner) === null ? [] : [atticOf(owner)])];
 
 /** Whether a building has a floor. */
-export const hasFloor = (owner, floor) => (floor === BASEMENT ? Boolean(owner.basement) : floor >= 0 && floor < storeys(owner).length);
+export const hasFloor = (owner, floor) => floorsOf(owner).includes(floor);
 
-/** How far it is from a floor up to the next one; undefined above the last full floor. */
-export const floorHeight = (owner, floor) => (floor === BASEMENT ? owner.basement?.height ?? BASEMENT_HEIGHT : storeys(owner)[floor]);
+/** How far it is from a floor up to the next one, in the attic to the ridge; undefined above that. */
+export const floorHeight = (owner, floor) => (floor === BASEMENT ? owner.basement?.height ?? BASEMENT_HEIGHT : floor === atticOf(owner) ? ridgeOf(owner) - floorBase(owner, floor) : storeys(owner)[floor]);
+
+/** Height of the eaves above the ground: where the outer walls end and the roof begins. */
+export const eavesOf = (owner) => floorBase(owner, storeys(owner).length) + kneeOf(owner);
+
+/**
+ * The slopes of a building's roof, none for a flat one, as lib/site/build.js (roofOf) draws them: way out and down [x, z],
+ * edge: the height of their lower edge, reach: how far that lies from the building's middle, tan: how steep.
+ */
+export function roofPlanes(owner) {
+  const roof = owner.roof ?? {};
+  const shape = roof.shape ?? "gable";
+  if (shape === "flat") return [];
+  const tan = (pitch) => Math.tan(pitch * RAD);
+  const overhang = roof.overhang ?? 0.35;
+  const front = roof.pitch_front ?? { shed: 20, hip: 30 }[shape] ?? 35;
+  const back = shape === "gable" ? roof.pitch_back ?? front : front;
+  const edge = eavesOf(owner) - overhang * Math.min(0.2, 0.9 * tan(Math.min(roof.pitch_front ?? (shape === "shed" ? 20 : 35), back)));
+  const plane = (way, pitch) => ({ way, edge, reach: (way[0] ? owner.width : owner.depth) / 2 + overhang, tan: tan(pitch) });
+  if (shape === "shed") return [plane([0, 1], front)];
+  if (shape === "hip") return [[0, 1], [0, -1], [-1, 0], [1, 0]].map((way) => plane(way, front));
+  return (roof.ridge ?? "width") === "depth" ? [plane([-1, 0], front), plane([1, 0], back)] : [plane([0, 1], front), plane([0, -1], back)];
+}
+
+/** Height of a pitched roof's highest edge above the ground. */
+function ridgeOf(owner) {
+  const planes = roofPlanes(owner);
+  if (planes.length === 1) return planes[0].edge + 2 * planes[0].reach * planes[0].tan;
+  // Two slopes that face each other meet over the whole house, of a hip roof those of the shorter side
+  return Math.min(...[0, 2].filter((at) => planes[at]).map((at) => {
+    const [a, b] = [planes[at], planes[at + 1]];
+    return a.edge + (2 * a.reach * a.tan * b.tan) / (a.tan + b.tan || 1);
+  }));
+}
 
 /** Height of a floor above the ground, less than 0 below it; above the last full floor (in the gable) it goes on with that one's height. */
 export function floorBase(owner, floor) {
@@ -185,7 +224,7 @@ export function wingOwner(object, wing) {
     width: wing.width ?? 5, depth: wing.depth ?? 4, floors, floor_height: heights[0], plinth: object.plinth ?? 0.3,
     // A wing as high as the main house keeps its floors' heights
     floor_heights: floors === heights.length ? heights : [],
-    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], blank: wing.blank ?? [], windows: object.windows, outer_walls: wing.outer_walls ?? {}, basement: object.basement,
+    roof: wing.roof ?? { ridge: "depth" }, pv: wing.pv ?? [], openings: wing.openings ?? [], attic: floors === heights.length ? object.attic : null, blank: wing.blank ?? [], windows: object.windows, outer_walls: wing.outer_walls ?? {}, basement: object.basement,
   };
 }
 
@@ -251,7 +290,7 @@ function isCovered(owner, opening) {
 /** The wall of a facade from the ground or the basement's floor up to the roof, gable or slanted top included: its corners from the lower left. */
 export function facadeOutline(owner, side) {
   const half = facadeLength(owner, side) / 2;
-  const top = floorBase(owner, storeys(owner).length);
+  const top = eavesOf(owner);
   const low = lowest(owner);
   const roof = owner.roof ?? {};
   const shape = roof.shape ?? "gable";

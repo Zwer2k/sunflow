@@ -489,7 +489,7 @@ class PlanStairs(Strict):
 class FloorPlan(Strict):
     """The rooms of one floor of a building, and the stairs that start there."""
 
-    floor: int = setting(0, description="Floor, 0 the ground floor, -1 the basement. A plan for a floor the building does not have is kept, but not shown.", ge=-1, le=20)
+    floor: int = setting(0, description="Floor, 0 the ground floor, -1 the basement, the one after the last full floor the attic. A plan for a floor the building does not have is kept, but not shown.", ge=-1, le=20)
     rooms: list[PlanRoom] = setting(default_factory=list, description="The rooms; none: not divided yet.", max_length=60)
     doors: list[PlanDoor] = setting(default_factory=list, description="Doors and passages between the rooms.", max_length=120)
     stairs: list[PlanStairs] = setting(
@@ -519,6 +519,17 @@ class Basement(Strict):
 
     height: float = setting(2.5, description="Height from its floor up to the ground floor, in metres.", level="basic", ge=1.8, le=6)
     outer_wall: float | None = setting(None, description="Thickness of its outer walls in metres; none: as those above.", ge=0.05, le=1.2)
+
+
+class Attic(Strict):
+    """The space under a building's pitched roof as a floor to live in; its rooms are in the building's plans, on the floor after the last full one. Wings have none."""
+
+    knee: float = setting(
+        0.0,
+        description="Height of the outer walls above its floor before the roof begins, in metres. Comes on top of the floors; with wall_height it is part of that.",
+        level="basic", ge=0, le=3,
+    )
+    ceiling: float | None = setting(None, description="Height of a level ceiling in it above its floor, in metres; none: open up to the ridge.", level="basic", ge=1.8, le=6)
 
 
 class Wing(Strict):
@@ -623,6 +634,7 @@ class Building(WithPv):
         max_length=20,
     )
     basement: Basement | None = setting(None, description="Its basement; none: it has none. What of it is not dug out are rooms with undug in the plan of floor -1.", level="basic")
+    attic: Attic | None = setting(None, description="Its attic as a floor to live in; none: nobody lives under the roof. Not under a flat roof.", level="basic")
     plinth: float = setting(0.3, description="Height of the base under the ground floor in metres.", ge=0, le=3)
     wall_color: str = setting("#b48c64", description="Colour of the walls.", level="basic", ui="color", pattern=COLOR)
     wall_material: WallMaterial = setting("plaster", description="Surface of the walls: plaster, brick, wood or concrete.", level="basic")
@@ -644,7 +656,7 @@ class Building(WithPv):
     plans: list[FloorPlan] = setting(
         default_factory=list,
         description=(
-            "Floor plans: the rooms of each floor, those in wings included (floor -1: the basement); together they fill the floor. Also the stairs between the floors. A floor without one is not divided into rooms. "
+            "Floor plans: the rooms of each floor, those in wings included (floor -1: the basement; the one after the last full floor, so 2 in a house with floors 0 and 1: the attic, without wings); together they fill the floor. Also the stairs between the floors. A floor without one is not divided into rooms. "
             "Rooms do not move by themselves when width, depth or wings are changed (only the page's editor moves them): move their corners too."
         ),
         max_length=22,
@@ -680,16 +692,23 @@ class Building(WithPv):
             raise ValueError(f"floor_heights: {len(self.floor_heights)} heights for {self.floors} floors")
         if any(not 1.5 <= height <= 10 for height in self.floor_heights):
             raise ValueError("floor_heights: each between 1.5 and 10 metres")
-        if self.wall_height is not None and self.wall_height <= self.plinth + self.floors * 1.5:
+        if self.wall_height is not None and self.wall_height <= self.plinth + self.knee() + self.floors * 1.5:
             raise ValueError(f"wall_height: too low for {self.floors} floors on a plinth of {self.plinth} m")
         return self
+
+    def has_attic(self) -> bool:
+        return self.attic is not None and self.roof.shape != "flat"
+
+    def knee(self) -> float:
+        """How far the outer walls go on above the attic's floor."""
+        return self.attic.knee if self.attic is not None and self.has_attic() else 0.0
 
     def storeys(self) -> list[float]:
         """Height of each floor from the bottom, in metres, as drawn (lib/site/build.js storeys)."""
         if self.floor_heights:
             return list(self.floor_heights)
         if self.wall_height is not None:
-            return [(self.wall_height - self.plinth) / self.floors] * self.floors
+            return [(self.wall_height - self.plinth - self.knee()) / self.floors] * self.floors
         return [self.floor_height] * self.floors
 
 

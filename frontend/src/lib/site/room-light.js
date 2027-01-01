@@ -16,7 +16,7 @@
 import * as THREE from "../../../vendor/three/three.module.js";
 import { BARE, COMPARED, TABLE, READING, angled, brightness, ceilingSeen, clearOutside, doorLight, glassParts, greyOutside, greySky, median, paneSeen, solved, throughWalls, throughWindow } from "./daylight.js";
 import { fitting, gapsIn } from "./interior.js";
-import { crossings, floorBase, floorHeight, floorsOf, isSpread, lightOutline, wingOwner } from "./openings.js";
+import { atticOf, crossings, floorBase, floorHeight, floorsOf, isSpread, lightOutline, wingOwner } from "./openings.js";
 import { along, area, clearOutline, distance, doorPane, doorWall, facadePlace, heading, innerAt, innerWalls, inside, isOpen, isPlanned, joined, middle, nearest, outerWalls, planOf, planOpenings, shellOf, thickAt } from "./rooms.js";
 import { groundAround, horizonAt, light, skyRays, sunCells, usualYear } from "./shading.js";
 import { openingsIn, stairsOn } from "./stairs.js";
@@ -558,7 +558,7 @@ export async function roomLight(scene, progress = () => {}, alive = () => true) 
   const { object } = group.userData;
   const outside = surroundings(scene);
   const wells = wellLights(site, object);
-  const floors = floorsOf(object).filter((floor) => isPlanned(object, floor)).map((floor) => floorOf(object, floor, group, wells));
+  const floors = floorsOf(object).filter((floor) => floor !== atticOf(object) && isPlanned(object, floor)).map((floor) => floorOf(object, floor, group, wells));
   const footprints = outside.footprints(group);
   const breathe = breather(progress, alive);
   const total = floors.reduce((sum, { plan }) => sum + plan.rooms.length, 0);

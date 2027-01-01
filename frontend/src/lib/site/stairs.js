@@ -56,11 +56,11 @@ const cornersOf = (a, b) => { const [x0, z0, x1, z1] = boxOf(a, b).map(mm); retu
 /** Stairs with what is not told filled in. */
 const whole = (stairs) => ({ form: "straight", up: "back", turns: "right", bend: "winders", flight: null, risers: null, ...stairs });
 
-/** How high the stairs of a floor lead: to the next one, or up to the attic. */
+/** How high the stairs of a floor lead: to the next one, or up under the roof where nobody lives there. */
 export function stairHeight(object, floor) {
   const heights = storeys(object);
   const high = floorHeight(object, floor) ?? heights.at(-1);
-  return floor + 1 < heights.length ? high : Math.min(high, STOREY);
+  return hasFloor(object, floor + 1) ? high : Math.min(high, STOREY);
 }
 
 /** The number of risers of stairs so high. */
@@ -521,7 +521,7 @@ export function stairTrouble(object, floor, told) {
   const stairs = whole(told);
   const { outline, outer, inner } = shellOf(object, floor);
   if (!holds(outline, stairs.corners)) return { type: "outside" };
-  const leads = floor + 1 < storeys(object).length;
+  const leads = hasFloor(object, floor + 1);
   if (leads && !inside(planOutline(object, floor + 1), middle(...stairs.corners))) return { type: "above" };
   const height = stairHeight(object, floor);
   const { rise, tread, start } = stairGeometry(stairs, height);

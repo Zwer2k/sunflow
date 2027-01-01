@@ -4,7 +4,7 @@ import { KINDS, OPTIONS, errorText, wingSurfaces } from "../components/site-insp
 import "../components/window-light.js";
 import "../components/room-light.js";
 import "../components/floor-plan.js";
-import { firstPlanned, isPlanned, refitPlans, roomsIn } from "../lib/site/rooms.js";
+import { firstPlanned, isPlanned, moveAttic, refitPlans, roomsIn } from "../lib/site/rooms.js";
 import { floorsOf, hasFloor, storeys } from "../lib/site/openings.js";
 import { floorShort } from "../components/facade-editor.js";
 import { uiSheet } from "../lib/ui.js";
@@ -687,6 +687,7 @@ class SunflowSite extends LitElement {
     const lost = [];
     for (const object of site.objects) {
       const before = this._site.objects.find((entry) => entry.id === object.id);
+      if (before) moveAttic(before, object);
       if (!before || !(object.plans ?? []).length) continue;
       const now = roomsIn(before.plans);
       // Drawn in this very step, they fit already
@@ -1697,7 +1698,7 @@ class SunflowSite extends LitElement {
     const floors = floorsOf(object).filter((at) => isPlanned(object, at));
     return html`<div class="hint" role="group" aria-label=${t("Etage")}>
       <span class="tools"><button title=${t("Von außen (Esc)")} @click=${() => this._leaveInside()}>${t("Von außen")}</button>
-        ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${floorShort(at)}</button>`)}</span>
+        ${floors.map((at) => html`<button aria-pressed=${String(at === floor)} @click=${() => this._lookIn(id, at)}>${floorShort(at, object)}</button>`)}</span>
       ${this._editing ? html`<button @click=${() => { this._leaveInside(); this._plan = { id, floor }; }}>${t("Grundriss")}</button>` : nothing}</div>`;
   }
 
