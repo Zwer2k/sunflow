@@ -11,12 +11,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sunflow.config.models import IntegrationSettings, SunflowConfig
 from sunflow.control.controller import PlanController
 from sunflow.devices.problems import device_problems
+from sunflow.ha import HAError
 from sunflow.heat_pump.shadow import FlowShadow
 from sunflow.i18n import N_, number, t
 from sunflow.planning.appliances import RUNNING_W, START_WITHIN, Appliances, appliance_states
 from sunflow.planning.one_time import OneTimeLoad, OneTimeLoads, best_start
 
-from .common import _library, _replan, _snapshot_if_connected
+from .analysis import energy_today
+from .common import _library, _local_tz, _replan, _snapshot_if_connected
 from .control import default_flex
 from .heat_pump import house_status
 
@@ -305,6 +307,47 @@ async def replan(request: Request) -> dict[str, Any]:
     return {"requested": True}
 
 
+async def _today(request: Request) -> dict[str, Any] | None:
+    if (ha := getattr(request.app.state, "ha", None)) is None or not ha.connected:
+        return None
+    try:
+        return energy_today(request.app.state, await _local_tz(request))
+    except HAError:
+        return None
+
+
+@router.get("/integration/plan")
+async def get_integration_plan(request: Request) -> dict[str, Any]:
+    """The plan from now on per quarter hour, for charts and automations in Home Assistant."""
+    runner = request.app.state.runner
+    if (result := runner.latest) is None:
+        raise HTTPException(status_code=422, detail=t("Plan wird noch berechnet"))
+    now = datetime.now(UTC)
+    capacity = result.battery.capacity_wh if result.battery else None
+    return {
+        "updated": runner.status.last_plan.isoformat() if runner.status.last_plan else None,
+        "slots": [
+            {
+                "start": slot.start.isoformat(),
+                "end": slot.end.isoformat(),
+                "price_ct": round(slot.price * 100, 2),
+                "price_estimated": slot.price_estimated,
+                "feed_in_ct": round(slot.feed_in * 100, 2),
+                "pv_w": round(slot.pv_w),
+                # The house without what Sunflow plans (consumers)
+                "load_w": round(slot.load_w),
+                "consumers": {name: round(power) for name, power in slot.flex_w.items()},
+                "grid_w": round(slot.import_w - slot.export_w),
+                "battery_w": round(slot.charge_w - slot.discharge_w) if capacity else None,
+                "soc_pct": round(slot.soc_wh / capacity * 100, 1) if capacity else None,
+                "action": slot.action,
+            }
+            for slot in result.plan.slots
+            if slot.end > now
+        ],
+    }
+
+
 @router.get("/integration/state")
 async def get_integration_state(request: Request) -> dict[str, Any]:
     """State for the Sunflow integration's entities."""
@@ -325,6 +368,8 @@ async def get_integration_state(request: Request) -> dict[str, Any]:
     ) | {
         # Climate entity "Haus" (design/heat_pump.md, 6, 16); None: no rooms and no heat pump
         "house": house_status(request, config),
+        # Energy and costs since midnight, every five minutes; None until first computed
+        "today": await _today(request),
         # Devices that are controlled or measure, each with what is wrong with it
         "health": device_problems(
             config, _library(request).profiles, getattr(request.app.state, "controller", None), await _snapshot_if_connected(request), now

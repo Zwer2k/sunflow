@@ -262,6 +262,72 @@ LIVE_SENSORS = (
 )
 
 
+def _today(key: str) -> Callable[[dict[str, Any]], float | None]:
+    return lambda d: (d.get("today") or {}).get(key)
+
+
+def _today_kwh(key: str) -> Callable[[dict[str, Any]], float | None]:
+    return lambda d: _kwh(key)(d.get("today") or {})
+
+
+# Since midnight
+TODAY_SENSORS = (
+    SunflowStateSensorDescription(
+        key="pv_today",
+        translation_key="pv_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=1,
+        value_fn=_today_kwh("pv_wh"),
+    ),
+    SunflowStateSensorDescription(
+        key="consumption_today",
+        translation_key="consumption_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=1,
+        value_fn=_today_kwh("consumption_wh"),
+    ),
+    SunflowStateSensorDescription(
+        key="grid_import_today",
+        translation_key="grid_import_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=1,
+        value_fn=_today_kwh("grid_import_wh"),
+    ),
+    SunflowStateSensorDescription(
+        key="grid_export_today",
+        translation_key="grid_export_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=1,
+        value_fn=_today_kwh("grid_export_wh"),
+    ),
+    SunflowStateSensorDescription(
+        key="cost_today",
+        translation_key="cost_today",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="EUR",
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        value_fn=_today("cost_eur"),
+    ),
+    SunflowStateSensorDescription(
+        key="autarky_today",
+        translation_key="autarky_today",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_today("autarky_pct"),
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SunflowConfigEntry,
@@ -355,8 +421,8 @@ def add_live_sensors(
     coordinator: SunflowCoordinator,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add each live sensor once its value is known for the first time."""
-    waiting = list(LIVE_SENSORS)
+    """Add each sensor of measured values once its value is known for the first time."""
+    waiting = [*LIVE_SENSORS, *TODAY_SENSORS]
 
     @callback
     def add_known() -> None:
@@ -432,8 +498,17 @@ class SunflowStateSensor(SunflowEntity, SensorEntity):
         return self.entity_description.value_fn(self.state_data)
 
     @property
+    def last_reset(self) -> datetime | None:
+        """Midnight, for what counts from there."""
+        if self.entity_description.state_class is not SensorStateClass.TOTAL:
+            return None
+        return _timestamp((self.state_data.get("today") or {}).get("start"))
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """The one-time loads with their starts, for the next-load sensor."""
+        """The one-time loads with their starts, and the hours today's costs lack a price for."""
+        if self.entity_description.key == "cost_today":
+            return {"unpriced_hours": _today("unpriced_hours")(self.state_data)}
         if self.entity_description.key != "next_load":
             return None
         return {"loads": self.state_data.get("loads", [])}

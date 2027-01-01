@@ -141,6 +141,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await _call(data.client.remove_load(call.data["load_id"]))
         await data.state.async_request_refresh()
 
+    async def get_plan(call: ServiceCall) -> ServiceResponse:
+        return await _call(_app(hass).client.plan())
+
     async def replan(call: ServiceCall) -> None:
         await _call(_app(hass).client.replan())
 
@@ -161,3 +164,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, "cancel_load", cancel_load, schema=CANCEL_LOAD_SCHEMA
     )
     hass.services.async_register(DOMAIN, "replan", replan)
+    hass.services.async_register(
+        DOMAIN, "get_plan", get_plan, supports_response=SupportsResponse.ONLY
+    )
