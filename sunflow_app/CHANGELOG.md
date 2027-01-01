@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.85.5
+
+### New
+
+Property: a button shows the property in full screen, when viewing and when editing; the editor now uses the whole width of the window
+
 ## 0.85.4
 
 ### New
