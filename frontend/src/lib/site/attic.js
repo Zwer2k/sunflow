@@ -5,7 +5,7 @@
 import { atticOf, floorBase, roofPlanes } from "./openings.js";
 
 // What roof and lining take, straight through the slope, and the thinner roof and cheeks of a dormer
-const ROOF = 0.25;
+export const ROOF = 0.25;
 const DORMER_ROOF = 0.2;
 const CHEEK = 0.1;
 // Living space counts in full from the second height on, by half from the first one
@@ -14,6 +14,8 @@ const CELL = 0.05;
 const GRID = 0.1;
 // A step between two places of the grid no slope makes
 const JUMP = 0.5;
+// So many places are looked at along a line of sight
+const SIGHT = 16;
 
 const RAD = Math.PI / 180;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -53,6 +55,15 @@ export function partsOfRoof(owner) {
     };
     return [{ index, part, box, height }];
   });
+}
+
+/** Whether nothing of the roof is between two places [x, height, z] of an attic, both under it. */
+export function seesUnder(ceiling, p, q) {
+  for (let step = 1; step <= SIGHT; step++) {
+    const [x, height, z] = [0, 1, 2].map((axis) => p[axis] + ((q[axis] - p[axis]) * step) / SIGHT);
+    if (height > ceiling([x, z])) return false;
+  }
+  return true;
 }
 
 /** How high an attic is at a place of the building's frame, up to its flat ceiling where it has one: a function of [x, z]. */

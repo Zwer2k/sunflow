@@ -161,3 +161,102 @@ def test_hints_about_rooms_in_the_attic(change: dict[str, Any], messages: int) -
 def test_what_an_attic_cannot_be(change: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         SiteScene.model_validate({"objects": [HOUSE | change]})
+
+
+SKYLIGHT = {"type": "skylight", "surface": "roof_front", "offset": 0, "offset_up": 1.5, "width": 1.1, "height": 1.4}
+GAUBE = {"type": "dormer", "surface": "roof_front", "offset": 0, "offset_up": 0.8, "width": 2.4, "height": 1.7}
+
+
+def _studio(**told: Any) -> dict[str, Any]:
+    """A house whose whole attic is one room, without windows but those told."""
+    return {
+        "id": "h", "kind": "building", "x": 0, "z": 0, "rotation": 0, "width": 8, "depth": 7, "floors": 1, "floor_height": 2.8, "plinth": 0.3, "chimney": False,
+        "roof": {"shape": "gable", "pitch_front": 40, "overhang": 0}, "attic": {"knee": 1}, "openings": [], "blank": ["front", "back", "left", "right"],
+        "plans": [{"floor": 1, "rooms": [{"id": "r", "name": None, "points": _room(-4, -3.5, 4, 3.5)}], "doors": []}], **told,
+    }
+
+
+LIGHT = """
+const about = ({ grid, values }, x, z) => {
+  const near = [...values[0]].filter((value, at) => !Number.isNaN(value) && Math.abs(grid.x0 + (at % grid.nx + 0.5) * grid.dx - x) < 0.4 && Math.abs(grid.z0 + (Math.floor(at / grid.nx) + 0.5) * grid.dz - z) < 0.4);
+  return near.reduce((sum, value) => sum + value, 0) / near.length;
+};
+"""
+
+
+@needs_node
+@pytest.mark.parametrize(("part", "values"), [
+    pytest.param(SKYLIGHT, [6.92, 3.76, 1.43, 0.69], id="roof-window"),
+    pytest.param(GAUBE, [1.70, 0.85, 0.47, 0.31], id="dormer"),
+])
+def test_light_by_a_window_in_the_roof(part: dict[str, Any], values: list[float]) -> None:
+    """From below it to the back of the room, as a second program finds it that follows rays through the room."""
+    code = LIGHT + "const [room] = (await scene.roomLight([house])).floors[0].rooms; return [room.windows, ...[1.6, 0.6, -0.6, -1.6].map((z) => about(room, 0, z))];"
+    windows, *found = js(code, house=_studio(roof_parts=[part]))
+    assert windows == 1
+    assert found == pytest.approx(values, rel=0.15)
+
+
+@needs_node
+@pytest.mark.parametrize("part", [pytest.param(SKYLIGHT, id="roof-window"), pytest.param(GAUBE, id="dormer")])
+def test_the_light_turns_with_the_ridge(part: dict[str, Any]) -> None:
+    """A house built a quarter round has the same light in it."""
+    turned = _studio(width=7, depth=8, roof={"shape": "gable", "pitch_front": 40, "overhang": 0, "ridge": "depth"}, roof_parts=[part | {"surface": "roof_left"}])
+    turned["plans"][0]["rooms"][0]["points"] = _room(-3.5, -4, 3.5, 4)
+    code = "return Promise.all(houses.map(async (house) => (await scene.roomLight([house])).floors[0].rooms[0].median[0]))"
+    one, two = js(code, houses=[_studio(roof_parts=[part]), turned])
+    assert two == pytest.approx(one, rel=0.02)
+
+
+@needs_node
+def test_a_window_in_the_gable_lights_the_attic() -> None:
+    """And where the attic is lower than living space begins nothing is told."""
+    window = {"type": "window", "facade": "left", "floor": 1, "offset": 0, "width": 1.4, "height": 1.3, "sill": 0.8}
+    code = LIGHT + """
+    const [{ grid, values, windows }] = (await scene.roomLight([house])).floors[0].rooms;
+    const room = { grid, values };
+    const height = attic.ceilingOf(house);
+    const low = [...values[0]].filter((value, at) => !Number.isNaN(value) && height([0, grid.z0 + (Math.floor(at / grid.nx) + 0.5) * grid.dz]) < 1);
+    return [windows, about(room, -2.5, 0), about(room, 2.5, 0), low.length];
+    """
+    windows, near, far, low = js(code, house=_studio(openings=[window], blank=["front", "back", "right"], attic={"knee": 0.3}))
+    assert windows == 1
+    assert near > 4 * far > 0
+    assert low == 0
+
+
+@needs_node
+@pytest.mark.parametrize(("ceiling", "windows"), [pytest.param(2, 0, id="above-it"), pytest.param(None, 1, id="open-to-the-ridge")])
+def test_a_roof_window_above_a_level_ceiling_lights_nobody(ceiling: float | None, windows: int) -> None:
+    house = _studio(attic={"knee": 1, "ceiling": ceiling}, roof_parts=[SKYLIGHT | {"offset_up": 2.6, "height": 1}])
+    assert js("return (await scene.roomLight([house])).floors[0].rooms[0].windows", house=house) == windows
+
+
+@needs_node
+@pytest.mark.parametrize("part", [pytest.param(SKYLIGHT, id="roof-window"), pytest.param(GAUBE, id="dormer")])
+def test_the_sun_falls_in_through_the_roof(part: dict[str, Any]) -> None:
+    """At noon by a window to the south and not by one to the north, which changes its place alone."""
+    code = """
+    return Promise.all(houses.map(async (house) => {
+      const light = await scene.roomLight([house]);
+      const { floors: [{ rooms: [{ values }] }] } = await light.at(new Date(Date.UTC(2026, 11, 15, 11, 30)), true);
+      return [...values[0]].filter((value) => value > 20).length;
+    }));
+    """
+    south, north = js(code, houses=[_studio(roof_parts=[part | {"surface": surface}]) for surface in ("roof_front", "roof_back")])
+    assert south > 5
+    assert north == 0
+
+
+@needs_node
+@pytest.mark.parametrize(("part", "start", "way", "long"), [
+    pytest.param(SKYLIGHT, [0, 10, 1.814], [0, -1, 0], 5.5, id="roof-window"),
+    pytest.param(GAUBE, [0, 5.48, 10], [0, 0, -1], 8.3, id="dormer"),
+])
+@pytest.mark.parametrize("ridge", ["width", "depth"])
+def test_the_roof_is_open_behind_its_glass(part: dict[str, Any], start: list[float], way: list[float], long: float, ridge: str) -> None:
+    """So the sun shines on the attic's floor in the view into it; beside the window the roof keeps it out."""
+    house = _studio(roof_parts=[part]) if ridge == "width" else _studio(width=7, depth=8, roof={"shape": "gable", "pitch_front": 40, "overhang": 0, "ridge": "depth"}, roof_parts=[part | {"surface": "roof_left"}])
+    code = "return Promise.all([0, 2].map((aside) => scene.shadeOn(house, turned([start[0] + aside, start[1], start[2]]), turned(way), long)))"
+    turn = "const turned = ([x, y, z]) => (house.roof.ridge === 'depth' ? [-z, y, x] : [x, y, z]);"
+    assert js(turn + code, house=house, start=start, way=way, long=long) == [False, True]

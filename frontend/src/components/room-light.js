@@ -3,7 +3,7 @@ import { floorShort, toldApart } from "./facade-editor.js";
 import { UNLIT, litBuildings } from "./window-light.js";
 import { LEVELS, level } from "../lib/site/daylight.js";
 import { icon } from "../lib/site/icons.js";
-import { BASEMENT, atticOf, floorsOf } from "../lib/site/openings.js";
+import { BASEMENT, floorsOf } from "../lib/site/openings.js";
 import { BRIGHTNESS_SCALE, brightnessColor } from "../lib/site/palette.js";
 import { FROM_HOUR, MINUTE, SLOTS, momentAt } from "../lib/site/room-light.js";
 import { innerAt, innerWalls, isOpen, isPlanned, planOf, shellOf } from "../lib/site/rooms.js";
@@ -45,8 +45,6 @@ const along = (value) => (Math.log(Math.min(Math.max(value, LOW), HIGH) / LOW) /
 const kept = ({ median: [before, after] }) => (before >= LEVELS[0] ? after / before : 1);
 const less = (share) => Math.max(10, Math.round((1 - share) * 10) * 10);
 const classOf = (share) => LESS.findIndex(({ from }) => share >= from);
-/** The floors whose light is worked out: all but the attic. */
-const litFloors = (building) => floorsOf(building).filter((floor) => floor !== atticOf(building));
 /** Whether a room of the basement has no light of its own. */
 const isDark = ({ floor, room }) => floor.floor === BASEMENT && !room.windows && room.median[0] < LEVELS[0];
 const ringPath = (ring) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join("L")}Z`;
@@ -245,7 +243,7 @@ class SunflowRoomLight extends LitElement {
     if (!this.site || !(changed.has("site") || changed.has("location") || changed.has("scene") || this._again)) return;
     this._again = false;
     const building = this._building;
-    if (!building || !litFloors(building).some((floor) => isPlanned(building, floor))) return;
+    if (!building || !floorsOf(building).some((floor) => isPlanned(building, floor))) return;
     const key = roomLightKey(this.site, this.location);
     if (this._running === key) return;
     clearTimeout(this._timer);
@@ -678,7 +676,7 @@ class SunflowRoomLight extends LitElement {
       ? html`<select aria-label=${t("Gebäude")} @change=${(event) => { this._again = true; this._keep({ id: event.target.value, room: null, floor: null }); }}>
           ${this._buildings.map((object) => html`<option value=${object.id} .selected=${object === building}>${object.name || t("Gebäude")}</option>`)}</select>`
       : nothing;
-    const floors = litFloors(building);
+    const floors = floorsOf(building);
     const undivided = floors.filter((floor) => !isPlanned(building, floor));
     if (undivided.length === floors.length) {
       return html`${choice}<p>${t("Zeichne zuerst die Räume ein, dann zeigt Sunflow, wie hell sie sind.")}</p>
@@ -693,7 +691,6 @@ class SunflowRoomLight extends LitElement {
     this._stale = Boolean(result) && result.key !== roomLightKey(this.site, this.location);
     const rooms = result ? this._rooms(result) : [];
     const guessed = result?.floors.find((floor) => floor.rooms.some((room) => room.assumed));
-    const attic = building.roof?.shape !== "flat" && (building.roof_parts ?? []).some((part) => part.type !== "chimney") || floorsOf(building).some((floor) => floor === atticOf(building) && isPlanned(building, floor));
     return html`${choice}
       ${this._error ? html`<p role="alert">${t("Licht in den Räumen nicht berechnet: {error}", { error: this._error })}</p>` : nothing}
       ${this._progress !== null || !result ? html`<progress max="1" .value=${this._progress ?? 0} aria-label=${t("Berechnung läuft")}></progress>` : nothing}
@@ -708,7 +705,7 @@ class SunflowRoomLight extends LitElement {
               <button class="secondary wide" @click=${() => this._tell("plan", { id: building.id, floor: guessed.floor, tool: "window" })}>${icon("window", 16)}${t("Fenster eintragen")}</button>` : nothing}
             <p>${t("Näherung ohne Möbel und Vorhänge: Ein Raum kann in Wirklichkeit eine Stufe heller oder dunkler sein. Der Unterschied zwischen beiden Plänen ist verlässlicher. Kein Nachweis für Bauantrag oder Gutachten.")}
               ${result.alone ? t("In deiner Szene stehen keine Nachbarhäuser und Bäume. Gibt es welche, ist es drinnen dunkler als hier gezeigt.") : nothing}
-              ${attic ? t("Das Dachgeschoss zählt noch nicht mit, auch nicht das Licht seiner Dachfenster und Gauben.") : nothing}</p>
+              ${result.floors.some(({ isAttic }) => isAttic) ? t("Im Dachgeschoss zählen nur Stellen, an denen es mindestens 1 m hoch ist.") : nothing}</p>
             <details><summary>${t("Was bedeuten die Stufen?")}</summary>
               <p>${t("Der Vergleich rechnet mit einem gleichmäßig grauen Tag mit 10 000 Lux draußen. Die Stufe eines Raums sagt, wie viel davon auf der Hälfte seiner Fläche mindestens ankommt, in Tischhöhe: dunkel unter 30 Lux, gedämpft bis 70, hell bis 150, sehr hell darüber. Zum Lesen braucht man etwa 300 Lux. Fachleute sagen Tageslichtquotient: 1 % sind hier 100 Lux. In Wohnräumen sind 0,4 bis 2 % üblich. Die Himmelsrichtung zählt dabei nicht.")}</p>
               ${result.at ? html`<p>${t("Zu einer Uhrzeit gelten dieselben Stufen in Lux, mit dem Licht, das draußen an diesem Tag üblich ist: an trüben Tagen gleichmäßig grau, an sonnigen mit Sonne aus der richtigen Richtung. Wie hell ein Raum heißt, sagt dann das Licht neben dem Sonnenfleck. Dämmerung und durchziehende Wolken zählen nicht.")}</p>` : nothing}</details>`

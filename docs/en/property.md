@@ -256,8 +256,9 @@ with the same tools. Its height follows from the shape and pitch of the house's 
 - **Windows** go into the gable walls. When the number of floors changes the attic moves along.
 - Stairs on the highest full floor now lead up to it and have their opening there.
 
-The 3D view cuts the roof off and shows the slopes where they are lower than the cut. Wings have no attic of their own, and
-Sunflow does not work out the light in an attic yet.
+The 3D view cuts the roof off and shows the slopes where they are lower than the cut. Wings have no attic of their own. The
+sun falls on the floor through gable windows, roof windows and dormers; "[Light in the rooms](#light-in-the-rooms)" tells how
+bright it is up there.
 
 #### Basement
 
@@ -648,8 +649,11 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
   under it, and a bright room below gives a little upwards, too. Both floors have to be divided into rooms for it. The
   steps take about half.
 - **Windows in a flat roof** brighten the room below, most of all right under them. Sunflow assumes a straight shaft
-  with white walls through roof and ceiling. Windows and dormers in a pitched roof do not count: they light the attic,
-  whose light Sunflow does not work out yet.
+  with white walls through roof and ceiling.
+- **In the attic** gable windows, roof windows and dormers count. A roof window brings much more light than a dormer of the
+  same width, as it faces the sky. Only places at least 1 m high are worked out. The part of a roof window above a level
+  ceiling does not count. Windows in the pitched roof of a house whose attic is not divided into rooms, and in the roof of
+  a wing, light no room.
 - **In the basement** it counts what the ground, the light well, steps and the cover leave of the light, and what the
   well's walls throw back. A well that is wider, wider at the top or painted white brings more light, and so
   does an open one instead of a grating. Even then a usual basement window leaves a room "dark"; it gets bright enough
@@ -666,7 +670,7 @@ needs [rooms drawn in the floor plan](#rooms-in-the-floor-plan); it works itself
 PV arrays ticked as "planned" count as planned, and a carport or terrace roof when all modules on it are. If the
 roof is built already, set "Already built" to "yes" in the carport's settings.
 
-The figures are an **approximation**: furniture, curtains, patches of sun through the openings of stairs and the attic are missing,
+The figures are an **approximation**: furniture, curtains, and patches of sun through the openings of stairs are missing,
 glass and the colours of the walls are assumed, as is the usual light outside; twilight and passing clouds do not
 count. A room may really be one step brighter or darker, the difference
 between the two plans is more reliable. To check, measure the illuminance on the table on an evenly grey day and
