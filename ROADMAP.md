@@ -345,7 +345,7 @@ freigibt; das gilt auch für externe Agenten. Ein eigener Agent in Sunflow nutzt
        sind. Höhe des Hauses und Verschattung der Module ändern sich nicht.
     6. **Räume mit Bereichen aus Home Assistant verbinden** (Temperatur, Licht, Rollläden,
        Fensterkontakte), nur zur Anzeige.
-       *Umgesetzt. Offen: Schalten aus der Ansicht, Rollläden in der Lichtberechnung, Werte im Grundriss.*
+       *Umgesetzt, auch Rollläden in der Lichtberechnung. Offen: Schalten aus der Ansicht, Werte im Grundriss.*
     7. **Später**: Möbel.
 
     Nur Häuser mit Räumen werden hohl gebaut, Nachbarhäuser bleiben Quader; an der Verschattung der

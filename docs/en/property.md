@@ -40,9 +40,9 @@ The toolbar below the scene, from the left:
 | Turn view left / right | turns by a quarter turn |
 | Full screen (top right, in the editor beside "Done", on a phone under "More") | shows the property alone on the whole screen, when viewing and when editing. The button or Esc ends it. Where the browser allows no full screen (on an iPhone, for example) the property fills the window |
 | Zoom in, Zoom out, Show everything | zoom; "Show everything" brings back the starting view |
-| View from above (plan) / 3D view | switches between the plan from above and the 3D view |
-| Look into the house (only with rooms drawn) | shows a floor from inside, "From outside" leads back (see [Looking into the house](#looking-into-the-house)) |
-| Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved |
+| View from above (plan) / 3D view | switches between the plan from above and the 3D view. Inside a house the four views of the floor are here |
+| Look into the house (only with rooms drawn) | shows a floor from inside, "From outside" at the top of the scene or Esc leads back (see [Looking into the house](#looking-into-the-house)) |
+| Measure | two clicks in the scene measure between two points: length, horizontal distance, height difference and compass direction. Corners of objects snap; a third click starts anew, Esc or the button ends. Nothing is saved. The floor plan inside a house has measuring tools of its own |
 | Show / hide the lines to the labels | the lines from the labels to the objects; each browser remembers the choice |
 | Open with this view (editor only, under "More" on a phone) | keeps direction, tilt, zoom and the part of the plot as shown now; the map opens with them and "Show all" returns to them. Saved with the property |
 | Trees (editor only) | hides the trees, so they are not in the way while editing. They are left out of the editor's picture only: when viewing they are there, and all calculations include them. Placing a tree shows them again; each browser remembers the choice |
@@ -52,7 +52,7 @@ The toolbar below the scene, from the left:
 | Shade and light | computes and shows what shades the modules (see [Shading and yield](#shading-and-yield)) and how much light the windows get (see [Light on the windows](#light-on-the-windows)) and the rooms (see [Light in the rooms](#light-in-the-rooms)) |
 | How to use | the mouse and key commands in short |
 
-On a phone the less common buttons are under "More".
+On a phone the less common buttons are under "More", inside a house also turning, "Show everything" and measuring.
 
 ### The sun on another day
 
@@ -357,7 +357,8 @@ deletes it, the rooms stay; it also goes with the property.
 ![A floor from inside](../images/en/property-inside.png)
 
 "3D" in the floor plan or "Look into the house" at the bottom of the scene shows the
-floor like a doll's house: roof, upper floors and the surroundings are hidden, walls towards the viewer
+floor like a doll's house. At the top you choose the floor; "From outside" or Esc leads back. While editing, "Edit"
+beside it opens the floor plan of this floor. What would be in the way is left out: roof, upper floors and the surroundings are hidden, walls towards the viewer
 are cut low. All of them still cast their shadows, planned modules and awnings too. So
 [the sun on another day](#the-sun-on-another-day) shows where it falls on the floor at which time. Closed
 inner doors let no light through; glass doors (as far as they are glass), passages and the opening above stairs do.
@@ -371,12 +372,14 @@ In the toolbar below you switch between four views:
 - **Floor plan**: the drawing with walls, doors, windows and stairs, the outer measures of the house and the size of each
   room. Nothing is changed here; dragging moves it, the mouse wheel or two fingers zoom.
 
-In the floor plan the button with the dimension arrow shows and hides the measures of rooms, windows and doors. "Measure a
+![Floor plan with all measures shown](../images/en/property-plan.png)
+
+In the floor plan the button with the dimension arrow shows and hides the measures of rooms (where they are rectangles), windows and doors. "Measure a
 length" measures between two points, "Measure an area" (on a phone under "More") between any number of corners until you
 click the first one again. The points catch at corners, walls and openings; with Alt you set them freely. Esc first removes
-the measure begun, then the finished ones, then ends measuring.
+the measure begun, then the finished ones, then ends measuring. None is saved.
 
-The browser remembers whether the walls are low or full.
+The browser remembers whether the walls are low or full and whether the additional measures are shown.
 
 #### Connecting rooms with Home Assistant
 
