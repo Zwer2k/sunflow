@@ -42,9 +42,9 @@ Die Werkzeugleiste unter der Szene, von links:
 | Ansicht nach links / rechts drehen | dreht um eine Vierteldrehung |
 | Vollbild (oben rechts, im Editor neben „Fertig“, auf dem Handy unter „Mehr“) | zeigt nur das Grundstück auf dem ganzen Bildschirm, beim Ansehen wie beim Bearbeiten. Der Knopf oder Esc beendet es. Wo der Browser kein Vollbild erlaubt (z. B. auf dem iPhone), füllt das Grundstück das Fenster |
 | Vergrößern, Verkleinern, Alles zeigen | Zoom; „Alles zeigen“ stellt die Ausgangsansicht wieder her |
-| Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht |
-| Ins Haus sehen (nur mit eingezeichneten Räumen) | zeigt eine Etage von innen, „Von außen“ führt zurück (siehe [Ins Haus sehen](#ins-haus-sehen)) |
-| Messen | zwei Klicks in der Szene messen zwischen zwei Punkten: Länge, waagrechter Abstand, Höhenunterschied und Himmelsrichtung. Ecken von Objekten rasten ein; ein dritter Klick beginnt neu, Esc oder der Knopf beendet. Gespeichert wird nichts |
+| Draufsicht (Plan) / Räumliche Ansicht | wechselt zwischen dem Plan von oben und der 3D-Ansicht. Im Haus stehen hier die vier Ansichten der Etage |
+| Ins Haus sehen (nur mit eingezeichneten Räumen) | zeigt eine Etage von innen, „Von außen“ oben in der Szene oder Esc führt zurück (siehe [Ins Haus sehen](#ins-haus-sehen)) |
+| Messen | zwei Klicks in der Szene messen zwischen zwei Punkten: Länge, waagrechter Abstand, Höhenunterschied und Himmelsrichtung. Ecken von Objekten rasten ein; ein dritter Klick beginnt neu, Esc oder der Knopf beendet. Gespeichert wird nichts. Der Grundriss im Haus hat eigene Messwerkzeuge |
 | Linien zu den Infos ein-/ausblenden | die Linien von den Schildern zu den Objekten; jeder Browser merkt sich die Wahl |
 | Diese Ansicht beim Öffnen zeigen (nur im Editor, unter „Mehr“ auf dem Handy) | merkt sich Blickrichtung, Neigung, Zoom und Ausschnitt wie gerade gezeigt; die Karte öffnet so, und „Alles zeigen“ kehrt dorthin zurück. Gespeichert mit dem Grundstück |
 | Bäume (nur im Editor) | blendet die Bäume aus, damit sie beim Bearbeiten nicht im Weg sind. Ausgeblendet werden sie nur im Bild des Editors: Beim Ansehen sind sie da, und gerechnet wird immer mit ihnen. Wer einen Baum platziert, blendet sie wieder ein; jeder Browser merkt sich die Wahl |
@@ -54,7 +54,7 @@ Die Werkzeugleiste unter der Szene, von links:
 | Verschattung und Licht | rechnet und zeigt, was die Module verschattet (siehe [Verschattung und Ertrag](#verschattung-und-ertrag)) und wie viel Licht die Fenster (siehe [Licht an den Fenstern](#licht-an-den-fenstern)) und die Räume bekommen (siehe [Licht in den Räumen](#licht-in-den-räumen)) |
 | Bedienung | die Maus- und Tastenbefehle in Kürze |
 
-Auf dem Handy stecken die selteneren Knöpfe unter „Mehr“.
+Auf dem Handy stecken die selteneren Knöpfe unter „Mehr“, im Haus auch Drehen, „Alles zeigen“ und Messen.
 
 ### Sonnenstand an einem anderen Tag
 
@@ -368,7 +368,8 @@ entfernen“ löscht es, die Räume bleiben; mit dem Grundstück ist es ebenfall
 ![Eine Etage von innen](images/property-inside.png)
 
 „3D“ im Grundriss oder „Ins Haus sehen“ unten in der Szene zeigt die Etage räumlich, wie
-ein Puppenhaus: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
+ein Puppenhaus. Oben wählst du die Etage, „Von außen“ oder Esc führt zurück. Beim Bearbeiten öffnet „Bearbeiten“
+daneben den Grundriss dieser Etage. Im Bild fehlt, was im Weg wäre: Dach, obere Etagen und die Nachbarschaft sind ausgeblendet, die Wände zum Betrachter hin
 niedrig geschnitten. Ihren Schatten werfen sie alle weiter, auch geplante Module und Markisen. So zeigt der
 [Sonnenstand](#sonnenstand-an-einem-anderen-tag), wo die Sonne zu welcher Zeit auf den Boden fällt.
 Der Boden draußen bleibt dabei ohne Schatten: Was sie wirft, ist ja nicht im Bild.
@@ -383,12 +384,14 @@ In der Leiste unten wechselst du zwischen vier Ansichten:
 - **Grundriss**: die Zeichnung mit Wänden, Türen, Fenstern und Treppen, den Außenmaßen des Hauses und der Fläche jedes
   Raums. Hier wird nichts verändert; ziehen verschiebt, das Mausrad oder zwei Finger zoomen.
 
-Im Grundriss blendet der Knopf mit dem Maßpfeil die Maße der Räume, Fenster und Türen ein und wieder aus. „Strecke messen“
+![Grundriss mit eingeblendeten Maßen](images/property-plan.png)
+
+Im Grundriss blendet der Knopf mit dem Maßpfeil die Maße der Räume (wenn sie rechteckig sind), Fenster und Türen ein und wieder aus. „Strecke messen“
 misst zwischen zwei Punkten, „Fläche messen“ (auf dem Smartphone unter „Mehr“) zwischen beliebig vielen Ecken, bis du
 wieder die erste anklickst. Die Punkte fangen an Ecken, Wänden und Öffnungen; mit Alt setzt du sie frei. Esc entfernt erst
-die angefangene Messung, dann die fertigen, dann endet das Messen.
+die angefangene Messung, dann die fertigen, dann endet das Messen. Gespeichert wird keine.
 
-Ob die Wände halb oder voll sind, merkt sich der Browser.
+Ob die Wände halb oder voll und die zusätzlichen Maße eingeblendet sind, merkt sich der Browser.
 
 #### Räume mit Home Assistant verbinden
 
