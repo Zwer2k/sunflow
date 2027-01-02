@@ -9,7 +9,12 @@ Assistant und nutzt die Integrationen, die du dort schon hast. Eigene Gerätetre
 > Die Oberfläche gibt es auf Deutsch und Englisch; sie folgt der Sprache von Home Assistant und
 > lässt sich unter Einstellungen → Anzeige → Sprache umstellen.
 
-![Live-Ansicht](images/live.png)
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="images/day-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="images/day-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="images/day-dark.svg">
+  <img alt="Ein Tag mit Sunflow: oben Sonne, Strompreis und Haushalt, darunter, wann Speicher, Auto, Warmwasser und Waschmaschine laufen; ab 6 Uhr kommt nichts mehr aus dem Netz" src="images/day.svg">
+</picture>
 
 ## Erste Schritte
 
@@ -18,6 +23,8 @@ Assistant und nutzt die Integrationen, die du dort schon hast. Eigene Gerätetre
 2. [Bedienung](bedienung.md): die Ansichten Live, Steuerung, Planung, Analyse und Statistik.
 3. [Steuerung übernehmen](steuerung.md): wann und wie Sunflow selbst schaltet, Absicherung
    und Protokoll.
+
+![Live-Ansicht](images/live.png)
 
 ## Nachschlagen
 
