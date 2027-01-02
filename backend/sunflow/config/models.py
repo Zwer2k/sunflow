@@ -49,7 +49,7 @@ from .device_ref import DeviceRef
 from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
-CONFIG_VERSION = 10
+CONFIG_VERSION = 11
 
 
 class RoleOverride(BaseModel):

@@ -24,4 +24,6 @@ roles:
   # Per MPPT input (DC), shown in the Live diagram
   pv1_power: {key: pv1_power_sensor, unit: W, optional: true}
   pv2_power: {key: pv2_power_sensor, unit: W, optional: true}
+  pv3_power: {key: pv3_power_sensor, unit: W, optional: true}
+  pv4_power: {key: pv4_power_sensor, unit: W, optional: true}
   pv_energy: {key: total_production_sensor, unit: kWh, optional: true}

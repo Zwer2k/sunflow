@@ -406,7 +406,7 @@ def test_esphome_heat_pump_removed_with_its_references(tmp_path: Path, caplog: p
     assert config.set_aside == {}
     assert (config.planning, config.priorities, config.control.devices, config.display.live_controls) == ({}, ["battery"], {}, [])
     saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved["version"] == CONFIG_VERSION == 10
+    assert saved["version"] == CONFIG_VERSION == 11
     assert "esphome/rotex_hpsu_can" not in json.dumps(saved)
     assert json.loads((tmp_path / "config.v6.json").read_text()) == stored
     assert "Heat pump 'hp' removed: now through the integration Daikin Heat Pump Control" in caplog.text
@@ -429,7 +429,7 @@ def test_learning_phase_switch_removed_with_version_9(tmp_path: Path) -> None:
 
     assert [(d.id, d.flow_active) for d in config.devices] == [("hp", True), ("pv", False)]
     assert not any("flow_learn_stops" in d for d in (*saved["devices"], *saved["disabled_devices"]))
-    assert saved["version"] == 10
+    assert saved["version"] == 11
     assert json.loads((tmp_path / "config.v7.json").read_text()) == stored
 
 

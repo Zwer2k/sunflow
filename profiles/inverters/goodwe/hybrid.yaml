@@ -22,6 +22,10 @@ roles:
   battery_soc: {key: "goodwe-battery_soc-*", unit: "%"}
   battery_power: {key: "goodwe-pbattery1-*", unit: W, sign: discharge_positive}
   pv_power: {key: "goodwe-ppv-*", unit: W}
+  pv1_power: {key: "goodwe-ppv1-*", unit: W, optional: true}
+  pv2_power: {key: "goodwe-ppv2-*", unit: W, optional: true}
+  pv3_power: {key: "goodwe-ppv3-*", unit: W, optional: true}
+  pv4_power: {key: "goodwe-ppv4-*", unit: W, optional: true}
   grid_power: {key: "goodwe-active_power-*", unit: W, sign: export_positive}
   load_power: {key: "goodwe-house_consumption-*", unit: W, optional: true}
   pv_energy: {key: "goodwe-e_total-*", unit: kWh, optional: true}

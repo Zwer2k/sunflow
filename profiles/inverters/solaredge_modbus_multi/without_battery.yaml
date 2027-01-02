@@ -24,6 +24,10 @@ capabilities: [pv, grid_meter]
 
 roles:
   pv_power: {key: dc_power, unit: W}
+  # Synergy: one per inverter unit; other models only have the whole input
+  pv1_power: {key: dc_power_mmppt0, unit: W, optional: true}
+  pv2_power: {key: dc_power_mmppt1, unit: W, optional: true}
+  pv3_power: {key: dc_power_mmppt2, unit: W, optional: true}
   # The key also ends the meter's; Sunflow binds the shortest unique_id, the inverter's
   ac_power: {key: ac_power, unit: W}
   grid_power: {key: "M[0-9]_ac_power", unit: W, sign: export_positive, optional: true}

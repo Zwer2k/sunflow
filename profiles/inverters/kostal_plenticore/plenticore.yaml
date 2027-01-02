@@ -25,6 +25,9 @@ roles:
     key: "devices:local_Dc_P"
     unit: W
     fine_keys: ["devices:local:pv1_P", "devices:local:pv2_P", "devices:local:pv3_P"]
+  # Per MPPT string (DC); the third input carries the battery
+  pv1_power: {key: "devices:local:pv1_P", unit: W, optional: true}
+  pv2_power: {key: "devices:local:pv2_P", unit: W, optional: true}
   ac_power: {key: "devices:local:ac_P", unit: W, optional: true}
   grid_power: {key: "devices:local_Grid_P", unit: W, sign: import_positive}
   load_power: {key: "devices:local_Home_P", unit: W, optional: true}
