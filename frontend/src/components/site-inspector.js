@@ -670,7 +670,7 @@ export class SfSiteInspector extends LitElement {
   _stringOptions() {
     return [...new Set(this.planes.flatMap((plane) => plane.strings ?? []))].map((key) => {
       const plane = this.planes.find((entry) => entry.strings?.includes(key));
-      return { value: key, label: `${plane?.name ?? ""} · ${t("String {index}", { index: key.split(":").at(-1) })}` };
+      return { value: key, label: `${plane?.name ?? ""} · ${key.endsWith(":0") ? t("Gesamte PV") : t("String {index}", { index: key.split(":").at(-1) })}` };
     });
   }
 

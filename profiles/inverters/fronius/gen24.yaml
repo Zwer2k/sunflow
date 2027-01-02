@@ -23,6 +23,19 @@ roles:
   battery_soc: {key: state_of_charge, unit: "%"}
   battery_power: {key: power_flow-power_battery, unit: W, sign: discharge_positive}
   pv_power: {key: power_flow-power_photovoltaics, unit: W}
+  # One inverter only: with several on SolarNet their strings would pass for all of the PV. The power comes
+  # over Modbus, else it is voltage times current (Solar API). Modbus lists the battery's charging and
+  # discharging as modules 3 and 4, so further strings are only taken from the Solar API.
+  pv1_power: {key: modbus-mppt_1_power_dc, unit: W, optional: true, beside: power_ac}
+  pv2_power: {key: modbus-mppt_2_power_dc, unit: W, optional: true, beside: power_ac}
+  pv1_voltage: {key: voltage_dc, unit: V, optional: true, beside: power_ac}
+  pv1_current: {key: current_dc, unit: A, optional: true, beside: power_ac}
+  pv2_voltage: {key: voltage_dc_2, unit: V, optional: true, beside: power_ac}
+  pv2_current: {key: current_dc_2, unit: A, optional: true, beside: power_ac}
+  pv3_voltage: {key: voltage_dc_3, unit: V, optional: true, beside: power_ac}
+  pv3_current: {key: current_dc_3, unit: A, optional: true, beside: power_ac}
+  pv4_voltage: {key: voltage_dc_4, unit: V, optional: true, beside: power_ac}
+  pv4_current: {key: current_dc_4, unit: A, optional: true, beside: power_ac}
   grid_power: {key: power_flow-power_grid, unit: W, sign: import_positive}
   load_power: {key: power_flow-power_load, unit: W, optional: true}
   pv_energy: {key: energy_total, unit: kWh, optional: true}

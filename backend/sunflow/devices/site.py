@@ -377,6 +377,8 @@ def site_status(
 
 
 MAX_STRINGS = 4
+# The whole PV input next to measured strings, kept for planes assigned before the strings were known
+WHOLE_INDEX = 0
 
 
 def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any]]:
@@ -407,12 +409,23 @@ def pv_strings(roles: dict[str, Any], whole: bool = False) -> list[dict[str, Any
             }
             | ({"missing": True} if value is None else {})
         )
-    if whole and not strings and (pv := roles.get("pv_power")) is not None and pv.entity_id:
-        strings.append(
-            {"index": 1, "name": "String 1", "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True}
-            | ({"missing": True} if pv.value is None else {})
-        )
+    if whole and not strings and (total := whole_input(roles, 1)) is not None:
+        strings.append(total)
     return strings
+
+
+def whole_input(roles: dict[str, Any], index: int = WHOLE_INDEX) -> dict[str, Any] | None:
+    """The whole PV input in the form of a string; None without one."""
+    if (pv := roles.get("pv_power")) is None or not pv.entity_id:
+        return None
+    return {
+        "index": index, "name": t("Gesamte PV"), "power_w": max(pv.value or 0.0, 0.0), "display": pv.display, "whole": True,
+    } | ({"missing": True} if pv.value is None else {})
+
+
+def whole_chosen(config: SunflowConfig, device_id: str) -> bool:
+    """A forecast plane is measured by the whole PV input of a device that also has strings."""
+    return any(f"{device_id}:{WHOLE_INDEX}" in plane.strings for plane in config.forecast_planes)
 
 
 def string_powers(
@@ -428,7 +441,10 @@ def string_powers(
             r.role: r
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
-        for string in pv_strings(roles, whole=True):
+        strings = pv_strings(roles, whole=True)
+        if whole_chosen(config, device.id) and (total := whole_input(roles)) is not None:
+            strings.append(total)
+        for string in strings:
             key = f"{device.id}:{string['index']}"
             result[key] = string["power_w"]
             if missing is not None and string.get("missing"):

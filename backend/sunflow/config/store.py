@@ -222,6 +222,15 @@ def _learning_phase_removed(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
+def _fronius_known_as_a_whole(raw: dict[str, Any]) -> dict[str, Any]:
+    """Fronius inverters had no strings: what their planes and records call string 1 is the whole PV input."""
+    raw["whole_strings"] = [
+        d["id"] for section in ("devices", "disabled_devices") for d in raw.get(section) or []
+        if isinstance(d, dict) and d.get("profile") == "fronius/gen24" and isinstance(d.get("id"), str)
+    ]
+    return raw
+
+
 # Version n -> n + 1 on the raw JSON, before validation. Steps only ever get added:
 # a step that renames or restructures a field goes here instead of a silent default
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -233,6 +242,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     6: _esphome_heat_pumps_removed,
     7: _stop_learning_phase_off,
     8: _learning_phase_removed,
+    9: _fronius_known_as_a_whole,
 }
 # A configuration of a newer Sunflow can hold values this one does not know
 MAX_REPAIRS = 20

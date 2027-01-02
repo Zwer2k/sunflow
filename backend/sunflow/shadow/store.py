@@ -738,6 +738,17 @@ class ShadowStore:
             if count < block:
                 return removed
 
+    def rename_string(self, old: str, new: str) -> None:
+        """Recorded values of a PV string go on under another key."""
+        paths = {"old": f'$."{old}"', "new": f'$."{new}"'}
+        with self._lock:
+            self._db.execute(
+                "UPDATE slots SET actual_strings = json_set(json_remove(actual_strings, :old), :new, json_extract(actual_strings, :old)) "
+                "WHERE json_extract(actual_strings, :old) IS NOT NULL",
+                paths,
+            )
+            self._db.commit()
+
     def store_actual(self, start: datetime, actual: dict[str, Any]) -> None:
         """Store the measured averages of a finished slot."""
         with self._lock:

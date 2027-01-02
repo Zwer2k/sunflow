@@ -20,7 +20,7 @@ from sunflow.config.models import ForecastPlane, SunflowConfig
 from sunflow.config.site import Places, plane_places
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
-from sunflow.devices.site import pv_strings
+from sunflow.devices.site import WHOLE_INDEX, pv_strings
 from sunflow.ha import HAClient, HACommandError
 from sunflow.log_state import Conditions
 from sunflow.planning.pv_episodes import SoilingHistory, daily_energy, soiling_history
@@ -570,7 +570,7 @@ def string_power_entities(
         # A device with one string: its PV input power is that string, unless it is a sum of
         # several entities (e.g. with the battery's share): the history only has the first
         composite = bool(profile["roles"].get("pv_power", {}).get("fine_keys")) and not overrides.get("pv_power", {}).get("entity_id")
-        if (role is None or not role.entity_id) and len(pv_strings(roles, whole=True)) == 1 and not composite:
+        if (role is None or not role.entity_id) and (index == str(WHOLE_INDEX) or len(pv_strings(roles, whole=True)) == 1) and not composite:
             role = roles.get("pv_power")
         if role is not None and role.entity_id:
             entities.append(role.entity_id)

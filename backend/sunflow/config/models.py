@@ -49,7 +49,7 @@ from .device_ref import DeviceRef
 from .site import SiteScene
 
 # Raised with every change that needs a migration step (see store.MIGRATIONS)
-CONFIG_VERSION = 9
+CONFIG_VERSION = 10
 
 
 class RoleOverride(BaseModel):
@@ -1146,6 +1146,8 @@ class SunflowConfig(BaseModel):
     selected_vehicles: dict[str, str] = Field(default_factory=dict)
     house: HouseSettings = Field(default_factory=HouseSettings)
     migration_notes: MigrationNotes = Field(default_factory=MigrationNotes)
+    # Device ids whose string "1" still stands for the whole PV input (see ShadowRunner._separate_strings)
+    whole_strings: list[str] = Field(default_factory=list)
     # Devices left out when loading because their profile is unknown (config/store.py); saved again
     _set_aside: dict[str, list[DeviceConfig]] = PrivateAttr(default_factory=dict)
 

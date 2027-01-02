@@ -498,6 +498,10 @@
         "unit": {"type": "string"},
         "sign": {"enum": ["charge_positive", "discharge_positive", "import_positive", "export_positive"]},
         "optional": {"type": "boolean", "default": false},
+        "beside": {
+          "description": "Key of an entity the device has once (e.g. the inverter's AC power): the role takes only the entity whose unique id starts the same, and stays empty when several entities carry that key (several inverters).",
+          "type": "string"
+        },
         "minus": {
           "description": "Another role of the profile subtracted from this one, for values measured by two sensors (e.g. grid_power as import minus grid_export_power).",
           "type": "string"
