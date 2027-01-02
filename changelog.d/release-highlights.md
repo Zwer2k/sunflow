@@ -1,9 +1,0 @@
-- **Property – views into the house:** besides walls cut low there are now full walls, the view from above with the size of each room, and the floor plan as a drawing. It shows the measures of rooms, windows and doors on demand and has tools to measure lengths and areas.
-- **Property – easier editing:** the property fills the whole screen if you like. Windows, doors, modules and other parts of a building are chosen by a second click, trees can be hidden while you work behind them, and in the floor plan you choose which wall moves, or move it at one room only.
-- **Home Assistant – more sensors:** PV, house, grid and battery as measured now, and today's PV, consumption, grid import, feed-in, electricity costs and autarky.
-- **Home Assistant – operating and warning:** wallboxes, heating rods and own loads can be set from dashboards and automations (strategy, target, pause). A problem sensor per device tells when controlling it keeps failing or its values stand still. An action answers with the plan, and there is a diagnostics file for problem reports.
-- **Appliances:** washing machine, dryer and others show their cheapest start in Home Assistant. With a remote start chosen, Sunflow starts a run you ask for at its cheapest time, never by itself.
-- **Hot water:** legionella protection heats the tank to the set temperature in time, at the cheapest hours. It is off until you switch it on.
-- **Broken connections:** an inverter, battery or meter whose values stand still for 30 minutes is recognised and left out of planning, control and learning.
-- **Consumption forecast:** Sunflow learns how long a deviation of the house consumption lasts, and the plan follows it for the next hours once that proved better.
-- **Memory:** the statistics no longer take hundreds of megabytes with several years of recording.
