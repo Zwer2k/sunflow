@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from "../../vendor/lit-all.min.js";
+import "../components/day-picture.js";
 import "../components/display-toggles.js";
 import { uiSheet } from "../lib/ui.js";
 import { api } from "../lib/api.js";
@@ -488,6 +489,7 @@ class SunflowPlan extends LitElement {
           <div class="small muted">${dayTime.format(new Date(slots.at(-1).end))}</div>
         </div>
       </div>
+      <sf-day-picture .plan=${plan}></sf-day-picture>
       <p class="small muted">${tn(segs.length, "{count} Abschnitte", { count: segs.length })}${segs[1]
         ? ` · ${t("als Nächstes ab {time}: {action}", { time: dayTime.format(new Date(segs[1].start)), action: segmentLabel(segs[1]) })}`
         : ""}</p>

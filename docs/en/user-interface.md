@@ -236,6 +236,12 @@ Left of "now" are measured values, right of it forecast and plan.
   self-consumption – split into electricity, backup heating (if set) and the value of what is left
   in the battery beyond self-consumption at the end of the plan –, expected electricity cost and
   expected state of charge at the end of the plan. **Recalculate** replans immediately.
+- **The next 24 hours** as a picture: sun, electricity price and household, below them the state of
+  charge, every controllable load in its own row and the grid import. Up to four numbered moments
+  name what matters most in the plan. "sun alone" only appears where practically nothing comes from
+  grid or battery meanwhile. Hover or tap for the values of a quarter hour; the arrows page on to the
+  end of the plan. All of it is forecast and plan, not measurement; "Preview" means that Sunflow does
+  not control any device yet.
 - **Notices** in yellow, e.g. when a PV forecast does not reach as far as the plan.
 - **Planned control**: the sections of the plan with their action
   (self-consumption, hold battery, charge from grid, limited discharge …) and state of charge

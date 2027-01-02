@@ -1,6 +1,7 @@
 """What the interface is told about the control: what each device is set to, and when a change is through."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -192,8 +193,8 @@ async def test_the_plan_page_knows_what_is_controlled(library: ProfileLibrary, t
     monkeypatch.setattr(plan_api, "plan_response", lambda *_: {"warnings": []})
     state.controller._status(state.store.load().device("generic/switch")).doing("charge", 2000.0, "nach Plan", NOW)
 
-    async def ensure_plan() -> str:
-        return "plan"
+    async def ensure_plan() -> SimpleNamespace:
+        return SimpleNamespace(plan=SimpleNamespace(slots=[]))
 
     state.runner = SimpleNamespace(
         ensure_plan=ensure_plan, last_sample=None, last_sample_at=None, recent_means=lambda: None, recent_action=lambda: "auto",
@@ -203,6 +204,25 @@ async def test_the_plan_page_knows_what_is_controlled(library: ProfileLibrary, t
     answer = client.get("/api/v1/plan/latest").json()
 
     assert (answer["battery_device"], answer["controlled"]) == ("solax_modbus/sofar", ["generic/switch"])
+
+
+@pytest.mark.parametrize(("place", "nights"), [
+    # Spring near Munich, to the ten minutes the calculation steps by
+    pytest.param({"latitude": 48.1, "longitude": 11.6}, [("00:00", "04:40"), ("18:00", "00:00")], id="home"),
+    pytest.param({"latitude": None, "longitude": None}, None, id="without-a-place"),
+    pytest.param({}, None, id="not-told"),
+])
+async def test_the_plan_tells_when_the_sun_is_down(place: dict[str, float | None], nights: list[tuple[str, str]] | None) -> None:
+    async def command(_: str) -> dict[str, float | None]:
+        return place
+
+    start = datetime(2027, 4, 14, tzinfo=UTC)
+    slots = [SimpleNamespace(start=start + timedelta(hours=h), end=start + timedelta(hours=h + 1)) for h in range(24)]
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(ha=SimpleNamespace(command=command))))
+
+    told = await plan_api._nights(request, SimpleNamespace(plan=SimpleNamespace(slots=slots)))  # type: ignore[arg-type]
+
+    assert (told and [(begin[11:16], end[11:16]) for begin, end in told]) == nights
 
 
 @pytest.mark.parametrize("pending", [True, False])

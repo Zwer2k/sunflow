@@ -249,6 +249,12 @@ Links von „jetzt“ stehen gemessene Werte, rechts die Prognose und der Plan.
   Wert dessen, was am Planende mehr im Speicher ist –, erwartete Stromkosten und erwarteter
   Ladestand am Planende.
   **Neu berechnen** plant sofort neu.
+- **Die nächsten 24 Stunden** als Bild: Sonne, Strompreis und Haushalt, darunter Ladestand, jeder
+  steuerbare Verbraucher in einer eigenen Zeile und der Netzbezug. Bis zu vier nummerierte Momente
+  nennen, was im Plan am meisten ausmacht. „nur Sonne“ steht nur da, wo währenddessen praktisch nichts
+  aus Netz oder Speicher kommt. Überfahren oder Antippen zeigt die Werte der Viertelstunde, die Pfeile
+  blättern bis zum Planende. Alles darin ist Prognose und Plan, keine Messung; „Vorschau“ heißt, dass
+  Sunflow noch kein Gerät steuert.
 - **Hinweise** in Gelb, z. B. wenn eine PV-Prognose nicht so weit reicht wie der Plan.
 - **Geplante Steuerung**: die Abschnitte des Plans mit Aktion (Eigenverbrauch, Speicher halten,
   Laden aus dem Netz, Entladen begrenzt …) und Ladestand von → bis.
