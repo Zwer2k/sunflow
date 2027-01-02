@@ -252,6 +252,7 @@ class SunflowHeatPump extends LitElement {
     _selected: { state: true },
     _open: { state: true },
     _limitsEdit: { state: true },
+    _deadband: { state: true },
     _curveEdit: { state: true },
     _curve: { state: true },
     _curvePending: { state: true },
@@ -290,6 +291,8 @@ class SunflowHeatPump extends LitElement {
     this._open = 0;
     // Per heat pump the range of the set value being edited: { min, max } as typed
     this._limitsEdit = {};
+    // Per heat pump the deadband of writing with what each choice would have caused (read once per visit)
+    this._deadband = {};
     this._curveEdit = {};
     // Per heat pump: the hold curve for its chart, when it was read, and the handles moved but not saved yet
     this._curve = {};
@@ -330,6 +333,19 @@ class SunflowHeatPump extends LitElement {
     if (this._needs("writes")) this._loadWrites();
     if (this._needs("history")) this._loadHistory();
     if (this._needs("curves")) this._loadCurves();
+    if (this._needs("deadband")) this._loadDeadband();
+  }
+
+  /** The deadband of every heat pump with its choices; once, it covers whole days only. */
+  async _loadDeadband(force = false) {
+    for (const device of this._status?.devices ?? []) {
+      if (!force && this._deadband[device.id]) continue;
+      try {
+        this._deadband = { ...this._deadband, [device.id]: await api.heatPumpDeadband(device.id) };
+      } catch (err) {
+        this._deadband = { ...this._deadband, [device.id]: { error: err.message } };
+      }
+    }
   }
 
   /** What the shown part reads besides the status. */
@@ -340,6 +356,7 @@ class SunflowHeatPump extends LitElement {
       history: ["control", "analysis"],
       curves: ["analysis"],
       candidates: ["control", "analysis", "settings"],
+      deadband: ["settings"],
     }[what].includes(this.part);
   }
 
@@ -1975,6 +1992,7 @@ class SunflowHeatPump extends LitElement {
     return html`
       ${this._renderHouse()}
       ${devices.filter((d) => d.flow_limits).map((d) => this._renderLimits(d, devices.length > 1))}
+      ${devices.filter((d) => this._deadband[d.id]).map((d) => this._renderDeadband(d, devices.length > 1))}
     `;
   }
 
@@ -2031,6 +2049,55 @@ class SunflowHeatPump extends LitElement {
           : nothing}
       </fieldset>
     `;
+  }
+
+  /** Deadband of writing per heat pump (design/heat_pump.md 12): a larger one writes less often, the set value
+   * then lies further from the flow target. Each choice shows what it would have caused over the last days. */
+  _renderDeadband(device, named) {
+    const data = this._deadband[device.id];
+    const title = named ? t("Sparsamer regeln: {name}", { name: device.name }) : t("Sparsamer regeln");
+    if (data.error) {
+      return html`<fieldset class="group"><legend>${title}</legend>
+        <p class="small muted">${t("Nicht verfügbar: {error}", { error: data.error })}</p></fieldset>`;
+    }
+    const kelvin = (v) => `${decimal(Number(v).toFixed(2).replace(/0$/, ""))} K`;
+    const value = (choice) => (choice.deadband_k == null
+      ? t("Automatisch: Schwankung der Anlage ({value})", { value: kelvin(choice.effective_k) })
+      : kelvin(choice.deadband_k));
+    const name = (choice) => (choice.preview
+      ? t("{value} · Ø {mean} Regelungen pro Tag", { value: value(choice), mean: decimal(choice.preview.writes_mean.toFixed(1)) })
+      : value(choice));
+    const selected = data.choices.find((c) => c.deadband_k === data.deadband_k) ?? data.choices[0];
+    const p = selected.preview;
+    return html`
+      <fieldset class="group">
+        <legend>${title}</legend>
+        <p class="help small">${t("Jeder Schreibvorgang belastet den Speicher (EEPROM) der Wärmepumpe. Sunflow schreibt das Vorlauf-Ziel erst, wenn es um mehr als die Totzone vom geschriebenen Wert abweicht. Eine größere Totzone heißt weniger Schreibvorgänge; der Vorlauf liegt dafür weiter neben dem Ziel. Die Schwankung der Anlage ist die kleinste Totzone, darunter zeigt sich eine Änderung im Vorlauf nicht.")}</p>
+        <label class="field">
+          <span class="field-label">${t("Totzone")}</span>
+          <select ?disabled=${this._busy} @change=${(e) => this._saveDeadband(device.id, data.choices[Number(e.target.value)].deadband_k)}>
+            ${data.choices.map((c, i) => html`<option value=${i} ?selected=${c === selected}>${name(c)}</option>`)}
+          </select>
+        </label>
+        ${p
+          ? html`<p class="small">${t("Mit diesem Wert hätte Sunflow in den letzten {days} Tagen im Mittel {mean}, höchstens {max} Regelungen pro Tag gemacht. Der Vorlauf lag dabei bis zu {offset} K neben dem Ziel.", { days: p.days, mean: decimal(p.writes_mean.toFixed(1)), max: p.writes_max, offset: one(p.offset_max_k) })}
+              ${selected.room_k != null ? t("Der Raum weicht etwa ±{room} K vom Soll ab, bevor Sunflow schreibt.", { room: decimal(selected.room_k.toFixed(2).replace(/0$/, "")) }) : nothing}</p>
+            <p class="small muted">${t("Nachgerechnet aus dem aufgezeichneten Vorlauf-Ziel; Schutzschritte und bei „Witterungsgeführt“ das Nachziehen der Heizkurve kommen dazu, tatsächlich sind es daher etwas mehr.")}</p>`
+          : html`<p class="small muted">${t("Noch keine Aufzeichnung der letzten Tage: Die Vorschau erscheint, sobald ein ganzer Tag aufgezeichnet ist.")}</p>`}
+      </fieldset>
+    `;
+  }
+
+  async _saveDeadband(deviceId, value) {
+    this._busy = true;
+    try {
+      this._deadband = { ...this._deadband, [deviceId]: await api.setHeatPumpDeadband(deviceId, value) };
+      this._error = null;
+    } catch (err) {
+      this._error = t("Totzone konnte nicht gespeichert werden: {error}", { error: err.message });
+    } finally {
+      this._busy = false;
+    }
   }
 
   async _saveLimits(deviceId) {

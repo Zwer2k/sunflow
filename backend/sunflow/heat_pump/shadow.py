@@ -49,7 +49,7 @@ from .defaults import (
 from .foreign import ForeignWatch
 from .guard import BLOCK_OFF, BLOCK_ON, CURVE_LIMIT, CURVE_ROOM, FOREIGN, NOT_LEARNED, OFF_SETPOINT, OFF_SWITCH, WRITE_EVENT, Guard, GuardInput, GuardResult
 from .learned import Learned, values as guard_values
-from .limits import ControlSettings, setpoint_range
+from .limits import ControlSettings, effective_deadband, setpoint_range
 from .outside import OutsideForecast, weather_entity
 from .rooms import ReturnWatch, RoomTemperature, StateReader, celsius, device_sensors, reported_times, room_temperature
 from .state_store import HeatPumpStateStore
@@ -815,9 +815,8 @@ class FlowShadow:
         guard = self.guard(device_id)
         settings = minute.control or ControlSettings()
         values = guard_values(settings, self.learned.get(device_id))
-        if values.steady_swing is not None:
-            # A change of the set value below the plant's own swing does not show in its flow (12)
-            settings = replace(settings, deadband=max(values.steady_swing, settings.step))
+        # A change of the set value below the plant's own swing does not show in its flow; the user may want a larger one (12)
+        settings = replace(settings, deadband=effective_deadband(settings, values.steady_swing))
         self.settings[device_id] = settings
         active = self.writing_active(device_id)
         targets = minute.targets or WriteTargets()

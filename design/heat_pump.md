@@ -480,6 +480,15 @@ Stunde. Warum ein Wert gerade wartet, wird angezeigt.
   2 min), dazwischen gilt nur der letzte Wert. Normale Werte nur bei einer Abweichung über der **Totzone** und
   nur bei gültigem Heizbetrieb (4); Wiederanlauf und Nachführen auch sonst. Die Totzone ist die gemessene
   Schwankung (11), mindestens die Schrittweite: Eine kleinere Änderung zeigt sich im Vorlauf der Anlage nicht.
+  Je Wärmepumpe kann der Nutzer eine größere Totzone einstellen (höchstens 5 K): weniger Schreibvorgänge, der
+  Stellwert liegt dafür weiter neben dem Vorlauf-Ziel. Die Einstellung gilt überall, wo die Totzone gilt; sie
+  senkt die Totzone nie unter die Schwankung. Zur Wahl zeigt Sunflow je Wert, was er in den letzten 14 Tagen
+  bewirkt hätte: Schreibvorgänge je Tag (Mittel und höchstens) und wie weit der Stellwert höchstens neben dem
+  Vorlauf-Ziel lag – nachgerechnet aus dem aufgezeichneten Vorlauf-Ziel: geschrieben wird in einer Zeile mit
+  gültigem Heizbetrieb, wenn es mehr als die Totzone vom zuletzt geschriebenen Wert abweicht und der
+  Mindestabstand vorbei ist (Schutzschritte, Rundung und bei „Witterungsgeführt“ das Nachziehen der Kurve der WP
+  rechnet sie nicht). Dazu, wie weit der Raum etwa vom Soll abweicht, bevor geschrieben wird: Totzone ·
+  Anteil ÷ Kp (9).
 - **Wartegrund:** Weicht der Stellwert vom Vorlauf-Ziel ab, zeigt der Status, warum er wartet (lernt noch,
   nach dem Start, kein gültiger Heizbetrieb mit Gründen, WP begrenzt selbst, Warmwasser/Abtauen, Kompressor aus,
   Sperre, Mindestabstand, Budget, Totzone, Schreiben fehlgeschlagen) und, wenn bekannt, bis wann (Ende von
