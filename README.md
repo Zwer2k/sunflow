@@ -12,6 +12,13 @@ Home Assistant.
 
 ## What it does for you
 
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/images/en/day-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/images/en/day-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/day-dark.svg">
+  <img alt="A day with Sunflow: sun, electricity price and household above, below when the battery, car, hot water and laundry run; nothing comes from the grid after 6:00" src="docs/images/en/day.svg">
+</picture>
+
 - ☀️ **Sunny day tomorrow?** The battery leaves room for the PV instead of filling up from the
   grid at night – and still keeps a reserve if the forecast was too optimistic.
 - 🌧️ **A grey week ahead?** It charges in the cheap night hours, but only as much as the

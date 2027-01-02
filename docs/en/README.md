@@ -11,7 +11,12 @@ of its own.
 > you can change it under Settings → Display → Language. The screenshots in this documentation
 > show the English interface.
 
-![Live view](../images/en/live.png)
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="../images/en/day-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="../images/en/day-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/en/day-dark.svg">
+  <img alt="A day with Sunflow: sun, electricity price and household above, below when the battery, car, hot water and laundry run; nothing comes from the grid after 6:00" src="../images/en/day.svg">
+</picture>
 
 ## Getting started
 
@@ -20,6 +25,8 @@ of its own.
 2. [User interface](user-interface.md): the Live, Control, Planning, Analysis and Statistics views.
 3. [Handing over control](control.md): when and how Sunflow switches devices itself, safeguards
    and the log.
+
+![Live view](../images/en/live.png)
 
 ## Reference
 

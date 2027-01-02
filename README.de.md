@@ -12,6 +12,13 @@ Home Assistant schon hast.
 
 ## Was Sunflow für dich tut
 
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/images/day-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/images/day-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/day-dark.svg">
+  <img alt="Ein Tag mit Sunflow: oben Sonne, Strompreis und Haushalt, darunter, wann Speicher, Auto, Warmwasser und Waschmaschine laufen; ab 6 Uhr kommt nichts mehr aus dem Netz" src="docs/images/day.svg">
+</picture>
+
 - ☀️ **Morgen scheint die Sonne?** Der Speicher lässt Platz für die PV, statt sich nachts aus dem
   Netz zu füllen – und hält trotzdem eine Reserve, falls die Prognose zu optimistisch war.
 - 🌧️ **Eine trübe Woche kommt?** Er lädt in den günstigen Nachtstunden, aber nur so viel, wie das
