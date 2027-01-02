@@ -23,9 +23,11 @@ from sunflow.ha import HAError
 from sunflow.i18n import t
 from sunflow.planning.explain import plan_charge_reasons, plan_hold_reasons
 from sunflow.planning.plan import Timeline, expected_levels, past_exchange
+from sunflow.planning.sun import nights
 from sunflow.shadow.runner import ShadowRunner, current_plan
 
 from .common import _library, _local_tz, _snapshot
+from .live import _home_location
 
 router = APIRouter()
 
@@ -146,6 +148,17 @@ def plan_response(result: Any, config: SunflowConfig) -> dict[str, Any]:
     }
 
 
+async def _nights(request: Request, result: Any) -> list[list[str]] | None:
+    """When the sun is down at home during the plan; None without a place."""
+    slots = result.plan.slots
+    if not slots or (home := await _home_location(request)) is None or home["latitude"] is None or home["longitude"] is None:
+        return None
+    return [
+        [start.isoformat(), end.isoformat()]
+        for start, end in nights(slots[0].start, slots[-1].end, home["latitude"], home["longitude"])
+    ]
+
+
 @router.get("/plan")
 async def get_plan(request: Request) -> dict[str, Any]:
     """Compute the plan anew ("Neu berechnen"): the runner's own plan, with live values and everything learned."""
@@ -153,7 +166,7 @@ async def get_plan(request: Request) -> dict[str, Any]:
         # The plan the control follows: computed like every quarter hour, not a poorer one in its place
         if (latest := await runner.replan_and_wait()) is None or runner.status.last_error:
             raise HTTPException(status_code=502, detail=runner.status.last_error or t("Plan wird noch berechnet"))
-        return plan_response(latest, request.app.state.store.load())
+        return plan_response(latest, request.app.state.store.load()) | {"nights": await _nights(request, latest)}
     try:
         controller = getattr(request.app.state, "controller", None)
         result = await current_plan(
@@ -170,7 +183,7 @@ async def get_plan(request: Request) -> dict[str, Any]:
         )
     except HAError as err:
         raise HTTPException(status_code=502, detail=str(err)) from err
-    return plan_response(result, request.app.state.store.load())
+    return plan_response(result, request.app.state.store.load()) | {"nights": await _nights(request, result)}
 
 
 @router.get("/plan/latest")
@@ -197,6 +210,7 @@ async def get_latest_plan(request: Request) -> dict[str, Any]:
     config = request.app.state.store.load()
     profiles = _library(request).profiles
     return response | {
+        "nights": await _nights(request, latest),
         # Which devices carry out the plan; the others only show what Sunflow would do
         "controlled": sorted(d for d, s in controller.statuses.items() if s.active) if controller else [],
         "battery_device": battery.id if (battery := planned_battery(config.devices, profiles)) else None,
