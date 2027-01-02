@@ -34,7 +34,7 @@ from sunflow.devices.discovery import Snapshot, SnapshotCache, fetch_snapshot
 from sunflow.devices.optimizers import power_by_string
 from sunflow.devices.profiles import ProfileLibrary, controls_battery, planned_battery
 from sunflow.devices.resolver import UNAVAILABLE_STATES, preview
-from sunflow.devices.site import device_parameters, site_status, string_powers
+from sunflow.devices.site import WHOLE_INDEX, device_parameters, site_status, string_powers
 from sunflow.devices.site_values import site_values
 from sunflow.ha import HAClient, HAError
 from sunflow.heat_pump.house import TEST_HOURS as HOUSE_TEST_HOURS, Learning, learn as learn_house_model
@@ -591,6 +591,7 @@ class ShadowRunner:
                 self._replan_retry_at = now + pause
         try:
             if (sample := await take_sample(self._client, self._store, self._library, self.snapshots, self._commanded())) is not None:
+                self._separate_strings(sample)
                 sample.pv_cut = self._pv_cut(sample)
                 self._recorder.samples.append(sample)
                 self._recent.append(sample)
@@ -604,7 +605,14 @@ class ShadowRunner:
                     _LOGGER.info("Replanning early: heating the hot water through has ended")
                     self.request_replan()
                 if self.counters is not None and sample.strings:
-                    self.counters.add({k: w for k, w in sample.strings.items() if k not in sample.missing}, self.last_sample_at)
+                    self.counters.add(
+                        {
+                            k: w for k, w in sample.strings.items()
+                            # The whole input is the sum of the strings counted already
+                            if k not in sample.missing and not k.endswith(f":{WHOLE_INDEX}")
+                        },
+                        self.last_sample_at,
+                    )
         except Exception as err:
             _LOGGER.warning("Sample failed: %s", err, exc_info=not isinstance(err, (HAError, KeyError, ValueError)))
         if (why := self._deviation()) is not None and now >= self._replan_retry_at:
@@ -759,6 +767,26 @@ class ShadowRunner:
                 changed = True
         if changed:
             self._store.save(config)
+
+    def _separate_strings(self, sample: Sample) -> None:
+        """Once the strings of a device known only as a whole are measured, its "1" so far becomes the whole input.
+
+        Its planes and recorded values go on as before; "1" is from now on the first string.
+        """
+        config = self._store.load()
+        known = [d for d in config.whole_strings if f"{d}:2" in sample.strings]
+        if not known:
+            return
+        for device_id in known:
+            first, whole = f"{device_id}:1", f"{device_id}:{WHOLE_INDEX}"
+            self.shadow.rename_string(first, whole)
+            for plane in config.forecast_planes:
+                if first in plane.strings:
+                    plane.strings = [whole if key == first else key for key in plane.strings]
+                    sample.strings[whole] = sum(w for k, w in sample.strings.items() if k.startswith(f"{device_id}:") and k != whole)
+            _LOGGER.info("PV strings of %s are measured one by one now; its planes stay with the whole PV", device_id)
+        config.whole_strings = [d for d in config.whole_strings if d not in known]
+        self._store.save(config)
 
     def _end_vehicle_choices(self, snapshot: Snapshot) -> None:
         """A vehicle chosen in the control tab counts until it is unplugged."""

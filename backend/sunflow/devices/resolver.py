@@ -78,6 +78,14 @@ def role_domains(spec: dict[str, Any]) -> tuple[str, ...]:
     return tuple(domain or ())
 
 
+def _beside(anchor: str, key: str, matches: list[dict[str, Any]], entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The matches whose unique id starts like that of the one entity carrying anchor; none when several carry it."""
+    anchors = [uid for e in entities if entity_has_key(e, anchor) and (uid := e.get("unique_id") or "").endswith(anchor)]
+    if len(anchors) != 1:
+        return []
+    return [e for e in matches if e.get("unique_id") == anchors[0].removesuffix(anchor) + key]
+
+
 def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[str, str | None]:
     """Return role -> entity_id; parent device entities win over sub-devices."""
     bindings: dict[str, str | None] = {}
@@ -86,6 +94,8 @@ def bind_roles(profile: dict[str, Any], entities: list[dict[str, Any]]) -> dict[
         # The same key as sensor and switch (e.g. Zaptec's operation mode): the role names its domain
         if domains := role_domains(spec):
             matches = [e for e in matches if e["entity_id"].split(".", 1)[0] in domains]
+        if beside := spec.get("beside"):
+            matches = _beside(beside, spec["key"], matches, entities)
         # Prefer the shortest unique_id: "sofar_battery_power_total" over "sofar_battery_1_battery_power_total"
         # A numbered key ("M[0-9]_ac_power") takes the first number, whichever was registered first
         numbered = "[" in spec["key"]

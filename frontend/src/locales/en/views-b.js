@@ -558,6 +558,7 @@ export default {
   "Gerät regelt selbst": "Device controls itself",
   "Gerät und Energie": "Device and energy",
   "Gerät wird gesteuert": "Device is controlled",
+  "Gesamte PV": "Whole PV",
   "Geschoss (0 = Erdgeschoss)": "Floor (0 = ground floor)",
   "Geschosse": "Floors",
   "Geschätzter Ertrag je Monat": "Estimated yield per month",

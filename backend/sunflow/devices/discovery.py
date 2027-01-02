@@ -346,7 +346,10 @@ def is_peer(sub: list[dict[str, Any]], parent: list[dict[str, Any]]) -> bool:
 
 
 def part_ids(snapshot: Snapshot, device_id: str, by_device: dict[str, list[dict[str, Any]]] | None = None) -> list[str]:
-    """Sub-devices that are parts of a device (battery, meter, modules), without peers of its own kind."""
+    """Sub-devices that are parts of a device (battery, meter, modules), without peers of its own kind.
+
+    Child devices of a part belong to it (Fronius: SolarNet, its inverter, the inverter's MPPTs).
+    """
     if by_device is None:
         ids = {device_id} | {d["id"] for d in snapshot.devices if d.get("via_device_id") == device_id}
         by_device = {}
@@ -354,12 +357,19 @@ def part_ids(snapshot: Snapshot, device_id: str, by_device: dict[str, list[dict[
             if entity.get("device_id") in ids:
                 by_device.setdefault(entity["device_id"], []).append(entity)
     parent = by_device.get(device_id, [])
-    return [
+    parts = [
         d["id"]
         for d in snapshot.devices
         # A child device is a part by definition of Home Assistant
         if d.get("via_device_id") == device_id and (d.get("child") or not is_peer(by_device.get(d["id"], []), parent))
     ]
+    # Grows while it is walked; a device is only added once, also when the registry holds a loop
+    for part in parts:
+        parts += [
+            d["id"] for d in snapshot.devices
+            if d.get("child") and d.get("via_device_id") == part and d["id"] not in parts and d["id"] != device_id
+        ]
+    return parts
 
 
 def entity_has_key(entity: dict[str, Any], key: str) -> bool:

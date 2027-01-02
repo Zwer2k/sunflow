@@ -23,7 +23,7 @@ from sunflow.config.shading import load_shadings, plane_power
 from sunflow.config.store import ConfigStore
 from sunflow.devices.discovery import Snapshot
 from sunflow.devices.resolver import preview
-from sunflow.devices.site import pv_strings, site_status
+from sunflow.devices.site import pv_strings, site_status, whole_chosen, whole_input
 from sunflow.ha import HAClient, HAError
 from sunflow.planning.forecast_export import as_response, export_forecasts
 from sunflow.planning.grid_fees import with_grid_fees
@@ -93,9 +93,10 @@ async def get_sources(request: Request) -> dict[str, Any]:
             r.role: r
             for r in preview(profile, snapshot, device.ha_device_id, {k: o.model_dump() for k, o in device.role_overrides.items()})
         }
-        strings += [
-            {"id": f"{device.id}:{s['index']}", "device_id": device.id, "name": s["name"]} for s in pv_strings(roles, whole=True)
-        ]
+        found = pv_strings(roles, whole=True)
+        if whole_chosen(config, device.id) and (total := whole_input(roles)) is not None:
+            found.insert(0, total)
+        strings += [{"id": f"{device.id}:{s['index']}", "device_id": device.id, "name": s["name"]} for s in found]
     return {
         "prices": [asdict(p) for p in price_sources(states, {e["entity_id"]: e for e in snapshot.entities})],
         "forecast_planes": planes,

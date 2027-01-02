@@ -1567,7 +1567,7 @@ class SunflowSite extends LitElement {
       const name = this._arrayName({ object, wing: wing === "" ? null : Number(wing), index: Number(index), plane: null });
       return t("{name} (ohne String)", { name });
     }
-    return `${plane?.name ?? ""} · ${t("String {index}", { index: string.string.split(":").at(-1) })}`.replace(/^ · /, "");
+    return `${plane?.name ?? ""} · ${string.string.endsWith(":0") ? t("Gesamte PV") : t("String {index}", { index: string.string.split(":").at(-1) })}`.replace(/^ · /, "");
   }
 
   _toggleTop() {
