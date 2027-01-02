@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.86.1
+
+### New
+
+**The coming day at a glance:** The overview of the planning page now draws the next 24 hours as one picture: sun and sky, electricity price, household, battery, every controllable consumer in its own row and what is left from the grid. Up to four numbered moments say what matters, e.g. why the battery charges from the grid or that the car charges on sun alone. Hover or tap for the values of each quarter hour, and page on to the end of the plan.
+
+### Fixed
+
+Fronius GEN24: the strings (MPPTs) are measured one by one and can be assigned to the PV arrays. So far
+Sunflow offered only "String 1", which was the PV of the whole system. Arrays assigned to it stay with the
+whole PV, now called "Whole PV", and keep what was learned; to learn each array separately, choose its string
+under the PV forecast. With several inverters on one SolarNet only the whole PV is offered. Optimizers
+assigned to "String 1" need their string chosen again.
+
+Inverters without measured strings show their PV as "Whole PV" instead of "String 1".
+
+### Documentation
+
+The start pages of the documentation and the README open with a picture, "A day with Sunflow": what it sees
+coming (sun, price, household) and what it makes of it, on one time axis.
+
 ## 0.86.0
 
 Stable release with the changes of the Edge versions below.
