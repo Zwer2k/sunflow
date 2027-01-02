@@ -130,7 +130,7 @@ diesen; offen oder zu merkt sich der Browser.
     Hausmodell mit Herkunft und Test).
 - **Statistik → Heizen:** siehe [Bedienung](bedienung.md#statistik).
 - **Einstellungen → Wärmepumpe:** nur, was man einmal einrichtet: Räume, schnelle Änderung, Haus,
-  Anwesenheit und die Grenzen des Stellwerts. Solange weder eine Wärmepumpe noch ein Raum eingerichtet ist,
+  Anwesenheit, die Grenzen des Stellwerts und die Totzone („Sparsamer regeln“). Solange weder eine Wärmepumpe noch ein Raum eingerichtet ist,
   steht dort nur, welche Wärmepumpen Sunflow unterstützt und wo du sie übernimmst.
 
 **Modus** (oben beim Raum-Soll), drei Stufen:
@@ -154,7 +154,7 @@ Messwerte da sind und die HK-Funktion „Fest“ oder „Witterungsgeführt“ i
 abschalten, die diese Werte schreiben. Beim Einschalten übernimmt Sunflow Stellwert und Sperre so, wie die
 Wärmepumpe sie gerade hat (eine fremde Sperre bleibt fremd). Der langsame Anteil der Korrektur beginnt bei 0:
 Das Vorlauf-Ziel ist von der ersten Minute an Heizkurve plus Raum-Abweichung, egal worauf die Wärmepumpe vorher
-stand. Wechselt die HK-Funktion, übernimmt Sunflow die Wärmepumpe neu. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs) vom Stellwert ab, schreibt
+stand. Wechselt die HK-Funktion, übernimmt Sunflow die Wärmepumpe neu. Weicht es um mehr als die Totzone (die gemessene Schwankung des Vorlaufs oder eine größere, die du einstellst) vom Stellwert ab, schreibt
 Sunflow es, sobald die Regeln es erlauben; jeder
 Schreibvorgang steht mit Grund im Journal. Schlägt ein Schreibvorgang fehl, nimmt Sunflow ihn zurück
 (Journal) und versucht es nach dem Mindestabstand wieder, bei weiteren Fehlschlägen jeweils doppelt so spät
@@ -316,6 +316,17 @@ Heizkurve der Wärmepumpe bei der jetzigen Außentemperatur hergibt.
 Erreicht das Vorlauf-Ziel eine Grenze oder hält der Schutz den Stellwert über dem Vorlauf-Ziel, läuft der
 langsame Anteil der Korrektur nicht weiter in diese Richtung. Die Leistung der Wärmepumpe ist keine Grenze:
 Was sie leisten kann, hängt vom Wetter ab und ist nicht bekannt.
+
+**Sparsamer regeln (Totzone):** Jeder Schreibvorgang belastet den Speicher (EEPROM) der Wärmepumpe. Sunflow
+schreibt das Vorlauf-Ziel erst, wenn es um mehr als die Totzone vom geschriebenen Wert abweicht. Ohne Einstellung
+ist das die gemessene Schwankung des Vorlaufs (kleiner zeigt sich eine Änderung im Vorlauf nicht). Unter
+Einstellungen → Wärmepumpe lässt sich je Wärmepumpe eine größere Totzone wählen (bis 5 K): weniger
+Schreibvorgänge, der Vorlauf liegt dafür weiter neben dem Ziel. Zu jedem Wert steht, was er in den letzten 14
+Tagen bewirkt hätte: Regelungen pro Tag (im Mittel und höchstens), wie weit der Vorlauf höchstens neben dem Ziel
+lag und etwa wie weit der Raum vom Soll abweicht, bevor Sunflow schreibt (Totzone ÷ Verstärkung der Korrektur).
+Die Zahlen sind aus dem aufgezeichneten Vorlauf-Ziel nachgerechnet; Schutzschritte und bei „Witterungsgeführt“
+das Nachziehen der Heizkurve kommen dazu, tatsächlich sind es daher etwas mehr. Die Totzone gilt für alle
+normalen Schreibvorgänge, auch beim Absenken; Schutzschritte (Wiederanlauf, Nachführen) schreiben ohne sie.
 
 **Schutz vor Abschaltungen:** Eine Wärmepumpe schaltet den Kompressor ab, wenn der Vorlauf zu weit über dem
 Soll liegt. Senkt Sunflow den Stellwert zu weit, löst es das selbst aus. Wie weit „zu weit“ ist, steht nicht

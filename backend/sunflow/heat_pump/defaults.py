@@ -3,6 +3,12 @@
 # Deadband of writing (12): a new set value is written only when it differs by more than this from the
 # written one. A profile may override it in flow_control.writes.deadband.
 DEADBAND_K = 0.5
+# The user's deadband per heat pump (DeviceConfig.flow_deadband_k, 12): at most this; it never lowers the
+# deadband below the measured swing. The settings offer these values and show per value what it would have
+# caused over the last DEADBAND_PREVIEW_DAYS days.
+DEADBAND_USER_MAX_K = 5.0
+DEADBAND_CHOICES_K = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
+DEADBAND_PREVIEW_DAYS = 14
 # Minimum spacing of two writes of the set value (12), fallbacks when the profile leaves them out
 # (flow_control.writes.min_interval, protect_interval): normal writes and protection steps. A profile
 # value below WRITE_INTERVAL_FLOOR_S counts as that: the heat pump takes a new value over only after

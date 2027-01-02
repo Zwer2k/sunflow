@@ -15,10 +15,15 @@ from sunflow.config.models import ClimateSettings, CurvePoint, SunflowConfig
 from sunflow.config.store import ConfigStore
 from sunflow.heat_pump.budget import BudgetLimits
 from sunflow.heat_pump.curve import range_of
+from sunflow.heat_pump.deadband import preview as deadband_preview
+from sunflow.heat_pump.deadband import room_offset
 from sunflow.heat_pump.defaults import (
     CURVE_POINT_RANGE_K,
     CURVE_SHIFT_RANGE_K,
     CURVE_SLOPE_LIMIT,
+    DEADBAND_CHOICES_K,
+    DEADBAND_PREVIEW_DAYS,
+    DEADBAND_USER_MAX_K,
     FLOW_LIMIT_HIGH_C,
     FLOW_LIMIT_LOW_C,
     ROOM_MARGIN_MAX_K,
@@ -38,7 +43,12 @@ from sunflow.heat_pump.house import (
     predict,
 )
 from sunflow.heat_pump.learned import values as guard_values
-from sunflow.heat_pump.limits import ControlSettings, setpoint_range, surface_range
+from sunflow.heat_pump.limits import (
+    ControlSettings,
+    effective_deadband,
+    setpoint_range,
+    surface_range,
+)
 from sunflow.heat_pump.link import links_heat_pump
 from sunflow.heat_pump.shadow import climate_status
 from sunflow.i18n import t
@@ -759,6 +769,76 @@ async def set_flow_limits(request: Request, device_id: str, body: FlowLimits) ->
     device.flow_min_c, device.flow_max_c = low, high
     store.save(config)
     return flow_limits(config, device, profile, _infos(request, device))
+
+
+class Deadband(BaseModel):
+    """The deadband of writing the user sets for one heat pump (12); None: the measured swing."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    deadband_k: float | None = Field(default=None, gt=0, le=DEADBAND_USER_MAX_K)
+
+
+async def deadband_status(request: Request, device: Any, profile: dict[str, Any]) -> dict[str, Any]:
+    """The deadband (12): the user's setting, the measured swing, what applies, and per choice what it would
+    have caused over the last days (writes per day, distance of the set value from the flow target, room)."""
+    settings = ControlSettings.from_profile(
+        profile, _infos(request, device), device.flow_min_c, device.flow_max_c, device.flow_deadband_k
+    )
+    flow = getattr(_recorder(request), "flow", None)
+    swing = guard_values(settings, (getattr(flow, "learned", None) or {}).get(device.id)).steady_swing
+    measured = effective_deadband(replace(settings, user_deadband=None), swing)
+    state = ((_recorder(request).status() if _recorder(request) is not None else {}).get(device.id) or {}).get("flow") or {}
+    kp, share = (state.get("parameters") or {}).get("kp"), (state.get("curve") or {}).get("share")
+    tz = await _local_tz(request)
+    until = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    store = getattr(getattr(request.app.state, "runner", None), "shadow", None)
+    rows = (
+        await asyncio.to_thread(store.heat_pump_samples, device.id, until - timedelta(days=DEADBAND_PREVIEW_DAYS), until)
+        if store is not None else []
+    )
+
+    def choice(value: float | None) -> dict[str, Any]:
+        applies = max(measured, value or 0.0)
+        result = deadband_preview(rows, applies, settings.min_interval_s, tz)
+        room = room_offset(applies, kp, share)
+        return {
+            "deadband_k": value, "effective_k": round(applies, 2),
+            "preview": result.as_dict() if result else None, "room_k": round(room, 2) if room is not None else None,
+        }
+
+    values = sorted({*(v for v in DEADBAND_CHOICES_K if v > measured + 1e-9), *([device.flow_deadband_k] if device.flow_deadband_k else [])})
+    return {
+        "deadband_k": device.flow_deadband_k, "swing_k": swing, "measured_k": round(measured, 2),
+        "effective_k": round(effective_deadband(settings, swing), 2), "max_k": DEADBAND_USER_MAX_K,
+        "days": DEADBAND_PREVIEW_DAYS, "choices": [choice(None), *(choice(v) for v in values)],
+    }
+
+
+@router.get("/heat_pump/{device_id}/deadband")
+async def get_deadband(request: Request, device_id: str) -> dict[str, Any]:
+    """The deadband of one heat pump with what each choice would have caused."""
+    config = request.app.state.store.load()
+    device = next((d for d in config.devices if d.id == device_id), None)
+    profile = _library(request).profiles.get(device.profile) if device else None
+    if device is None or profile is None or not links_heat_pump(profile):
+        raise HTTPException(status_code=404, detail="No heat pump with this id")
+    return await deadband_status(request, device, profile)
+
+
+@router.put("/heat_pump/{device_id}/deadband")
+async def set_deadband(request: Request, device_id: str, body: Deadband) -> dict[str, Any]:
+    """Set the deadband of one heat pump (rounded to hundredths); None: the measured swing. It applies from the
+    next minute on."""
+    store: ConfigStore = request.app.state.store
+    config = store.load()
+    device = next((d for d in config.devices if d.id == device_id), None)
+    profile = _library(request).profiles.get(device.profile) if device else None
+    if device is None or profile is None or not links_heat_pump(profile):
+        raise HTTPException(status_code=404, detail="No heat pump with this id")
+    device.flow_deadband_k = round(body.deadband_k, 2) if body.deadband_k is not None else None
+    store.save(config)
+    return await deadband_status(request, device, profile)
 
 
 class ClimateUpdate(BaseModel):

@@ -124,8 +124,8 @@ browser remembers open or closed.
     and protection** (budget, pending value, latest writes, counts per day), **compressor stops** and
     **values of the house** (the house model with origin and test).
 - **Statistics → Heating:** see [User interface](user-interface.md#statistics).
-- **Settings → Heat pump:** only what is set up once: rooms, fast change, house, presence and the limits of
-  the set value. While neither a heat pump nor a room is set up, it only says which heat pumps Sunflow
+- **Settings → Heat pump:** only what is set up once: rooms, fast change, house, presence, the limits of
+  the set value and the deadband ("write less often"). While neither a heat pump nor a room is set up, it only says which heat pumps Sunflow
   supports and where to take them over.
 
 **Mode** (at the top with the room setpoint), three levels:
@@ -150,7 +150,7 @@ values first. When switched on, Sunflow takes over set value and block as the he
 set by someone else stays someone else's). The slow part of the correction starts at 0: the flow target is
 heating curve plus room difference from the first minute, whatever the heat pump was set to before; when the
 heating circuit function changes, Sunflow takes the heat pump over anew. When it
-differs from the set value by more than the deadband (the measured swing of the flow), Sunflow writes it as soon
+differs from the set value by more than the deadband (the measured swing of the flow or a larger one you set), Sunflow writes it as soon
 as the rules allow; every write is in
 the journal with its reason. A write that fails is taken back (journal) and tried again after the minimum
 spacing, each further failure twice as late (at most after an hour); a try without an answer counts in the
@@ -305,6 +305,17 @@ heating curve gives at the outside temperature now. When the flow
 target reaches a limit or the protection keeps the set value above the flow target, the slow part of the
 correction does not move further in that direction. The heat pump's output is no limit: what it can deliver
 depends on the weather and is not known.
+
+**Write less often (deadband):** every write wears the heat pump's memory (EEPROM). Sunflow writes the flow
+target only when it differs from the written value by more than the deadband. Without a setting that is the
+measured swing of the flow (a smaller change does not show in the flow). Under Settings → Heat pump a larger
+deadband can be chosen per heat pump (up to 5 K): fewer writes, the flow then lies further from the target. Each
+value shows what it would have caused over the last 14 days: writes per day (on average and at most), how far
+the flow was at most from the target, and about how far the room is off its setpoint before Sunflow writes
+(deadband ÷ gain of the correction). The numbers are recomputed from the recorded flow target; protection steps
+and, with "weather dependent", following the heating curve come on top, so the real count is somewhat higher.
+The deadband holds for every normal write, also when lowering; protection steps (restart, tracking) write
+without it.
 
 **Protection against shutdowns:** a heat pump stops the compressor when the flow lies too far above the
 setpoint. When Sunflow lowers the set value too far, it causes that itself. How far "too far" is, is not in the

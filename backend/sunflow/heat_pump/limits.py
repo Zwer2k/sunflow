@@ -4,6 +4,7 @@
   of the heating surface type (HEATING_SURFACES); never outside the written entity's own range
   (its min/max in Home Assistant).
 - Rounding to the entity's step, always the safe way where it protects (up).
+- Deadband of writing (12): the measured swing, or a larger one the user set per heat pump.
 The heat output range is learned in learned.py; the write budget is in budget.py.
 """
 
@@ -57,6 +58,8 @@ class ControlSettings:
     # The heat pump has the room thermostat input (role heating_block)
     has_block: bool = True
     deadband: float = DEADBAND_K
+    # The user's deadband (device setting, 12); None: the measured swing
+    user_deadband: float | None = None
     # Minimum spacing of two writes of the set value (12): normal and for protection steps
     min_interval_s: float = WRITE_MIN_INTERVAL_S
     protect_interval_s: float = WRITE_PROTECT_INTERVAL_S
@@ -96,6 +99,7 @@ class ControlSettings:
         infos: dict[str, EntityInfo | None] | None,
         user_min: float | None = None,
         user_max: float | None = None,
+        user_deadband: float | None = None,
     ) -> "ControlSettings":
         """The profile's flow_control, the written flow entity and the heat pump's own curve (infos: role -> what
         its entity offers); defaults where missing."""
@@ -130,12 +134,20 @@ class ControlSettings:
             entity_max=_optional(entity.maximum if entity else None),
             user_min=user_min,
             user_max=user_max,
+            user_deadband=user_deadband,
             adopt_delay_s=duration(flow.get("adopt_delay"), ADOPT_DELAY_S).total_seconds(),
             slope_min=slope_min,
             slope_max=slope_max,
             slope_step=slope_step if slope_step > 0 else CURVE_SLOPE_STEP,
             own_curve=OwnCurve.from_profile(curve, infos.get(curve["slope"]["role"]), infos.get(curve["room"]["role"])) if curve else None,
         )
+
+
+def effective_deadband(settings: ControlSettings, steady_swing: float | None) -> float:
+    """The deadband of writing (12): the measured swing, at least the step (the profile's value until the swing
+    is measured); a larger one the user set replaces it."""
+    measured = max(steady_swing, settings.step) if steady_swing is not None else settings.deadband
+    return max(measured, settings.user_deadband or 0.0)
 
 
 def surface_range(surface: str | None) -> tuple[float, float]:

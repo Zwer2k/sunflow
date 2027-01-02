@@ -486,7 +486,7 @@ class HeatPumpRecorder:
             ventilation=aired,
             stale=stale,
             tv_peak_c=recording.minute_peak,
-            control=ControlSettings.from_profile(profile, recording.infos, device.flow_min_c, device.flow_max_c),
+            control=ControlSettings.from_profile(profile, recording.infos, device.flow_min_c, device.flow_max_c, device.flow_deadband_k),
             targets=write_targets(profile, entities),
             persons=persons_home(snapshot.states, config.house.presence),
             guests=guests(snapshot.states, config.house.presence),
