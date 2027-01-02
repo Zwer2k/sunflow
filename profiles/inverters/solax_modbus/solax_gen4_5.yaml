@@ -25,6 +25,10 @@ roles:
   pv_power: {key: pv_power_total, unit: W}
   pv1_power: {key: pv_power_1, unit: W, optional: true}
   pv2_power: {key: pv_power_2, unit: W, optional: true}
+  pv3_power: {key: pv_power_3, unit: W, optional: true}
+  pv4_power: {key: pv_power_4, unit: W, optional: true}
+  pv5_power: {key: pv_power_5, unit: W, optional: true}
+  pv6_power: {key: pv_power_6, unit: W, optional: true}
   grid_power: {key: measured_power, unit: W, sign: export_positive}
   load_power: {key: house_load, unit: W}
   grid_import_energy: {key: grid_import_total, unit: kWh, optional: true}

@@ -376,7 +376,7 @@ def site_status(
     return site
 
 
-MAX_STRINGS = 4
+MAX_STRINGS = 8
 # The whole PV input next to measured strings, kept for planes assigned before the strings were known
 WHOLE_INDEX = 0
 

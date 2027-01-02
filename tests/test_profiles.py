@@ -18,7 +18,7 @@ def test_repository_profiles_are_valid(library: ProfileLibrary) -> None:
         "solax_modbus/sofar", "huawei_solar/pv_only", "evcc_intg/loadpoint", "generic/switch", "generic/meter", "tibber_local/pulse",
         "edl21/meter", "homewizard/p1", "powerfox/poweropti", "discovergy/meter", "goecharger_mqtt/charger", "goecharger/charger",
         "generic/stepped", "generic/level_number", "generic/setpoint", "generic/current", "solax_modbus/solax_gen4_5", "huawei_solar/sun2000_luna2000", "modbus/victron_gx",
-        "solaredge_modbus/storedge", "fronius/gen24", "goodwe/hybrid", "kostal_plenticore/plenticore", "indevolt/indevolt",
+        "solaredge_modbus/storedge", "fronius/gen24", "fronius/without_battery", "goodwe/hybrid", "kostal_plenticore/plenticore", "indevolt/indevolt",
         "homevolt/homevolt", "marstek_modbus/venus", "zendure_ha/manager", "generic/relays",
         "generic/grid_meter", "generic/load_meter", "solax_modbus/growatt_hybrid", "solax_modbus/growatt_pv", "solax_modbus/sofar_without_battery", "solarman/deye_micro",
         "solaredge_modbus_multi/storedge", "solaredge_modbus/without_battery", "solaredge_modbus_multi/without_battery",

@@ -21,6 +21,12 @@ roles:
   # Per MPPT string (DC), shown in the Live diagram
   pv1_power: {key: pv_power_1, unit: W, optional: true}
   pv2_power: {key: pv_power_2, unit: W, optional: true}
+  pv3_power: {key: pv_power_3, unit: W, optional: true}
+  pv4_power: {key: pv_power_4, unit: W, optional: true}
+  pv5_power: {key: pv_power_5, unit: W, optional: true}
+  pv6_power: {key: pv_power_6, unit: W, optional: true}
+  pv7_power: {key: pv_power_7, unit: W, optional: true}
+  pv8_power: {key: pv_power_8, unit: W, optional: true}
   # AC and DC counters: exact yield and inverter efficiency
   pv_energy: {key: total_power_generation, unit: kWh, optional: true}
   pv_dc_energy: {key: total_solar_energy, unit: kWh, optional: true}

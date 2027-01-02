@@ -36,6 +36,18 @@ roles:
   pv1_current: {key: pv_01_current, unit: A, optional: true}
   pv2_voltage: {key: pv_02_voltage, unit: V, optional: true}
   pv2_current: {key: pv_02_current, unit: A, optional: true}
+  pv3_voltage: {key: pv_03_voltage, unit: V, optional: true}
+  pv3_current: {key: pv_03_current, unit: A, optional: true}
+  pv4_voltage: {key: pv_04_voltage, unit: V, optional: true}
+  pv4_current: {key: pv_04_current, unit: A, optional: true}
+  pv5_voltage: {key: pv_05_voltage, unit: V, optional: true}
+  pv5_current: {key: pv_05_current, unit: A, optional: true}
+  pv6_voltage: {key: pv_06_voltage, unit: V, optional: true}
+  pv6_current: {key: pv_06_current, unit: A, optional: true}
+  pv7_voltage: {key: pv_07_voltage, unit: V, optional: true}
+  pv7_current: {key: pv_07_current, unit: A, optional: true}
+  pv8_voltage: {key: pv_08_voltage, unit: V, optional: true}
+  pv8_current: {key: pv_08_current, unit: A, optional: true}
 
 parameters:
   capacity_wh: {unit: Wh, derive: {sum_key: storage_rated_capacity}}

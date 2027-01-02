@@ -36,6 +36,8 @@ roles:
   # Per MPPT string (DC), shown in the Live diagram
   pv1_power: {key: pv_power_1, unit: W, optional: true}
   pv2_power: {key: pv_power_2, unit: W, optional: true}
+  pv3_power: {key: pv_power_3, unit: W, optional: true}
+  pv4_power: {key: pv_power_4, unit: W, optional: true}
   grid_power: {key: ac_power_to_user_total, unit: W, sign: import_positive, minus: grid_export_power}
   grid_export_power: {key: ac_power_to_grid_total, unit: W, optional: true}
   load_power: {key: total_house_load, unit: W}

@@ -222,12 +222,21 @@ DUMMIES: dict[str, dict[str, Any]] = {
             "number": ["entry1_devices:local_Battery:MinSoc", "entry1_devices:local_Inverter:ActivePowerLimitation"],
         },
     },
+    "fronius/without_battery": {
+        "integration": "fronius",
+        "has_battery": False,
+        "unique_ids": {
+            "sensor": ["net1-power_flow-power_photovoltaics", "net1-power_flow-power_grid", "INV1-energy_total"],
+            "number": ["INV1-modbus-ac_power_limit"],
+            "switch": ["INV1-modbus-ac_power_limit_enabled"],
+        },
+    },
     "fronius/gen24": {
         "integration": "fronius",
         "unique_ids": {
             "sensor": [
                 "net1-power_flow-power_battery", "net1-power_flow-power_photovoltaics", "net1-power_flow-power_grid",
-                "net1-power_flow-power_load", "BAT123-state_of_charge", "INV1-energy_total",
+                "net1-power_flow-power_load_consumed", "BAT123-state_of_charge", "INV1-energy_total",
                 "MTR1-energy_real_ac_plus", "MTR1-energy_real_ac_minus",
             ],
             "number": [
